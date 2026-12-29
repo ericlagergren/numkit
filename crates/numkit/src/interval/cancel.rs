@@ -1,8 +1,11 @@
 //! Recover one interval operand from a sum or a difference.
 
-use super::{Ceiling, ConversionError, DecimalMean, Floor, Interval, IntervalEndpoint, Rounding};
+#[cfg(feature = "alloc")]
+mod decimal;
 
-impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
+use super::{Ceiling, ConversionError, Floor, Interval, IntervalEndpoint, Mean, Rounding};
+
+impl<T: IntervalEndpoint + Mean> Interval<T> {
     /// Tightest enclosure of the interval `z` with `z + b` equal to `self`.
     ///
     /// This undoes an addition without the widening of [`Self::try_sub`],

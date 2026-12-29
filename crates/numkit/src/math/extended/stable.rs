@@ -1,10 +1,7 @@
 //! Guarded shifted logarithms, exponentials and log-sum-exp.
 //! Accuracy, limits and independent checks are in docs/math/stable-logs.md.
 
-use crate::{
-    Context, Decimal, DecimalOperand, MAX_EXPONENT, Small, Status,
-    math::{MATH_PLACES, Work},
-};
+use crate::{Context, Decimal, MAX_EXPONENT, Operand, Small, Status, math::Work};
 
 /// Preserve the sign and evaluate only the significant digits when the
 /// first nonlinear term lies beyond the working precision.
@@ -30,22 +27,22 @@ impl Context {
     /// from a boundary can also fall below the input quantum. Keep the
     /// full function unless the quadratic term lies 32 places further
     /// down, provided that the workspace can accommodate cancellation.
-    const fn linear_shift(&self, x: &Decimal) -> bool {
+    fn linear_shift(&self, x: &Decimal) -> bool {
         let adj = x.adjusted();
         adj < -(self.p as i64 + 32)
             && (2 * (adj + 1) + 32 <= x.exp
-                || -adj > MATH_PLACES.saturating_sub(self.p + 32) as i64)
+                || -adj > self.math_places().saturating_sub(self.p + 32) as i64)
     }
 
     /// Guarded base-two logarithm of 1 + x. Preserves signed zero.
     /// At −1 signals division by zero. Smaller inputs are invalid.
-    pub fn log2p1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log2p1(&mut self, x: &impl Operand) -> Decimal {
         self.shifted_log(&x.as_decimal(), false)
     }
 
     /// Guarded base-ten logarithm of 1 + x, using the context rounding
     /// mode. Domain and signed zero follow [`Self::log2p1`].
-    pub fn log10p1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log10p1(&mut self, x: &impl Operand) -> Decimal {
         self.shifted_log(&x.as_decimal(), true)
     }
 
@@ -68,8 +65,8 @@ impl Context {
                 self.near(&Decimal::from(x.adjusted()), false)
             };
         }
-        let y = if x.exp > MATH_PLACES as i64 {
-            if self.exact || self.p + 32 > MATH_PLACES {
+        let y = if x.exp > self.math_places() as i64 {
+            if self.exact || self.p + 32 > self.math_places() {
                 return self.limit();
             }
             x.clone()
@@ -94,18 +91,18 @@ impl Context {
     }
 
     /// Guarded 2^x − 1 with the context rounding mode. Preserves signed zero.
-    pub fn exp2m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp2m1(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), false, true)
     }
 
     /// Guarded 10^x with the context rounding mode. Integer exponents
     /// use a direct decimal exponent shift.
-    pub fn exp10(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp10(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), true, false)
     }
 
     /// Guarded 10^x − 1, preserving signed zero and tiny results.
-    pub fn exp10m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp10m1(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), true, true)
     }
 
@@ -156,13 +153,13 @@ impl Context {
                 if !shifted {
                     return self.finish(v, false);
                 }
-                if self.exact && n.unsigned_abs() > MATH_PLACES as u64 {
+                if self.exact && n.unsigned_abs() > self.math_places() as u64 {
                     return self.limit();
                 }
                 return self.sub(&v, &Decimal::ONE);
             }
             if n.unsigned_abs() <= (4 * (self.p + 8)) as u64 {
-                if n.unsigned_abs() > MATH_PLACES as u64 {
+                if n.unsigned_abs() > self.math_places() as u64 {
                     return self.limit();
                 }
                 let v = if n < 0 {
@@ -173,7 +170,7 @@ impl Context {
                 return self.sub(&v, &Decimal::ONE);
             }
         }
-        if self.exact || self.p + 32 > MATH_PLACES {
+        if self.exact || self.p + 32 > self.math_places() {
             return self.limit();
         }
         let tail = if ten { self.p + 8 } else { 4 * (self.p + 8) };
@@ -217,7 +214,7 @@ impl Context {
     /// assert_eq!(cx.logaddexp(&x, &x).to_string(), "10000.693");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn logaddexp(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn logaddexp(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         let (x, y) = (x.as_decimal(), y.as_decimal());
         if let Some(nan) = self.nan(&[&x, &y]) {
             return nan;
@@ -230,8 +227,12 @@ impl Context {
             return self.limit();
         }
         let mut p = self.p + 48;
-        while p <= MATH_PLACES {
-            let mut work = Self { p, ..Self::DEFAULT };
+        while p <= self.math_places() {
+            let mut work = Self {
+                p,
+                work_limit: self.work_limit,
+                ..Self::DEFAULT
+            };
             let gap = work.sub(b, a);
             if gap.is_infinite() || (!gap.is_zero() && gap.adjusted() > 18) {
                 // exp(−10^19) is below every input and output quantum.
@@ -284,7 +285,7 @@ impl Context {
             return Some(t);
         }
         let places = self.p + lost as usize;
-        if places > MATH_PLACES {
+        if places > self.math_places() {
             return None;
         }
         let w = Work::new(places);

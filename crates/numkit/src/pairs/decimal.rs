@@ -1,10 +1,9 @@
 //! Finite complex arithmetic at an explicit decimal precision.
 
 mod functions;
+mod power;
 
-use crate::{
-    Complex, Context, ConversionError, Decimal, MAX_PRECISION, Status, interval::directed,
-};
+use crate::{Complex, Context, ConversionError, Decimal, Status, interval::directed};
 
 /// A failed component must not hide flags from the other component.
 /// Each evaluation starts with fresh flags and merges them into the caller.
@@ -30,7 +29,9 @@ fn products(
     c: &Decimal,
     d: &Decimal,
 ) -> Result<Decimal, ConversionError> {
-    let mut exact = Context::UNLIMITED.with_rounding(cx.rounding);
+    let mut exact = Context::UNLIMITED
+        .with_rounding(cx.rounding)
+        .with_work_limit(cx.expansion());
     let mut x = exact.product(a, b);
     let mut y = exact.product(c, d);
     // A zero term does not force an arbitrarily long string of trailing
@@ -45,10 +46,6 @@ fn products(
         y.exp = x.exp;
     }
     let e = x.exp.min(y.exp);
-    if x.adjusted().max(y.adjusted()) - e >= MAX_PRECISION as i64 {
-        cx.raise(Status::INSUFFICIENT_STORAGE);
-        return Err(ConversionError::Range);
-    }
     x.exp -= e;
     y.exp -= e;
     let mut sum = exact.add(&x, &y);
@@ -150,8 +147,8 @@ impl Complex<Decimal> {
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for a nonfinite component and
-    /// [`ConversionError::Range`] for overflow or an exact sum requiring
-    /// more than [`MAX_PRECISION`] aligned digits. An irrational root in
+    /// [`ConversionError::Range`] for overflow or an exact sum whose
+    /// alignment exceeds the context's work budget. An irrational root in
     /// [`Context::UNLIMITED`] returns [`ConversionError::Invalid`].
     pub fn abs_with(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         self.require_finite()?;
@@ -167,7 +164,7 @@ impl Complex<Decimal> {
     /// # Errors
     ///
     /// Rejects nonfinite inputs and a zero divisor. Overflow and products
-    /// or sums requiring more than [`MAX_PRECISION`] aligned digits return
+    /// or sums whose alignment exceeds the context's work budget return
     /// [`ConversionError::Range`]. A repeating quotient in
     /// [`Context::UNLIMITED`] returns [`ConversionError::Invalid`].
     pub fn div_with(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {

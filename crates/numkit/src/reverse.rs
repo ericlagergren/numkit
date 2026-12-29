@@ -22,7 +22,9 @@
 use alloc::{rc::Rc, vec::Vec};
 use core::ops::Div;
 
-use crate::{ConversionError, DecimalArithmetic, DecimalExp, DecimalTrig, PairScalar};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
+use crate::{Arithmetic, ConversionError, Exp, PairScalar, Trig};
 
 /// Handle to a recorded scalar. Cloning a handle does not add a node.
 #[derive(Debug, Clone)]
@@ -50,11 +52,15 @@ struct Node<T> {
 /// recorded primal values. It does not differentiate the rounding steps.
 /// Use `Rational` for exact arithmetic at the cost of growing coefficients.
 #[derive(Debug)]
-pub struct Tape<T> {
+pub struct Tape<T, #[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Identity for the current recording.
     owner: Rc<()>,
     /// Storage for at most `limit` nodes.
+    #[cfg(not(has_allocator_api))]
     nodes: Vec<Node<T>>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    nodes: Vec<Node<T>, A>,
     /// Maximum node count for each recording.
     limit: usize,
 }
@@ -66,6 +72,19 @@ impl<T> Tape<T> {
         Self {
             owner: Rc::new(()),
             nodes: Vec::new(),
+            limit,
+        }
+    }
+}
+
+impl<T, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Tape, T) {
+    /// Use `allocator` for recorded nodes and temporary adjoints (Rust 1.100+).
+    /// Variable identities, returned gradients and scalar values remain independent.
+    #[cfg(has_allocator_api)]
+    pub fn new_in(limit: usize, allocator: A) -> Self {
+        Self {
+            owner: Rc::new(()),
+            nodes: Vec::new_in(allocator),
             limit,
         }
     }
@@ -130,7 +149,7 @@ impl<T> Tape<T> {
     }
 }
 
-impl<T: PairScalar> Tape<T> {
+impl<T: PairScalar, #[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Tape, T) {
     /// Record a sum.
     ///
     /// # Errors
@@ -211,7 +230,7 @@ impl<T: PairScalar> Tape<T> {
         for input in inputs {
             self.value(input)?;
         }
-        let mut adjoints = Vec::new();
+        let mut adjoints = vec_in!(0, self.nodes.allocator().clone());
         adjoints
             .try_reserve_exact(output.slot + 1)
             .map_err(|_| ConversionError::Range)?;
@@ -250,7 +269,9 @@ impl<T: PairScalar> Tape<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic> Tape<T> {
+impl<T: PairScalar + Arithmetic, #[cfg(has_allocator_api)] A: Allocator + Clone>
+    allocated!(A, Tape, T)
+{
     /// Record an exponential and its local derivative.
     ///
     /// # Errors
@@ -258,7 +279,7 @@ impl<T: PairScalar + DecimalArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn exp(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: DecimalExp,
+        T: Exp,
     {
         let y = self.value(x)?.try_exp()?;
         self.record(Node {
@@ -274,7 +295,7 @@ impl<T: PairScalar + DecimalArithmetic> Tape<T> {
     /// Rejects nonpositive inputs, invalid handles, scalar errors or an exhausted tape.
     pub fn ln(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: DecimalExp,
+        T: Exp,
     {
         let a = self.value(x)?;
         if a <= &T::PAIR_ZERO {
@@ -295,7 +316,7 @@ impl<T: PairScalar + DecimalArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn sin(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: DecimalTrig,
+        T: Trig,
     {
         let (value, slope) = self.value(x)?.try_sin_cos()?;
         self.record(Node {
@@ -311,7 +332,7 @@ impl<T: PairScalar + DecimalArithmetic> Tape<T> {
     /// Rejects invalid handles, an exhausted tape and scalar operation errors.
     pub fn cos(&mut self, x: &Variable) -> Result<Variable, ConversionError>
     where
-        T: DecimalTrig,
+        T: Trig,
     {
         let (sin, value) = self.value(x)?.try_sin_cos()?;
         self.record(Node {

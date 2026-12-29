@@ -7,7 +7,7 @@ use super::{
     Rounding,
 };
 use crate::{
-    DecimalMean,
+    Mean,
     interval::{max, min, reciprocal},
 };
 
@@ -47,14 +47,15 @@ fn product<T: IntervalEndpoint>(
 /// The upper bound for y is minus the lower bound for −y. Name the bounds
 /// of y so that both cases share one table, where `near` takes the place
 /// of the lower bound and `far` that of the upper bound.
-fn extremum<T: IntervalEndpoint>(
+pub(super) fn product_extremum<T: Copy + PartialOrd, U: crate::Arithmetic>(
     (a, b): Bounds<T>,
     y: Bounds<T>,
-    c: Option<T>,
+    zero: T,
     r: Rounding,
-) -> Result<Option<T>, ConversionError> {
-    let nonnegative = |x: Option<T>| x.is_some_and(|x| x >= T::ORIGIN);
-    let nonpositive = |x: Option<T>| x.is_some_and(|x| x <= T::ORIGIN);
+    mut evaluate: impl FnMut(Option<T>, Option<T>) -> Result<Option<U>, ConversionError>,
+) -> Result<Option<U>, ConversionError> {
+    let nonnegative = |x: Option<T>| x.is_some_and(|x| x >= zero);
+    let nonpositive = |x: Option<T>| x.is_some_and(|x| x <= zero);
     let ((near, far), above, below) = if r == Floor {
         (y, nonnegative(y.0), nonpositive(y.1))
     } else {
@@ -72,13 +73,23 @@ fn extremum<T: IntervalEndpoint>(
             if a.is_none() || b.is_none() || near.is_none() || far.is_none() {
                 return Ok(None);
             }
-            let (p, q) = (product(a, far, c, r)?, product(b, near, c, r)?);
+            let (p, q) = (evaluate(a, far)?, evaluate(b, near)?);
             return Ok(p
                 .zip(q)
                 .map(|(p, q)| if r == Floor { min(p, q) } else { max(p, q) }));
         }
     };
-    product(x, y, c, r)
+    evaluate(x, y)
+}
+
+/// Evaluate a selected product endpoint on the bounded format's grid.
+fn extremum<T: IntervalEndpoint>(
+    x: Bounds<T>,
+    y: Bounds<T>,
+    c: Option<T>,
+    r: Rounding,
+) -> Result<Option<T>, ConversionError> {
+    product_extremum(x, y, T::ORIGIN, r, |a, b| product(a, b, c, r))
 }
 
 /// Finite bounds must fit the endpoint format. An unbounded side stays
@@ -249,7 +260,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 }
 
-impl<T: crate::DecimalArithmetic + crate::DecimalConvert> ExtendedInterval<T> {
+impl<T: crate::Arithmetic + crate::Convert> ExtendedInterval<T> {
     /// Values common to both operands. Disjoint operands give the empty set.
     ///
     /// The decoration is the weaker one of the operands, as for
@@ -292,7 +303,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite outward bounds must fit.
     pub fn try_cancel_sub(self, b: Self) -> Result<Self, ConversionError>
     where
-        T: DecimalMean,
+        T: Mean,
     {
         self.cancel(b, Interval::cancel_sub)
     }
@@ -305,7 +316,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite outward bounds must fit.
     pub fn try_cancel_add(self, b: Self) -> Result<Self, ConversionError>
     where
-        T: DecimalMean,
+        T: Mean,
     {
         self.cancel(b, Interval::cancel_add)
     }

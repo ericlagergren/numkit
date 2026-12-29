@@ -1,5 +1,7 @@
 //! Single-round conversion between decimal values and 64-bit binary fixed point.
 
+use core::cmp::Ordering;
+
 use super::{FractionalBits, Q64, UQ64};
 use crate::{
     ConversionError, Rounding, Status,
@@ -7,26 +9,38 @@ use crate::{
     limbs,
 };
 
-/// Scale a finite magnitude by 2^f, then discard fractional decimal
-/// digits. Bounded coefficients fit 256 bits and a Decimal prefix below
-/// uses at most 86 decimal digits, leaving room for the 64-bit shift.
-const fn raw(x: Value, f: u8, mode: Rounding) -> Result<(i128, Status), ConversionError> {
+/// Scale a finite magnitude by 2^f before cutting fractional decimal digits.
+/// Bounded coefficients have at most 256 bits. Decimal callers allow up
+/// to 86 digits for Q64 or 115 digits for Q128 before the binary shift.
+pub(super) const fn raw_parts(
+    x: Value,
+    f: u8,
+    limit: i64,
+) -> Result<(u128, bool, Ordering), ConversionError> {
     if x.exact_zero() {
-        return Ok((0, Status::EMPTY));
+        return Ok((0, false, Ordering::Less));
     }
-    if x.adjusted() > 19 {
+    if x.adjusted() > limit {
         return Err(ConversionError::Range);
     }
     let m = Wide::from_limbs(limbs::shift_left(x.m.into_limbs(), f as u32));
-    let shifted = Value::new(x.neg, m, x.e);
     let (q, lost, half) = if x.e >= 0 {
-        // At most 20 original integral places and 20 more from 2^f.
+        // At most 39 original integral places and 39 more from 2^f.
         Value::new(x.neg, scale_256(m, x.e as u32), 0).cut_word(0)
     } else {
-        shifted.cut_word(-x.e)
+        Value::new(x.neg, m, x.e).cut_word(-x.e)
     };
-    let Some(q) = q else {
-        return Err(ConversionError::Range);
+    match q {
+        Some(q) => Ok((q, lost, half)),
+        None => Err(ConversionError::Range),
+    }
+}
+
+/// Round a shifted magnitude for a signed or unsigned 64-bit word.
+const fn raw(x: Value, f: u8, mode: Rounding) -> Result<(i128, Status), ConversionError> {
+    let (q, lost, half) = match raw_parts(x, f, 19) {
+        Ok(parts) => parts,
+        Err(e) => return Err(e),
     };
     if q > u64::MAX as u128 {
         return Err(ConversionError::Range);

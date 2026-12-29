@@ -1,5 +1,8 @@
 # Decimal constants
 
+The 100,000-place work budget below is the default. Use
+`Context::with_work_limit` to set a different budget.
+
 With `alloc`, call these methods on a `Context`. The returned `Decimal`
 uses the caller's precision, rounding mode and exponent range. Compute
 the desired constant directly. Doubling an already rounded π, for example,
@@ -68,6 +71,9 @@ Its upper bound then covers the remainder with the first omitted sign.
 At most 2p+1 terms suffice since 4²ᵖ > (5/4)10ᵖ. All ratio factors
 fit in `u64` at the working limit. The series use a linear number of
 steps in p with growing integers, so runtime can grow quadratically.
+
+[Certified arctangent](certified-atan.md) uses these same Machin bounds
+for quarter and half multiples of π during argument reduction.
 
 ## Verification
 

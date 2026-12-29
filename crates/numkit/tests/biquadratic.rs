@@ -3,7 +3,9 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Biquadratic as B, Context, ConversionError, QuadraticSurd, Rational as Q};
+use numkit::{
+    AlgebraicReal, Biquadratic as B, Context, ConversionError, QuadraticSurd, Rational as Q,
+};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -100,20 +102,93 @@ fn change_of_generators_and_foreign_fields() -> Test {
 }
 
 #[test]
-fn limits_and_near_cancellation() -> Test {
+fn wide_coefficients_and_near_cancellation() -> Test {
     let two = Q::from_integer(2);
     let huge = two.checked_powi(4095)?;
     let r = Q::from_integer;
-    let x = B::new([2, 3].map(r), [huge, Q::ONE, Q::ZERO, Q::ZERO])?;
-    assert_eq!(x.checked_add(&x), Err(ConversionError::Range));
-    assert_eq!(x.minimal_polynomial(), Err(ConversionError::Range));
+    let x = B::new([2, 3].map(r), [huge.clone(), Q::ONE, Q::ZERO, Q::ZERO])?;
+    let twice = x.checked_add(&x)?;
+    assert_eq!(
+        twice.coefficients(),
+        &[&huge + &huge, r(2), Q::ZERO, Q::ZERO]
+    );
+    assert_eq!(twice.checked_sub(&x)?, x);
+    assert_eq!(
+        x.minimal_polynomial()?,
+        [Q::ONE, -&huge * &two, &huge * &huge - &two]
+    );
+    assert_eq!(x.checked_mul(&x.checked_recip()?)?, value([1, 0, 0, 0])?);
+    vanishes(&x)?;
     assert_eq!(x.checked_div(&x)?, value([1, 0, 0, 0])?);
     let mut y = value([0, -1, 1, 0])?;
     let zero = value([0; 4])?;
-    for _ in 0..8 {
+    for _ in 0..12 {
         y = y.checked_mul(&y)?;
         assert_eq!(y.checked_cmp(&zero)?, Ordering::Greater);
         assert_eq!(zero.checked_cmp(&y)?, Ordering::Less);
+    }
+    Ok(())
+}
+
+#[test]
+fn rescaled_generators_and_cancelled_translations() -> Test {
+    let r = Q::from_integer;
+    let huge = r(2).checked_powi(4100)?;
+    let tiny = huge.checked_recip()?;
+    let d = &huge * &huge * r(2);
+    let e = &tiny * &tiny * r(3);
+    let scaled = B::new([d.clone(), e], [Q::ZERO, tiny, huge.clone(), Q::ZERO])?;
+    let sum = value([0, 1, 1, 0])?;
+    assert_eq!(scaled, sum);
+    assert_eq!(scaled.checked_sub(&sum)?, value([0; 4])?);
+    assert_eq!(scaled.minimal_polynomial()?, [1, 0, -10, 0, 1].map(r));
+    assert_eq!(
+        B::new([d, r(2)], [0; 4].map(r)),
+        Err(ConversionError::Invalid)
+    );
+    assert_eq!(
+        B::new([&huge * &huge, r(3)], [0; 4].map(r)),
+        Err(ConversionError::Invalid)
+    );
+    let x = QuadraticSurd::new(huge.clone(), Q::ONE, r(2))?;
+    let y = QuadraticSurd::new(-huge, Q::ONE, r(3))?;
+    assert_eq!(B::sum_surds(&x, &y)?, sum);
+    Ok(())
+}
+
+#[test]
+fn translated_and_tiny_conjugates() -> Test {
+    let r = Q::from_integer;
+    let huge = r(2).checked_powi(4100)?;
+    let tiny = huge.checked_recip()?;
+    let shifted = B::new([2, 3].map(r), [huge.clone(), Q::ONE, Q::ONE, Q::ZERO])?;
+    let lo = &huge + r(3);
+    let hi = &huge + r(4);
+    assert!(shifted.isolates(&lo, &hi)?);
+    assert!(!shifted.isolates(&huge, &hi)?);
+    let exact = AlgebraicReal::try_from(&shifted)?;
+    assert_eq!(exact.try_cmp_rational(&lo)?, Ordering::Greater);
+    assert_eq!(exact.try_cmp_rational(&hi)?, Ordering::Less);
+    vanishes(&shifted)?;
+
+    // Four signed combinations of √2 and √3, scaled far below one.
+    for (b, c, left, right) in [
+        (1, 1, 3, 4),
+        (-1, 1, 0, 1),
+        (1, -1, -1, 0),
+        (-1, -1, -4, -3),
+    ] {
+        let x = B::new(
+            [2, 3].map(r),
+            [Q::ZERO, r(b) * &tiny, r(c) * &tiny, Q::ZERO],
+        )?;
+        let (lo, hi) = (r(left) * &tiny, r(right) * &tiny);
+        assert!(x.isolates(&lo, &hi)?);
+        let selected = AlgebraicReal::try_from(&x)?;
+        assert_eq!(selected.try_cmp_rational(&lo)?, Ordering::Greater);
+        assert_eq!(selected.try_cmp_rational(&hi)?, Ordering::Less);
+        let (a, b) = selected.bounds();
+        assert!(x.isolates(a, b)?);
     }
     Ok(())
 }
@@ -148,10 +223,12 @@ fn flint_qqbar_witnesses() -> Test {
             a.checked_div(&b)?,
         ] {
             let bound: Q = get()?.parse()?;
-            assert!(z.isolates(
-                &bound.checked_div(&scale)?,
-                &(&bound + Q::ONE).checked_div(&scale)?
-            )?);
+            let lo = bound.checked_div(&scale)?;
+            let hi = (&bound + Q::ONE).checked_div(&scale)?;
+            assert!(z.isolates(&lo, &hi)?);
+            let root = AlgebraicReal::try_from(&z)?;
+            assert_eq!(root.try_cmp_rational(&lo)?, Ordering::Greater);
+            assert_eq!(root.try_cmp_rational(&hi)?, Ordering::Less);
             vanishes(&z)?;
         }
         assert!(items.next().is_none());

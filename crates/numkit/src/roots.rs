@@ -6,9 +6,9 @@
 
 use core::cmp::Ordering;
 
+use crate::{Arithmetic, ConversionError, Interval, IntervalEndpoint, Mean};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal, Status};
-use crate::{ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint};
 
 /// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -45,14 +45,14 @@ pub struct RootBracket<T> {
 /// uses exact arithmetic subject to expansion limits.
 ///
 /// ```
-/// use numkit::{DecimalPolynomialRoot, RootStop, d64};
+/// use numkit::{PolynomialRoot, RootStop, d64};
 /// let c = [d64::ONE, d64::ZERO, "-2".parse()?];
 /// let r = d64::try_polyroot(&c, d64::ONE, "2".parse()?, 64)?;
 /// assert_ne!(r.stop, RootStop::Limit);
 /// assert!(r.lower < r.upper);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalPolynomialRoot: Sized {
+pub trait PolynomialRoot: Sized {
     /// Bisect until an exact root, a numerical limit or the iteration budget.
     ///
     /// # Errors
@@ -79,7 +79,7 @@ fn exact<T: Clone>(x: T, iterations: u32) -> RootBracket<T> {
 
 /// An uncertain sign must never discard either half of the bracket.
 /// The coefficients or payments are only checked for finite values.
-pub(crate) fn bisect<'a, T: DecimalArithmetic + 'a>(
+pub(crate) fn bisect<'a, T: Arithmetic + 'a>(
     c: impl IntoIterator<Item = &'a T>,
     mut lower: T,
     mut upper: T,
@@ -133,7 +133,7 @@ pub(crate) fn bisect<'a, T: DecimalArithmetic + 'a>(
     })
 }
 
-impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
+impl<T: IntervalEndpoint + Mean> PolynomialRoot for T {
     fn try_polyroot(
         c: &[T],
         lower: T,
@@ -167,42 +167,54 @@ impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
     }
 }
 
+/// Both arbitrary-precision types can bisect using exact midpoints.
 #[cfg(feature = "alloc")]
-impl DecimalPolynomialRoot for Decimal {
-    fn try_polyroot(
-        c: &[Self],
-        lower: Self,
-        upper: Self,
-        limit: u32,
-    ) -> Result<RootBracket<Self>, ConversionError> {
-        bisect(
-            c,
-            lower,
-            upper,
-            limit,
-            |x| exact_sign(c, x).map(Some),
-            Self::mean_exact,
-        )
-    }
-}
+macro_rules! arbitrary {
+    ($ty:ty, $cx:ty, $sign:ident) => {
+        impl PolynomialRoot for $ty {
+            fn try_polyroot(
+                c: &[Self],
+                lower: Self,
+                upper: Self,
+                limit: u32,
+            ) -> Result<RootBracket<Self>, ConversionError> {
+                bisect(
+                    c,
+                    lower,
+                    upper,
+                    limit,
+                    |x| $sign(c, x).map(Some),
+                    Self::mean_exact,
+                )
+            }
+        }
 
-#[cfg(feature = "alloc")]
-/// Evaluate a point without accepting a rounded zero or a truncated sign.
-fn exact_sign(c: &[Decimal], x: &Decimal) -> Result<Ordering, ConversionError> {
-    let mut cx = Context::UNLIMITED;
-    let v = cx.polyval(x, c);
-    if !v.is_finite()
-        || cx
-            .status()
-            .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
-    {
-        return Err(ConversionError::Range);
-    }
-    v.partial_cmp(&Decimal::ZERO)
-        .ok_or(ConversionError::Invalid)
+        /// Evaluate a point without accepting a rounded zero or a truncated sign.
+        fn $sign(c: &[$ty], x: &$ty) -> Result<Ordering, ConversionError> {
+            let mut cx = <$cx>::UNLIMITED;
+            let v = cx.polyval(x, c);
+            if !v.is_finite()
+                || cx
+                    .status()
+                    .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+            {
+                return Err(ConversionError::Range);
+            }
+            v.partial_cmp(&<$ty>::ZERO).ok_or(ConversionError::Invalid)
+        }
+    };
 }
+#[cfg(feature = "alloc")]
+arbitrary!(Decimal, Context, exact_sign);
+#[cfg(feature = "alloc")]
+arbitrary!(crate::binary::Float, crate::binary::Context, binary_sign);
 
 #[cfg(feature = "alloc")]
 mod isolate;
 #[cfg(feature = "alloc")]
 pub use isolate::{IsolationStop, RootIsolation};
+
+#[cfg(feature = "alloc")]
+mod rational;
+#[cfg(feature = "alloc")]
+pub use rational::{RealRootIsolation, RealRootRegion};

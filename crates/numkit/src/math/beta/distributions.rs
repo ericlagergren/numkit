@@ -1,6 +1,8 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
-use super::{Context, Decimal, DecimalOperand, Status, normalization};
+use super::{Context, Decimal, Operand, Status, normalization};
+
+mod fisher;
 
 /// Half, including the symmetry point of Student's t.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -35,15 +37,15 @@ enum Op {
 macro_rules! methods{
     ($beta:ident,$t:ident,$f:ident,$x:ident,$op:ident,$doc:literal)=>{
         #[doc=concat!($doc," for the beta distribution with positive shapes a and b.")]
-        pub fn $beta(&mut self,$x:&impl DecimalOperand,a:&impl DecimalOperand,b:&impl DecimalOperand)->Decimal{
+        pub fn $beta(&mut self,$x:&impl Operand,a:&impl Operand,b:&impl Operand)->Decimal{
             self.beta_law(Law::Beta,Op::$op,&$x.as_decimal(),&a.as_decimal(),&b.as_decimal())
         }
         #[doc=concat!($doc," for the standard Student t distribution with positive degrees of freedom.")]
-        pub fn $t(&mut self,$x:&impl DecimalOperand,df:&impl DecimalOperand)->Decimal{
+        pub fn $t(&mut self,$x:&impl Operand,df:&impl Operand)->Decimal{
             self.beta_law(Law::Student,Op::$op,&$x.as_decimal(),&df.as_decimal(),&Decimal::ONE)
         }
         #[doc=concat!($doc," for the F distribution with positive numerator and denominator degrees of freedom.")]
-        pub fn $f(&mut self,$x:&impl DecimalOperand,df1:&impl DecimalOperand,df2:&impl DecimalOperand)->Decimal{
+        pub fn $f(&mut self,$x:&impl Operand,df1:&impl Operand,df2:&impl Operand)->Decimal{
             self.beta_law(Law::Fisher,Op::$op,&$x.as_decimal(),&df1.as_decimal(),&df2.as_decimal())
         }
     }
@@ -57,7 +59,10 @@ macro_rules! methods{
 ///
 /// Beta probabilities and quantiles inherit the limits of
 /// [`Self::regularized_beta`] and [`Self::regularized_beta_inv`].
-/// Other nontrivial results are guarded approximations up to 96 digits.
+/// Other nontrivial results use guarded approximations up to 96 digits.
+/// When both F degrees are even integers summing to at most 130,
+/// estimates close to a rounding boundary receive exact polynomial
+/// comparisons. An exact match rounds directly in the caller's context.
 /// A parameter or work limit signals [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
@@ -206,6 +211,12 @@ impl Context {
         if law == Law::Fisher && *d == Decimal::from(2) && d == e {
             return self.fisher_two(op, x);
         }
+        if law == Law::Fisher
+            && d == e
+            && let Some(y) = fisher::central(self, op, x)
+        {
+            return y;
+        }
         let mut work = Self {
             p: self.p + 32,
             ..Self::DEFAULT
@@ -229,6 +240,11 @@ impl Context {
                 .intersects(Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE)
         {
             return self.limit();
+        }
+        if law == Law::Fisher
+            && let Some(y) = fisher::resolve(self, op, x, d, e, &value)
+        {
+            return y;
         }
         if matches!(op, Op::Cdf | Op::Sf) {
             if value == Decimal::ONE {

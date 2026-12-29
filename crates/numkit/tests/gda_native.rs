@@ -6,8 +6,8 @@
 use std::ops::Neg;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Context, ConversionError, Decimal, DecimalDivRem,
-    DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext, Rounding, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Context, ConversionError, Decimal, DecimalInterchange,
+    DivRem, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [
@@ -98,7 +98,7 @@ trait Power: Sized {
 
 fn compare<T>(general: Context)
 where
-    T: DecimalInterchange + DecimalDivRem + Into<Decimal> + Neg<Output = T> + Power,
+    T: DecimalInterchange + DivRem + Into<Decimal> + Neg<Output = T> + Power,
 {
     let text = literals(T::DIGITS, T::EMAX);
     let all = text

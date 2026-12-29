@@ -1,6 +1,6 @@
 //! Full-width, mixed-encoding and range boundaries for decimal256.
 use numkit::{
-    Bid256 as B, Bits256 as U, ConversionError, DecimalConvert, Dpd, Dpd256 as D, Fixed256,
+    Bid256 as B, Bits256 as U, ConversionError, Convert, Dpd, Dpd256 as D, Fixed256,
     Rounding::{Ceiling, Floor, HalfEven},
     Status,
 };

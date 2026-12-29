@@ -2,14 +2,14 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalMath, DotNetDecimal, Dpd32, Dpd64,
-    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Rounding, Scaled96,
-    Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
+    Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math, Rounding, Scaled96, Scaled128,
+    Scaled256, Status,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 type Checked<T> = core::result::Result<T, ConversionError>;
 
-fn common<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn common<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let xs = ["10".parse::<T>()?, "30".parse()?];
     let w = ["3".parse::<T>()?, "1".parse()?];
     assert_eq!(T::try_weighted_mean_exact(&xs, &w)?, "15".parse()?);

@@ -1,6 +1,11 @@
 //! Generic arithmetic agrees with the operators of the same type.
 #![cfg(test)]
 
+#[path = "num_traits_ops/constants.rs"]
+mod constants;
+#[path = "num_traits_ops/order.rs"]
+mod order;
+
 use core::{
     fmt::Debug,
     ops::{Div, Neg, Rem},

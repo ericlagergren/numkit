@@ -1,6 +1,5 @@
 //! Precision, exponent bounds, exceptional values and final rounding.
 
-use alloc::vec::Vec;
 use core::{cmp::Ordering, fmt};
 
 use crate::{Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, Small, Status, midpoint::Rounding};
@@ -11,7 +10,7 @@ pub struct InvalidContext;
 
 impl fmt::Display for InvalidContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("invalid decimal context")
+        f.write_str("invalid arithmetic context")
     }
 }
 
@@ -46,6 +45,8 @@ impl core::error::Error for InvalidContext {}
 pub struct Context {
     /// Maximum number of significant digits in a rounded result.
     pub(crate) p: usize,
+    /// Optional override for expansion and mathematical work budgets.
+    pub(crate) work_limit: Option<usize>,
     /// Minimum adjusted exponent of a normal result.
     pub(crate) emin: i64,
     /// Maximum adjusted exponent of a finite result.
@@ -72,6 +73,7 @@ impl Context {
     /// Half-even rounding to 16 significant digits, wide exponent limits and no traps.
     pub const DEFAULT: Self = Self {
         p: 16,
+        work_limit: None,
         emin: -MAX_EXPONENT,
         emax: MAX_EXPONENT,
         clamp: false,
@@ -126,16 +128,54 @@ impl Context {
     /// Decimal256 arithmetic with exponent clamping.
     pub const DECIMAL256: Self = Self::ieee(70, 1_572_864);
 
-    /// Exact basic arithmetic up to the precision ceiling. Nonterminating quotients are invalid.
+    /// Exact basic arithmetic. Nonterminating quotients are invalid.
     ///
-    /// The length of a result follows the distance between the exponents of
-    /// the operands, up to [`MAX_PRECISION`] digits. Use a finite precision
-    /// for operands with untrusted exponents.
+    /// Existing coefficients and exact products can exceed the default
+    /// width. [`MAX_PRECISION`] remains the width for logical operations
+    /// and the default expansion budget for short inputs with large
+    /// exponents. Use [`Self::with_work_limit`] to change that budget.
     pub const UNLIMITED: Self = Self {
         p: MAX_PRECISION,
         exact: true,
         ..Self::DEFAULT
     };
+
+    /// Largest supported precision. Leave room for signed exponent
+    /// arithmetic, guard digits, scaled radicands and bit offsets.
+    pub const MAX_PRECISION: usize = if usize::BITS <= 32 {
+        usize::MAX / 16
+    } else {
+        (i64::MAX / 128) as usize
+    };
+
+    /// Override the default digit budgets for dense exponent alignment,
+    /// integer powers, root degree, mathematical workspaces and large radian reduction.
+    /// Includes guard places on workspace paths. Word kernels and exact
+    /// shortcuts may succeed without building a workspace. This does not
+    /// bound total memory, input size or the size of an existing coefficient.
+    /// Trust this setting as you would the requested result precision.
+    ///
+    /// A shortfall signals [`Status::INSUFFICIENT_STORAGE`] or a range
+    /// error for fallible reductions. Zero disables budgeted expansions.
+    pub const fn with_work_limit(mut self, digits: usize) -> Self {
+        self.work_limit = Some(digits);
+        self
+    }
+
+    /// Caller override, or `None` for the operation's default budget.
+    pub const fn work_limit(&self) -> Option<usize> {
+        self.work_limit
+    }
+
+    /// Bound a caller-supplied budget by the arithmetic indexing range.
+    pub(crate) fn budget(&self, default: usize) -> usize {
+        self.work_limit.unwrap_or(default).min(Self::MAX_PRECISION)
+    }
+
+    /// Dense expansions driven by an exponent rather than supplied digits.
+    pub(crate) fn expansion(&self) -> usize {
+        self.budget(MAX_PRECISION.max(self.p))
+    }
 
     /// Construct a clamped IEEE format with the corresponding normal exponent
     /// range.
@@ -166,7 +206,7 @@ impl Context {
     /// # Errors
     ///
     /// Returns [`InvalidContext`] if `precision` is zero or exceeds
-    /// [`MAX_PRECISION`].
+    /// [`Self::MAX_PRECISION`].
     ///
     /// ```
     /// use numkit::{Context, dec};
@@ -178,7 +218,7 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub const fn new(precision: usize) -> Result<Self, InvalidContext> {
-        if precision == 0 || precision > MAX_PRECISION {
+        if precision == 0 || precision > Self::MAX_PRECISION {
             return Err(InvalidContext);
         }
         Ok(Self {
@@ -543,15 +583,24 @@ impl Context {
     pub(crate) fn max_finite(&self, neg: bool) -> Decimal {
         Decimal::raw(
             neg,
-            Small(1).scale(self.p).sub(&Small(1)),
+            crate::Coeff::nines(
+                self.p,
+                #[cfg(has_allocator_api)]
+                &crate::allocator::Global,
+            ),
             self.emax - self.p as i64 + 1,
         )
     }
 
+    /// Raise overflow conditions and choose the result class.
+    fn overflow_is_infinite(&mut self, neg: bool) -> bool {
+        self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+        self.rounding.increment(neg, 9, Ordering::Greater)
+    }
+
     /// Signal overflow and select infinity or the largest finite magnitude.
     pub(crate) fn overflow(&mut self, neg: bool) -> Decimal {
-        self.flags |= Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
-        if self.rounding.increment(neg, 9, Ordering::Greater) {
+        if self.overflow_is_infinite(neg) {
             Decimal::INFINITY.with_sign(neg)
         } else {
             self.max_finite(neg)
@@ -572,44 +621,40 @@ impl Context {
     /// assert!(ctx.status().contains(Status::INEXACT));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn round(&mut self, x: &Decimal) -> Decimal {
-        self.finish(x.clone(), false)
+    pub fn round<#[cfg(has_allocator_api)] A: crate::DecimalAllocator>(
+        &mut self,
+        x: &allocated!(A, Decimal),
+    ) -> Decimal {
+        self.rounded(x)
     }
 
     /// A sticky remainder is strictly less than one unit of the input coefficient.
     /// Callers supply at least one explicit guard digit when sticky is set.
-    pub(crate) fn finish(&mut self, x: Decimal, sticky: bool) -> Decimal {
-        self.finish_inner::<false>(x, sticky, &mut Vec::new())
-    }
-
-    /// Round an owned intermediate, returning demoted storage to the caller.
-    pub(crate) fn finish_into(
-        &mut self,
-        x: Decimal,
-        sticky: bool,
-        spare: &mut Vec<u64>,
-    ) -> Decimal {
-        self.finish_inner::<true>(x, sticky, spare)
-    }
-
-    /// Returning operations compact their output even after a very large
-    /// cut. Only a reusable destination retains the larger workspace.
-    fn finish_inner<const REUSE: bool>(
-        &mut self,
-        mut x: Decimal,
-        sticky: bool,
-        spare: &mut Vec<u64>,
-    ) -> Decimal {
+    pub(crate) fn finish(&mut self, mut x: Decimal, sticky: bool) -> Decimal {
         if !x.is_finite() {
             return self.nan(&[&x]).unwrap_or(x);
         }
+        self.finish_finite(&mut x, sticky);
+        x.compact()
+    }
+
+    /// Round an owned finite coefficient without changing allocators. The
+    /// same guard digit, exponent bounds and status rules apply to all outputs.
+    pub(crate) fn finish_finite<
+        #[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone,
+    >(
+        &mut self,
+        x: &mut allocated!(A, Decimal),
+        sticky: bool,
+    ) {
+        debug_assert!(x.is_finite());
         if x.is_zero() && !sticky {
             let e = x.exp.clamp(self.etiny(), self.etop());
             if e != x.exp {
                 self.flags |= Status::CLAMPED;
                 x.exp = e;
             }
-            return x;
+            return;
         }
 
         // Stored decimal limbs make the exact digit count constant time.
@@ -624,24 +669,34 @@ impl Context {
         // Both precision and Etiny can force digits out.
         // Taking the larger cut avoids rounding twice when
         // the first cut would have produced an exact tie.
-        let cut = (digits - self.p as i64).max(self.etiny() - x.exp).max(0);
+        let precision_cut = if self.exact {
+            0
+        } else {
+            digits - self.p as i64
+        };
+        let cut = precision_cut.max(self.etiny() - x.exp).max(0);
         if cut > 0 || sticky {
             if self.exact {
-                return self.limit();
+                self.raise(Status::INSUFFICIENT_STORAGE);
+                x.kind = Kind::Quiet;
+                x.neg = false;
+                x.exp = 0;
+                x.coeff = Small(0);
+                return;
             }
             self.flags |= Status::ROUNDED;
-            let (mut q, inexact, half) = if REUSE {
-                x.coeff.discard_owned(cut, sticky, digits, spare)
-            } else {
-                x.coeff.discard_known(cut, sticky, digits)
-            };
+            let coeff = core::mem::replace(&mut x.coeff, Small(0));
+            let (mut q, inexact, half) = coeff.discard_owned(cut, sticky, digits);
             if inexact {
                 self.flags |= Status::INEXACT;
                 if tiny {
                     self.flags |= Status::UNDERFLOW;
                 }
                 if self.rounding.increment(x.neg, q.last(), half) {
-                    q.increment();
+                    q.increment_in(
+                        #[cfg(has_allocator_api)]
+                        &x.alloc,
+                    );
                 }
             }
             x.exp += cut;
@@ -650,28 +705,40 @@ impl Context {
             // Rounding 99...9 up produces a power of ten.
             // Moving its last zero into the exponent is exact.
             if kept > self.p {
-                q = if REUSE {
-                    q.discard_owned(1, false, kept as i64, spare).0
-                } else {
-                    q.div_rem(&Small(10)).0
-                };
+                q = q.discard_owned(1, false, kept as i64).0;
                 x.exp += 1;
             }
             x.coeff = q;
             if x.is_zero() {
                 self.flags |= Status::CLAMPED;
-                return x;
+                return;
             }
         }
         if adjusted > self.emax {
-            return self.overflow(x.neg);
+            if self.overflow_is_infinite(x.neg) {
+                x.kind = Kind::Infinite;
+                x.exp = 0;
+                x.coeff = Small(0);
+            } else {
+                x.coeff = crate::Coeff::nines(
+                    self.p,
+                    #[cfg(has_allocator_api)]
+                    &x.alloc,
+                );
+                x.exp = self.emax - self.p as i64 + 1;
+            }
+            return;
         }
         if x.exp > self.etop() {
-            x.coeff = x.coeff.scale((x.exp - self.etop()) as usize);
+            let q = core::mem::replace(&mut x.coeff, Small(0));
+            x.coeff = q.scale_owned(
+                (x.exp - self.etop()) as usize,
+                #[cfg(has_allocator_api)]
+                &x.alloc,
+            );
             x.exp = self.etop();
             self.flags |= Status::CLAMPED;
         }
-        x
     }
 
     /// Parses a literal and rounds it in this context.
@@ -708,5 +775,17 @@ impl Context {
                 self.invalid()
             }
         }
+    }
+}
+
+impl Decimal {
+    /// Returning operations can shed excess capacity after a large cut.
+    pub(super) fn compact(mut self) -> Self {
+        if let crate::Coeff::Large(w) = &mut self.coeff
+            && w.capacity() / 4 > w.len()
+        {
+            w.shrink_to_fit();
+        }
+        self
     }
 }

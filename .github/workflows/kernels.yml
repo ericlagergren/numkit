@@ -1,6 +1,8 @@
 name: Kernel comparisons
+# Pull requests run this only with the full-ci label.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - '.github/workflows/kernels.yml'
       - 'tools/kernels/**'
@@ -11,18 +13,29 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tools/noalloc/src/counter.rs'
+  schedule:
+    - cron: "15 6 * * 1"
   workflow_dispatch:
     inputs:
       baseline:
         required: true
         description: Baseline commit
+      arithmetic:
+        description: Measure word kernels and caller-owned Scratch on both architectures
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: kernels-${{ github.ref }}
+  # Adding an unrelated label must not cancel a run.
+  group: kernels-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   native:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +43,7 @@ jobs:
           - {runner: ubuntu-24.04-arm, arch: aarch64}
           - {runner: ubuntu-24.04, arch: x86_64}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.arithmetic && 60 || 30 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,17 +60,25 @@ jobs:
         shell: bash
         env:
           BASE: ${{ inputs.baseline || github.event.pull_request.base.sha }}
+          ARITHMETIC: ${{ inputs.arithmetic }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            BASE=$(git rev-list --first-parent -1 --before="7 days ago" "$GITHUB_SHA")
+            BASE=${BASE:-$GITHUB_SHA^}
+          fi
           ulimit -c 0
-          python3 -u tools/kernels/run.py "$BASE" "$GITHUB_SHA" scalar numeric wide moments ntt scratch plans storage workloads | tee kernel.log
+          suites=(scalar numeric wide moments ntt scratch destinations storage workloads)
+          if [[ $ARITHMETIC == true ]]; then
+            suites=(elementary products divisions reuse)
+          fi
+          python3 -u tools/kernels/run.py "$BASE" "$GITHUB_SHA" "${suites[@]}" 2>&1 | tee kernel.log
       - name: Collect public API signatures
         if: matrix.arch == 'x86_64'
         run: |
           cargo doc -p numkit --no-deps --locked --target-dir core-doc
           cargo doc -p numkit --no-deps --locked --features alloc --target-dir alloc-doc
           cargo doc -p numkit --no-deps --locked --all-features --target-dir all-doc
-          cargo doc -p numkit-real --no-deps --locked --target-dir real-doc
-          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit real-doc/doc/numkit_real > kernel-results/api.csv
+          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit > kernel-results/api.csv
           python3 tools/kernels/inventory.py core-doc/doc/numkit alloc-doc/doc/numkit > kernel-results/methods.csv
       - uses: actions/upload-artifact@v4
         with:

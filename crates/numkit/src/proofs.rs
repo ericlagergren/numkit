@@ -202,3 +202,84 @@ fn compact_digits() {
 mod interchange;
 
 mod wide;
+
+/// Both overflow directions and every representable sum for scale two.
+#[kani::proof]
+fn fixed64_checked_add() {
+    use crate::Fixed64;
+
+    let x: i64 = kani::any();
+    let y: i64 = kani::any();
+    let sum = i128::from(x) + i128::from(y);
+    let actual = Fixed64::<2>::from_raw(x).checked_add(Fixed64::from_raw(y));
+    let correct = match actual {
+        Ok(value) => i128::from(value.raw()) == sum,
+        Err(ConversionError::Range) => i64::try_from(sum).is_err(),
+        _ => false,
+    };
+    kani::cover!(sum > i128::from(i64::MAX));
+    kani::cover!(sum < i128::from(i64::MIN));
+    kani::cover!(sum == 0);
+    assert!(correct, "fixed64 sum or range");
+}
+
+/// Both signs and every final byte following 20 nines. Overflow must
+/// saturate only after the last character has been validated.
+#[kani::proof]
+#[kani::unwind(23)]
+fn saturated_exponent() {
+    let negative: bool = kani::any();
+    let last = kani::any::<u8>();
+    let mut bytes = *b"+99999999999999999999x";
+    if negative {
+        bytes[0] = b'-';
+    }
+    bytes[21] = last;
+    let got = crate::literal::parse::overflow_exponent(&bytes);
+    let bound = 4_000_000_000_000_000_000i64;
+    let digit = last.is_ascii_digit();
+    kani::cover!(negative && digit);
+    kani::cover!(!negative && digit);
+    kani::cover!(!digit);
+    let valid = if digit {
+        got == Ok(if negative { -bound } else { bound })
+    } else {
+        got.is_err()
+    };
+    assert!(valid, "exponent suffix");
+}
+
+/// Zero is an error even for a zero dividend, independently of sign.
+#[kani::proof]
+#[kani::unwind(4)]
+fn fixed64_zero_divisor() {
+    use crate::Fixed64;
+
+    let x: i64 = kani::any();
+    let got = Fixed64::<2>::from_raw(x).checked_div(Fixed64::ZERO, Rounding::HalfEven);
+    kani::cover!(x == 0);
+    kani::cover!(x < 0);
+    kani::cover!(x > 0);
+    assert!(
+        matches!(got, Err(ConversionError::DivisionByZero)),
+        "zero divisor"
+    );
+}
+
+/// Double every raw 32-bit integer, including both overflow boundaries.
+#[kani::proof]
+#[kani::unwind(5)]
+fn fixed32_double() {
+    use crate::Fixed32;
+
+    let x: i32 = kani::any();
+    let got = Fixed32::<0>::from_raw(x).checked_mul(Fixed32::from_raw(2), Rounding::HalfEven);
+    let correct = match x.checked_add(x) {
+        Some(sum) => matches!(got, Ok(z) if z.raw() == sum),
+        None => matches!(got, Err(ConversionError::Range)),
+    };
+    kani::cover!(x == 0);
+    kani::cover!(x == i32::MIN);
+    kani::cover!(x == i32::MAX);
+    assert!(correct, "double or range");
+}

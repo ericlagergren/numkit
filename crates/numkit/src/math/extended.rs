@@ -2,7 +2,7 @@
 //! context so intermediate flags and exponent limits stay local.
 
 use crate::{
-    Context, Decimal, DecimalOperand, Rounding, Small, Status,
+    Context, Decimal, Operand, Rounding, Small, Status,
     elementary::{
         Trig,
         approx::{Arg, Exp, Inverse, Log, Op},
@@ -14,13 +14,13 @@ mod stable;
 impl Context {
     /// Square root with explicit directed rounding. The ordinary
     /// GDA square root always uses nearest-even.
-    pub fn sqrt_round(&mut self, x: &impl DecimalOperand, mode: Rounding) -> Decimal {
+    pub fn sqrt_round(&mut self, x: &impl Operand, mode: Rounding) -> Decimal {
         self.sqrt_with(&x.as_decimal(), mode)
     }
 
     /// Real cube root. An integer guard digit plus the remainder of
     /// the cube distinguish exact ties from values just above them.
-    pub fn cbrt(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cbrt(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -47,12 +47,8 @@ impl Context {
         } else {
             (self.p + 1).saturating_sub(m.digits().div_ceil(3))
         };
-        if shift > 100_000 {
-            return self.limit();
-        }
         // A perfect cube already has the preferred exponent. Test before
-        // appending three zeroes per extra root digit. Keep the work limit
-        // above and never certify a truncated radicand as exact.
+        // appending three zeroes per extra root digit. Never certify a truncated radicand as exact.
         if shift != 0 && !tail {
             if let Small(v) = m {
                 let root = num_integer::Roots::cbrt(&v);
@@ -69,6 +65,9 @@ impl Context {
                 }
             }
         }
+        if shift > self.math_places() {
+            return self.limit();
+        }
         m = m.scale(shift * 3);
         let n = m.big();
         let q = n.cbrt();
@@ -84,12 +83,12 @@ impl Context {
     }
 
     /// Exponentiation with an exact signed integer exponent.
-    pub fn powi(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn powi(&mut self, x: &impl Operand, n: i32) -> Decimal {
         self.pow(x, &Decimal::from(n))
     }
 
     /// Two raised to a decimal exponent.
-    pub fn exp2(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp2(&mut self, x: &impl Operand) -> Decimal {
         self.pow(&Decimal::from(2), x)
     }
 
@@ -108,10 +107,14 @@ impl Context {
             return z;
         }
         let p = self.p.saturating_add(extra).saturating_add(24);
-        if self.exact || p > 99_900 {
+        if self.exact || p > self.math_places().saturating_sub(100) {
             return self.limit();
         }
-        let mut work = Self { p, ..Self::DEFAULT };
+        let mut work = Self {
+            p,
+            work_limit: self.work_limit,
+            ..Self::DEFAULT
+        };
         let mut z = f(&mut work);
         // A quotient of approximations can have too few digits for
         // the rounding test, even when it appears exact.
@@ -121,7 +124,10 @@ impl Context {
         // A storage limit can also return NaN, which passes certain().
         if work.flags.contains(Status::INSUFFICIENT_STORAGE) || short || !self.certain(&z) {
             let mut wide = Self {
-                p: (self.p + self.retry(extra, args)).min(99_900).max(p),
+                p: (self.p + self.retry(extra, args))
+                    .min(self.math_places().saturating_sub(100))
+                    .max(p),
+                work_limit: self.work_limit,
                 ..Self::DEFAULT
             };
             let second = f(&mut wide);
@@ -144,7 +150,7 @@ impl Context {
     }
 
     /// Logarithm to base two.
-    pub fn log2(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log2(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if !x.is_finite() || x.neg || x.is_zero() {
             return self.ln(x.as_ref());
@@ -155,10 +161,10 @@ impl Context {
         // Exact powers of two have no odd factor after removing
         // the decimal denominator. Bound work by the input length.
         let e = x.exp.unsigned_abs();
-        if x.exp <= 0 && e <= 2 * x.precision() as u64 && e <= crate::MAX_PRECISION as u64 {
+        if x.exp <= 0 && e <= 2 * x.precision() as u64 {
             let m = x.coefficient();
             let bits = m.trailing_zeros().unwrap_or(0);
-            if m >> bits == crate::BigUint::from(5u8).pow(e as u32) {
+            if m >> bits == num_traits::Pow::pow(crate::BigUint::from(5u8), e) {
                 return self.round(&Decimal::from(bits as i64 + x.exp));
             }
         }
@@ -181,12 +187,12 @@ impl Context {
 
     /// Enough precision to retain the first nonlinear term even after
     /// subtracting a value near one. The guarded evaluation checks the cap.
-    fn cancellation(x: &Decimal, order: usize) -> usize {
-        order * (-x.adjusted()).clamp(0, 100_000) as usize
+    fn cancellation(&self, x: &Decimal, order: usize) -> usize {
+        order * (-x.adjusted()).clamp(0, self.math_places() as i64) as usize
     }
 
     /// Natural exponential minus one, preserving signed zero.
-    pub fn exp_m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp_m1(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -208,14 +214,14 @@ impl Context {
             return self.near(&-Decimal::ONE, false);
         }
         let op = Arg::new(&x).map(|x| Op::Exp(Exp::MinusOne, x));
-        self.guarded(&[&x], op, Self::cancellation(&x, 2), |w| {
+        self.guarded(&[&x], op, self.cancellation(&x, 2), |w| {
             let a = w.exp(x.as_ref());
             w.sub(&a, &Decimal::ONE)
         })
     }
 
     /// Natural logarithm of one plus x, including tiny arguments.
-    pub fn ln_1p(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ln_1p(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if !x.is_finite() {
             return self.ln(x.as_ref());
@@ -234,19 +240,19 @@ impl Context {
             return self.near(&x, true);
         }
         let op = Arg::new(&x).map(|x| Op::Log(Log::PlusOne, x));
-        self.guarded(&[&x], op, Self::cancellation(&x, 2), |w| {
+        self.guarded(&[&x], op, self.cancellation(&x, 2), |w| {
             let a = w.add(&Decimal::ONE, x.as_ref());
             w.ln(&a)
         })
     }
 
     /// Hyperbolic sine.
-    pub fn sinh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sinh(&mut self, x: &impl Operand) -> Decimal {
         self.hyperbolic(&x.as_decimal(), false)
     }
 
     /// Hyperbolic cosine.
-    pub fn cosh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cosh(&mut self, x: &impl Operand) -> Decimal {
         self.hyperbolic(&x.as_decimal(), true)
     }
 
@@ -270,7 +276,7 @@ impl Context {
         }
         let op = if cosine { Exp::Cosh } else { Exp::Sinh };
         let op = Arg::new(x).map(|x| Op::Exp(op, x));
-        self.guarded(&[x], op, Self::cancellation(x, 3), |w| {
+        self.guarded(&[x], op, self.cancellation(x, 3), |w| {
             let p = w.exp(x);
             let q = w.exp(&-x);
             let a = if cosine { w.add(&p, &q) } else { w.sub(&p, &q) };
@@ -280,7 +286,7 @@ impl Context {
 
     /// Hyperbolic tangent. Evaluate with a nonpositive exponential
     /// argument to avoid dividing two overflowing exponentials.
-    pub fn tanh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn tanh(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -298,7 +304,7 @@ impl Context {
             return self.near(&Decimal::ONE.with_sign(x.neg), !x.neg);
         }
         let op = Arg::new(&x).map(|x| Op::Exp(Exp::Tanh, x));
-        self.guarded(&[&x], op, Self::cancellation(&x, 3), |w| {
+        self.guarded(&[&x], op, self.cancellation(&x, 3), |w| {
             let a = w.mul(&x.abs(), &Decimal::from(-2));
             let b = w.exp(&a);
             let p = w.sub(&Decimal::ONE, &b);
@@ -308,12 +314,14 @@ impl Context {
     }
 
     /// Inverse hyperbolic sine.
-    pub fn asinh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// See [`Self::asinh_certified`] for a directed rounding check.
+    pub fn asinh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), false)
     }
 
     /// Inverse hyperbolic cosine, defined for x >= 1.
-    pub fn acosh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// See [`Self::acosh_certified`] for a directed rounding check.
+    pub fn acosh(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_hyperbolic(&x.as_decimal(), true)
     }
 
@@ -342,8 +350,8 @@ impl Context {
             None
         };
         let loss = gap.as_ref().map_or_else(
-            || Self::cancellation(x, 3),
-            |v| (-v.adjusted()).clamp(0, 100_000) as usize,
+            || self.cancellation(x, 3),
+            |v| (-v.adjusted()).clamp(0, self.math_places() as i64) as usize,
         );
         let op = if cosine {
             Inverse::Acosh
@@ -373,7 +381,8 @@ impl Context {
     }
 
     /// Inverse hyperbolic tangent, with poles at ±1.
-    pub fn atanh(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// See [`Self::atanh_certified`] for a directed rounding check.
+    pub fn atanh(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(z) = self.nan(&[&x]) {
             return z;
@@ -393,7 +402,7 @@ impl Context {
             return self.near(&x, x.neg);
         }
         let op = Arg::new(&x).map(|x| Op::Inverse(Inverse::Atanh, x));
-        self.guarded(&[&x], op, Self::cancellation(&x, 3), |w| {
+        self.guarded(&[&x], op, self.cancellation(&x, 3), |w| {
             let p = w.add(&Decimal::ONE, &a);
             let q = w.sub(&Decimal::ONE, &a);
             let r = w.div(&p, &q);
@@ -405,12 +414,12 @@ impl Context {
 
 impl Context {
     /// Sine of pi times x with exact reduction of half-turns.
-    pub fn sin_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sin_pi(&mut self, x: &impl Operand) -> Decimal {
         self.half_turn(&x.as_decimal(), false)
     }
 
     /// Cosine of pi times x with exact reduction of half-turns.
-    pub fn cos_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cos_pi(&mut self, x: &impl Operand) -> Decimal {
         self.half_turn(&x.as_decimal(), true)
     }
 
@@ -431,18 +440,14 @@ impl Context {
             };
             return self.finish(value, false);
         }
-        if x.precision() > 99_900 {
-            return self.limit();
-        }
         let mut w = Self {
             p: x.precision() + 2,
             ..Self::DEFAULT
         };
-        let a = x.abs();
         let half = Decimal::new(5, 1);
-        let whole = a.coeff.discard(-a.exp, false).0;
-        let odd = whole.odd();
-        let mut f = w.sub(&a, &Decimal::raw(false, whole, 0));
+        let places = (-x.exp).min(x.precision() as i64) as usize;
+        let odd = !x.coeff.digit(places).is_multiple_of(2);
+        let mut f = Decimal::raw(false, x.coeff.low(places), x.exp);
         let mut neg = odd ^ (x.neg && !cosine);
         if f > half {
             f = w.sub(&Decimal::ONE, &f);
@@ -466,7 +471,7 @@ impl Context {
             return self.near(&Decimal::ONE.with_sign(neg), !neg);
         }
         let extra = if direct_cos {
-            Self::cancellation(&f, 2)
+            self.cancellation(&f, 2)
         } else {
             0
         };
@@ -485,7 +490,7 @@ impl Context {
     }
 
     /// Logarithm with finite positive base other than one.
-    pub fn log_base(&mut self, x: &impl DecimalOperand, base: &impl DecimalOperand) -> Decimal {
+    pub fn log_base(&mut self, x: &impl Operand, base: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         let b = base.as_decimal();
         if let Some(z) = self.nan(&[&x, &b]) {
@@ -521,14 +526,10 @@ impl Context {
         })
     }
 
-    /// Three-dimensional norm. Square the unsigned coefficients exactly,
+    /// Three-dimensional norm, rounded once in the direction of
+    /// [`Context::rounding`]. Square the unsigned coefficients exactly,
     /// bounding the alignment for very distant terms by a guard window.
-    pub fn hypot3(
-        &mut self,
-        x: &impl DecimalOperand,
-        y: &impl DecimalOperand,
-        z: &impl DecimalOperand,
-    ) -> Decimal {
+    pub fn hypot3(&mut self, x: &impl Operand, y: &impl Operand, z: &impl Operand) -> Decimal {
         let (a, b, c) = (x.as_decimal(), y.as_decimal(), z.as_decimal());
         let args = [a.as_ref(), b.as_ref(), c.as_ref()];
         if args.iter().any(|x| x.is_signaling()) {
@@ -549,15 +550,12 @@ impl Context {
             return Decimal::ZERO;
         };
         let mut e = high;
-        let mut width = self.p;
+        let mut width = if self.exact { self.expansion() } else { self.p };
         for x in args {
             if !x.is_zero() {
                 e = e.min(x.exp);
                 width = width.saturating_add(x.precision());
             }
-        }
-        if width > crate::MAX_PRECISION + 3 && !self.exact {
-            return self.limit();
         }
         let floor = high - 2 * width as i64 - 8;
         if e < floor && self.exact {
@@ -579,7 +577,7 @@ impl Context {
             };
             sum = sum.add(&term);
         }
-        self.sqrt(&Decimal::raw(false, sum, 2 * e))
+        self.sqrt_round(&Decimal::raw(false, sum, 2 * e), self.rounding)
     }
 
     /// Encode the direction of a correction smaller than the last

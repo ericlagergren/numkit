@@ -1,7 +1,8 @@
 //! Unscaled integers checked against fastavro and Python.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{
-    Bid128, ConversionError, Decimal, DecimalConvert, Fixed64, MAX_PRECISION, Numeric, Rounding,
-    Scaled256,
+    Bid128, ConversionError, Convert, Decimal, Fixed64, MAX_PRECISION, Numeric, Rounding, Scaled256,
 };
 use numkit_avro::AvroDecimal;
 

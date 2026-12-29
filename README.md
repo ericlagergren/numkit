@@ -1,16 +1,31 @@
 # numkit
 
 numkit is a Rust library for fixed-point and floating-point decimal
-arithmetic. It also supports exact fractions, intervals, complex numbers,
+arithmetic. It also supports binary floats, exact fractions, intervals, complex numbers,
 dual numbers, elementary functions, and statistics.
 
 **In development.** There are no releases yet. The API may change.
 numkit uses the Rust 2024 edition and requires Rust 1.94 or later.
 
+## Numerical guarantees
+
+The [evidence matrix](docs/roadmap/evidence.md) separates checked Rust
+kernels, mathematical models and tests by operation family. A model needs
+a separate argument connecting it to the implementation. Agreement with
+directed MPFR vectors establishes neither a worst-case error bound nor
+universal correct rounding. See the [decNumber case review](docs/roadmap/stress.md).
+
+`Context::exp` uses guarded half-even arithmetic. For a checked rounding
+decision in the selected mode, use [`exp_certified`](docs/math/certified-exp.md).
+General decimal math defaults to 100,000 working places including guards.
+For π the initial general pass needs 32 guard places. See [working storage](SUPPORT.md#working-storage)
+for changing the budget and handling `INSUFFICIENT_STORAGE`.
+
 ## Installation
 
 Add the Git dependency to your `Cargo.toml`. Pin a revision if you need a
-particular API.
+particular API. Check [compiler requirements and migration](docs/compatibility.md)
+before changing revisions or exchanging stored data.
 
 ```toml
 [dependencies]
@@ -18,7 +33,7 @@ numkit = { git = "https://github.com/ericlagergren/numkit" }
 ```
 
 The default build uses only `core`. Enable `alloc` for arbitrary-precision
-`Decimal` and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
+`Decimal`, [`binary::Float`](SUPPORT.md#binary-floating-point) and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
 includes `alloc`.
 
 ## Guides
@@ -34,10 +49,16 @@ includes `alloc`.
   Treasury prices or estimate clock drift from the included data.
 - [Look up an operation](SUPPORT.md) or [choose Cargo features](SUPPORT.md#cargo-features)
   for Serde, JSON numbers, PostgreSQL and other integrations.
-- [Try experimental real expressions](crates/real/README.md) in the separate
-  `numkit-real` crate.
-- [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
-  or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
+- [Enclose real expressions](docs/real/README.md) and refine bounds within a
+  [working budget](docs/real/README.md#handle-an-unsuccessful-evaluation).
+- [Check planar orientation and circle membership](crates/geometry/README.md)
+  exactly for binary64 points with `numkit-geometry`.
+- [Compare benchmarks](crates/comparison/README.md) by workload and type.
+  In the mixed-scale sample, `rust_decimal` beat arbitrary-precision
+  `Decimal` on addition and division. The fixed-scale results use a
+  narrower contract.
+- [Run the checks](VERIFICATION.md) or inspect the [proofs](proofs/README.md).
+  The [roadmap](docs/roadmap/README.md)
   separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)
   tracks gaps in correctness checks and benchmarks.
 

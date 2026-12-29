@@ -1,25 +1,14 @@
 //! Integer-order Hankel functions on the positive real axis.
 
-use crate::{Complex, Context, Decimal, DecimalOperand, Rounding};
-
-/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
-/// also depend on the sign, including when the result is a signed zero.
-const fn reflected(mode: Rounding) -> Rounding {
-    match mode {
-        Rounding::Ceiling => Rounding::Floor,
-        Rounding::Floor => Rounding::Ceiling,
-        Rounding::HalfCeiling => Rounding::HalfFloor,
-        Rounding::HalfFloor => Rounding::HalfCeiling,
-        other => other,
-    }
-}
+use super::reflected;
+use crate::{Complex, Context, Decimal, Operand};
 
 impl Context {
     /// Integer-order Hankel function Hₙ⁽¹⁾(x) = Jₙ(x) + i Yₙ(x).
     ///
     /// Each component uses the context's rounding mode. For positive
-    /// finite x the limits are 10⁻¹⁰⁰⁰ ≤ x ≤ 64, |n| ≤ 64 and 1 through
-    /// 256 digits, as for [`Self::bessel_y`]. Unresolved rounding or
+    /// finite x the limits are x ≥ 10⁻¹⁰⁰⁰ with adjusted exponent at
+    /// most 1,572,864, |n| ≤ 64 and 1 through 256 digits, as for [`Self::bessel_y`]. Unresolved rounding or
     /// exceeded limits give two NaNs with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// Both signs of zero use the right-hand limit with division by zero.
@@ -34,7 +23,7 @@ impl Context {
     /// assert_eq!(h.im.to_string(), "0.08825696422");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hankel_1(&mut self, n: i32, x: &impl DecimalOperand) -> Complex<Decimal> {
+    pub fn hankel_1(&mut self, n: i32, x: &impl Operand) -> Complex<Decimal> {
         self.hankel(n, &x.as_decimal(), false)
     }
 
@@ -43,7 +32,7 @@ impl Context {
     /// Round the signed imaginary component in the requested direction.
     /// Conjugating an already rounded [`Self::hankel_1`] may give a
     /// different result. The domain and limits match [`Self::hankel_1`].
-    pub fn hankel_2(&mut self, n: i32, x: &impl DecimalOperand) -> Complex<Decimal> {
+    pub fn hankel_2(&mut self, n: i32, x: &impl Operand) -> Complex<Decimal> {
         self.hankel(n, &x.as_decimal(), true)
     }
 
@@ -71,7 +60,8 @@ impl Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, Decimal, Rounding, reflected};
+    use super::{Context, Decimal, reflected};
+    use crate::Rounding;
 
     // Exact halfway inputs test the sign-sensitive tie rules separately
     // from the transcendental reference cases.

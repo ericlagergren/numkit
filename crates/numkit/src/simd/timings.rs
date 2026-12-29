@@ -3,8 +3,8 @@
 
 use std::{hint::black_box, time::Instant};
 
-use super::{AVX2, COMPILED, Relaxed, SCALAR, STATE, VBMI2, detected};
-use crate::{Bid128, Rounding, Status};
+use super::{AVX2, COMPILED, Relaxed, SCALAR, SSE42, SSSE3, STATE, VBMI2, detected, has_sse42};
+use crate::{Bid64, Bid128, ConversionError, Rounding, Status, batch::BatchError};
 
 /// Time a batch, including rounding and stores. Keep the verification
 /// against constant evaluation out of the timed region.
@@ -31,15 +31,89 @@ fn sample(fields: &[&str]) -> f64 {
     }
 }
 
+/// Vary the field alignment and first failure in a 12-row batch. Six
+/// widths surround both scanner boundaries. The remaining valid fields
+/// exercise long and special fallbacks, inexact results and overflow.
+#[test]
+fn first_errors() {
+    let digits = "1234567890".repeat(7);
+    let zero = format!("-0.{}", "0".repeat(256));
+    for offset in 0..32 {
+        let field = |n| digits.get(offset..offset + n).unwrap();
+        let good = [
+            field(15),
+            field(16),
+            field(17),
+            field(31),
+            field(32),
+            field(33),
+            &zero,
+            "sNaN12",
+            "-1000000000000000.5",
+            "1234567890123456e+999",
+        ];
+        for first in 0..=good.len() {
+            let mut fields = good.to_vec();
+            fields.insert(first, "00000000\0.000000");
+            fields.push("1234567890123456E-");
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Floor,
+                Rounding::Ceiling,
+                Rounding::ZeroFiveUp,
+            ] {
+                let sentinel = (Bid64::SNAN, Status::INVALID_OPERATION);
+                let mut out = [sentinel; 12];
+                assert_eq!(
+                    Bid64::batch_parse_round(&fields, &mut out, mode),
+                    Err(BatchError::Row {
+                        index: first,
+                        error: ConversionError::Invalid
+                    }),
+                );
+                for (i, (field, (x, flags))) in fields.iter().zip(out).enumerate() {
+                    let (want, status) = if i < first {
+                        Bid64::const_parse_round(field, mode).unwrap()
+                    } else {
+                        sentinel
+                    };
+                    assert_eq!(
+                        (x.to_bits(), flags),
+                        (want.to_bits(), status),
+                        "offset {offset}, failure {first}, row {i}, {mode:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Exercise each supported instruction set without changing target flags.
 #[test]
 #[ignore = "timing, run alone with --release --ignored --exact --nocapture"]
 fn batch_parse() {
     let available = detected();
     if COMPILED || available == SCALAR {
-        println!("Build for generic x86-64 and run on an AVX2 processor");
+        println!("Build for generic x86-64 and run on an SSSE3 or AVX2 processor");
         return;
     }
+    let mut modes = vec![SCALAR, SSSE3, AVX2, VBMI2, SSE42];
+    modes.retain(|&kernel| match kernel {
+        SSSE3 => std::is_x86_feature_detected!("ssse3"),
+        SSE42 => has_sse42(),
+        _ => kernel <= available,
+    });
+    for &kernel in &modes {
+        STATE.store(kernel, Relaxed);
+        first_errors();
+    }
+    STATE.store(available, Relaxed);
     println!("corpus,rows,backend,median_ns_per_row");
     for (label, examples) in [
         (
@@ -108,30 +182,29 @@ fn batch_parse() {
         ),
     ] {
         let fields: Vec<_> = examples.into_iter().cycle().take(1025).collect();
-        let mut samples = [Vec::new(), Vec::new(), Vec::new()];
-        let mut modes = [SCALAR, AVX2, VBMI2];
+        let mut samples = [const { Vec::new() }; 5];
         for _ in 0..9 {
-            for kernel in modes {
-                if kernel <= available {
-                    // Only select a subset of the CPU's detected features.
-                    STATE.store(kernel, Relaxed);
-                    let mut out = vec![(Bid128::ZERO, Status::EMPTY); fields.len()];
-                    let mode = Rounding::HalfEven;
-                    Bid128::batch_parse_round(&fields, &mut out, mode).unwrap();
-                    for (text, (actual, flags)) in fields.iter().zip(out) {
-                        let (expected, status) = Bid128::const_parse_round(text, mode).unwrap();
-                        assert_eq!((actual.to_bits(), flags), (expected.to_bits(), status));
-                    }
-                    samples
-                        .get_mut(usize::from(kernel - 1))
-                        .unwrap()
-                        .push(sample(&fields));
+            for &kernel in &modes {
+                STATE.store(kernel, Relaxed);
+                let mut out = vec![(Bid128::ZERO, Status::EMPTY); fields.len()];
+                let mode = Rounding::HalfEven;
+                Bid128::batch_parse_round(&fields, &mut out, mode).unwrap();
+                for (text, (actual, flags)) in fields.iter().zip(out) {
+                    let (expected, status) = Bid128::const_parse_round(text, mode).unwrap();
+                    assert_eq!((actual.to_bits(), flags), (expected.to_bits(), status));
                 }
+                samples
+                    .get_mut(usize::from(kernel - 1))
+                    .unwrap()
+                    .push(sample(&fields));
             }
             modes.rotate_left(1);
         }
         STATE.store(available, Relaxed);
-        for (backend, mut times) in ["scalar", "avx2", "vbmi2"].into_iter().zip(samples) {
+        for (backend, mut times) in ["scalar", "ssse3", "avx2", "vbmi2", "sse4.2"]
+            .into_iter()
+            .zip(samples)
+        {
             times.sort_unstable_by(f64::total_cmp);
             if let Some(median) = times.get(4) {
                 println!("{label},{},{backend},{median:.3}", fields.len());

@@ -1,4 +1,9 @@
 //! Compare serial accumulators with a warm four-worker pool on the same data.
+#![allow(clippy::unwrap_used, reason = "a failure here should stop the program")]
+
+#[path = "crossover/representations.rs"]
+mod representations;
+
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
@@ -8,6 +13,8 @@ use numkit::{
 use numkit_rayon::{ParallelMoments, ParallelReduce};
 use rayon::ThreadPoolBuilder;
 
+const A: [&str; 5] = ["1e20", "-1e-7", "1.000000000000001", "-1e20", "1.23"];
+const B: [&str; 5] = ["1.001", "4.56", "-2.000000000000003", "1.001", "7.89"];
 const CHUNK: usize = 4096;
 const MODE: Rounding = Rounding::HalfEven;
 type Output = (Bid64, Status);
@@ -57,8 +64,12 @@ fn measure(name: &str, n: usize, serial: impl Fn() -> Output, parallel: impl Fn(
     let actual = parallel();
     assert_eq!(expected.0.to_bits(), actual.0.to_bits());
     assert_eq!(expected.1, actual.1);
+    timings(name, n, serial, parallel);
+}
+
+fn timings<T>(name: &str, n: usize, serial: impl Fn() -> T, parallel: impl Fn() -> T) {
     let repeats = (65_536 / n).max(1);
-    let batch = |run: &dyn Fn() -> Output| {
+    let batch = |run: &dyn Fn() -> T| {
         let start = Instant::now();
         for _ in 0..repeats {
             let _ = black_box(run());
@@ -88,12 +99,19 @@ fn measure(name: &str, n: usize, serial: impl Fn() -> Output, parallel: impl Fn(
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = ThreadPoolBuilder::new().num_threads(4).build()?;
-    let a = ["1e20", "-1e-7", "1.000000000000001", "-1e20", "1.23"]
-        .map(|s| s.parse::<Bid64>().unwrap());
-    let b = ["1.001", "4.56", "-2.000000000000003", "1.001", "7.89"]
-        .map(|s| s.parse::<Bid64>().unwrap());
-    println!("op,terms,chunk_size,serial_ns,parallel_ns,speedup");
-    let moments = std::env::args().nth(1).as_deref() == Some("moments");
+    let mode = std::env::args().nth(1);
+    let extended = mode.as_deref() == Some("representations");
+    let check = extended && std::env::args().nth(2).as_deref() == Some("--check");
+    if !check {
+        println!("op,terms,chunk_size,serial_ns,parallel_ns,speedup");
+    }
+    if extended {
+        representations::run(&pool, check);
+        return Ok(());
+    }
+    let a = A.map(|s| s.parse::<Bid64>().unwrap());
+    let b = B.map(|s| s.parse::<Bid64>().unwrap());
+    let moments = mode.as_deref() == Some("moments");
     for n in [1024, 4096, 8192, 16_384, 65_536, 262_144, 1_048_576] {
         let x = a.into_iter().cycle().take(n).collect::<Vec<_>>();
         let y = b.into_iter().cycle().take(n).collect::<Vec<_>>();

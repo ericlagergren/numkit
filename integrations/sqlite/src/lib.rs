@@ -16,7 +16,7 @@
 
 use std::{fmt, str::FromStr};
 
-use numkit::{ConversionError, Decimal, DecimalOperand, MAX_EXPONENT, MAX_PRECISION};
+use numkit::{ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Operand};
 
 /// A decimal stored as exact text. Retains trailing zeros, the sign of
 /// zero, infinities and signed quiet or signaling NaNs with their payloads.
@@ -31,7 +31,7 @@ impl SqliteDecimal {
     ///
     /// Returns [`ConversionError::Range`] when the coefficient, payload or
     /// exponent would exceed the decimal parser's limits.
-    pub fn new(value: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         Self::try_from(value.as_decimal().into_owned())
     }
 

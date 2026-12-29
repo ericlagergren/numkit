@@ -11,8 +11,7 @@ external_tests() {
   grep -Fq "test result: ok. $expected passed; 0 failed; 0 ignored;" "$dir/external.log"
 }
 cargo test --locked --all-features 2>&1 | tee "$dir/all.log"
-cargo test --locked -p numkit-real 2>&1 | tee "$dir/real.log"
-python3 tools/audit.py --tests "$dir/all.log" "$dir/real.log"
+python3 tools/audit.py --tests "$dir/all.log"
 cargo test --locked
 if [[ -z "${DEC_TEST_ARCHIVE:-}" ]]; then
   curl --fail --location --retry 3 https://speleotrove.com/decimal/dectest.zip -o "$dir/dectest.zip"
@@ -53,8 +52,11 @@ python3 tools/oracle.py > "$dir/arithmetic"
 python3 tools/oracle.py trig > "$dir/trig"
 python3 tools/oracle.py fixed-trig > "$dir/fixed-trig"
 python3 tools/extended.py > "$dir/extended"
+python3 tools/pi_budget.py > "$dir/pi"
+PI_VECTOR="$dir/pi" external_tests 1 --features alloc --test precision_budgets -- --ignored --exact pi_above_default_budget
 python3 tools/transcendental.py > "$dir/mpfr"
 MPFR_VECTORS="$dir/mpfr" external_tests 1 --test transcendental -- --ignored --nocapture
+MPFR_VECTORS="$dir/mpfr" external_tests 1 --features alloc --test interval_decimal_trig -- --ignored --nocapture
 python3 tools/native_power.py > "$dir/powers"
 POWER_VECTORS="$dir/powers" external_tests 1 --test native_power -- --ignored --nocapture
 external_tests 1 --features alloc,serde --test serialization -- --ignored --exact decimal_binary_last_byte

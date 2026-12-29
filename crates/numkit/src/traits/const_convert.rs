@@ -2,8 +2,9 @@
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Bits256, Compact64, ConversionError, DotNetDecimal, Dpd32,
     Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric,
-    Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
+    Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128, UFixed256,
     bounded::{Value, scale_256},
+    fixed::UScaled128,
     interchange::Fields,
     traits::decompose::formats,
 };
@@ -11,7 +12,7 @@ use crate::{
 /// An exact, unpacked operand for constant expressions across bounded types.
 ///
 /// Create this with the source's `const_operand()`. The destination applies
-/// its own scale and precision once. At run time [`crate::DecimalConvert`]
+/// its own scale and precision once. At run time [`crate::Convert`]
 /// also accepts arbitrary precision inputs when allocation is enabled.
 ///
 /// ```
@@ -94,5 +95,7 @@ macro_rules! bounded {
     };
 }
 formats!(bounded);
+bounded!(UScaled128, scaled);
 bounded!(UFixed64<S>, fixed);
 bounded!(UFixed128<S>, fixed);
+bounded!(UFixed256<S>, fixed);

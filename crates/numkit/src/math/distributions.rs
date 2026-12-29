@@ -1,6 +1,8 @@
-//! Guarded log-normal and Weibull probabilities at the caller's precision.
+//! Log-normal, Weibull and Dirichlet distributions at the caller's precision.
 
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
+
+mod dirichlet;
 
 /// The standard normal kernels accept at most 1,024 working digits.
 /// Two exponential steps can each amplify error by up to 19 decimal places.
@@ -45,9 +47,9 @@ macro_rules! distribution {
         $(#[$doc])*
         pub fn $name(
             &mut self,
-            $arg: &impl DecimalOperand,
-            $a: &impl DecimalOperand,
-            $b: &impl DecimalOperand,
+            $arg: &impl Operand,
+            $a: &impl Operand,
+            $b: &impl Operand,
         ) -> Decimal {
             self.distribution(
                 Law::$law, Request::$request, &$arg.as_decimal(), &$a.as_decimal(), &$b.as_decimal(),
@@ -469,3 +471,5 @@ impl Context {
         self.distribution_exp(w, &result)
     }
 }
+
+mod multivariate;

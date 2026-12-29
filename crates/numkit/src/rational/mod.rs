@@ -898,11 +898,6 @@ macro_rules! native {
                 if d==0 {return Err(ConversionError::DivisionByZero);}
                 Self::fit(Self{n,d}.parts().reduced())
             }
-            /// Widen both components exactly before a decimal conversion.
-            pub const fn widen(self) -> Rational256 {
-                let d=self.d as u128;
-                Rational256{n:Fixed256::from_i128(self.n as i128),d:[d as u64,(d>>64) as u64,0,0]}
-            }
             /// Equality of reduced stored components.
             const fn same(self,rhs:Self)->bool { self.n==rhs.n && self.d==rhs.d }
             /// Add 128-bit magnitudes.
@@ -997,6 +992,18 @@ macro_rules! native {
 native!(Rational64, i64, u64);
 native!(Rational128, i128, u128);
 native!(Rational32, i32, u32);
+
+impl Rational64 {
+    /// Reduce word/2³² by its exact common power of two. The all-zero
+    /// word has 32 trailing zeros and yields 0/1.
+    pub(crate) const fn unit_word(word: u32) -> Self {
+        let shift = word.trailing_zeros();
+        Self {
+            n: (word as i64) >> shift,
+            d: (1u64 << 32) >> shift,
+        }
+    }
+}
 
 /// Reduced rational with a signed 256-bit numerator and a positive
 /// 256-bit denominator stored least significant word first.
@@ -1119,6 +1126,9 @@ pub use big::RationalWeightedMoments;
 
 mod decimal;
 mod fused;
+pub use fused::BoundedRationalSum;
+mod halton;
+pub use halton::{Halton, HaltonPoint};
 
 mod approx;
 

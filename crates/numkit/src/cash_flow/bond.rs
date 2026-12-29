@@ -3,7 +3,7 @@
 mod settlement;
 use alloc::vec::Vec;
 
-pub use settlement::BondSettlement;
+pub use settlement::{BondSettlement, CouponEntitlement, FirstCouponPeriod};
 
 use super::{Context, ConversionError, Decimal, MAX_DIGITS, RootBracket, Status, exact, growth};
 
@@ -117,10 +117,7 @@ impl FixedCouponBond {
         if *rate <= -Decimal::ONE {
             return Err(ConversionError::Invalid);
         }
-        let mut work = *cx;
-        work.clear_status();
-        let price = work.npv(rate, &self.flows(Decimal::ZERO));
-        finish(cx, &work, price)
+        discounted(rate, &self.flows(Decimal::ZERO), cx)
     }
 
     /// Price, Macaulay duration, modified duration and convexity. No
@@ -202,6 +199,18 @@ impl FixedCouponBond {
         }
         Decimal::irr(&self.flows(-price), lower, upper, limit)
     }
+}
+
+/// Discount the actual payments transferred to the buyer.
+fn discounted(
+    rate: &Decimal,
+    flows: &[Decimal],
+    cx: &mut Context,
+) -> Result<Decimal, ConversionError> {
+    let mut work = *cx;
+    work.clear_status();
+    let price = work.npv(rate, flows);
+    finish(cx, &work, price)
 }
 
 /// Keep earlier caller conditions separate from this particular quotient.

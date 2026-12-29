@@ -16,7 +16,7 @@
 
 use std::fmt;
 
-use numkit::{Context, ConversionError, Decimal, DecimalOperand, Status};
+use numkit::{Context, ConversionError, Decimal, Operand, Status};
 
 /// A finite signed DECIMAL(P,S) with 1 ≤ P ≤ 65 and 0 ≤ S ≤ min(P,30).
 /// The server has no signed zero, so either zero becomes positive.
@@ -36,7 +36,7 @@ impl<const P: u8, const S: u8> MysqlDecimal<P, S> {
     ///
     /// Rejects invalid metadata, nonfinite values, discarded nonzero digits
     /// and coefficients that need more than P digits.
-    pub fn new(value: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         if !(1..=65).contains(&P) || S > 30 || S > P {
             return Err(ConversionError::Invalid);
         }
@@ -161,11 +161,54 @@ mod sqlx_impl {
 
 #[cfg(all(test, any(feature = "sqlx", feature = "diesel")))]
 mod tests {
+    use numkit::ConversionError;
+
     use super::MysqlDecimal;
+
+    #[test]
+    fn exact_result_text() -> Result<(), ConversionError> {
+        type Cents = MysqlDecimal<5, 2>;
+        for (field, expected) in [
+            ("00012.340", "12.34"),
+            ("-012.340", "-12.34"),
+            ("-0.000", "0.00"),
+            ("0", "0.00"),
+            ("999.99", "999.99"),
+        ] {
+            let amount = Cents::decode_text(field)?;
+            assert_eq!(amount.to_string(), expected);
+            assert_eq!(amount.as_decimal().scale(), 2);
+        }
+        // A result expression can have more places than a declared column.
+        let wide = format!("1.{}", "0".repeat(31));
+        assert_eq!(Cents::decode_text(&wide)?.to_string(), "1.00");
+        let unit = format!("-0.{}1", "0".repeat(29));
+        assert_eq!(
+            MysqlDecimal::<30, 30>::decode_text(&unit)?.to_string(),
+            unit
+        );
+        let max = format!("-{}.{}", "9".repeat(35), "9".repeat(30));
+        assert_eq!(MysqlDecimal::<65, 30>::decode_text(&max)?.to_string(), max);
+        assert_eq!(Cents::decode_text("1.001"), Err(ConversionError::Inexact));
+        assert_eq!(Cents::decode_text("1000"), Err(ConversionError::Range));
+        Ok(())
+    }
+
     #[test]
     fn reject_malformed_fields() {
-        for field in ["", "-", "1.2.3", "NaN", "1e3", " 1.2", &"9".repeat(68)] {
-            assert!(MysqlDecimal::<65, 30>::decode_text(field).is_err());
+        type Amount = MysqlDecimal<65, 30>;
+        for field in [
+            "", "-", "+1", ".", "1.2.3", "NaN", "-sNaN42", "Infinity", "1e3", " 1.2", "1\0",
+        ] {
+            assert_eq!(
+                Amount::decode_text(field),
+                Err(ConversionError::Invalid),
+                "{field:?}"
+            );
         }
+        assert_eq!(
+            Amount::decode_text(&"0".repeat(68)),
+            Err(ConversionError::Range)
+        );
     }
 }

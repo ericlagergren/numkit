@@ -173,13 +173,56 @@ pub const fn rounding(mode: i32) -> Option<Rounding> {
     })
 }
 
-/// Result of a fixed-point function.
+/// A result and the conditions of this call alone.
+/// Combine flags with bitwise OR for sticky status.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Flagged<T> {
+    /// The computed value, comparison order or owned handle.
+    pub value: T,
+    /// Bitwise OR of NUMKIT_STATUS_* conditions.
+    pub flags: u32,
+}
+
+impl<T, U: Into<T>> From<(U, u32)> for Flagged<T> {
+    fn from((value, flags): (U, u32)) -> Self {
+        Self {
+            value: value.into(),
+            flags,
+        }
+    }
+}
+
+/// Both components of a trigonometric result.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SinCos<T> {
+    /// Sine.
+    pub sin: T,
+    /// Cosine.
+    pub cos: T,
+    /// Union of the NUMKIT_STATUS_* bits for both components.
+    pub flags: u32,
+}
+
+/// Result of a checked calculation.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Checked<T> {
+    /// Use only on success. On failure a BID word is a quiet NaN and
+    /// a fixed-point value is zero at scale zero.
+    pub value: T,
+    /// NUMKIT_ERROR_NONE on success.
+    pub error: Error,
+}
+
+/// Error from a checked calculation.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     /// Success.
     None = 0,
-    /// The result does not fit the coefficient or the scale.
+    /// The result is outside the representable range.
     Range = 1,
     /// An exact result was required and cannot be represented.
     Inexact = 2,
@@ -191,10 +234,8 @@ pub enum Error {
     DivisionByZero = 5,
     /// The rounding mode is not one of the `numkit_rounding` values.
     InvalidRounding = 6,
-    /// A pointer that must not be null is null.
-    NullPointer = 7,
     /// A defect in numkit was contained. Please report it.
-    Internal = 8,
+    Internal = 7,
 }
 
 impl From<ConversionError> for Error {
@@ -285,7 +326,7 @@ pub const NUMKIT_STATUS_SUBNORMAL: u32 = 0x0200;
 pub const NUMKIT_STATUS_UNDERFLOW: u32 = 0x0400;
 /// The working precision could not decide the rounding. The result is a NaN.
 pub const NUMKIT_STATUS_INSUFFICIENT_STORAGE: u32 = 0x0800;
-/// The rounding mode is not one of the `numkit_rounding` values. Also raises
+/// An unknown rounding mode or invalid precision. Also raises
 /// `NUMKIT_STATUS_INVALID_OPERATION`.
 pub const NUMKIT_STATUS_INVALID_CONTEXT: u32 = 0x1000;
 /// Reserved for simplified arithmetic. No function here raises it.
@@ -294,33 +335,35 @@ pub const NUMKIT_STATUS_LOST_DIGITS: u32 = 0x2000;
 /// report it.
 pub const NUMKIT_STATUS_INTERNAL: u32 = 0x8000_0000;
 
+const CONDITIONS: &[(Status, u32)] = &[
+    (Status::CLAMPED, NUMKIT_STATUS_CLAMPED),
+    (Status::CONVERSION_SYNTAX, NUMKIT_STATUS_CONVERSION_SYNTAX),
+    (Status::DIVISION_BY_ZERO, NUMKIT_STATUS_DIVISION_BY_ZERO),
+    (
+        Status::DIVISION_IMPOSSIBLE,
+        NUMKIT_STATUS_DIVISION_IMPOSSIBLE,
+    ),
+    (Status::DIVISION_UNDEFINED, NUMKIT_STATUS_DIVISION_UNDEFINED),
+    (Status::INEXACT, NUMKIT_STATUS_INEXACT),
+    (Status::INVALID_OPERATION, NUMKIT_STATUS_INVALID_OPERATION),
+    (Status::OVERFLOW, NUMKIT_STATUS_OVERFLOW),
+    (Status::ROUNDED, NUMKIT_STATUS_ROUNDED),
+    (Status::SUBNORMAL, NUMKIT_STATUS_SUBNORMAL),
+    (Status::UNDERFLOW, NUMKIT_STATUS_UNDERFLOW),
+    (
+        Status::INSUFFICIENT_STORAGE,
+        NUMKIT_STATUS_INSUFFICIENT_STORAGE,
+    ),
+    (Status::INVALID_CONTEXT, NUMKIT_STATUS_INVALID_CONTEXT),
+    (Status::LOST_DIGITS, NUMKIT_STATUS_LOST_DIGITS),
+];
+
 /// Translate each condition to its published bit.
 pub fn status_bits(status: Status) -> u32 {
-    [
-        (Status::CLAMPED, NUMKIT_STATUS_CLAMPED),
-        (Status::CONVERSION_SYNTAX, NUMKIT_STATUS_CONVERSION_SYNTAX),
-        (Status::DIVISION_BY_ZERO, NUMKIT_STATUS_DIVISION_BY_ZERO),
-        (
-            Status::DIVISION_IMPOSSIBLE,
-            NUMKIT_STATUS_DIVISION_IMPOSSIBLE,
-        ),
-        (Status::DIVISION_UNDEFINED, NUMKIT_STATUS_DIVISION_UNDEFINED),
-        (Status::INEXACT, NUMKIT_STATUS_INEXACT),
-        (Status::INVALID_OPERATION, NUMKIT_STATUS_INVALID_OPERATION),
-        (Status::OVERFLOW, NUMKIT_STATUS_OVERFLOW),
-        (Status::ROUNDED, NUMKIT_STATUS_ROUNDED),
-        (Status::SUBNORMAL, NUMKIT_STATUS_SUBNORMAL),
-        (Status::UNDERFLOW, NUMKIT_STATUS_UNDERFLOW),
-        (
-            Status::INSUFFICIENT_STORAGE,
-            NUMKIT_STATUS_INSUFFICIENT_STORAGE,
-        ),
-        (Status::INVALID_CONTEXT, NUMKIT_STATUS_INVALID_CONTEXT),
-        (Status::LOST_DIGITS, NUMKIT_STATUS_LOST_DIGITS),
-    ]
-    .into_iter()
-    .filter(|(condition, _)| status.contains(*condition))
-    .fold(0, |bits, (_, bit)| bits | bit)
+    CONDITIONS
+        .iter()
+        .filter(|(condition, _)| status.contains(*condition))
+        .fold(0, |bits, (_, bit)| bits | bit)
 }
 
 /// Bytes that hold any formatted decimal32, including the terminator.
@@ -333,5 +376,38 @@ pub const NUMKIT_BID128_TEXT_SIZE: usize = 43;
 /// terminator.
 pub const NUMKIT_SCALED128_TEXT_SIZE: usize = 54;
 
-/// Largest precision of a `numkit_decimal` operation.
-pub const NUMKIT_MAX_PRECISION: u32 = 10_000_000;
+#[cfg(feature = "decimal")]
+/// Largest precision expressible in the C API. Targets with smaller
+/// address spaces may reject precisions beyond the native indexing range.
+pub const NUMKIT_MAX_PRECISION: u32 = u32::MAX;
+
+#[cfg(test)]
+mod tests {
+    use numkit::Status;
+
+    use super::{CONDITIONS, NUMKIT_STATUS_INTERNAL, rounding, status_bits};
+
+    #[test]
+    fn every_condition_has_one_distinct_bit() {
+        let mut conditions = Status::EMPTY;
+        let mut masks = 0;
+        for &(condition, mask) in CONDITIONS {
+            assert!(!conditions.intersects(condition));
+            assert!(mask.is_power_of_two());
+            assert_eq!(masks & mask, 0);
+            assert_eq!(status_bits(condition), mask);
+            conditions |= condition;
+            masks |= mask;
+        }
+        assert_eq!(conditions, Status::ALL);
+        assert_eq!(status_bits(conditions), masks);
+        assert_eq!(masks & NUMKIT_STATUS_INTERNAL, 0);
+    }
+
+    #[test]
+    fn modes_are_validated_without_narrowing() {
+        for code in -1..=256 {
+            assert_eq!(rounding(code).is_some(), (0..10).contains(&code));
+        }
+    }
+}

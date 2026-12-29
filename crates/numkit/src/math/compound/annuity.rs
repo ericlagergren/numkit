@@ -1,7 +1,7 @@
 //! Level payments in arrears or in advance. See docs/math/annuities.md.
 
-use super::{MATH_PLACES, exact_power, factor, power, workspace};
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use super::{exact_power, factor, power, workspace};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Which variable to solve for in a level annuity.
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +73,7 @@ impl Context {
     ///
     /// The payment is rounded once, without intermediate postings.
     /// The finite precision and combined operand digit count are each
-    /// limited to 100,000. Unresolved results return a quiet NaN and
+    /// limited by default to 100,000. Unresolved results return a quiet NaN and
     /// signal [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -85,9 +85,9 @@ impl Context {
     /// ```
     pub fn payment(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -102,9 +102,9 @@ impl Context {
     /// positive zero. Other domain and limit rules follow [`Self::payment`].
     pub fn present_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -119,9 +119,9 @@ impl Context {
     /// give positive zero. Other domain and limit rules follow [`Self::payment`].
     pub fn future_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -148,9 +148,9 @@ impl Context {
     /// ```
     pub fn payment_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -166,9 +166,9 @@ impl Context {
     /// limit rules follow [`Self::payment_due`].
     pub fn present_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -184,9 +184,9 @@ impl Context {
     /// limit rules follow [`Self::payment_due`].
     pub fn future_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -222,7 +222,7 @@ impl Context {
             return self.round(amount);
         }
         let digits = amount.precision().saturating_add(rate.precision());
-        if digits > MATH_PLACES || (!self.exact && self.p > MATH_PLACES) {
+        if digits > self.math_places() || (!self.exact && self.p > self.math_places()) {
             return self.limit();
         }
         let periods = Decimal::from(n);
@@ -244,7 +244,7 @@ impl Context {
         }
 
         // Clear the denominator before any context rounding.
-        if let Some(v) = exact_power(rate, n) {
+        if let Some(v) = exact_power(rate, n, self.math_places()) {
             let mut exact = Context::UNLIMITED;
             let mut delta = exact.sub(&v, &Decimal::ONE);
             if timing == Timing::Start {
@@ -306,17 +306,17 @@ impl Context {
             }
         }
 
-        let mut p = (self.p + 18).min(MATH_PLACES);
+        let mut p = (self.p + 18).min(self.math_places());
         loop {
             let lo = sum(rate, n, discount, timing, p, Rounding::Floor);
             let hi = sum(rate, n, discount, timing, p, Rounding::Ceiling);
             if let Some(z) = self.round_annuity(amount, payment, &lo, &hi, p) {
                 return z;
             }
-            if p == MATH_PLACES {
+            if p == self.math_places() {
                 return self.limit();
             }
-            p = (p * 2).min(MATH_PLACES);
+            p = (p * 2).min(self.math_places());
         }
     }
 

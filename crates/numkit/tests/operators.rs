@@ -154,7 +154,7 @@ fn bounded_rationals() {
 fn enclosures() {
     fn check<T>(text: [&str; 4])
     where
-        T: numkit::IntervalEndpoint + numkit::DecimalMean + core::str::FromStr + Debug + PartialEq,
+        T: numkit::IntervalEndpoint + numkit::Mean + core::str::FromStr + Debug + PartialEq,
         T::Err: Debug,
     {
         let [a, b, c, d] = text.map(|s| s.parse::<T>().unwrap());

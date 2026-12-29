@@ -160,18 +160,32 @@ fn write_coefficient<S: Serializer>(
     s.serialize_bytes(bytes.ok_or_else(|| serde::ser::Error::custom(ConversionError::Range))?)
 }
 
-/// Read a finite number. No fixed-point type has a scale outside `i32`, and
-/// the bound keeps the later scale arithmetic far from overflow.
+/// Read a finite number, keeping later scale arithmetic in range.
 fn read_value(bytes: &[u8]) -> Result<Value, ConversionError> {
     let (header, coefficient) = Header::read(bytes)?;
     if header.kind != Kind::Finite {
         return Err(ConversionError::NonFinite);
     }
-    if coefficient.len() > COEFFICIENT || header.exp.unsigned_abs() > 1 << 31 {
+    if coefficient.len() > COEFFICIENT {
         return Err(ConversionError::Range);
     }
     let m = Wide::try_from_be_slice(coefficient).ok_or(ConversionError::Range)?;
-    Ok(Value::new(header.neg, m, header.exp))
+    if header.exp.unsigned_abs() <= 1 << 31 {
+        return Ok(Value::new(header.neg, m, header.exp));
+    }
+    // Keep rejecting out-of-range zero quanta. For a nonzero Decimal
+    // the coefficient can absorb a shift at either runtime scale limit.
+    if m.is_zero() {
+        return Err(ConversionError::Range);
+    }
+    let e = header.exp.clamp(-i64::from(i32::MAX), -i64::from(i32::MIN));
+    // The clamped exponent has the same sign and smaller magnitude, so
+    // this difference fits even for i64::MIN. Exact rescaling uses four
+    // limbs and rejects shifts beyond the table before any narrowing.
+    let [a, b, c, d, ..] = m.into_limbs();
+    let [a, b, c, d] = crate::fixed::rescaled(header.neg, [a, b, c, d], e - header.exp, None)?;
+    let scaled = Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]);
+    Ok(Value::new(header.neg, scaled, e))
 }
 
 /// Accepts either representation. Buffered input, such as a flattened or
@@ -285,16 +299,32 @@ scaled!(Scaled96, wide);
 scaled!(Scaled128, wide);
 scaled!(Scaled256);
 
-/// A decimal digit takes log2(10) < 3.3219281 bits. Round up to whole
-/// bytes and do the multiplication in u64 even on 32-bit targets.
-#[cfg(feature = "alloc")]
-const DECIMAL_BYTES: usize =
-    (crate::MAX_PRECISION as u64 * 33_219_281).div_ceil(80_000_000) as usize;
-
 #[cfg(feature = "alloc")]
 impl Binary for Decimal {
     fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.precision() > crate::MAX_PRECISION {
+        self.serialize_binary_with_limit(s, crate::MAX_PRECISION)
+    }
+
+    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+        Self::read_binary(bytes, crate::MAX_PRECISION)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Decimal {
+    /// Serialize the binary Decimal payload with a custom digit budget.
+    /// Always requests a byte string, even from human-readable serializers.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a coefficient or NaN payload above the limit or if the
+    /// serializer fails.
+    pub fn serialize_binary_with_limit<S: Serializer>(
+        &self,
+        s: S,
+        max_digits: usize,
+    ) -> Result<S::Ok, S::Error> {
+        if self.precision() > max_digits {
             return Err(serde::ser::Error::custom(ConversionError::Range));
         }
         let header = Header {
@@ -317,22 +347,64 @@ impl Binary for Decimal {
         s.serialize_bytes(&out)
     }
 
-    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+    /// Read a binary Decimal payload with an explicit digit budget.
+    /// Bound the message size separately in the underlying format.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid payloads, coefficients exceeding the budget or
+    /// errors in the deserializer.
+    pub fn deserialize_binary_with_limit<'de, D: Deserializer<'de>>(
+        d: D,
+        max_digits: usize,
+    ) -> Result<Self, D::Error> {
+        struct Limited(usize);
+        impl<'de> de::Visitor<'de> for Limited {
+            type Value = Decimal;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a binary decimal")
+            }
+            fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Decimal, E> {
+                Decimal::read_binary(bytes, self.0).map_err(E::custom)
+            }
+            // JSON represents serialize_bytes as a sequence of octets.
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Decimal, A::Error> {
+                let cap = Decimal::coefficient_bytes(self.0) + 1 + size_of::<i64>() as u128;
+                let mut bytes = Vec::new();
+                while let Some(b) = seq.next_element::<u8>()? {
+                    if bytes.len() as u128 >= cap {
+                        return Err(de::Error::custom(ConversionError::Range));
+                    }
+                    bytes.push(b);
+                }
+                self.visit_bytes(&bytes)
+            }
+        }
+        d.deserialize_bytes(Limited(max_digits))
+    }
+
+    /// log2(10) < 3.3219281. Round up to whole bytes.
+    const fn coefficient_bytes(max_digits: usize) -> u128 {
+        (max_digits as u128 * 33_219_281).div_ceil(80_000_000)
+    }
+
+    /// Decode a borrowed slice, checking the budget before conversion.
+    fn read_binary(bytes: &[u8], max_digits: usize) -> Result<Self, ConversionError> {
         let (header, coefficient) = Header::read(bytes)?;
         // Check the borrowed slice before allocating a binary integer or
         // converting it to decimal limbs. This also covers NaN diagnostics.
-        if coefficient.len() > DECIMAL_BYTES {
+        if coefficient.len() as u128 > Self::coefficient_bytes(max_digits) {
             return Err(ConversionError::Range);
         }
         Self::check_exponent(header.exp)?;
-        let x = Self {
-            neg: header.neg,
-            kind: header.kind,
-            exp: header.exp,
-            coeff: crate::BigUint::from_bytes_be(coefficient).into(),
-        };
+        let x = Self::from_fields(
+            header.neg,
+            crate::BigUint::from_bytes_be(coefficient).into(),
+            header.exp,
+            header.kind,
+        );
         // The last allowed byte can encode a few extra decimal digits.
-        if x.precision() > crate::MAX_PRECISION {
+        if x.precision() > max_digits {
             return Err(ConversionError::Range);
         }
         Ok(x)

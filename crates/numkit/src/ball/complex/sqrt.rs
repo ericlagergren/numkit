@@ -1,24 +1,28 @@
 //! Principal roots, including one-sided limits at the negative real axis.
 use super::{
-    Ball, Complex, Context, ConversionError, Decimal, Interval, bounds, guarded, nonnegative,
+    Ball, Complex, ConversionError, FloatContext, Interval, Math, bounds, guarded, nonnegative,
 };
 use crate::MAX_EXPONENT;
 
 /// One Cartesian component before conversion back to a ball.
-type Axis = Interval<Decimal>;
+type Axis<T> = Interval<T>;
 
 /// Enclose (u, v) = sqrt(x + i t) for t >= 0, taking the upper value
 /// on the cut. Compute the larger component directly and use 2uv = t
 /// for the smaller one to avoid cancellation next to either real ray.
-fn root(x: &Decimal, t: &Decimal, work: &mut Context) -> Result<(Axis, Axis), ConversionError> {
-    let a = x.abs();
+fn root<T: Math + From<i32> + core::ops::Neg<Output = T>>(
+    x: &T,
+    t: &T,
+    work: &mut impl FloatContext<Value = T>,
+) -> Result<(Axis<T>, Axis<T>), ConversionError> {
+    let a = x.try_abs()?;
     let large;
     let small;
     if t.is_zero() {
         large = Axis::singleton(a)?.sqrt_with(work)?;
-        small = Axis::singleton(Decimal::ZERO)?;
+        small = Axis::singleton(T::from(0))?;
     } else {
-        let two = Axis::singleton(Decimal::from(2))?;
+        let two = Axis::singleton(T::from(2))?;
         let largest = if &a > t { &a } else { t };
         let y = Axis::singleton(t.clone())?;
         // Use direct squares in the ordinary range, preserving exact
@@ -37,7 +41,7 @@ fn root(x: &Decimal, t: &Decimal, work: &mut Context) -> Result<(Axis, Axis), Co
             // Squaring the larger argument would approach an exponent
             // limit. Factor its square root out of the whole expression.
             let scale = Axis::singleton(largest.clone())?;
-            let one = Axis::singleton(Decimal::ONE)?;
+            let one = Axis::singleton(T::from(1))?;
             let smaller = if &a > t { t } else { &a };
             let ratio = Axis::singleton(smaller.clone())?.div_with(&scale, work)?;
             let norm = one
@@ -51,7 +55,7 @@ fn root(x: &Decimal, t: &Decimal, work: &mut Context) -> Result<(Axis, Axis), Co
         }
         small = y.div_with(&two.mul_with(&large, work)?, work)?;
     }
-    Ok(if x < &Decimal::ZERO {
+    Ok(if x < &T::from(0) {
         (small, large)
     } else {
         (large, small)
@@ -60,14 +64,17 @@ fn root(x: &Decimal, t: &Decimal, work: &mut Context) -> Result<(Axis, Axis), Co
 
 /// For fixed nonnegative t, u increases with x and v decreases.
 /// For fixed x both increase with t. Here "increase" allows equality.
-fn ranges(z: &Complex<Ball<Decimal>>, work: &mut Context) -> Result<(Axis, Axis), ConversionError> {
+fn ranges<T: Math + From<i32> + core::ops::Neg<Output = T>>(
+    z: &Complex<Ball<T>>,
+    work: &mut impl FloatContext<Value = T>,
+) -> Result<(Axis<T>, Axis<T>), ConversionError> {
     let (a, b) = bounds(&z.re, work)?.into_bounds();
     let (c, d) = bounds(&z.im, work)?.into_bounds();
     // Test the original ball, since a rounded endpoint can reach zero.
-    let below = z.im.center < -&z.im.radius;
+    let below = z.im.center < -z.im.radius.clone();
     let above = z.im.center >= z.im.radius;
     if a == b && c == d {
-        let (u, v) = root(&a, &c.abs(), work)?;
+        let (u, v) = root(&a, &c.try_abs()?, work)?;
         return Ok((u, if below { v.try_neg()? } else { v }));
     }
     if above || below {
@@ -86,13 +93,13 @@ fn ranges(z: &Complex<Ball<Decimal>>, work: &mut Context) -> Result<(Axis, Axis)
         let left = root(&a, &c, work)?.1.into_bounds().1;
         let right = root(&a, &d, work)?.1.into_bounds().1;
         let far = if c > d { c } else { d };
-        let lo = root(&a, &Decimal::ZERO, work)?.0.into_bounds().0;
+        let lo = root(&a, &T::from(0), work)?.0.into_bounds().0;
         let hi = root(&b, &far, work)?.0.into_bounds().1;
         Ok((Axis::new(lo, hi)?, Axis::new(-left, right)?))
     }
 }
 
-impl Complex<Ball<Decimal>> {
+impl<T: Math + From<i32> + core::ops::Neg<Output = T>> Complex<Ball<T>> {
     /// Enclose the principal square root, with nonnegative real part.
     /// On the negative real axis take the positive imaginary value.
     /// Both signs of zero denote the same geometric point in a box.
@@ -117,13 +124,16 @@ impl Complex<Ball<Decimal>> {
     /// assert_eq!(z.sqrt_lower_with(&mut cx)?.im.center(), &Decimal::from(-2));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn sqrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn sqrt_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         guarded(cx, |cx, work| {
             let (u, v) = ranges(self, work)?;
             let re = nonnegative(u, cx)?;
-            let im = if v.as_bounds().0 >= &Decimal::ZERO {
+            let im = if v.as_bounds().0 >= &T::from(0) {
                 nonnegative(v, cx)?
-            } else if v.as_bounds().1 <= &Decimal::ZERO {
+            } else if v.as_bounds().1 <= &T::from(0) {
                 -nonnegative(v.try_neg()?, cx)?
             } else {
                 Ball::from_interval_with(v, cx)?
@@ -140,7 +150,10 @@ impl Complex<Ball<Decimal>> {
     /// # Errors
     ///
     /// The arithmetic requirements are the same as for [`Self::sqrt_with`].
-    pub fn sqrt_lower_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn sqrt_lower_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Ok(self.clone().conj().sqrt_with(cx)?.conj())
     }
 }

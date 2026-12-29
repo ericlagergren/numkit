@@ -10,9 +10,9 @@ mod bessel;
 mod beta;
 mod elliptic;
 
-use self::work::Work;
+pub(crate) use self::{constants::binary_pi_bounds, gamma::factorial, work::Work};
 use crate::{
-    BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status,
+    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
@@ -21,9 +21,11 @@ mod hypergeometric;
 mod roots;
 
 mod cauchy;
+mod certified_atan;
 mod certified_exp;
 pub(crate) mod clenshaw_curtis;
 mod compound;
+mod correction;
 mod exp_integral;
 
 mod constants;
@@ -47,6 +49,7 @@ mod trig;
 mod trig_integrals;
 pub(crate) mod window;
 mod work;
+mod zeros;
 mod zeta;
 pub(crate) use trig::Reduced;
 
@@ -58,6 +61,18 @@ mod certified_log;
 
 // Entire real solutions of the Airy equation.
 mod airy;
+
+/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
+/// also depend on the sign, including when the result is a signed zero.
+const fn reflected(mode: Rounding) -> Rounding {
+    match mode {
+        Rounding::Ceiling => Rounding::Floor,
+        Rounding::Floor => Rounding::Ceiling,
+        Rounding::HalfCeiling => Rounding::HalfFloor,
+        Rounding::HalfFloor => Rounding::HalfCeiling,
+        other => other,
+    }
+}
 
 impl Context {
     /// Computes the square root, rounded to nearest with ties
@@ -75,7 +90,7 @@ impl Context {
     /// assert_eq!(ctx.sqrt(&Decimal::new(400, 2)).to_string(), "2.0");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn sqrt(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sqrt(&mut self, x: &impl Operand) -> Decimal {
         self.sqrt_with(&x.as_decimal(), Rounding::HalfEven)
     }
 
@@ -116,6 +131,13 @@ impl Context {
         } else {
             (self.p + 1).saturating_sub(initial)
         };
+        // Avoid padding a small perfect square to the requested precision.
+        if !tail && shift >= initial && e >= self.etiny() {
+            let (root, square) = m.sqrt();
+            if square && e + initial as i64 - 1 <= self.emax {
+                return self.finish(Decimal::raw(false, root, e), false);
+            }
+        }
         m = m.scale(shift * 2);
         let (mut root, square) = m.sqrt();
         // The integer root supplies one guard digit. If its
@@ -143,12 +165,18 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
-const MATH_PLACES: usize = 100_000;
+pub(crate) const MATH_PLACES: usize = 100_000;
 
 impl Context {
+    /// Working places including guards for general math.
+    fn math_places(&self) -> usize {
+        self.budget(MATH_PLACES)
+    }
+
     /// Budget for precision, cancellation, argument reduction and guard
     /// digits.
     fn math_work(&mut self, extra: usize) -> Option<Work> {
@@ -156,7 +184,7 @@ impl Context {
         // argument reduction. The 32 guard places are a working
         // margin, not an error bound for the final digit.
         let places = self.p.saturating_add(extra).saturating_add(32);
-        if places > MATH_PLACES || self.exact {
+        if places > self.math_places() || self.exact {
             self.flags |= Status::INSUFFICIENT_STORAGE;
             None
         } else {
@@ -287,8 +315,8 @@ impl Context {
     ///
     /// The functions rounded to nearest are irrational after their exact
     /// cases, so more places eventually separate them from a midpoint. At
-    /// the workspace limit the last approximation is used, which is within
-    /// one unit in the last place. Other functions can be exact here.
+    /// the workspace limit we use the last approximation. Agreement between
+    /// passes does not establish a worst-case error bound.
     fn refined(
         &mut self,
         extra: usize,
@@ -335,7 +363,8 @@ impl Context {
                     .saturating_add(zeros.saturating_mul(3));
             }
         }
-        more.min(MATH_PLACES.saturating_sub(self.p + 32)).max(extra)
+        more.min(self.math_places().saturating_sub(self.p + 32))
+            .max(extra)
     }
 
     /// Round an inexact approximation, restoring the caller's rounding mode.
@@ -362,8 +391,12 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
-    pub fn exp(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// Natural exponential using guarded half-even arithmetic.
+    ///
+    /// At the workspace limit the general path can return its last
+    /// approximation. For a directed enclosure check with explicit exhaustion
+    /// use [`Self::exp_certified`] with the desired rounding mode.
+    pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }
 
@@ -450,12 +483,12 @@ impl Context {
     /// Both signs of zero yield negative infinity. A negative
     /// nonzero operand signals [`Status::INVALID_OPERATION`].
     /// The result for one is exactly zero.
-    pub fn ln(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ln(&mut self, x: &impl Operand) -> Decimal {
         self.logarithm(&x.as_decimal(), false)
     }
 
     /// Logarithm to base ten, exact for powers of ten when representable.
-    pub fn log10(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log10(&mut self, x: &impl Operand) -> Decimal {
         self.logarithm(&x.as_decimal(), true)
     }
 
@@ -513,8 +546,17 @@ impl Context {
     ///
     /// Zero to the power zero and a negative finite nonzero base
     /// with a fractional exponent signal [`Status::INVALID_OPERATION`].
-    pub fn pow(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn pow(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.power(&x.as_decimal(), &y.as_decimal())
+    }
+
+    /// Working digits available for directly constructed integer powers.
+    fn integer_power_limit(&self) -> usize {
+        if self.exact {
+            self.expansion()
+        } else {
+            self.budget((self.p * 4).max(50_000))
+        }
     }
 
     /// Separate integer powers and square roots from logarithmic evaluation.
@@ -564,8 +606,17 @@ impl Context {
                 // Keep integer powers exact when their size is comparable to
                 // the requested precision. Avoid building unbounded products
                 // for small-precision requests with enormous integer exponents.
-                let work_limit = (self.p as u64 * 4).clamp(50_000, crate::MAX_PRECISION as u64);
-                if n.unsigned_abs() <= work_limit / x.precision() as u64 {
+                let work_limit = self.integer_power_limit();
+                // Bound one-digit bases in blocks. Every such base to
+                // the 38th power fits u128. If b^38 < 10^d, then b^n
+                // fits the budget whenever n*d <= 38*budget.
+                let factors = if let Small(b @ 2..=9) = x.coeff {
+                    let d = b.pow(38).ilog10() + 1;
+                    (work_limit as u64 * 38) / u64::from(d)
+                } else {
+                    (work_limit / x.precision()) as u64
+                };
+                if n.unsigned_abs() <= factors {
                     let exponent = (i128::from(x.exp) * i128::from(n.unsigned_abs()))
                         .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
                         as i64;
@@ -588,9 +639,15 @@ impl Context {
                     .clamp(-2 * i128::from(MAX_EXPONENT), 2 * i128::from(MAX_EXPONENT))
                     as i64;
                 let places = if n > 0 {
-                    zeros
-                        .saturating_mul(usize::try_from(n).unwrap_or(usize::MAX))
-                        .min(self.p)
+                    let padding = zeros.saturating_mul(usize::try_from(n).unwrap_or(usize::MAX));
+                    if self.exact && padding > self.expansion() {
+                        return self.limit();
+                    }
+                    if self.exact {
+                        padding
+                    } else {
+                        padding.min(self.p)
+                    }
                 } else {
                     0
                 };
@@ -598,6 +655,12 @@ impl Context {
                     Decimal::raw(neg, Small(1).scale(places), adj - places as i64),
                     false,
                 );
+            }
+            // Padding can exhaust a small work budget even when the
+            // power is exactly representable. The logarithmic fallback
+            // would spuriously flag an exact result as inexact.
+            if self.exact || (zeros != 0 && self.work_limit().is_some()) {
+                return self.limit();
             }
         }
         if self.exact {
@@ -646,8 +709,9 @@ impl Context {
         }
         // The exponent multiplies the absolute error of the logarithm.
         let order = usize::try_from(y.adjusted()).unwrap_or(0);
-        let room = MATH_PLACES.saturating_sub(self.p + 32);
-        let extra = (Self::near_one(&mag) + order).min(room);
+        // Never truncate the required guard: rounding the base to one
+        // before multiplying its logarithm can erase the entire exponent.
+        let extra = Self::near_one(&mag).saturating_add(order);
         let Some(w) = self.math_work(extra) else {
             return Decimal::NAN;
         };
@@ -669,8 +733,20 @@ impl Context {
 }
 
 impl Context {
-    /// Euclidean norm computed from the sum of squared coefficients.
-    pub fn hypot(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    /// Euclidean norm, rounded once in the direction of
+    /// [`Context::rounding`]. Unlike [`Context::sqrt`], it has no fixed
+    /// rounding in the General Decimal Arithmetic specification.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding};
+    ///
+    /// let one = Decimal::ONE;
+    /// let mut ctx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(ctx.hypot(&one, &one), Decimal::new(142, 2));
+    /// assert_eq!(ctx.sqrt(&Decimal::from(2)), Decimal::new(141, 2));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn hypot(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -694,23 +770,21 @@ impl Context {
         let e = aa.exp.min(bb.exp);
         // Both the alignment and the magnitude must be out of reach. b may
         // be comparable to a while carrying many more fractional digits.
-        let unit = a.exp.min(a.adjusted() - self.p as i64) - 4;
-        if aa.exp - e > 2 * (a.precision() + self.p) as i64
+        let width = if self.exact { self.expansion() } else { self.p };
+        let unit = a.exp.min(a.adjusted() - width as i64) - 4;
+        if aa.exp - e > 2 * (a.precision() + width) as i64
             && 2 * (b.adjusted() + 1) - a.adjusted() <= unit
         {
             if self.exact {
                 return self.limit();
             }
             let eps = Decimal::raw(false, Small(1), a.exp.min(a.adjusted() - self.p as i64) - 4);
-            let mut c = self.with_rounding(Rounding::HalfEven);
-            let z = c.add(&a.abs(), &eps);
-            self.flags = c.flags;
-            return z;
+            return self.add(&a.abs(), &eps);
         }
         let m = aa
             .coeff
             .scale((aa.exp - e) as usize)
             .add(&bb.coeff.scale((bb.exp - e) as usize));
-        self.sqrt(&Decimal::raw(false, m, e))
+        self.sqrt_with(&Decimal::raw(false, m, e), self.rounding)
     }
 }

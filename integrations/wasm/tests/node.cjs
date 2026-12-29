@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
     exact128, round128, add128, sub128, mul128, div128, fma128, quantize128
-} = require("../target/node/numkit_wasm.js");
+} = require("../../../target/node/numkit_wasm.js");
 
 const nearest = "halfEven";
 const inexact = ["INEXACT", "ROUNDED"];
@@ -108,4 +108,48 @@ test("exceptional arithmetic returns independent plain objects", () => {
     assert.deepEqual(JSON.parse(JSON.stringify(add128("1.20", "2.00", nearest))), {
         value: "3.20", flags: []
     });
+});
+
+test("round wide integer products without crossing through Number", () => {
+    // The first two products are halfway with even and odd retained digits.
+    // The next two discard zeros, then the full-width cases discard 34 digits.
+    const a = 8n * 10n ** 33n;
+    const b = 10n ** 34n - 1n;
+    for (const [x, y] of [
+        [a + 1n, 5n], [a + 3n, 5n], [a + 1n, 10n], [b, 10n],
+        [a + 1n, b], [b, b], [a + 17n, a + 29n],
+    ]) {
+        const product = x * y;
+        const digits = String(product).length;
+        const unit = 10n ** BigInt(digits - 34);
+        const kept = product / unit;
+        const lost = product % unit;
+        const above = 2n * lost > unit;
+        const tie = 2n * lost === unit;
+        for (const sign of [1n, -1n]) {
+            const increment = {
+                halfEven: above || (tie && kept % 2n !== 0n),
+                halfUp: above || tie,
+                halfDown: above,
+                halfCeiling: above || (tie && sign > 0n),
+                halfFloor: above || (tie && sign < 0n),
+                down: false,
+                up: true,
+                ceiling: sign > 0n,
+                floor: sign < 0n,
+                zeroFiveUp: kept % 5n === 0n,
+            };
+            for (const [mode, away] of Object.entries(increment)) {
+                const s = String(kept + (lost !== 0n && away ? 1n : 0n));
+                const prefix = sign < 0n ? "-" : "";
+                const value = `${prefix}${s[0]}.${s.slice(1)}E+${digits - 1}`;
+                const expected = {value, flags: lost === 0n ? ["ROUNDED"] : inexact};
+                const result = mul128(String(sign * x), String(y), mode);
+                const restored = JSON.parse(JSON.stringify(result));
+                assert.deepEqual(restored, expected, mode + ": " + sign * product);
+                assert.equal(exact128(restored.value), value);
+                assert.deepEqual(round128(String(sign * product), mode), expected);
+            }
+        }
+    }
 });

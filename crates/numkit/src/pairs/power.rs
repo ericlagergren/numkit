@@ -1,10 +1,9 @@
-//! Real power rules for dual scalars.
+//! Real power and logarithm rules for dual scalars.
 
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalConvert, DecimalExp, DecimalFloat, Dual, Fixed64,
-    PairScalar, Rounding,
+    Arithmetic, ConversionError, Convert, Dual, Exp, Fixed64, Neighbors, PairScalar, Rounding,
 };
 
 /// Keep the exponent separate until the final derivative is assembled.
@@ -13,7 +12,137 @@ fn split<T: PairScalar>(value: &T) -> (T, i64) {
     value.power_split()
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalExp + DecimalFloat + DecimalConvert> Dual<T> {
+impl<T: PairScalar + Arithmetic + Exp + Neighbors + Convert> Dual<T> {
+    /// Construct a constant dual base without passing through binary floating point.
+    fn base(n: i64) -> Result<Self, ConversionError> {
+        Ok(Self::constant(T::try_from_rounded(
+            &Fixed64::<0>::from_raw(n),
+            Rounding::HalfEven,
+        )?))
+    }
+
+    /// Compute `2^x` with derivative `2^x ln(2) x′`. Uses the scalar
+    /// base-two exponential for the value and the power rule for the slope.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar conversion, exponential and arithmetic errors.
+    pub fn try_exp2(&self) -> Result<Self, ConversionError> {
+        Self::base(2)?.power_result(self, self.value.try_exp2()?, None)
+    }
+
+    /// Compute `10^x` with derivative `10^x ln(10) x′` using [`Self::try_pow`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar conversion, power and arithmetic errors.
+    pub fn try_exp10(&self) -> Result<Self, ConversionError> {
+        Self::base(10)?.try_pow(self)
+    }
+
+    /// Compute the base-two logarithm with derivative `x′ / (x ln(2))`.
+    /// See [`Self::try_log`] for the derivative domain.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar conversion, logarithm and arithmetic errors.
+    pub fn try_log2(&self) -> Result<Self, ConversionError> {
+        self.log_result(&Self::base(2)?, self.value.try_log2()?)
+    }
+
+    /// Compute the base-ten logarithm with derivative `x′ / (x ln(10))`.
+    /// See [`Self::try_log`] for the derivative domain.
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar conversion, logarithm and arithmetic errors.
+    pub fn try_log10(&self) -> Result<Self, ConversionError> {
+        self.log_result(&Self::base(10)?, self.value.try_log10()?)
+    }
+
+    /// Compute `v = log_b(x)` allowing both arguments to vary. The slope
+    /// is `(x′ / x − v b′ / b) / ln(b)`. It rounds in stages and can lose
+    /// relative accuracy near cancellation. It is NaN unless all inputs
+    /// are finite, both values are positive and the base differs from one.
+    /// The value follows the scalar logarithm.
+    ///
+    /// ```
+    /// use numkit::{ConversionError, Dual, d64, dec};
+    /// let x = Dual::variable(dec!(8 as d64));
+    /// assert_eq!(x.try_log2()?.value, dec!(3 as d64));
+    /// assert_eq!(x.try_log(&x)?, Dual::constant(d64::ONE));
+    /// # Ok::<(), ConversionError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Propagates scalar logarithm and arithmetic errors.
+    pub fn try_log(&self, base: &Self) -> Result<Self, ConversionError> {
+        self.log_result(base, self.value.try_log(&base.value)?)
+    }
+
+    /// Preserve the scalar value at singularities and invalid inputs.
+    fn log_result(&self, base: &Self, value: T) -> Result<Self, ConversionError> {
+        let slope = if value.is_nan() {
+            value.clone()
+        } else if !self.value.is_finite()
+            || !base.value.is_finite()
+            || !self.derivative.is_finite()
+            || !base.derivative.is_finite()
+            || self.value <= T::PAIR_ZERO
+            || base.value <= T::PAIR_ZERO
+            || base.value == T::PAIR_ONE
+        {
+            T::PAIR_ZERO.try_div(&T::PAIR_ZERO)?
+        } else {
+            self.log_slope(base, &value)?
+        };
+        Ok(Self::new(value, slope))
+    }
+
+    /// Keep the exponent out of the intermediate ratios. Either ratio
+    /// may overflow before a division by ln(b) or a cancellation.
+    fn log_slope(&self, base: &Self, value: &T) -> Result<T, ConversionError> {
+        let (x, ex) = split(&self.value);
+        let (dx, edx) = split(&self.derivative);
+        let (l, el) = split(&base.value.try_ln()?);
+        let left = edx - ex;
+        if base.derivative.is_zero() || value.is_zero() {
+            return Ok(dx.try_div(&x)?.try_div(&l)?.power_scale(left - el));
+        }
+        let (b, eb) = split(&base.value);
+        let (db, edb) = split(&base.derivative);
+        let (v, ev) = split(value);
+        let right = ev + edb - eb;
+        // Interchange mantissas have one or two integer digits. Beyond
+        // this gap the smaller term is below working precision. Avoid
+        // aligning arbitrary-precision coefficients across a huge gap.
+        let limit = 6 - T::PAIR_ONE.next_down().exponent();
+        if dx.is_zero() || right - left > limit {
+            return Ok(v
+                .try_neg()?
+                .try_mul(&db)?
+                .try_div(&b)?
+                .try_div(&l)?
+                .power_scale(right - el));
+        }
+        if left - right > limit {
+            return Ok(dx.try_div(&x)?.try_div(&l)?.power_scale(left - el));
+        }
+        let e = left.max(right);
+        let numerator = T::difference_products(
+            &b,
+            &dx.power_scale(left - e),
+            &x.try_mul(&v)?,
+            &db.power_scale(right - e),
+        );
+        Ok(numerator
+            .try_div(&x)?
+            .try_div(&b)?
+            .try_div(&l)?
+            .power_scale(e - el))
+    }
+
     /// Raise a decimal float to an integer power, with derivative
     /// `n x^(n−1) x′`. The scalar power receives the full integer exponent,
     /// even when the derivative's factor `n` rounds at scalar precision.

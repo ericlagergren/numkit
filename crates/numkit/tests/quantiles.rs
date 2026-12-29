@@ -2,10 +2,9 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
-    InterchangeContext, Numeric, QuantileMethod, Rational128, Rounding, Scaled96, Scaled128,
-    Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math,
+    Numeric, QuantileMethod, Rational128, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -35,7 +34,7 @@ const MODES: [Rounding; 10] = [
     Rounding::ZeroFiveUp,
 ];
 
-fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Test {
+fn check<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Test {
     let mut xs = ["4".parse::<T>()?, "-2".parse()?, "6".parse()?, "0".parse()?];
     assert_eq!(T::try_median_exact(&mut xs)?, "2".parse()?);
     assert_eq!(T::try_quantile_exact(&mut xs, 1, 4)?, "-0.50".parse()?);
@@ -360,7 +359,11 @@ fn context_at_and_between_ranks() -> Test {
     assert_eq!(cx.quantile(&mut xs, 0, 1)?, Decimal::from(2));
     assert_eq!(Decimal::median_exact(&mut xs)?, "2.5005".parse()?);
     let mut wide = [Decimal::ONE, Decimal::new(1, MAX_PRECISION as i32)];
-    assert_eq!(cx.median(&mut wide), Err(ConversionError::Range));
+    assert_eq!(cx.median(&mut wide)?, Decimal::new(5, 1));
+    assert_eq!(
+        Decimal::median_exact(&mut wide),
+        Err(ConversionError::Range)
+    );
     assert_eq!(cx.quantile(&mut wide, 1, 1)?, Decimal::ONE);
     assert_eq!(
         cx.quantile_with(&mut xs, 1, 2, QuantileMethod::Type2)?,

@@ -1,8 +1,6 @@
 //! Real Hurwitz zeta from a finite sum and an Euler–Maclaurin tail.
 
-use crate::{
-    Context, ConversionError, Decimal, DecimalOperand, Interval, Rounding, Status, discrete,
-};
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, discrete};
 
 /// Upper limit on requested significant digits.
 const PRECISION: usize = 96;
@@ -23,6 +21,17 @@ fn point(n: u32) -> Evaluation {
     Bounds::singleton(Decimal::from(n))
 }
 
+/// Directed logs of both endpoints of a positive interval.
+fn log(c: &Context, x: &Bounds) -> Evaluation {
+    let (a, b) = x.as_bounds();
+    Bounds::new(
+        c.with_rounding(Rounding::Floor)
+            .ln_certified_with_limit(a, PLACES),
+        c.with_rounding(Rounding::Ceiling)
+            .ln_certified_with_limit(b, PLACES),
+    )
+}
+
 /// Enclose x^(-s) for x>0. Use repeated squaring at integral orders.
 fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evaluation {
     if let Some(mut n) = integer {
@@ -41,12 +50,7 @@ fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evalu
     }
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
-    let (a, b) = x.as_bounds();
-    let log = Bounds::new(
-        down.ln_certified_with_limit(a, PLACES),
-        up.ln_certified_with_limit(b, PLACES),
-    )?;
-    let exponent = log.mul_with(s, c)?.try_neg()?;
+    let exponent = log(c, x)?.mul_with(s, c)?.try_neg()?;
     let (a, b) = exponent.as_bounds();
     Bounds::new(
         down.exp_certified_with_limit(a, PLACES),
@@ -82,32 +86,136 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
         .0;
         return Bounds::new(lo, hi);
     }
-    let mut sum = point(0)?;
     let steps = if *shift >= Decimal::from(p) {
         0
     } else {
         p as u32
     };
+    series(c, &a, &s, &delta, integer, steps, Form::Ordinary)
+}
+
+/// A residue progression for a positive integer order, with shift a
+/// in (0, 1]. At order one return the finite part at the common pole.
+pub(super) fn progression(c: &mut Context, order: u32, a: &Bounds) -> Evaluation {
+    let delta = order.checked_sub(1).ok_or(ConversionError::Range)?;
+    series(
+        c,
+        a,
+        &point(order)?,
+        &point(delta)?,
+        Some(order),
+        c.p as u32,
+        Form::Ordinary,
+    )
+}
+
+/// Quantities needed for linear combinations of residue progressions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// ζ(s,a).
+    Ordinary,
+    /// ζ(s,a) − 1/(s−1), including the finite part.
+    Regular,
+    /// (ζ(s,a) − ζ(0,a))/s.
+    Slope,
+}
+
+/// A directed fractional progression for one residue class.
+pub(super) fn fractional(
+    c: &mut Context,
+    a: &Bounds,
+    s: &Bounds,
+    delta: &Bounds,
+    form: Form,
+) -> Evaluation {
+    series(c, a, s, delta, None, c.p as u32, form)
+}
+
+/// The scale factor q^(−s) for a real order.
+pub(super) fn scale(c: &mut Context, q: &Bounds, s: &Bounds) -> Evaluation {
+    power(c, q, s, None)
+}
+
+/// (x^(−u) − 1)/u with its finite limit. For w = −u ln x let
+/// R_k = 1 + w R_(k+1)/(k+2). Then R_0 = (exp(w)−1)/w.
+/// For |w| ≤ 1/2 every remaining series has successive absolute
+/// ratios at most 1/4. Starting with [0,2] bounds the whole tail.
+pub(super) fn difference(c: &mut Context, x: &Bounds, u: &Bounds) -> Evaluation {
+    let slope = log(c, x)?.try_neg()?;
+    let w = u.mul_with(&slope, c)?;
+    let (lo, hi) = w.as_bounds();
+    if *lo < Decimal::new(-5, 1) || *hi > Decimal::new(5, 1) {
+        return Err(ConversionError::Range);
+    }
+    // Fewer steps suffice for tiny w. The seed bounds the remainder
+    // at every possible stopping index.
+    let exponent = lo.adjusted().max(hi.adjusted());
+    let steps = (c.p + 6).div_ceil((-1 - exponent).clamp(1, 512) as usize);
+    let mut tail = Bounds::new(Decimal::ZERO, Decimal::from(2))?;
+    for k in (0..steps as u32).rev() {
+        let term = w.mul_with(&tail, c)?.div_with(&point(k + 2)?, c)?;
+        tail = point(1)?.add_with(&term, c)?;
+    }
+    slope.mul_with(&tail, c)
+}
+
+/// Sum the first steps powers and bound the tail. At the pole,
+/// t^(1−s)/(s−1) = 1/(s−1) − ln t + O(s−1). All remaining
+/// contributions have finite limits, including the remainder bound.
+fn series(
+    c: &mut Context,
+    a: &Bounds,
+    s: &Bounds,
+    delta: &Bounds,
+    integer: Option<u32>,
+    steps: u32,
+    form: Form,
+) -> Evaluation {
+    let mut sum = point(0)?;
     for k in 0..steps {
         let x = a.add_with(&point(k)?, c)?;
-        sum = sum.add_with(&power(c, &x, &s, integer)?, c)?;
+        let term = if form == Form::Slope {
+            difference(c, &x, s)?
+        } else {
+            power(c, &x, s, integer)?
+        };
+        sum = sum.add_with(&term, c)?;
     }
     let t = a.add_with(&point(steps)?, c)?;
-    let mut factor = power(c, &t, &s, integer)?;
-    let integral = factor.mul_with(&t, c)?.div_with(&delta, c)?;
+    let mut factor = power(c, &t, s, integer)?;
+    let (integral, endpoint) = match form {
+        Form::Slope => {
+            // [t^(1−s)/(s−1) + t]/s = t (1 + D(t,s))/(s−1).
+            let d = difference(c, &t, s)?;
+            let value = d
+                .add_with(&point(1)?, c)?
+                .mul_with(&t, c)?
+                .div_with(delta, c)?;
+            (value, d)
+        }
+        Form::Regular => (difference(c, &t, delta)?, factor.clone()),
+        Form::Ordinary if integer == Some(1) => (log(c, &t)?.try_neg()?, factor.clone()),
+        Form::Ordinary => (factor.mul_with(&t, c)?.div_with(delta, c)?, factor.clone()),
+    };
     // Bound the truncation relative to the scale before cancellation.
     let mut scale = integral.as_bounds().1.adjusted();
     if steps != 0 {
         scale = scale.max(sum.as_bounds().1.adjusted());
     }
-    let cutoff = scale - p as i64 + 6;
+    let cutoff = scale - c.p as i64 + 6;
     sum = sum.add_with(&integral, c)?;
-    sum = sum.add_with(&factor.div_with(&point(2)?, c)?, c)?;
+    sum = sum.add_with(&endpoint.div_with(&point(2)?, c)?, c)?;
 
-    // At odd j, factor = t^(-s-j) (s)_j / (j+1)!.
+    // At odd j, factor = t^(-s-j) (s)_j / (j+1)!,
+    // additionally divided by s for the slope.
     let u = point(1)?.div_with(&t, c)?;
     for j in 1..2 * TERMS {
-        let rising = s.add_with(&point(j - 1)?, c)?;
+        let rising = if form == Form::Slope && j == 1 {
+            // Cancel the initial s in every Bernoulli correction.
+            point(1)?
+        } else {
+            s.add_with(&point(j - 1)?, c)?
+        };
         factor = factor
             .mul_with(&rising, c)?
             .mul_with(&u, c)?
@@ -146,7 +254,7 @@ impl Context {
     /// assert_eq!(c.hurwitz_zeta(&Decimal::from(2), &half).to_string(), "4.934802201");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hurwitz_zeta(&mut self, s: &impl DecimalOperand, a: &impl DecimalOperand) -> Decimal {
+    pub fn hurwitz_zeta(&mut self, s: &impl Operand, a: &impl Operand) -> Decimal {
         let s = s.as_decimal();
         let a = a.as_decimal();
         if let Some(nan) = self.nan(&[&s, &a]) {
@@ -162,17 +270,21 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if self.exact
-            || self.p > PRECISION
-            || *s > Decimal::from(64)
-            || s.adjusted() < -1000
-            || a.adjusted().unsigned_abs() > 1000
-        {
+        if *s > Decimal::from(64) || s.adjusted() < -1000 || a.adjusted().unsigned_abs() > 1000 {
+            return self.limit();
+        }
+        self.refine_hurwitz(|p| bounds(&s, &a, p))
+    }
+
+    /// Accept a strict Hurwitz bound or a linear combination with
+    /// at least one nonzero weight only after rounding and flags agree.
+    pub(super) fn refine_hurwitz(&mut self, evaluate: impl Fn(usize) -> Evaluation) -> Decimal {
+        if self.exact || self.p > PRECISION {
             return self.limit();
         }
         let mut p = self.p + 24;
         loop {
-            let Ok(interval) = bounds(&s, &a, p) else {
+            let Ok(interval) = evaluate(p) else {
                 return self.limit();
             };
             if !interval.contains_zero() {

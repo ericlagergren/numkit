@@ -5,12 +5,24 @@ use numkit::{ConversionError, Rational};
 
 use super::SolveError;
 
+mod complex;
+pub(crate) mod condition;
+pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
+
 /// Result of testing an entire family of square systems.
+///
+/// For [`crate::VerifiedLeastSquares`], nonsingularity refers to the
+/// normal matrix AᵀA. Its reference point is MᵀM for the midpoint
+/// design M. The radius bounds coefficient displacement, while the
+/// returned loss interval encloses the optimal residual sum of squares.
+/// [`crate::VerifiedWeightedLeastSquares`] uses AᵀWA and MᵀCM for
+/// diagonal weights W and their midpoint C.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verification<V> {
     /// Every admissible matrix is nonsingular. The bounds enclose the
     /// unique solutions for the supplied vector or every column of the
-    /// inverse when solving against the identity.
+    /// inverse when solving against the identity. For least squares
+    /// these are the unique solutions of the normal equations.
     Certified {
         /// Outward-rounded component intervals, including decimal rounding.
         bounds: V,
@@ -33,6 +45,9 @@ pub enum Verification<V> {
         defect: Rational,
     },
 }
+
+mod pseudoinverse;
+pub use pseudoinverse::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
 
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,8 +138,10 @@ pub trait VerifiedInverse {
     ) -> Result<Verification<Self::Output>, VerificationError>;
 }
 
+pub(crate) mod least_squares;
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
-mod kernel {
+pub(super) mod kernel {
     use core::ops::Index;
 
     use numkit::{Context, Decimal, Interval};
@@ -135,7 +152,7 @@ mod kernel {
 
     // Preflight powers of ten before conversion, including extreme quanta
     // on zeros which carry no magnitude.
-    fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
+    pub(crate) fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
         if x.is_zero() {
             return Ok(Rational::ZERO);
         }
@@ -145,7 +162,7 @@ mod kernel {
         Ok(x.to_rational()?)
     }
 
-    fn split(x: &Bounds) -> Result<(Rational, Rational), VerificationError> {
+    pub(super) fn split(x: &Bounds) -> Result<(Rational, Rational), VerificationError> {
         let (a, b) = x.as_bounds();
         let (lo, hi) = (exact(a)?, exact(b)?);
         let half = Rational::new(1, 2)?;
@@ -153,7 +170,7 @@ mod kernel {
     }
 
     // The elimination kernel stores the inverse by columns.
-    fn apply(columns: &[Vec<Rational>], x: &[Rational]) -> Vec<Rational> {
+    pub(super) fn apply(columns: &[Vec<Rational>], x: &[Rational]) -> Vec<Rational> {
         let mut product = vec![Rational::ZERO; x.len()];
         for (column, v) in columns.iter().zip(x) {
             for (sum, c) in product.iter_mut().zip(column) {
@@ -163,15 +180,15 @@ mod kernel {
         product
     }
 
-    fn absolute(x: &Rational) -> Rational {
+    pub(super) fn absolute(x: &Rational) -> Rational {
         if x < &Rational::ZERO { -x } else { x.clone() }
     }
 
-    fn max(values: &[Rational]) -> Rational {
+    pub(super) fn max(values: &[Rational]) -> Rational {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
-    fn checked_context(
+    pub(crate) fn checked_context(
         shape: (usize, usize),
         rhs_len: Option<usize>,
         precision: usize,
@@ -188,7 +205,9 @@ mod kernel {
             mid: Vec<Rational>,
             radii: Vec<Rational>,
         },
-        Identity,
+        Identity {
+            stride: usize,
+        },
     }
 
     pub(super) fn verify<'a, V>(
@@ -207,7 +226,13 @@ mod kernel {
             radii.push(r);
         }
         let rhs = RightHandSide::Vector { mid, radii };
-        enclose(matrix, shape.0, rhs, cx, |bounds| Ok(output(bounds)))
+        enclose(
+            |i, j| split(&matrix[(i, j)]),
+            shape.0,
+            rhs,
+            cx,
+            |bounds| Ok(output(bounds)),
+        )
     }
 
     pub(super) fn inverse<V>(
@@ -217,11 +242,98 @@ mod kernel {
         output: impl FnOnce(Vec<Bounds>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
         let cx = checked_context(shape, None, precision)?;
-        enclose(matrix, shape.0, RightHandSide::Identity, cx, output)
+        enclose(
+            |i, j| split(&matrix[(i, j)]),
+            shape.0,
+            RightHandSide::Identity { stride: 1 },
+            cx,
+            output,
+        )
+    }
+
+    pub(super) type BoxEntry = numkit::Complex<Bounds>;
+
+    pub(super) fn complex_context(
+        shape: (usize, usize),
+        rhs_len: Option<usize>,
+        precision: usize,
+    ) -> Result<Context, VerificationError> {
+        let cx = checked_context(shape, rhs_len, precision)?;
+        if shape.0 > 16 {
+            return Err(VerificationError::Limit);
+        }
+        Ok(cx)
+    }
+
+    // Interleave Re, Im so each scalar a + ib becomes [[a, -b], [b, a]].
+    // The real family allows the copies to vary independently. Every
+    // complex system maps into that family, so contraction suffices.
+    pub(super) fn complex_entry(
+        matrix: &impl Index<(usize, usize), Output = BoxEntry>,
+        i: usize,
+        j: usize,
+    ) -> Result<(Rational, Rational), VerificationError> {
+        let z = &matrix[(i / 2, j / 2)];
+        if i % 2 == j % 2 {
+            split(&z.re)
+        } else {
+            let (m, r) = split(&z.im)?;
+            Ok((if i.is_multiple_of(2) { -m } else { m }, r))
+        }
+    }
+
+    #[expect(clippy::expect_used, reason = "each real column has even length")]
+    pub(super) fn complex_bounds(data: Vec<Bounds>) -> Vec<BoxEntry> {
+        let mut bounds = Vec::with_capacity(data.len() / 2);
+        let mut axes = data.into_iter();
+        while let Some(re) = axes.next() {
+            let im = axes.next().expect("each real column has even length");
+            bounds.push(BoxEntry::new(re, im));
+        }
+        bounds
+    }
+
+    pub(super) fn complex<'a, V>(
+        shape: (usize, usize),
+        matrix: &impl Index<(usize, usize), Output = BoxEntry>,
+        rhs: Option<impl ExactSizeIterator<Item = &'a BoxEntry>>,
+        precision: usize,
+        output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
+    ) -> Result<Verification<V>, VerificationError> {
+        let cx = complex_context(shape, rhs.as_ref().map(ExactSizeIterator::len), precision)?;
+        let n = 2 * shape.0;
+        let rhs = if let Some(entries) = rhs {
+            let mut mid = Vec::with_capacity(n);
+            let mut radii = Vec::with_capacity(n);
+            for z in entries {
+                for axis in [&z.re, &z.im] {
+                    let (m, r) = split(axis)?;
+                    mid.push(m);
+                    radii.push(r);
+                }
+            }
+            RightHandSide::Vector { mid, radii }
+        } else {
+            // A real unit column gives both axes of the complex inverse.
+            RightHandSide::Identity { stride: 2 }
+        };
+        let result = enclose(
+            |i, j| complex_entry(matrix, i, j),
+            n,
+            rhs,
+            cx,
+            |data| output(complex_bounds(data)),
+        )?;
+        Ok(match result {
+            Verification::SingularMidpoint { column } => {
+                Verification::SingularMidpoint { column: column / 2 }
+            }
+            other => other,
+        })
     }
 
     fn enclose<V>(
-        matrix: &impl Index<(usize, usize), Output = Bounds>,
+        entry: impl Fn(usize, usize) -> Result<(Rational, Rational), VerificationError>,
         n: usize,
         rhs: RightHandSide,
         mut cx: Context,
@@ -234,7 +346,7 @@ mod kernel {
             let mut row_sum = Rational::ZERO;
             let mut row = Vec::with_capacity(n);
             for j in 0..n {
-                let (m, r) = split(&matrix[(i, j)])?;
+                let (m, r) = entry(i, j)?;
                 mid.push(m);
                 row_sum += &r;
                 row.push(r);
@@ -254,7 +366,10 @@ mod kernel {
         // are the columns of R. No further elimination is needed.
         let (centers, b_radii) = match rhs {
             RightHandSide::Vector { mid, radii } => (vec![apply(&inverse, &mid)], radii),
-            RightHandSide::Identity => (inverse.clone(), vec![Rational::ZERO; n]),
+            RightHandSide::Identity { stride } => (
+                inverse.iter().step_by(stride).cloned().collect(),
+                vec![Rational::ZERO; n],
+            ),
         };
 
         // Reuse the elimination workspace for |R|. Only an inverse
@@ -383,3 +498,6 @@ mod na {
         }
     }
 }
+
+pub(crate) mod component;
+pub(crate) mod correction;

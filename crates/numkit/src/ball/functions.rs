@@ -1,6 +1,6 @@
-//! Circular and hyperbolic functions on finite BID and DPD balls.
+//! Elementary functions on finite BID and DPD balls.
 
-use super::{Ball, ConversionError, DecimalMean, Interval, IntervalEndpoint};
+use super::{Ball, ConversionError, DecimalExpRound, Interval, IntervalEndpoint, Mean};
 use crate::{DecimalHyperbolicRound, DecimalTrigRound};
 
 /// Keep domains, interior extrema and directed endpoint rounding in Interval.
@@ -18,7 +18,31 @@ macro_rules! unary {
     )*};
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalTrigRound> Ball<T> {
+impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
+    unary! {
+        /// Enclose two raised to each value in the ball.
+        ///
+        /// ```
+        /// use numkit::{Ball, Bid64};
+        /// let x = Ball::new(Bid64::parse_exact("2")?, Bid64::ONE)?;
+        /// let y = x.try_exp2()?;
+        /// assert_eq!(y.into_parts(), (Bid64::parse_exact("5")?, Bid64::parse_exact("3")?));
+        /// assert_eq!(y.try_log2()?, x);
+        /// # Ok::<(), numkit::ConversionError>(())
+        /// ```
+        try_exp2;
+        /// Enclose exp(x) − 1, avoiding subtraction of a rounded exponential.
+        try_exp_m1;
+        /// Enclose log₂(x) on a strictly positive input interval.
+        try_log2;
+        /// Enclose log₁₀(x) on a strictly positive input interval.
+        try_log10;
+        /// Enclose ln(1 + x) for an input interval strictly above −1.
+        try_ln_1p;
+    }
+}
+
+impl<T: IntervalEndpoint + Mean + DecimalTrigRound> Ball<T> {
     unary! {
         /// Enclose the sine of every angle in radians, including interior extrema.
         try_sin;
@@ -64,7 +88,7 @@ impl<T: IntervalEndpoint + DecimalMean + DecimalTrigRound> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalHyperbolicRound> Ball<T> {
+impl<T: IntervalEndpoint + Mean + DecimalHyperbolicRound> Ball<T> {
     unary! {
         /// Enclose the hyperbolic sine.
         try_sinh;

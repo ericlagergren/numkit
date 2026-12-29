@@ -1,6 +1,8 @@
 //! Bytes, grammar and conversions of google.type.Decimal.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{
-    Bid32, Bid128, ConversionError, Decimal, DecimalOperand, Fixed64, Fixed128, Numeric, Rounding,
+    Bid32, Bid128, ConversionError, Decimal, Fixed64, Fixed128, Numeric, Operand, Rounding,
     Scaled256,
 };
 use numkit_protobuf::GoogleDecimal;
@@ -12,7 +14,7 @@ fn message(value: &str) -> GoogleDecimal {
     }
 }
 
-fn wire(value: &impl DecimalOperand) -> String {
+fn wire(value: &impl Operand) -> String {
     GoogleDecimal::new(value).unwrap().value
 }
 

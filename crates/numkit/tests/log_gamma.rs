@@ -70,13 +70,14 @@ fn special_values_and_limits() {
         assert_eq!(sign, 0);
         assert_eq!(cx.clear_status(), flags);
     }
-    // The reflected sine checks its input precision before reduction.
+    // Gamma(-1 - d) is positive and asymptotic to 1/d. The log
+    // differs from 99900 ln(10) by O(10^-99900).
     let mut bounded = Context::DEFAULT;
     let x = decimal(&format!("-1.{}1", "0".repeat(99_899)));
     let (v, sign) = bounded.log_gamma(&x);
-    assert!(v.is_nan());
-    assert_eq!(sign, 0);
-    assert_eq!(bounded.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(v, decimal("230028.2507901052"));
+    assert_eq!(sign, 1);
+    assert_eq!(bounded.clear_status(), Status::ROUNDED | Status::INEXACT);
 
     for mut cx in [Context::UNLIMITED, Context::new(4097).unwrap()] {
         let (v, sign) = cx.log_gamma(&decimal("0.5"));

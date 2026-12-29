@@ -2,16 +2,30 @@
 
 use core::fmt;
 
-use numkit::{ConversionError, DecimalArithmetic, Rational};
+pub use cholesky::verified::{CholeskyVerification, VerifiedCholesky, VerifiedComplexCholesky};
+use numkit::{Arithmetic, ConversionError, Rational};
 
 mod cholesky;
 pub use cholesky::{Cholesky, CholeskyError, DecimalCholesky};
+pub use inertia::hermitian::VerifiedHermitianInertia;
+
+mod inertia;
+pub use inertia::{
+    InertiaBounds, InertiaError, SingularCountBounds, SingularCountError, VerifiedInertia,
+    VerifiedSingularCounts,
+};
 
 mod dot;
 pub use dot::{DotElement, GemmElement};
 
+mod rank;
+pub use rank::{ExactRankFactorization, RankFactorization};
+
 mod lu;
-pub use lu::{DecimalLu, Lu, LuError};
+pub use lu::{DecimalBlockedLu, DecimalLu, Lu, LuError};
+
+mod pseudoinverse;
+pub use pseudoinverse::{ExactMinimumNorm, ExactPseudoinverse, MinimumNormFit, Pseudoinverse};
 
 /// Failure before a complete result was available.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +47,17 @@ pub enum Error {
     },
 }
 
+mod full_svd;
+pub use full_svd::{DecimalFullSvd, FullSvd, FullSvdError};
+
 mod svd;
-pub use svd::{DecimalSvd, Svd, SvdError};
+pub use svd::{
+    DecimalSvd, Svd, SvdError,
+    verified::{SingularValueBounds, VerifiedSingularValues},
+};
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod spectral;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,6 +67,15 @@ impl fmt::Display for Error {
         }
     }
 }
+
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+mod optimization;
+
+mod linear_program;
+pub use linear_program::{ExactLinearProgram, LinearProgram, LpCertificate, LpError};
+
+mod quadratic_program;
+pub use quadratic_program::{ExactQuadraticProgram, QpCertificate, QpError, QuadraticProgram};
 
 mod complex_product;
 pub use complex_product::{ComplexBoxDot, VerifiedComplexMatMul};
@@ -57,8 +89,25 @@ impl core::error::Error for Error {
     }
 }
 
+mod hessenberg;
+pub use hessenberg::{DecimalHessenberg, Hessenberg, HessenbergError};
+
+mod schur;
+pub use schur::{DecimalSchur, RealSchur, SchurError};
+
+mod spectrum;
+pub use spectrum::{DecimalSpectrum, SchurSpectrum};
+
 mod qr;
 pub use qr::{DecimalQr, Qr, QrError};
+
+mod sparse;
+pub use sparse::{
+    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
+    LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
+};
+#[doc(inline)]
+pub use sparse::{DecimalCgReport, DecimalCgStop};
 
 /// Scaled matrix products with one user-selected finalization per entry.
 pub trait CheckedGemm<Rhs, Addend, U> {
@@ -89,7 +138,16 @@ pub trait CheckedGemm<Rhs, Addend, U> {
 }
 
 mod eigen;
-pub use eigen::{DecimalSymmetricEigen, EigenError, Eigenpairs};
+pub use eigen::{
+    DecimalSymmetricEigen, EigenError, Eigenpairs,
+    verified::{EigenvalueVerification, VerifiedSymmetricEigenvalues},
+};
+
+mod gershgorin;
+pub use gershgorin::{
+    GershgorinCover, GershgorinRegion, VerifiedGershgorin, VerifiedWeightedGershgorin,
+    WeightedGershgorinError,
+};
 
 /// Matrix multiplication with an exact dot product at each output coordinate.
 ///
@@ -119,12 +177,27 @@ pub trait CheckedMatMul<Rhs, U> {
     ) -> Result<Self::Output, Error>;
 }
 
-pub use solve::fit::{ExactLeastSquares, FitError, LeastSquaresFit};
+#[doc(inline)]
+pub use solve::fit::{
+    ExactRidge, ExactRidgeDiagnostics, RidgeDiagnostics, RidgeError, RidgeFit, RidgeRow,
+};
+pub use solve::{
+    component::{
+        ComponentCertificate, ComponentInverseVerification, ComponentVerification,
+        VerifiedComplexComponentInverse, VerifiedComplexComponentSolve, VerifiedComponentInverse,
+        VerifiedComponentSolve,
+    },
+    fit::{ExactLeastSquares, FitError, LeastSquaresFit},
+    least_squares::{
+        LeastSquaresEnclosure, VerifiedLeastSquares, VerifiedWeightedLeastSquares,
+        WeightedLeastSquaresError,
+    },
+};
 
 /// Pair elements by logical coordinates. The inputs may have different
 /// storage layouts. All operations validate the shape before arithmetic.
 ///
-/// Decimal convenience methods preserve [`DecimalArithmetic`] semantics,
+/// Decimal convenience methods preserve [`Arithmetic`] semantics,
 /// including any scalar rounding and IEEE special values. Use
 /// [`Self::checked_zip`] to select another policy or check rational arithmetic.
 pub trait CheckedArray<Rhs = Self> {
@@ -162,9 +235,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_add(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: Arithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_add)
+        self.checked_zip(rhs, Arithmetic::try_add)
     }
 
     /// Subtract corresponding decimals.
@@ -174,9 +247,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_sub(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: Arithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_sub)
+        self.checked_zip(rhs, Arithmetic::try_sub)
     }
 
     /// Multiply corresponding decimals, rounding each product independently.
@@ -186,9 +259,9 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_mul(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: Arithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_mul)
+        self.checked_zip(rhs, Arithmetic::try_mul)
     }
 
     /// Divide corresponding decimals.
@@ -198,25 +271,40 @@ pub trait CheckedArray<Rhs = Self> {
     /// Returns shape and scalar failures as in [`Self::checked_zip`].
     fn checked_div(&self, rhs: &Rhs) -> Result<Self::Output, Error>
     where
-        Self::Item: DecimalArithmetic,
+        Self::Item: Arithmetic,
     {
-        self.checked_zip(rhs, DecimalArithmetic::try_div)
+        self.checked_zip(rhs, Arithmetic::try_div)
     }
 }
 
 mod interval_product;
 pub use interval_product::{IntervalDot, VerifiedMatMul};
 
+#[cfg(feature = "rayon")]
+mod parallel;
+#[cfg(feature = "rayon")]
+pub use parallel::{ParallelGemm, ParallelMatMul};
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 mod adapters;
 #[cfg(feature = "faer")]
 mod faer_adapter;
 
+pub use solve::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
+
 mod determinant;
-pub use determinant::{DeterminantError, VerifiedDeterminant};
+pub use determinant::{DeterminantError, VerifiedComplexDeterminant, VerifiedDeterminant};
+pub use solve::condition::{
+    ConditionCertificate, ConditionVerification, VerifiedComplexCondition, VerifiedCondition,
+};
 
 mod solve;
 pub use solve::{
-    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError, VerifiedInverse,
-    VerifiedSolve,
+    ExactDeterminant, ExactSolve, SolveError, Verification, VerificationError,
+    VerifiedComplexInverse, VerifiedComplexSolve, VerifiedInverse, VerifiedSolve,
+    correction::{
+        CorrectionBox, CorrectionBoxError, CorrectionError, CorrectionEvidence,
+        CorrectionVerification, VerifiedComplexCorrection, VerifiedComplexCorrectionBox,
+        VerifiedCorrection, VerifiedCorrectionBox,
+    },
 };
