@@ -511,9 +511,11 @@ fn density(
             denominator = denominator.mul_with(&point(d)?.sqrt_with(c)?, c)?;
         }
         Law::Fisher => {
-            if x < &Decimal::ONE && fisher::shapes(a, b).is_some() {
-                // Cancel x before evaluating a small power that could
-                // underflow. The coordinates satisfy u/x = (d/e)v.
+            if fisher::shapes(a, b).is_some() {
+                // Use u/x = (d/e)v before taking powers. This avoids
+                // underflow before dividing by a small x and overflow
+                // in the denominator for a large x. Keep d and e in
+                // separate products so their ratio never rounds alone.
                 let left = exact.sub(a, &Decimal::ONE);
                 let right = exact.add(b, &Decimal::ONE);
                 numerator = numerator

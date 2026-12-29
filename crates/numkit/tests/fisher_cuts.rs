@@ -216,3 +216,37 @@ fn tails_at_the_global_exponent_limit() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn fisher_density_with_a_large_variate() -> Test {
+    let (two, four, six) = (D::from(2), D::from(4), D::from(6));
+    let beyond_emax: D = "1e1000000000000000000".parse()?;
+    let far_below_etiny: D = "1e-1000000000000000010".parse()?;
+    let near_cut: D = "1e250000000000000001".parse()?;
+    let leading: D = "81e-1000000000000000004".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(6)?.with_rounding(mode);
+        let mut reference = cx;
+        // When x exceeds emax these densities are below half a unit
+        // at etiny. Upward modes must still return a positive value.
+        let expected = reference.round(&far_below_etiny);
+        for (d, e) in [(&four, &four), (&two, &four), (&four, &two), (&two, &six)] {
+            assert_eq!(cx.f_pdf(&beyond_emax, d, e), expected, "{d} {e} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.status(), "{d} {e} {mode:?}");
+        }
+        reference.clear_status();
+        // For F(2,6), f(x)=(1+x/3)^-4 is just below 81/x^4.
+        let expected = reference.round(&side(&leading, true));
+        assert_eq!(cx.f_pdf(&near_cut, &two, &six), expected, "{mode:?}");
+        assert_eq!(cx.clear_status(), reference.clear_status());
+        // At x=3 the same density is 1/16, a midpoint at p=2.
+        for p in [2, 6] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            let mut reference = cx;
+            let expected = reference.round(&D::new(625, 4));
+            assert_eq!(cx.f_pdf(&D::from(3), &two, &six), expected, "{p} {mode:?}");
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
