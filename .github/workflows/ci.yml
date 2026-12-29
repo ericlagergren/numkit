@@ -220,7 +220,12 @@ jobs:
           python3 -B tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
           python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
       - run: python3 -B tools/test_paired.py
+      - run: python3 -B tools/check_comparison.py
       - run: python3 -B tools/test_audit.py
+      - run: python3 -B tools/evidence.py
+      - run: python3 -B tools/test_stress.py
+      - shell: bash
+        run: python3 tools/certified_exp.py | diff -u crates/numkit/tests/certified_exp.txt -
       - run: cargo test --locked -p numkit-comparison --test cli
       - run: python3 -B tools/kernels/test_run.py
       - run: tools/check.sh

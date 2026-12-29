@@ -1,4 +1,8 @@
 //! Decoded BID storage and classification. Arithmetic still uses BID.
+#[path = "../src/counter.rs"]
+mod counter;
+#[path = "storage/reuse.rs"]
+mod reuse;
 mod storage;
 
 use numkit::{Bid32, Bid64, Bid128, Rounding, Status};
@@ -186,12 +190,114 @@ macro_rules! format_pair {
                 Ok(())
             }
 
-            fn measure() {
-                let n = 36 * 1024 * 1024 / size_of::<$bid>();
+            // The Python oracle supplies expected decoded fields, canonical
+            // word and the result of adding the second operand after repacking.
+            fn oracle(fields: &[&str]) {
+                let [
+                    raw,
+                    sign,
+                    kind,
+                    coefficient,
+                    exponent,
+                    packed,
+                    rhs,
+                    sum,
+                    flags,
+                ] = fields
+                else {
+                    panic!("invalid oracle row");
+                };
+                let x = Self::unpack($bid::from_bits(raw.parse().unwrap()));
+                assert_eq!(x.negative, sign.parse::<bool>().unwrap());
+                assert_eq!(x.kind as u8, kind.parse::<u8>().unwrap());
+                assert_eq!(x.coefficient, coefficient.parse::<$bits>().unwrap());
+                assert_eq!(x.exponent, exponent.parse::<i16>().unwrap());
+                assert_eq!(x.pack().to_bits(), packed.parse::<$bits>().unwrap());
+                let y = Self::unpack($bid::from_bits(rhs.parse().unwrap()));
+                let (z, status) = x.pack().add_round(y.pack(), Rounding::HalfEven);
+                assert_eq!(z.to_bits(), sum.parse::<$bits>().unwrap(), "{fields:?}");
+                let mut expected = Status::EMPTY;
+                for name in flags.split(',') {
+                    expected |= match name {
+                        "-" => Status::EMPTY,
+                        "Clamped" => Status::CLAMPED,
+                        "Inexact" => Status::INEXACT,
+                        "InvalidOperation" => Status::INVALID_OPERATION,
+                        "Overflow" => Status::OVERFLOW,
+                        "Rounded" => Status::ROUNDED,
+                        "Subnormal" => Status::SUBNORMAL,
+                        "Underflow" => Status::UNDERFLOW,
+                        _ => panic!("unexpected condition {name}"),
+                    };
+                }
+                assert_eq!(status, expected, "{fields:?}");
+            }
+
+            // Keep identifiable symbols for local stack and code inspection.
+            #[inline(never)]
+            fn packed(input: &[$bid], output: &mut [$bid], passes: usize) -> u64 {
+                let value = reuse::scan(input, passes, &|x| key(Self::metadata(x)));
+                reuse::write(input, output, &$bid::canonical);
+                value
+            }
+
+            // One block covering the source gives the full-column comparison.
+            #[inline(never)]
+            fn decoded(
+                input: &[$bid],
+                output: &mut [$bid],
+                scratch: &mut [Self],
+                passes: usize,
+            ) -> u64 {
+                let mut value = 0u64;
+                let rows = scratch.len();
+                for (src, dst) in input.chunks(rows).zip(output.chunks_mut(rows)) {
+                    let block = &mut scratch[..src.len()];
+                    reuse::write(src, block, &Self::unpack);
+                    let sum =
+                        reuse::scan(block, passes, &|x| key((x.negative, x.kind, x.exponent)));
+                    value = value.wrapping_add(sum);
+                    reuse::write(block, dst, &Self::pack);
+                }
+                value
+            }
+
+            fn measure(study: &str) {
+                let n = if study == "--check" {
+                    // Two whole blocks and a partial final block.
+                    2 * reuse::block_rows::<Self>() + 13
+                } else {
+                    36 * 1024 * 1024 / size_of::<$bid>()
+                };
                 let input: Vec<_> = words()
                     .take(n)
                     .map(|w| $bid::from_bits(w as $bits))
                     .collect();
+                if matches!(study, "--blocks" | "--check") {
+                    return reuse::blocks(
+                        stringify!($bid),
+                        &input,
+                        Self::unpack(input[0]),
+                        Self::packed,
+                        Self::decoded,
+                        |x| u128::from(x.to_bits()),
+                        study == "--check",
+                    );
+                }
+                if study == "--reuse" {
+                    return reuse::measure(
+                        stringify!($bid),
+                        &input,
+                        Self::unpack,
+                        Self::pack,
+                        $bid::canonical,
+                        (
+                            |x| key(Self::metadata(x)),
+                            |x: Self| key((x.negative, x.kind, x.exponent)),
+                        ),
+                        |x| u128::from(x.to_bits()),
+                    );
+                }
                 compare(
                     stringify!($bid),
                     &input,
@@ -211,14 +317,34 @@ format_pair!(DecimalFast64, Bid64, u64, 53);
 format_pair!(DecimalFast128, Bid128, u128, 113);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("--oracle") {
+        let mut rows = 0;
+        for line in std::io::stdin().lines() {
+            rows += 1;
+            let line = line?;
+            let fields: Vec<_> = line.split_whitespace().collect();
+            match fields[0] {
+                "32" => DecimalFast32::oracle(&fields[1..]),
+                "64" => DecimalFast64::oracle(&fields[1..]),
+                "128" => DecimalFast128::oracle(&fields[1..]),
+                _ => panic!("invalid width"),
+            }
+        }
+        println!("{rows}");
+        return Ok(());
+    }
     DecimalFast32::check()?;
     DecimalFast64::check()?;
     DecimalFast128::check()?;
-    if !std::env::args().any(|arg| arg == "--check") {
-        println!("format,case,trial,left_rows,right_rows,left_ns_per_row,right_ns_per_row");
-        DecimalFast32::measure();
-        DecimalFast64::measure();
-        DecimalFast128::measure();
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    match arg.as_str() {
+        "--check" => {}
+        "--blocks" => println!("format,rows,block_rows,passes,trial,packed_ns,full_ns,block_ns"),
+        "--reuse" => println!("format,rows,passes,trial,packed_ns_per_row,decoded_ns_per_row"),
+        _ => println!("format,case,trial,left_rows,right_rows,left_ns_per_row,right_ns_per_row"),
     }
+    DecimalFast32::measure(&arg);
+    DecimalFast64::measure(&arg);
+    DecimalFast128::measure(&arg);
     Ok(())
 }

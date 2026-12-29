@@ -30,10 +30,37 @@ This makes all divisors positive from degree two onward. Supplying the
 linear term separately avoids a zero denominator when α+β = −1.
 
 All evaluations are exact and keep a constant number of live rationals.
-The non-Chebyshev families above take O(n) rational operations and return
-`ConversionError::Range` beyond degree 10,000. Invalid parameters give
-`ConversionError::Invalid`. Limit degrees and input bit lengths from
-untrusted sources. Even a short calculation can exhaust memory.
+The scalar functions accept the full `u32` degree type. `MAX_DEGREE`
+retains the old value of 10,000 for callers that use it to size work.
+Limit degrees and input bit lengths from untrusted sources. Even a short
+calculation can exhaust memory.
+
+## Rolling recurrences and endpoints
+
+Legendre, Hermite, Laguerre and Jacobi can take O(n) rational operations.
+The inclusive index range ends at n without incrementing its final value.
+Widening k to `i128` before computing coefficients covers 2k even at
+`u32::MAX`. Products involving parameters use arbitrary precision.
+
+Invalid parameters give `ConversionError::Invalid` before any shortcuts.
+For B(n, a) = binomial(n+a, n) the endpoint values are
+
+    Lₙ⁽ᵅ⁾(0) = Pₙ(α, β)(1) = B(n, α)
+    Pₙ(α, β)(−1) = (−1)ⁿ B(n, β).
+
+These follow from the constant term of the Laguerre expansion and the
+Jacobi normalization and reflection. Compute B as the product of (a+k)/k
+for k from 1 through n. If a is an integer below n, then 0 ≤ a < n and
+we can exchange a and n by symmetry. This takes a steps even at maximum
+degree. The numerator a+k is formed as a rational.
+
+Legendre gives (±1)ⁿ at ±1. Odd Legendre, Hermite and symmetric Jacobi
+polynomials vanish at zero by parity. At zero the Hermite recurrences
+give He₂ₘ(0) = (−1)ᵐ (2m−1)!! and H₂ₘ(0) = 2ᵐ He₂ₘ(0). Each factor
+2k−1 ≥ k, so both magnitudes are at least m!. On 32-bit targets return
+`ConversionError::Range` if this lower bound exceeds integer storage.
+Other large calculations and intermediate allocations can still fail
+for lack of memory.
 
 ## Chebyshev doubling
 
