@@ -4,9 +4,7 @@ use num_bigint::Sign;
 use num_traits::ToPrimitive;
 
 use super::{Context, Float};
-use crate::{
-    BigInt, BigUint, Conversion, ConversionError, Decimal, MAX_PRECISION, Rational, Status,
-};
+use crate::{BigInt, BigUint, Conversion, ConversionError, Decimal, Rational, Status};
 
 impl Float {
     /// Decode an IEEE word using its format's precision and exponent bias.
@@ -77,7 +75,7 @@ impl Float {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite values and shifts larger than [`MAX_PRECISION`].
+    /// Rejects nonfinite values and shifts larger than [`Context::MAX_PRECISION`].
     pub fn to_bigint(&self) -> Result<BigInt, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -85,7 +83,7 @@ impl Float {
         if self.adjusted() < 0 {
             return Ok(BigInt::ZERO);
         }
-        if self.exp > MAX_PRECISION as i64 {
+        if self.exp > Context::MAX_PRECISION as i64 {
             return Err(ConversionError::Range);
         }
         let mag = if self.exp >= 0 {
@@ -104,12 +102,12 @@ impl Float {
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for special values or
-    /// [`ConversionError::Range`] for powers larger than [`MAX_PRECISION`].
+    /// [`ConversionError::Range`] for powers larger than [`Context::MAX_PRECISION`].
     pub fn to_ratio(&self) -> Result<(BigInt, BigUint), ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
         }
-        if self.exp.unsigned_abs() > MAX_PRECISION as u64 {
+        if self.exp.unsigned_abs() > Context::MAX_PRECISION as u64 {
             return Err(ConversionError::Range);
         }
         let sign = if self.neg { Sign::Minus } else { Sign::Plus };
@@ -132,7 +130,7 @@ impl Float {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] if the absolute exponent exceeds
-    /// [`MAX_PRECISION`].
+    /// [`Context::MAX_PRECISION`].
     pub fn to_decimal_exact(&self) -> Result<Decimal, ConversionError> {
         if !self.is_finite() {
             return Ok(Decimal {
@@ -141,7 +139,7 @@ impl Float {
                 ..Decimal::ZERO
             });
         }
-        if self.exp.unsigned_abs() > MAX_PRECISION as u64 {
+        if self.exp.unsigned_abs() > Context::MAX_PRECISION as u64 {
             return Err(ConversionError::Range);
         }
         if self.exp >= 0 {
@@ -149,7 +147,7 @@ impl Float {
         } else {
             Decimal::from_parts(
                 self.neg,
-                &self.sig * BigUint::from(5u8).pow((-self.exp) as u32),
+                &self.sig * num_traits::pow(BigUint::from(5u8), (-self.exp) as usize),
                 self.exp,
             )
         }

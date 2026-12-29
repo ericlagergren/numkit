@@ -48,11 +48,10 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Requires 1 to 4096 output digits and a measurement enclosed in
-    /// [−64, 64]. Arithmetic and series limits propagate. Precision
+    /// Requires positive precision and room for working digits. Arithmetic and series limits propagate. Precision
     /// controls the output grid, without a guarantee of adjacent bounds.
     pub fn normal_cdf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(64), cdf)
+        self.gaussian(precision, cdf)
     }
 
     /// Enclose the decreasing standard normal survival function Φ(−x).
@@ -62,7 +61,7 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// The precision and argument limits are those of [Self::normal_cdf_at].
     pub fn normal_sf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(64), sf)
+        self.gaussian(precision, sf)
     }
 }
 
@@ -82,12 +81,6 @@ pub(in crate::real) fn sf<T: RealEndpoint>(
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
-    if !meter.is_point() && (lo > &T::from(64) || hi < &-T::from(64)) {
-        return Err(RealError::Limit);
-    }
-    if !meter.is_point() && (lo < &-T::from(64) || hi > &T::from(64)) {
-        return Err(RealError::Unresolved);
-    }
     if lo >= &-T::from(10) && hi <= &T::from(10) {
         return central(x, cx, meter);
     }
@@ -123,8 +116,11 @@ fn endpoint<T: RealEndpoint>(
     }
     // Q(t) < exp(-t²/2) < 10^-p for t² > 6p. At enormous
     // arguments a width of one working unit avoids squaring overflow.
-    if meter.is_point() && magnitude >= T::from(10_000_000_000u64) {
-        let tiny = Bounds::new(T::ZERO, T::unit(cx.precision() as i64)?)?;
+    if magnitude >= T::from(10_000_000_000u64) {
+        let tiny = Bounds::new(
+            T::ZERO,
+            T::unit(cx.precision() as i64 - 1 - cx.exponents().0)?,
+        )?;
         return if t.is_sign_negative() {
             Ok(Bounds::singleton(T::ONE)?.sub_with(&tiny, cx)?)
         } else {

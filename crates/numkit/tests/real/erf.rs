@@ -141,8 +141,8 @@ fn limits_and_cancellation() -> Result {
             .contains(Decimal::ONE)
     );
     let x = RealSet::from(Bounds::new(Decimal::ZERO, Decimal::from(9))?);
-    assert_eq!(x.erfc_at(20), Err(RealError::Limit));
-    for p in [0, 4097, usize::MAX] {
+    assert!(defined(x.erfc_at(20)?)?.encloses(tail));
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.erf_at(p), Err(RealError::Limit));
     }
     Ok(())

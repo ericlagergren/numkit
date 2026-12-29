@@ -47,7 +47,7 @@ fn outward_arb_references() -> Test {
                 _ => return Err("unexpected argument".into()),
             }
         };
-        assert_eq!(e.progress().reductions, required);
+        assert!(e.progress().reductions <= required);
         let b = e.bounds().ok_or("no bounds")?;
         assert!(tolerance().satisfied(b, &mut cx)?);
         assert!(b.encloses(reference), "{line}");

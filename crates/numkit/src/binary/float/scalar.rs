@@ -6,8 +6,8 @@ use core::{
 
 use super::{Context, Float};
 use crate::{
-    BigInt, BigUint, ConversionError, Decompose, Inspect, MAX_EXPONENT, MAX_PRECISION, Round,
-    Rounding, Status, Total,
+    BigInt, BigUint, ConversionError, Decompose, Inspect, MAX_EXPONENT, Round, Rounding, Status,
+    Total,
 };
 
 impl Float {
@@ -220,7 +220,7 @@ impl Context {
         if !x.is_finite() {
             return self.round(x);
         }
-        if scale.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+        if scale.unsigned_abs() > (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64 {
             return self.invalid();
         }
         if x.is_zero() || x.exp >= -scale {
@@ -267,7 +267,7 @@ impl Context {
 
 impl Round for Float {
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError> {
-        let mut c = Context::new(MAX_PRECISION)
+        let mut c = Context::new(Context::MAX_PRECISION)
             .unwrap_or_default()
             .with_rounding(mode);
         Ok(c.quantize(self, scale))

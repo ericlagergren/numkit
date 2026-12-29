@@ -488,29 +488,6 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn pow(self, exponent: Self) -> Self {
-        // Recognize only small literals here. A general exponent stays lazy.
-        let literal = |x: &Self| match x.node.as_ref() {
-            Node::Number(r)
-                if r.numerator_limbs().len() <= 1 && r.denominator_limbs().len() == 1 =>
-            {
-                Some(r.clone())
-            }
-            Node::Exact(v) if v.precision() <= 32 && v.exponent().unsigned_abs() <= 32 => {
-                v.affine_ratio().ok()
-            }
-            _ => None,
-        };
-        let ratio = match exponent.node.as_ref() {
-            Node::Combine(BinaryOp::Div, a, b) => literal(a)
-                .zip(literal(b))
-                .and_then(|(a, b)| (b != Rational::ZERO).then(|| a / b)),
-            _ => literal(&exponent),
-        };
-        if let Some(r) = ratio
-            && let (Ok(m), Ok(n)) = (i32::try_from(r.numerator()), u32::try_from(r.denominator()))
-        {
-            return self.unary(UnaryOp::RequirePositive).pow_ratio(m, n);
-        }
         self.binary(exponent, BinaryOp::Pow)
     }
 
@@ -537,6 +514,9 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sin(self) -> Self {
+        if matches!(&*self.node, Node::Pi) {
+            return Self::from(0);
+        }
         self.unary(UnaryOp::Sin)
     }
 

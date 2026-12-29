@@ -15,7 +15,7 @@ pub(super) struct Bounds {
 
 /// Binary split of the factorial series. Return P = (a+1)...b and
 /// P times the sum of a!/k! for a < k <= b.
-fn exp_sum(a: usize, b: usize) -> (BigUint, BigUint) {
+pub(crate) fn exp_sum(a: usize, b: usize) -> (BigUint, BigUint) {
     if b - a == 1 {
         return (BigUint::from(b), BigUint::ONE);
     }

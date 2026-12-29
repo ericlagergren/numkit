@@ -2,8 +2,7 @@
 
 use num_traits::ToPrimitive;
 
-use super::{BigUint, Context, Float, MAX_EXPONENT, Status};
-use crate::MAX_PRECISION;
+use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Status};
 
 impl Float {
     /// Whether this value is a finite integer.
@@ -84,16 +83,44 @@ impl Context {
         if x.adjusted() >= 60 {
             return self.extreme(false, !x.neg);
         }
-        let Some(w) = self.work(-x.adjusted()) else {
-            return Float::NAN;
-        };
-        let y = w.exponential(&w.input(x));
-        if minus_one {
-            self.flags |= Status::INEXACT | Status::ROUNDED;
-            self.sub(&y, &Float::ONE)
-        } else {
-            self.approximate(&y)
+        if *x == Float::ONE {
+            return self.factorial_exp(minus_one);
         }
+        self.unary(
+            x,
+            if minus_one {
+                BinaryReal::exp_m1
+            } else {
+                BinaryReal::exp
+            },
+        )
+    }
+
+    /// Binary splitting for e and e-1. The missing tail after n terms
+    /// is below 1/n!, itself below the last working bit by construction.
+    fn factorial_exp(&mut self, minus_one: bool) -> Float {
+        if self.exact {
+            return self.storage();
+        }
+        let mut bits = self.precision() + 8;
+        while bits <= Self::MAX_PRECISION {
+            let mut n = 4usize;
+            while n / 2 <= bits / (n / 2).ilog2() as usize {
+                n *= 2;
+            }
+            let (p, s) = crate::math::exp_sum(0, n);
+            let mut lower = (s << bits) / p;
+            if !minus_one {
+                lower += BigUint::ONE << bits;
+            }
+            let hi = Float::finite(false, &lower + 2u8, -(bits as i64));
+            let lo = Float::finite(false, lower, -(bits as i64));
+            if let Some(y) = self.agreed(&lo, &hi) {
+                return y;
+            }
+            bits *= 2;
+        }
+        self.storage()
     }
 
     /// Two raised to a real power, exact for representable integer powers.
@@ -161,57 +188,15 @@ impl Context {
             if x.sig == BigUint::ONE && b.sig == BigUint::ONE {
                 return self.div(&Float::from(x.exp), &Float::from(b.exp));
             }
-            // log2 just above or below an exact power of two can round
-            // differently even when the mantissa rounds to the power.
-            if *b == Float::from(2) && x.precision() > self.precision() + 8 {
-                let mut m = x.clone();
-                m.exp -= x.adjusted();
-                if let Some((n, delta)) = m.near_integer(self.precision()) {
-                    let k = x.adjusted() + n - 1;
-                    if k != 0 {
-                        return self.near(&Float::from(k), delta.neg);
-                    }
-                }
+            if let Some(r) = BinaryReal::exact_log_ratio(x, b) {
+                return self.from_rational(&r);
             }
-            // For odd integers the bit lengths bound the exponent.
-            if b.exp == 0 && x.exp == 0 && x > b {
-                let mut lo = 2;
-                let mut hi = (x.precision() - 1) / (b.precision() - 1);
-                while lo <= hi {
-                    let n = lo + (hi - lo) / 2;
-                    match b.sig.pow(n as u32).cmp(&x.sig) {
-                        core::cmp::Ordering::Less => lo = n + 1,
-                        core::cmp::Ordering::Greater => hi = n - 1,
-                        core::cmp::Ordering::Equal => return self.round(&Float::from(n)),
-                    }
-                }
-            }
-            // If b^n = x, the powers of two determine n whenever b.exp != 0.
-            if b.exp != 0 && x.exp % b.exp == 0 {
-                let n = x.exp / b.exp;
-                if n > 0
-                    && n <= x.precision() as i64
-                    && b.precision().saturating_sub(1) <= x.precision() / n as usize
-                    && b.sig.pow(n as u32) == x.sig
-                {
-                    return self.round(&Float::from(n));
-                }
-            }
+            let Ok(base) = BinaryReal::from_exact(b.clone()) else {
+                return self.invalid();
+            };
+            return self.unary(x, |a| a.log(base));
         }
-        let extra = x.near_one().max(base.map_or(0, Float::near_one));
-        self.evaluate(extra, |w| {
-            let a = w.log_abs(x);
-            if let Some(b) = base {
-                let d = if *b == Float::from(10) {
-                    w.ln10()
-                } else {
-                    w.log_abs(b)
-                };
-                w.div(&a, &d)
-            } else {
-                a
-            }
-        })
+        self.unary(x, BinaryReal::ln)
     }
 
     /// Natural logarithm of one plus x, preserving signed zero.
@@ -232,10 +217,7 @@ impl Context {
         if x.tiny(self) {
             return self.near(x, true);
         }
-        if x.adjusted() > self.precision() as i64 + 128 {
-            return self.ln(x);
-        }
-        self.ln(&(x + Float::ONE))
+        self.unary(x, BinaryReal::ln_1p)
     }
 
     /// Power with a signed integer exponent.
@@ -287,8 +269,10 @@ impl Context {
                 if x.sig == BigUint::ONE {
                     return self.finish(neg, BigUint::ONE, exponent, false);
                 }
-                let limit = (self.precision() * 4).clamp(50_000, MAX_PRECISION);
-                if n.unsigned_abs() <= (limit / x.precision()) as u64 {
+                let limit = (self.precision() * 4).clamp(50_000, Self::MAX_PRECISION);
+                if u32::try_from(n.unsigned_abs()).is_ok()
+                    && n.unsigned_abs() <= (limit / x.precision()) as u64
+                {
                     let sig = x.sig.pow(n.unsigned_abs() as u32);
                     return if n < 0 {
                         self.div(&Float::ONE, &Float::finite(neg, sig, -exponent))
@@ -315,10 +299,12 @@ impl Context {
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
             return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);
         }
-        let Some(w) = self.work(loss.max(-y.adjusted())) else {
-            return Float::NAN;
+        let Ok(exponent) = BinaryReal::from_exact(y.clone()) else {
+            return self.invalid();
         };
-        let t = w.mul(&w.log_abs(&a), &w.input(y));
-        self.approximate(&w.exponential(&t).with_sign(neg))
+        self.unary(&a, |base| {
+            let z = (base.ln() * exponent).exp();
+            if neg { -z } else { z }
+        })
     }
 }

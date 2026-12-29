@@ -133,8 +133,8 @@ fn zeros_conjugation_and_limits() -> Test {
         assert_eq!(zero.tanh_at(p), Err(RealError::Limit));
     }
     for z in [point("-2147483649", "0")?, point("0", "2147483649")?] {
-        assert_eq!(z.tan_at(12), Err(RealError::Limit));
-        assert_eq!(z.tanh_at(12), Err(RealError::Limit));
+        assert!(z.tan_at(12).is_ok());
+        assert!(z.tanh_at(12).is_ok());
     }
     Ok(())
 }

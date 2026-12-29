@@ -2,9 +2,9 @@
 //!
 //! [`Float`] implements [`crate::Math`]. Its elementary and special
 //! functions use [`Context::DEFAULT`] unless called through an explicit
-//! context. The transcendental functions share guarded fixed-point kernels
-//! with [`crate::Decimal`]. They do not guarantee correct rounding for
-//! every input. See [`crate::FloatContext`] for generic calculations.
+//! context. Elementary functions refine directed enclosures until
+//! rounding and flags agree, with exact and one-sided special cases.
+//! See [`crate::FloatContext`] for generic calculations.
 //!
 //! ```
 //! use numkit::{Term, binary::{Context, Float}};
@@ -21,7 +21,7 @@
 
 use core::{cmp::Ordering, ops::Neg};
 
-use crate::{BigInt, BigUint, ConversionError, Kind, MAX_EXPONENT, MAX_PRECISION};
+use crate::{BigInt, BigUint, ConversionError, Kind, MAX_EXPONENT};
 
 mod arithmetic;
 mod context;
@@ -105,19 +105,19 @@ impl Float {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] if the supplied exponent exceeds
-    /// ±([`MAX_EXPONENT`] + [`MAX_PRECISION`]) or the normalized significand
-    /// exceeds [`MAX_PRECISION`] bits.
+    /// ±([`MAX_EXPONENT`] + [`Context::MAX_PRECISION`]) or the normalized significand
+    /// exceeds [`Context::MAX_PRECISION`] bits.
     pub fn from_parts(
         negative: bool,
         significand: BigUint,
         exponent: i64,
     ) -> Result<Self, ConversionError> {
-        let bound = MAX_EXPONENT + MAX_PRECISION as i64;
+        let bound = MAX_EXPONENT + Context::MAX_PRECISION as i64;
         if exponent.unsigned_abs() > bound as u64 {
             return Err(ConversionError::Range);
         }
         let x = Self::finite(negative, significand, exponent);
-        if x.precision() > MAX_PRECISION || x.exp > bound {
+        if x.precision() > Context::MAX_PRECISION || x.exp > bound {
             return Err(ConversionError::Range);
         }
         Ok(x)

@@ -1,8 +1,8 @@
 //! Gaussian error functions and real gamma.
 
-use num_traits::ToPrimitive;
+use crate::{Context as DecimalContext, Decimal, Interval, Rounding};
 
-use super::{Context, Float, Status};
+use super::{BinaryReal, Context, Float, Status};
 use crate::math::factorial;
 
 impl Context {
@@ -43,45 +43,25 @@ impl Context {
                 self.near(&limit, !limit.neg)
             };
         }
-        let Some(mut w) = self.work(0) else {
-            return Float::NAN;
-        };
-        let mut a = w.scaled(x, 0);
-        let mut square = w.mul(&a, &a);
-        let n = (&square >> w.bits()).to_u64().unwrap_or(u64::MAX);
-        if !tail && n > self.precision() as u64 + 8 {
-            return self.near(&limit, !limit.neg);
-        }
-        if n >= w.places as u64 {
-            let scale = w.value(w.tail_scale(&a, n), 0);
-            let exp = w.exponential(&-square);
-            let y = Float::finite(false, exp.sig * scale.sig, exp.exp + scale.exp);
-            if tail {
-                return self.approximate(&y);
+        if !tail && x.adjusted() >= 0 {
+            let bound = Float::from(self.precision() + 4);
+            // erfc(t) < exp(-t²) for t >= 1, and exp(-t²) < 2^(-t²).
+            if x.abs() > bound || 2 * x.adjusted() > bound.adjusted() {
+                return self.near(&limit, !limit.neg);
             }
-            self.flags |= Status::ROUNDED | Status::INEXACT;
-            return self.add(&limit, &y.with_sign(!limit.neg));
         }
-        if tail {
-            let Some(wide) = self.work(2 * n as i64) else {
-                return Float::NAN;
-            };
-            w = wide;
-            a = w.scaled(x, 0);
-            square = w.mul(&a, &a);
-        }
-        let factor = w.erf_factor(&square);
-        let y = if complement {
-            w.value(w.one() - w.mul(&w.input(x), &factor), 0)
-        } else {
-            w.value(factor * crate::BigInt::from(x.sig.clone()), x.exp)
-                .with_sign(x.neg)
-        };
-        self.approximate(&y)
+        self.unary(
+            x,
+            if complement {
+                BinaryReal::erfc
+            } else {
+                BinaryReal::erf
+            },
+        )
     }
 
     /// Real gamma. Negative integer poles are invalid. Signed zero raises
-    /// division by zero. The Stirling series uses a bounded workspace.
+    /// division by zero. Nonintegral arguments use directed log-gamma bounds.
     pub fn gamma(&mut self, x: &Float) -> Float {
         if x.is_nan() {
             return self.round(x);
@@ -97,7 +77,7 @@ impl Context {
             return Float::INFINITY;
         }
         if let Some(n) = x.integer()
-            && n <= (self.precision() + 128).min(100_000) as i64
+            && n <= (self.precision() + 128).min(u32::MAX as usize) as i64
         {
             return self.round(&Float::from(factorial(1, n as u32)));
         }
@@ -110,13 +90,24 @@ impl Context {
         if x.tiny(self) && x.sig == crate::BigUint::ONE {
             return self.near(&Float::finite(x.neg, crate::BigUint::ONE, -x.exp), true);
         }
-        let mut extra = 0;
+
+        // For |x| < 1/4, |Γ(x) - 1/x| < 4 by the recurrence
+        // and the bounded derivative on [3/4,5/4]. With an odd
+        // nonunit significand m the reciprocal cannot be dyadic.
+        // Its distance from any adjacent p-bit midpoint is at least
+        // half a local ulp divided by m. In this range that exceeds 4.
+        if x.sig != crate::BigUint::ONE
+            && x.adjusted() < -((x.precision() + self.precision() + 8) as i64)
+        {
+            return self.div(&Float::ONE, x);
+        }
+
         if let Some((n, delta)) = x.near_integer(self.precision() + 8) {
             // The derivative at 1 is negative and at later positive
             // integers it is positive. At the first two negative poles
             // the Laurent series has an exactly dyadic leading term
             // when the displacement is a power of two.
-            if n > 0 && n <= (self.precision() + 128).min(100_000) as i64 {
+            if n > 0 && n <= (self.precision() + 128).min(u32::MAX as usize) as i64 {
                 let f = Float::from(factorial(1, n as u32));
                 if delta.adjusted() < -(f.precision() as i64 + 16) {
                     return self.near(&f, delta.neg ^ (n == 1));
@@ -127,26 +118,63 @@ impl Context {
                 let e = -delta.exp - i64::from(n == -2);
                 return self.near(&Float::finite(neg, crate::BigUint::ONE, e), n == -1);
             }
-            extra = -delta.adjusted();
         }
-        if self.precision() as i64 + extra > 13_000 {
+        if self.exact {
             return self.storage();
         }
-        let Some(w) = self.work(extra) else {
-            return Float::NAN;
+        let Ok(arg) = x.to_decimal_exact() else {
+            return self.storage();
         };
-        let pi = w.pi();
-        let g = w.log_gamma_one_plus(w.scaled(x, 0), &pi, &w.ln10());
-        let (log, neg) = if x.neg {
-            let mut c = Self::new(w.bits()).unwrap_or_default();
-            let sine = c.sin_pi(x);
-            if !sine.is_finite() || sine.is_zero() {
-                return self.storage();
+        let mut bits = self.precision() + 32;
+        while let Ok(work) = Self::new(bits) {
+            let Ok(mut c) = DecimalContext::new(bits.div_ceil(3) + 24) else {
+                break;
+            };
+            let mut down = c.with_rounding(Rounding::Floor);
+            let mut up = c.with_rounding(Rounding::Ceiling);
+            let (lo, sign) = down.log_gamma(&arg);
+            let (hi, s) = up.log_gamma(&arg);
+            if sign == 0 || sign != s {
+                break;
             }
-            (w.ln_mantissa(&pi) - w.log_abs(&sine) - g, sine.neg)
-        } else {
-            (g - w.log_abs(x), false)
-        };
-        self.approximate(&w.exponential(&log).with_sign(neg))
+            let Ok(log) = Interval::new(lo, hi) else {
+                break;
+            };
+            let Ok(two) = Interval::new(down.ln_2(), up.ln_2()) else {
+                break;
+            };
+            // Any integer shift is valid. Cancel it with the full
+            // interval for ln(2) before expanding the small exponential.
+            let k = c.div(log.as_bounds().0, two.as_bounds().0);
+            let integer = c.quantize(&k, 0);
+            let Ok(shift) = i64::try_from(&integer) else {
+                return self.extreme(sign < 0, !k.is_sign_negative());
+            };
+            if shift.unsigned_abs() > 2 * crate::MAX_EXPONENT as u64 {
+                return self.extreme(sign < 0, shift > 0);
+            }
+            let Ok(scaled) = Interval::singleton(-Decimal::from(shift))
+                .and_then(|n| n.mul_add_with(&two, &log, &mut c))
+                .and_then(|r| r.exp_with(&mut c))
+            else {
+                break;
+            };
+            let (a, b) = scaled.as_bounds();
+            let mut a = work.with_rounding(Rounding::Floor).from_decimal(a);
+            let mut b = work.with_rounding(Rounding::Ceiling).from_decimal(b);
+            if !a.is_finite() || !b.is_finite() {
+                break;
+            }
+            a.exp += shift;
+            b.exp += shift;
+            if sign < 0 {
+                (a, b) = (-b, -a);
+            }
+            if let Some(y) = self.agreed(&a, &b) {
+                return y;
+            }
+            bits *= 2;
+        }
+        self.storage()
     }
 }

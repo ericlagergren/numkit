@@ -27,6 +27,7 @@ mod correction;
 mod exp_integral;
 
 mod constants;
+pub(crate) use constants::exp_sum;
 mod distributions;
 mod extended;
 mod fresnel;

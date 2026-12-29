@@ -101,7 +101,7 @@ fn reject_one_or_two_possible_poles() -> Result {
     let shifted = x.mul(&x)?.add(&x.constant(D::ONE)?)?;
     assert_eq!(shifted.tan().err(), Some(RealError::Unresolved));
     let huge = x.constant(D::new(3, -9))?;
-    assert_eq!(huge.tan().err(), Some(RealError::Limit));
+    assert!(huge.tan().is_ok());
     Ok(())
 }
 

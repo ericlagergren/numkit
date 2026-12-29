@@ -114,7 +114,7 @@ fn domain_and_supported_range() -> Result {
     );
     assert_eq!(half.normal_isf().enclose(8)?, Bounds::singleton(D::ZERO)?);
     assert_eq!(RealSet::Empty.normal_inv_at(3)?, SetImage::Empty);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.normal_inv_at(p), Err(RealError::Limit));
     }
     for measurement in [

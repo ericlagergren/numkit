@@ -6,7 +6,7 @@ use crate::{
 };
 
 /// Maximum projection digits to distinguish a pole or center.
-const PROJECTION: usize = 8192;
+const PROJECTION: usize = Context::MAX_PRECISION;
 /// The width of either domain.
 const TWO: Decimal = Decimal::new(2, 0);
 
@@ -134,7 +134,7 @@ impl Inverse {
 
     /// Enclose the function over a measurement.
     fn range(self, x: &RealSet, p: usize) -> Result<SetImage, RealError> {
-        if !(1..=128).contains(&p) {
+        if !(1..=Context::MAX_PRECISION).contains(&p) {
             return Err(RealError::Limit);
         }
         let b = match x {
@@ -199,10 +199,9 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Supports 1 through 128 digits. A required finite endpoint with
-    /// inverse magnitude above 64/√2 or unsupported work gives
-    /// [`RealError::Limit`]. Inconclusive normal-tail comparisons or
-    /// a spurious projected pole at 8192 digits give [`RealError::Unresolved`].
+    /// Requires positive precision and space for directed bounds.
+    /// Returns [`RealError::Unresolved`] if a projection cannot separate
+    /// a finite endpoint from an open pole at the available capacity.
     /// Arithmetic errors propagate. The bounds need not be adjacent.
     pub fn erf_inv_at(&self, precision: usize) -> Result<SetImage, RealError> {
         Inverse::Erf.range(self, precision)

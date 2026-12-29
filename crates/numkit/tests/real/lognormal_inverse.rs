@@ -94,8 +94,8 @@ fn exact_zero_and_normal_work_boundary() -> Result {
     assert!(small.as_bounds().0 > &D::ZERO);
     assert!(small.as_bounds().1 < &D::ONE);
     let beyond = point(D::new(1, 900))?;
-    assert_eq!(inv(&beyond), Err(RealError::Limit));
-    assert_eq!(isf(&beyond), Err(RealError::Limit));
+    assert!(inv(&beyond).is_ok());
+    assert!(isf(&beyond).is_ok());
     let below_grid = point(D::from_parts(false, 1u8.into(), -MAX_EXPONENT - 1000)?)?;
     assert_eq!(isf(&below_grid), Err(RealError::Unresolved));
     Ok(())

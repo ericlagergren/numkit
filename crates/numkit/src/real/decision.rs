@@ -1,5 +1,5 @@
 //! Observations of one expression. Inspection never starts a new pass.
-use super::{Bounds, Evaluator, Real, RealEndpoint, RealError, facts::Fact};
+use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
 use crate::{ConversionError, FloatContext, IntervalTarget, Rounding};
 use core::cmp::Ordering;
 
@@ -21,7 +21,12 @@ impl<T: RealEndpoint> Evaluator<T> {
         } else if b.is_singleton() {
             Some(Ordering::Equal)
         } else {
-            None
+            match self.point.fact {
+                Fact::Positive => Some(Ordering::Greater),
+                Fact::Negative => Some(Ordering::Less),
+                Fact::Zero => Some(Ordering::Equal),
+                _ => None,
+            }
         })
     }
 
@@ -34,7 +39,11 @@ impl<T: RealEndpoint> Evaluator<T> {
         if cx.is_unlimited() {
             return Err(RealError::Limit);
         }
-        self.project(|b| b.try_round_in(cx))
+        self.project(
+            cx.precision() as i64 - cx.exponents().0 + 2,
+            cx.precision(),
+            |b| b.try_round_in(cx),
+        )
     }
 
     /// Test a direct projection into a fixed or interchange format.
@@ -42,19 +51,78 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// # Errors
     /// Reports terminal evaluation or destination errors.
     pub fn try_round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<Option<D>, RealError> {
-        self.project(|b| b.clone().try_round_to(mode))
+        // Fixed scales fit i32 and every target coefficient fits 256 bits.
+        // Four binary places cover one decimal place.
+        self.project(4 * (i64::from(i32::MAX) + 2), 256, |b| {
+            b.clone().try_round_to(mode)
+        })
     }
 
     /// Overflow of the endpoint nearest zero proves a range failure
     /// when the entire enclosure lies on that side of zero.
     fn project<D>(
         &self,
+        tiny: i64,
+        digits: usize,
         round: impl Fn(&Bounds<T>) -> Result<Option<D>, ConversionError>,
     ) -> Result<Option<D>, RealError> {
         self.check()?;
         let Some(b) = self.bounds() else {
             return Ok(None);
         };
+        if b.is_singleton() {
+            return Ok(round(b)?);
+        }
+        // Project the one-sided limit at a proved open endpoint. The
+        // surrogate is closer than half the nearest target spacing and
+        // is used only for rounding, never as a new enclosure.
+        let (mut lo, mut hi) = b.clone().into_bounds();
+        if lo.is_zero() {
+            lo = if self.point.fact == Fact::Positive {
+                T::unit(tiny)?
+            } else {
+                T::ZERO
+            };
+            if lo > hi {
+                lo = hi.clone();
+            }
+        }
+        if hi.is_zero() {
+            hi = if self.point.fact == Fact::Negative {
+                -T::unit(tiny)?
+            } else {
+                T::ZERO
+            };
+            if hi < lo {
+                hi = lo.clone();
+            }
+        }
+        if matches!(
+            &*self.point.node,
+            Node::Apply(
+                UnaryOp::Tanh | UnaryOp::Erf | UnaryOp::NormalCdf | UnaryOp::NormalSf,
+                _
+            )
+        ) && (hi == T::ONE || lo == -T::ONE)
+        {
+            let p = digits + 3;
+            let mut work = T::Context::new(p).map_err(|_| RealError::Limit)?;
+            let inner = work.sub(&T::ONE, &T::unit(p as i64)?);
+            if hi == T::ONE && inner > lo {
+                hi = inner.clone();
+            } else if hi == T::ONE {
+                hi = lo.clone();
+            }
+            if lo == -T::ONE {
+                lo = if -inner.clone() < hi {
+                    -inner
+                } else {
+                    hi.clone()
+                };
+            }
+        }
+        let adjusted = Bounds::new(lo, hi)?;
+        let b = &adjusted;
         match round(b) {
             Err(ConversionError::Range) if !b.is_singleton() => {
                 let (lo, hi) = b.as_bounds();

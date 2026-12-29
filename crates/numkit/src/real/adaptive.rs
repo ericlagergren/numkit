@@ -4,7 +4,9 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
-    real::{BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, separation::Height, series},
+    real::{
+        BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, separation::Height, series,
+    },
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
@@ -111,42 +113,36 @@ pub struct Meter {
     progress: Progress,
     /// Optional kernel-specific term limit.
     remaining: Option<usize>,
-    /// Preserve the documented reduction policy of independent set kernels.
-    bounded: bool,
+    /// Optional cooperative checkpoint budget for one point pass.
+    budget: Option<usize>,
+    /// An interruption leaves the pass resumable at its current precision.
+    paused: bool,
 }
 
 impl Meter {
-    /// Lazy points can extend reductions and inverse search ranges.
-    pub(super) const fn is_point(&self) -> bool {
-        !self.bounded
+    /// Charge one unit before entering an expensive step.
+    const fn checkpoint(&mut self) -> Result<(), RealError> {
+        if let Some(remaining) = &mut self.budget {
+            if *remaining == 0 {
+                self.paused = true;
+                return Err(RealError::Unresolved);
+            }
+            *remaining -= 1;
+        }
+        Ok(())
     }
 
     /// Construct a meter for a stand-alone kernel.
     pub(crate) fn new(limits: Limits) -> Self {
         Self {
             remaining: Some(limits.max_terms),
-            bounded: true,
             ..Self::default()
-        }
-    }
-
-    /// Reduction counts for fixed kernels. Lazy evaluation uses machine counts.
-    pub(crate) const fn reductions(&self) -> Reductions {
-        if self.bounded {
-            Reductions {
-                max_halvings: 32,
-                max_square_roots: 64,
-            }
-        } else {
-            Reductions {
-                max_halvings: usize::MAX,
-                max_square_roots: usize::MAX,
-            }
         }
     }
 
     /// Charge a reduction.
     pub(crate) fn halving(&mut self) -> Result<(), RealError> {
+        self.checkpoint()?;
         self.progress.reductions = self
             .progress
             .reductions
@@ -162,6 +158,7 @@ impl Meter {
 
     /// Count an uncached node.
     fn node(&mut self) -> Result<(), RealError> {
+        self.checkpoint()?;
         self.progress.nodes_evaluated = self
             .progress
             .nodes_evaluated
@@ -172,6 +169,7 @@ impl Meter {
 
     /// Count a series term.
     pub(crate) fn term(&mut self) -> Result<(), RealError> {
+        self.checkpoint()?;
         if let Some(left) = &mut self.remaining {
             *left = left.checked_sub(1).ok_or(RealError::Limit)?;
         }
@@ -184,19 +182,11 @@ impl Meter {
     }
 }
 
-/// Reduction policy for shared kernels.
-pub(crate) struct Reductions {
-    /// Magnitude reductions.
-    pub(crate) max_halvings: usize,
-    /// Logarithm reductions.
-    pub(crate) max_square_roots: usize,
-}
-
 /// One expression's reusable proof state. Dropping the evaluator releases
 /// its cache. Cloning the expression itself does not duplicate this state.
 pub struct Evaluator<T: RealEndpoint = Decimal> {
     /// Own the graph so pointer keys remain valid throughout the evaluation.
-    point: Real<T>,
+    pub(super) point: Real<T>,
     /// Enclosures and proof information keyed by immutable node identity.
     cache: BTreeMap<*const Node<T>, Enclosed<T>>,
     /// Intersection of successful passes, before destination formatting.
@@ -279,15 +269,33 @@ impl<T: RealEndpoint> Evaluator<T> {
     pub fn step(&mut self) -> Result<(), RealError> {
         self.check()?;
         let p = self.progress().precision;
-        let next = if p == 0 {
+        let next = if self.meter.paused {
+            p
+        } else if p == 0 {
             16
         } else {
             p.saturating_mul(2).min(T::MAX_WORK)
         };
-        if next <= p {
+        if next <= p && !self.meter.paused {
             return Err(RealError::Limit);
         }
         self.advance(next)
+    }
+
+    /// Attempt one pass with a budget of uncached nodes, reductions and
+    /// series terms. Returns `false` on interruption. Completed nodes and
+    /// prior bounds survive. The interrupted kernel restarts, so increase
+    /// the budget or call [Self::step] to finish a long kernel. Individual
+    /// integer operations are indivisible. This is not a wall-clock bound.
+    ///
+    /// # Errors
+    /// Propagates terminal errors as for [Self::step].
+    pub fn step_with_budget(&mut self, units: usize) -> Result<bool, RealError> {
+        self.meter.budget = Some(units);
+        let result = self.step();
+        self.meter.budget = None;
+        result?;
+        Ok(!self.meter.paused)
     }
 
     /// Advance at a chosen working precision. Only the precision is read.
@@ -301,6 +309,9 @@ impl<T: RealEndpoint> Evaluator<T> {
         if target.is_unlimited() {
             return Err(RealError::Limit);
         }
+        if target.precision() <= self.progress().precision && self.meter.paused {
+            return self.step();
+        }
         if target.precision() <= self.progress().precision {
             return Ok(());
         }
@@ -310,7 +321,10 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// Revisit uncertain nodes while retaining exact results and intersections.
     fn advance(&mut self, p: usize) -> Result<(), RealError> {
         let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
-        self.meter.progress.passes += 1;
+        if !self.meter.paused || self.meter.progress.precision != p {
+            self.meter.progress.passes += 1;
+        }
+        self.meter.paused = false;
         self.meter.progress.precision = p;
         let result = self
             .point
@@ -343,22 +357,94 @@ impl<T: RealEndpoint> Evaluator<T> {
 
 /// Prove an overflow from the smallest possible magnitude. A large
 /// outer endpoint alone can be an artifact of cancellation in a child.
-fn exceeds_range<T: RealEndpoint>(op: BinaryOp, x: &Bounds<T>, y: &Bounds<T>, emax: i64) -> bool {
-    if !matches!(op, BinaryOp::Mul | BinaryOp::Div) || x.contains_zero() || y.contains_zero() {
-        return false;
-    }
+fn closest<T: RealEndpoint>(x: &Bounds<T>, far: bool) -> &T {
     let (a, b) = x.as_bounds();
-    let (c, d) = y.as_bounds();
-    let lower = i128::from(a.adjusted().min(b.adjusted()));
-    let exponent = if matches!(op, BinaryOp::Mul) {
-        lower + i128::from(c.adjusted().min(d.adjusted()))
-    } else {
-        lower - i128::from(c.adjusted().max(d.adjusted())) - 1
-    };
-    exponent > i128::from(emax)
+    if a.is_sign_negative() != far { b } else { a }
+}
+
+/// A lower bound that overflows even toward zero proves that more
+/// working precision cannot fix this operation.
+pub(super) fn check_overflow<T: RealEndpoint>(
+    cx: &mut T::Context,
+    op: impl FnOnce(&mut T::Context) -> T,
+) {
+    if cx.status().contains(Status::OVERFLOW) {
+        let mut test = cx.with_rounding(Rounding::Down);
+        test.clear_status();
+        let _ = op(&mut test);
+        if test.status().contains(Status::OVERFLOW) {
+            cx.clear_status();
+        }
+    }
+}
+
+/// For a pure radix power keep the exponent symbolic, even when the
+/// rational exponent would exceed the native root or power signatures.
+fn radix_power<T: RealEndpoint>(base: &Bounds<T>, ratio: &crate::Rational) -> Option<T> {
+    let x = base.as_bounds().0;
+    if !base.is_singleton() || x <= &T::ZERO || T::unit(-x.adjusted()).ok()? != *x {
+        return None;
+    }
+    let num = ratio.numerator() * x.adjusted();
+    let den = crate::BigInt::from(ratio.denominator());
+    if &num % &den != crate::BigInt::ZERO {
+        return None;
+    }
+    let e = i64::try_from(num / den).ok()?;
+    if e.unsigned_abs() > crate::MAX_EXPONENT as u64 {
+        return None;
+    }
+    T::unit(-e).ok()
 }
 
 impl<T: RealEndpoint> Node<T> {
+    /// Recover exact rational operands on demand. Grow the budget for
+    /// expanding radix shifts with the pass instead of imposing a fixed
+    /// literal width. Stop at singleton subtrees.
+    fn ratio(
+        &self,
+        cache: &BTreeMap<*const Self, Enclosed<T>>,
+        p: usize,
+    ) -> Option<crate::Rational> {
+        let mut stack = vec![self];
+        let mut values = BTreeMap::new();
+        while let Some(node) = stack.pop() {
+            let key = core::ptr::from_ref(node);
+            if values.contains_key(&key) {
+                continue;
+            }
+            let bounds = &cache.get(&key)?.bounds;
+            let value = match node {
+                Self::Number(x) => x.clone(),
+                Self::Surd(x) => x.as_rational()?.clone(),
+                Self::Exact(x) => x.pass_ratio(p)?,
+                _ if bounds.is_singleton() => bounds.as_bounds().0.pass_ratio(p)?,
+                Self::Combine(
+                    op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div),
+                    a,
+                    b,
+                ) => {
+                    let (Some(u), Some(v)): (Option<&crate::Rational>, Option<&crate::Rational>) = (
+                        values.get(&Rc::as_ptr(&a.node)),
+                        values.get(&Rc::as_ptr(&b.node)),
+                    ) else {
+                        stack.extend([node, &a.node, &b.node]);
+                        continue;
+                    };
+                    match op {
+                        BinaryOp::Add => u + v,
+                        BinaryOp::Sub => u - v,
+                        BinaryOp::Mul => u * v,
+                        _ => u.checked_div(v).ok()?,
+                    }
+                }
+                _ => return None,
+            };
+            values.insert(key, value);
+        }
+        values.remove(&core::ptr::from_ref(self))
+    }
+
     /// Evaluate every node once at the precision of `cx`.
     /// Iterative postorder. All nodes stay alive under self throughout
     /// evaluation, so pointer identity suffices for the cache.
@@ -419,7 +505,13 @@ impl<T: RealEndpoint> Node<T> {
                     };
                     charge()?;
                     (
-                        op.evaluate(&y.bounds, cx, meter)?,
+                        op.evaluate(&y.bounds, cx, meter).inspect_err(|_| {
+                            if let UnaryOp::Powi(n) = op
+                                && !y.bounds.contains_zero()
+                            {
+                                check_overflow::<T>(cx, |c| c.powi(closest(&y.bounds, *n < 0), *n));
+                            }
+                        })?,
                         prior.unwrap_or_else(|| {
                             y.height
                                 .as_deref()
@@ -438,18 +530,67 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    if exceeds_range(*op, &y.bounds, &z.bounds, cx.exponents().1) {
-                        return Err(RealError::Arithmetic(ConversionError::Range));
-                    }
-                    if matches!(op, BinaryOp::Log)
-                        && let Some(r) = a.node.log_ratio(&b.node)
+                    let power_ratio = if matches!(op, BinaryOp::Pow) {
+                        b.node.ratio(cache, precision)
+                    } else {
+                        None
+                    };
+                    if let Some(value) =
+                        power_ratio.as_ref().and_then(|r| radix_power(&y.bounds, r))
+                    {
+                        (Bounds::singleton(value)?, None)
+                    } else if let Some(r) = power_ratio
+                        && let (Ok(m), Ok(n)) =
+                            (i32::try_from(r.numerator()), u32::try_from(r.denominator()))
+                    {
+                        let mut bounds = UnaryOp::RequirePositive.evaluate(&y.bounds, cx, meter)?;
+                        let mut height = y.height.as_deref().cloned();
+                        if n > 1 {
+                            let root = if n == 2 {
+                                UnaryOp::Sqrt
+                            } else {
+                                UnaryOp::Root(n)
+                            };
+                            bounds = root.evaluate(&bounds, cx, meter)?;
+                            height = height.and_then(|h| h.apply(root, key as usize));
+                        }
+                        if m != 1 {
+                            let power = UnaryOp::Powi(m);
+                            bounds = power.evaluate(&bounds, cx, meter).inspect_err(|_| {
+                                if !bounds.contains_zero() {
+                                    check_overflow::<T>(cx, |c| c.powi(closest(&bounds, m < 0), m));
+                                }
+                            })?;
+                            height = height.and_then(|h| h.apply(power, key as usize));
+                        }
+                        (bounds, height.map(Rc::new))
+                    } else if matches!(op, BinaryOp::Log)
+                        && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
+                            let x = Self::Number(a.node.ratio(cache, precision)?);
+                            x.log_ratio(&Self::Number(b.node.ratio(cache, precision)?))
+                        })
                     {
                         (
                             Bounds::from_rational(&r, cx)?,
                             prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
                         )
                     } else {
-                        let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter)?;
+                        let bounds =
+                            op.evaluate(&y.bounds, &z.bounds, cx, meter)
+                                .inspect_err(|_| {
+                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() {
+                                        let a = closest(&y.bounds, false);
+                                        match op {
+                                            BinaryOp::Mul => check_overflow::<T>(cx, |c| {
+                                                c.mul(a, closest(&z.bounds, false))
+                                            }),
+                                            BinaryOp::Div => check_overflow::<T>(cx, |c| {
+                                                c.div(a, closest(&z.bounds, true))
+                                            }),
+                                            _ => {}
+                                        }
+                                    }
+                                })?;
                         let height = prior.unwrap_or_else(|| {
                             y.height
                                 .as_deref()

@@ -3,7 +3,7 @@
 use core::cmp::Ordering;
 
 use super::Float;
-use crate::{BigUint, InvalidContext, MAX_EXPONENT, MAX_PRECISION, Rounding, Status};
+use crate::{BigUint, InvalidContext, MAX_EXPONENT, Rounding, Status};
 
 /// Working precision in bits, normal exponent range and sticky conditions.
 ///
@@ -37,6 +37,9 @@ impl Default for Context {
 }
 
 impl Context {
+    /// Capacity bound leaving room for bit shifts and exponent arithmetic.
+    pub const MAX_PRECISION: usize = crate::Context::MAX_PRECISION;
+
     /// 53 bits, nearest ties to even, wide exponents and no traps.
     pub const DEFAULT: Self = Self {
         p: 53,
@@ -53,7 +56,7 @@ impl Context {
     /// operation. A result outside the storage limits raises insufficient
     /// storage. Both cases return a quiet NaN.
     pub const UNLIMITED: Self = Self {
-        p: MAX_PRECISION,
+        p: Self::MAX_PRECISION,
         exact: true,
         ..Self::DEFAULT
     };
@@ -94,7 +97,7 @@ impl Context {
     ///
     /// Returns [`InvalidContext`] outside `1..=MAX_PRECISION`.
     pub const fn new(precision: usize) -> Result<Self, InvalidContext> {
-        if precision == 0 || precision > MAX_PRECISION {
+        if precision == 0 || precision > Self::MAX_PRECISION {
             return Err(InvalidContext);
         }
         Ok(Self {

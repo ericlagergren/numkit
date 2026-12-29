@@ -64,14 +64,18 @@ impl<T: RealEndpoint> Node<T> {
             Self::Surd(_) => Defined,
             Self::Apply(op, x) if x.fact.defined() => match op {
                 UnaryOp::Neg => x.fact.neg(),
-                UnaryOp::Exp | UnaryOp::Cosh => Positive,
-                UnaryOp::Sin
-                | UnaryOp::Cos
+                UnaryOp::Exp
+                | UnaryOp::Cosh
+                | UnaryOp::NormalSf
+                | UnaryOp::NormalCdf
+                | UnaryOp::Erfc => Positive,
+                UnaryOp::Sin | UnaryOp::Cos => Defined,
+                UnaryOp::Erf
                 | UnaryOp::Atan
                 | UnaryOp::Sinh
                 | UnaryOp::Tanh
                 | UnaryOp::Asinh
-                | UnaryOp::ExpM1 => Defined,
+                | UnaryOp::ExpM1 => x.fact,
                 UnaryOp::Ln if x.fact == Positive => Defined,
                 UnaryOp::RequirePositive if x.fact == Positive => Positive,
                 UnaryOp::Sqrt | UnaryOp::SquaredRoot if matches!(x.fact, Zero | Positive) => x.fact,

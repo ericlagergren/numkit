@@ -20,7 +20,8 @@ fn representation() {
     assert!(Float::from_parts(false, BigUint::ONE, i64::MIN).is_err());
     assert!(Float::from_parts(false, BigUint::ONE, i64::MAX).is_err());
     assert!(Context::new(0).is_err());
-    assert!(Context::new(MAX_PRECISION + 1).is_err());
+    assert!(Context::new(MAX_PRECISION + 1).is_ok());
+    assert!(Context::new(Context::MAX_PRECISION + 1).is_err());
     assert!(Context::DEFAULT.with_exponents(-1, -1).is_err());
     assert!(Context::DEFAULT.with_exponents(i64::MIN, 0).is_err());
     assert!(Float::from(-2) < Float::from(-1));

@@ -105,9 +105,9 @@ fn limits_and_full_turn() -> Test {
         assert_eq!(z.sin_cos_at(p), Err(RealError::Limit));
     }
     let far = point("0", "2147483649")?;
-    assert_eq!(far.exp_at(20), Err(RealError::Limit));
-    assert_eq!(far.sin_at(20), Err(RealError::Limit));
-    assert_eq!(point("-2147483649", "0")?.cos_at(20), Err(RealError::Limit));
+    assert!(far.exp_at(20).is_ok());
+    assert!(far.sin_at(20).is_ok());
+    assert!(point("-2147483649", "0")?.cos_at(20).is_ok());
     assert_eq!(
         rect("0", "0", "2147483649", "4")?.exp_at(20)?,
         rect("0", "1", "0", "1")?

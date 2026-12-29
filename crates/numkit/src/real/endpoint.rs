@@ -34,6 +34,8 @@ mod sealed {
         fn abs(&self) -> Self;
         /// Unsigned significand and radix for an exact logarithm argument.
         fn log_parts(&self) -> (BigUint, u8);
+        /// Exact operand using shift space proportional to this pass.
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational>;
         /// The exact value, within the size limit for affine forms.
         fn affine_ratio(&self) -> Result<crate::Rational, RealError>;
         /// Enclose an increasing function with the kernel for this radix.
@@ -71,14 +73,21 @@ mod sealed {
         fn log_parts(&self) -> (BigUint, u8) {
             (self.coefficient(), 10)
         }
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
+            if self.is_zero() {
+                return Some(crate::Rational::ZERO);
+            }
+            let x = self.trim();
+            if x.exponent().unsigned_abs() > p as u64 {
+                return None;
+            }
+            x.to_rational().ok()
+        }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.is_zero() {
                 return Ok(crate::Rational::ZERO);
             }
             let x = self.trim();
-            if x.adjusted().unsigned_abs() > 4096 || x.scale() > 4096 {
-                return Err(RealError::Limit);
-            }
             Ok(x.to_rational()?)
         }
         fn abs(&self) -> Self {
@@ -121,7 +130,7 @@ mod sealed {
     }
 
     impl Sealed<binary::Context> for binary::Float {
-        const MAX_WORK: usize = crate::MAX_PRECISION;
+        const MAX_WORK: usize = binary::Context::MAX_PRECISION;
         fn root_bounds(
             x: &Bounds<Self>,
             n: u32,
@@ -133,6 +142,22 @@ mod sealed {
             let mut root = |v: &Self| -> Result<Bounds<Self>, RealError> {
                 if v.is_zero() {
                     return Ok(Bounds::singleton(Self::ZERO)?);
+                }
+                // The normalized odd significand and binary exponent
+                // must both be perfect nth powers in their own factors.
+                let degree = i64::from(n);
+                if v.exponent() % degree == 0 {
+                    let sig = v.significand();
+                    let root = sig.nth_root(n);
+                    if root == BigUint::ONE && sig == &BigUint::ONE
+                        || root != BigUint::ONE && root.pow(n) == *sig
+                    {
+                        return Ok(Bounds::singleton(Self::from_parts(
+                            v.is_sign_negative(),
+                            root,
+                            v.exponent() / degree,
+                        )?)?);
+                    }
                 }
                 let mag = Bounds::singleton(v.abs())?;
                 let log = crate::real::series::ln(&mag, cx, meter)?;
@@ -157,10 +182,17 @@ mod sealed {
         fn log_parts(&self) -> (BigUint, u8) {
             (self.significand().clone(), 2)
         }
-        fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
-            if self.adjusted().unsigned_abs() > 4096 || self.exponent() < -4096 {
-                return Err(RealError::Limit);
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
+            if self.is_zero() {
+                return Some(crate::Rational::ZERO);
             }
+            let x = self;
+            if x.exponent().unsigned_abs() > p as u64 {
+                return None;
+            }
+            x.to_rational().ok()
+        }
+        fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             Ok(self.to_rational()?)
         }
         fn abs(&self) -> Self {
@@ -174,7 +206,7 @@ mod sealed {
             _: DecimalKernel,
             f: Unary<binary::Float>,
         ) -> Result<Bounds<binary::Float>, RealError> {
-            let p = (cx.precision() + 24).min(crate::MAX_PRECISION);
+            let p = cx.precision() + 24;
             let mut work = binary::Context::new(p).map_err(|_| RealError::Limit)?;
             let mut meter = Meter::new(Limits::new(p));
             // A numeric singleton can still carry both signs of zero.

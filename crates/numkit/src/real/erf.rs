@@ -36,10 +36,10 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Requires 1 to 4096 output digits and an input enclosure in [−8, 8].
+    /// Requires a positive output precision with room for working digits.
     /// Arithmetic and series limits also propagate.
     pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(8), erf)
+        self.gaussian(precision, |x, c, m| point(x, false, c, m))
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -49,17 +49,16 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
     pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(8), erfc)
+        self.gaussian(precision, |x, c, m| point(x, true, c, m))
     }
 
-    /// Apply a monotone function on [−`limit`, `limit`].
+    /// Apply a monotone Gaussian kernel.
     fn gaussian(
         &self,
         precision: usize,
-        limit: &T,
         op: crate::real::Unary<T>,
     ) -> Result<SetImage<T>, RealError> {
-        if !(1..=4096).contains(&precision) {
+        if !(1..=T::MAX_WORK).contains(&precision) {
             return Err(RealError::Limit);
         }
         // Guard cancellation near 8 in the alternating sum and in 1 - erf.
@@ -69,9 +68,6 @@ impl<T: RealEndpoint> RealSet<T> {
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        if x.as_bounds().0 < &-limit.clone() || x.as_bounds().1 > limit {
-            return Err(RealError::Limit);
-        }
         let mut meter = Meter::new(Limits::new(work));
         let result = op(&x, &mut cx, &mut meter)?;
         let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;

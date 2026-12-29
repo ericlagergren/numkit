@@ -160,9 +160,9 @@ fn precision_and_reduction_limits() -> Test {
     }
     let huge = D::from(2_147_483_649_i64);
     for z in [point(huge.clone(), D::ZERO)?, point(D::ZERO, huge)?] {
-        assert_eq!(z.sinh_at(20), Err(RealError::Limit));
-        assert_eq!(z.cosh_at(20), Err(RealError::Limit));
-        assert_eq!(z.sinh_cosh_at(20), Err(RealError::Limit));
+        assert!(z.sinh_at(20).is_ok());
+        assert!(z.cosh_at(20).is_ok());
+        assert!(z.sinh_cosh_at(20).is_ok());
     }
     Ok(())
 }

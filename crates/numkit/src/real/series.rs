@@ -118,8 +118,7 @@ pub(crate) fn ln<T: RealEndpoint>(
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
-    let limit = meter.reductions().max_square_roots;
-    for n in 0..=limit {
+    for n in 0usize.. {
         let (a, b) = y.as_bounds();
         if *a >= T::from(0.5) && *b <= T::from(1.5) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
@@ -129,7 +128,7 @@ pub(crate) fn ln<T: RealEndpoint>(
             }
             return Ok(result);
         }
-        if n < limit {
+        {
             meter.square_root()?;
             let next = y.sqrt_with(cx)?;
             // At one digit the upper bound of sqrt(2) is 2 again.
@@ -140,14 +139,7 @@ pub(crate) fn ln<T: RealEndpoint>(
             y = next;
         }
     }
-    // A smaller configured limit can leave a coarse interval crossing
-    // either boundary even when the exact argument would fit.
-    let (lo, hi) = y.as_bounds();
-    if *hi < T::from(0.5) || *lo > T::from(1.5) {
-        Err(RealError::Limit)
-    } else {
-        Err(RealError::Unresolved)
-    }
+    Err(RealError::Limit)
 }
 
 /// Reduce to [-1/2,1/2] without dividing by an approximate irrational.
@@ -158,23 +150,13 @@ fn halve<T: RealEndpoint>(
 ) -> Result<(Bounds<T>, usize), RealError> {
     let mut y = x.clone();
     let two = point(2)?;
-    let limit = meter.reductions().max_halvings;
-    for n in 0..=limit {
-        if reduced(&y) {
-            return Ok((y, n));
-        }
-        if n < limit {
-            meter.halving()?;
-            y = y.div_with(&two, cx)?;
-        }
+    let mut n = 0usize;
+    while !reduced(&y) {
+        meter.halving()?;
+        y = y.div_with(&two, cx)?;
+        n += 1;
     }
-    // Cancellation can make a coarse interval straddle an argument limit.
-    let (lo, hi) = y.as_bounds();
-    if *lo > T::from(0.5) || *hi < -T::from(0.5) {
-        Err(RealError::Limit)
-    } else {
-        Err(RealError::Unresolved)
-    }
+    Ok((y, n))
 }
 
 /// Exponential Taylor series followed by repeated squaring.
@@ -185,7 +167,7 @@ pub(crate) fn exp<T: RealEndpoint>(
 ) -> Result<Bounds<T>, RealError> {
     // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
     // Avoid an impractically long reduction on a provably huge argument.
-    if meter.is_point() {
+    {
         let (lo, hi) = x.as_bounds();
         let huge = T::from(10_000_000_000_000_000_000u64);
         if lo >= &huge {
@@ -207,7 +189,13 @@ pub(crate) fn exp<T: RealEndpoint>(
         if let Some(error) = tail(&term, cx)? {
             sum = sum.add_with(&error, cx)?;
             for _ in 0..halves {
-                sum = sum.square_with(cx)?;
+                let next = sum.square_with(cx);
+                if next.is_err() && !sum.contains_zero() {
+                    let (lo, hi) = sum.as_bounds();
+                    let near = if lo > &T::ZERO { lo } else { hi };
+                    super::adaptive::check_overflow::<T>(cx, |c| c.mul(near, near));
+                }
+                sum = next?;
             }
             return Ok(sum);
         }
@@ -225,7 +213,42 @@ pub(crate) fn pair<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    let (y, halves) = halve(x, cx, meter)?;
+    let (a, b) = x.as_bounds();
+    let reduced;
+    let mut argument = x;
+    if alternating && (a < &-T::from(8) || b > &T::from(8)) {
+        // Subtract any integral number of full turns. Uncertainty in
+        // both pi and the operand stays in the residual. If this pass
+        // cannot locate even one turn, return the full codomain.
+        let full = || -> Result<_, RealError> {
+            let unit = Bounds::new(-T::ONE, T::ONE)?;
+            Ok((unit.clone(), unit))
+        };
+        if a.adjusted().max(b.adjusted()) >= cx.precision() as i64 {
+            return full();
+        }
+        let tau = pi(cx, meter)?.mul_with(&point(2)?, cx)?;
+        if tau.contains_zero() {
+            return full();
+        }
+        let ratio = cx.div(a, tau.as_bounds().0);
+        let n = cx.quantize(&ratio, 0);
+        if !n.is_finite() {
+            return full();
+        }
+        reduced = x.sub_with(&tau.mul_with(&Bounds::singleton(n)?, cx)?, cx)?;
+        let (lo, hi) = reduced.as_bounds();
+        if lo < &-T::from(8) || hi > &T::from(8) {
+            return full();
+        }
+        argument = &reduced;
+    } else if !alternating {
+        let huge = T::from(10_000_000_000_000_000_000u64);
+        if a > &huge || b < &-huge {
+            return Err(RealError::Arithmetic(crate::ConversionError::Range));
+        }
+    }
+    let (y, halves) = halve(argument, cx, meter)?;
     meter.term()?;
     let mut c = point(1)?;
     // Include the linear term even when it is below the absolute tail
@@ -335,6 +358,20 @@ pub(crate) fn tanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // For t > 0, 0 < 1 - tanh(t) < 2 exp(-2t).
+    let p = cx.precision();
+    let limit = T::from(3 * (p + 1));
+    let (lo, hi) = x.as_bounds();
+    if lo >= &limit || hi <= &-limit {
+        let mut down = cx.with_rounding(crate::Rounding::Floor);
+        let lower = down.sub(&T::ONE, &T::unit(p as i64)?);
+        let b = Bounds::new(lower, T::ONE)?;
+        return if hi < &T::ZERO {
+            Ok(b.try_neg()?)
+        } else {
+            Ok(b)
+        };
+    }
     let (s, c) = sinh_cosh(x, cx, meter)?;
     let unit = Bounds::new(-T::ONE, T::ONE)?;
     s.div_with(&c, cx)?

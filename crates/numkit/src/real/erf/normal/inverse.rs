@@ -9,8 +9,6 @@ use crate::{
 
 /// Working digits beyond the output precision.
 const GUARDS: usize = 72;
-/// Most bisections, each with an optional Newton step.
-const STEPS: usize = 64;
 
 impl<T: RealEndpoint> Real<T> {
     /// Inverse standard normal CDF Φ⁻¹(p). Requires 0 < p < 1.
@@ -42,7 +40,7 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Requires 1 to 4,096 digits and quantiles in [−64, 64]. A set
+    /// Requires positive precision and room for working digits. A set
     /// touching 0 or 1 from the interior exceeds this range. Indecisive
     /// domain or range tests give [`RealError::Unresolved`]. Arithmetic
     /// and series limits propagate.
@@ -65,7 +63,7 @@ impl<T: RealEndpoint> RealSet<T> {
         precision: usize,
         op: crate::real::Unary<T>,
     ) -> Result<SetImage<T>, RealError> {
-        if !(1..=4096).contains(&precision) {
+        if !(1..=T::MAX_WORK).contains(&precision) {
             return Err(RealError::Limit);
         }
         let work = precision + GUARDS;
@@ -139,24 +137,8 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     if p.is_singleton() && *lo == T::from(0.5) {
         return Ok(Bounds::singleton(T::ZERO)?);
     }
-    if !meter.is_point() && cx.precision() > 4096 + GUARDS {
-        return Err(RealError::Limit);
-    }
     let a = small(lo, cx)?;
     let b = small(hi, cx)?;
-    // Q(64) < exp(-2048) < 10^-768 < 2^-768 since exp(8) > 1000.
-    // Reject only if the whole input misses the supported range.
-    let least = if a < b { &a } else { &b };
-    if !meter.is_point() && *least < T::unit(768)? {
-        let edge = endpoint(&T::from(64), cx, meter)?;
-        let (l, h) = edge.as_bounds();
-        if (*hi < T::from(0.5) && b < *l) || (*lo > T::from(0.5) && a < *l) {
-            return Err(RealError::Limit);
-        }
-        if least < h {
-            return Err(RealError::Unresolved);
-        }
-    }
     let mut solve = |q: &T, reflect: bool| {
         let x = positive(q, cx, meter)?;
         if reflect {
@@ -193,7 +175,7 @@ fn positive<T: RealEndpoint>(
     // Since Q(u) < exp(-u²/2) < 10^(-u²/6), an exact power
     // of two with u² >= 6|adjusted(q)| brackets either radix.
     let mut upper = 64u64;
-    if meter.is_point() {
+    {
         let needed = 6 * u128::from(q.adjusted().unsigned_abs());
         while u128::from(upper).pow(2) < needed {
             upper *= 2;
@@ -203,8 +185,7 @@ fn positive<T: RealEndpoint>(
     let target = Bounds::singleton(q.clone())?;
     let two = Bounds::singleton(T::from(2))?;
     let tolerance = T::unit(cx.precision().saturating_sub(6) as i64)?;
-    let steps = if meter.is_point() { usize::MAX } else { STEPS };
-    for _ in 0..steps {
+    loop {
         meter.term()?;
         let (lo, hi) = bracket.as_bounds();
         let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;

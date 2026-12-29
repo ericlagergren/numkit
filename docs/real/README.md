@@ -128,9 +128,8 @@ quadratic terms. Clone the computed product to reuse that uncertainty.
 The [tests](../../crates/numkit/tests/real/affine.rs) exercise cancellation, independent inputs
 and outward rounding. The result can overestimate the true range.
 `exact_bounds()` returns the rational endpoints of the enclosure and
-`bounds_at(p)` rounds them outward. Empty inputs propagate. Each stored
-form allows up to 64 noise symbols and 4096 bits per numerator or
-denominator. Exceeding either limit returns `RealError::Limit`.
+`bounds_at(p)` rounds them outward. Empty inputs propagate. The storage needed grows with the number of independent
+noise symbols and with the exact rational coefficients.
 
 ### Measured sets
 
@@ -382,7 +381,7 @@ particular, the exponential can replace an interval endpoint or a ball
 center at or below −3(p + 1) with a lower limit of −1. A measurement
 entirely below that cutoff has the next neighbor above −1 as upper bound.
 Other required endpoints and the final outputs must fit the arithmetic
-range. The decimal kernels have a 100,000-place working limit.
+range. Working precision grows as required.
 If rounding alone introduces −1 into a valid logarithm input, retry the
 original measurement at higher precision. The result of
 `exp_m1_at(5)` at −50 is [−1, −0.99999]. Passing that result as a new
@@ -440,8 +439,7 @@ is unbounded below with upper endpoint ln(2). On [−1, 1] the partial
 image is the whole real line. The [measurement tests](../../crates/numkit/tests/real/inverse_hyperbolic.rs)
 check exact membership before rounding, even for a ball whose discarded
 end would overflow. If rounding alone introduces a pole, retry at higher
-precision. The [decimal kernels](../interval-inverse.md) impose
-a separate 100,000-place working limit.
+precision within the [decimal kernels](../interval-inverse.md).
 
 The domain of `atan_at(p)` is the real line. `asin_at(p)` and `acos_at(p)`
 intersect the original interval or ball with [−1, 1] before rounding.
@@ -670,9 +668,8 @@ uses a single modulus bound.
 
 Use `Real::erf` or `Real::erfc` for lazy evaluation. Outside [−8, 8] the
 evaluator uses erfc(x) = 2 Φ(−√2 x). For a measured interval or ball
-contained in [−8, 8] use `RealSet::erf_at(p)`
-or `RealSet::erfc_at(p)` with 1 through 4096 output digits. The measured
-operations use 72 additional working digits before rounding outward.
+use `RealSet::erf_at(p)` or `RealSet::erfc_at(p)` with positive precision.
+Allow room for 72 additional decimal digits or 240 additional binary bits.
 
 For a small tail, evaluate the complement directly through `erfc_at`.
 At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
@@ -683,15 +680,14 @@ undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-func
 
 For the [measured inverse functions](INVERSE_ERF.md), use
 `RealSet::erf_inv_at(p)` on (−1, 1) or `RealSet::erfc_inv_at(p)` on
-(0, 2). Either method accepts 1 through 128 digits and reports open
+(0, 2). Either method requires positive precision and reports open
 domain contact separately from a finite tail beyond the work limit.
 
 ### Standard normal probabilities
 
 Use `Real::normal_cdf` for Φ(x) or `Real::normal_sf` for the upper
 tail Φ(−x). On a measured interval or ball use `RealSet::normal_cdf_at`
-and `RealSet::normal_sf_at` with 1 through 4096 significant digits.
-The measured methods require an input contained in [−64, 64].
+and `RealSet::normal_sf_at` with positive precision and room for working digits.
 
 At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
 16-digit CDF enclosure from one leaves zero as a possible answer.
@@ -738,7 +734,7 @@ both return an exact zero. If a probability enclosure crosses a boundary,
 refinement may be needed to prove that it is in range.
 
 For measurements, `RealSet::normal_inv_at` and `RealSet::normal_isf_at`
-accept 1 through 4,096 significant digits and results in [−64, 64]. A set wholly outside (0, 1)
+require positive precision and room for working digits. A set wholly outside (0, 1)
 gives `SetImage::Undefined`. A set touching 0 or 1 from inside the
 domain exceeds the supported quantile range. Bounds are rounded outward
 and can span several grid units. See the

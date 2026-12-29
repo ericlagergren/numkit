@@ -172,9 +172,6 @@ fn resource_and_reduction_limits() -> Test {
         assert_eq!(z.pow_at(&zero, p), Err(RealError::Limit));
         assert_eq!(zero.pow_lower_at(&z, p), Err(RealError::Limit));
     }
-    assert_eq!(
-        z.pow_at(&point("1000000000", "0")?, 24),
-        Err(RealError::Limit)
-    );
+    assert!(z.pow_at(&point("1000000000", "0")?, 24).is_ok());
     Ok(())
 }

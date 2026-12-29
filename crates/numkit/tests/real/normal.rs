@@ -125,7 +125,7 @@ fn exact_center_empty_sets_and_limits() -> Result {
     }
     assert_eq!(RealSet::Empty.normal_cdf_at(5)?, SetImage::Empty);
     assert_eq!(RealSet::Empty.normal_sf_at(5)?, SetImage::Empty);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.normal_sf_at(p), Err(RealError::Limit));
     }
     for tail in [Real::from(65).normal_sf(), Real::from(-65).normal_cdf()] {
@@ -135,7 +135,7 @@ fn exact_center_empty_sets_and_limits() -> Result {
     let outside = Real::try_from(D::from(64) + D::new(1, 40))?.normal_sf();
     assert!(outside.at_width(5, 64)?.as_bounds().1 < &D::new(1, 891));
     let crossing = RealSet::from(Ball::new(D::from(-64), D::new(1, 20))?);
-    assert_eq!(crossing.normal_cdf_at(5), Err(RealError::Limit));
+    assert!(defined(crossing.normal_cdf_at(5)?)?.as_bounds().0 > &D::ZERO);
     Ok(())
 }
 
