@@ -2913,6 +2913,9 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #ifdef MPFR_WANT_FLOAT128
 #include "standalone-float128.inc"
 #endif
+#ifdef MPFR_WANT_DECIMAL_FLOATS
+#include "standalone-decimal.inc"
+#endif
 #include "standalone-abi.inc"
 #include "standalone-units.inc"
 #include "standalone-special.inc"

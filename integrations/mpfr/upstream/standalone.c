@@ -146,7 +146,13 @@ int mpfr_set_uj_2exp(mpfr_ptr x, uintmax_t n, intmax_t e, mpfr_rnd_t r) {
     return mpfr_set_ui_2exp(x, n, e, r);
 }
 
-int mpfr_buildopt_decimal_p(void) { return 0; }
+int mpfr_buildopt_decimal_p(void) {
+#ifdef MPFR_WANT_DECIMAL_FLOATS
+    return 1;
+#else
+    return 0;
+#endif
+}
 int mpfr_buildopt_float128_p(void) {
 #ifdef MPFR_WANT_FLOAT128
     return 1;

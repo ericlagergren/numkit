@@ -72,10 +72,15 @@ def main():
     manifest = subprocess.check_output(
         ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "-", "list-tests"],
         cwd=tests, text=True, input="list-tests:\n\t@echo $(TESTS)\n"
-              "\t@echo $(filter -DMPFR_WANT_FLOAT128%,$(DEFS))\n").splitlines()
+              "\t@echo $(filter -DMPFR_WANT_FLOAT128%,$(DEFS))\n"
+              "\t@echo $(and $(filter -DMPFR_WANT_DECIMAL_FLOATS%,$(DEFS)),"
+              "$(filter -DDECIMAL_BID_FORMAT%,$(DEFS)),"
+              "$(filter -DHAVE_DECIMAL128_IEEE_LITTLE_ENDIAN%,$(DEFS)))\n").splitlines()
     names = manifest[0].split()
     # The native header also checks the compiler's type and representation.
     native = ["-DNUMKIT_MPFR_FLOAT128"] if manifest[1].strip() else []
+    if manifest[2].strip():
+        native.append("-DNUMKIT_MPFR_DECIMAL")
     if not names or len(names) != len(set(names)):
         parser.error("expected a nonempty list of unique test programs")
     if args.subset:

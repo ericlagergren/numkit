@@ -9,3 +9,12 @@
     defined(__FLOAT_WORD_ORDER__) && __FLOAT_WORD_ORDER__ == __BYTE_ORDER__
 #define MPFR_WANT_FLOAT128 1
 #endif
+
+/* This bridge decodes BID, never DPD. Keep the two C decimal widths
+ * together because MPFR reports a single decimal capability. */
+#if defined(NUMKIT_MPFR_DECIMAL) && __DECIMAL_BID_FORMAT__ && \
+    __DEC64_MANT_DIG__ == 16 && __DEC64_MIN_EXP__ == -382 && __DEC64_MAX_EXP__ == 385 && \
+    __DEC128_MANT_DIG__ == 34 && __DEC128_MIN_EXP__ == -6142 && __DEC128_MAX_EXP__ == 6145 && \
+    __SIZEOF_INT128__ == 16 && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define MPFR_WANT_DECIMAL_FLOATS 1
+#endif

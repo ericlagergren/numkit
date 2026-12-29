@@ -101,11 +101,6 @@ python3 integrations/mpfr/upstream/standalone.py ROOT OUT \
     --tests tset_float128 tset_d tset_ld
 ```
 
-In a separate run with `--tests tbuildopt tversion`, the float128
-mismatch disappeared from `tversion`. Both programs still failed their
-decimal capability checks. The adapter also retains its own `numkit`
-tuning label, so `tversion` still reports a tuning mismatch.
-
 The [regressions](regression.c) use exact dyadic inputs for both signs,
 five rounding directions and faithful rounding. At the high end, they
 check the largest finite number, the next three quarter-spacing steps
@@ -118,6 +113,40 @@ this host. For example, convert exact 2¹⁶³⁸⁴ using `mpfr_get_float128`
 with `MPFR_RNDZ`. The expected positive word is
 `7ffeffffffffffffffffffffffffffff`. Enabling the native checks in a
 stock regression build with `-DMPFR_WANT_FLOAT128` exposes this discrepancy.
+
+### Native decimal64 and decimal128 in the standalone adapter
+
+The runner enables both C decimal types together when the configured
+tests request decimal floats with BID encoding and little-endian IEEE
+decimal128. The compiler must also support the corresponding decimal
+precisions and exponents, little-endian BID and a 16-byte integer.
+Other configurations report no decimal support. The standalone
+regressions also passed without that feature and with the compiler's
+BID macro disabled. DPD is outside this adapter's scope.
+
+The [private C conversions](standalone-decimal.inc) use GMP integers.
+Import splits the decimal scale into powers of two and five and rounds
+the exact ratio to the destination precision. Noncanonical finite BID
+coefficients become signed zeros. Export rounds the dyadic value once at
+the final decimal spacing. As in MPFR 4.2.1, decimal rounding can set
+the inexact flag. Exponents far beyond the decimal range take a shortcut
+that preserves flags and avoids shifting by the input exponent.
+
+These four MPFR 4.2.1 programs passed on x86-64 Linux without libmpfr.
+
+```sh
+python3 integrations/mpfr/upstream/standalone.py ROOT OUT \
+    --tests tget_set_d64 tget_set_d128 tbuildopt tset_float128
+```
+
+The [regressions](regression.c) check signed zeros, infinities, NaNs,
+binary halfway cases, powers bracketing half the least decimal subnormal
+and quarter spacings above the largest finite value. Both signs, all five
+rounding directions and faithful rounding are covered for finite inputs.
+These decimal checks also passed when compiled against stock MPFR 4.2.1
+with `-DMPFR_WANT_DECIMAL_FLOATS`. In a separate run, `tversion` recognized
+both decimal and float128 support. It still exits nonzero because the
+adapter reports its own `numkit` tuning label.
 
 ### Earlier standalone baseline on MPFR 4.2.1
 
