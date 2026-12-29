@@ -189,3 +189,45 @@ fn exact_decimal_cancellation_has_one_canonical_zero() -> Test {
     assert!(hi.is_zero() && !hi.is_sign_negative());
     Ok(())
 }
+
+#[test]
+fn shared_fraction_growth_does_not_expand_an_exact_power() -> Test {
+    // Each squaring doubles the denominator's decimal scale. The
+    // expanded denominator would have over 32 trillion digits.
+    let d = 10_i128.pow(30);
+    let mut y = Real::from(numkit::Rational::new(d + 1, d as u128)?);
+    for _ in 0..40 {
+        y = &y * &y;
+    }
+    // Cross-checked using 100-digit decimal arithmetic.
+    let cx = Context::new(24)?;
+    assert_eq!(
+        Real::from(2).pow(y.clone()).round_with(&cx)?,
+        "2.00000000000000000152425".parse::<Decimal>()?
+    );
+    assert_eq!(
+        y.log(Real::from(2)).round_with(&cx)?,
+        "1.58625997279218703409961e-18".parse::<Decimal>()?
+    );
+    Ok(())
+}
+
+#[test]
+fn cancellation_before_exponential_reduction_retries_at_higher_precision() -> Test {
+    let a = Real::try_from("1.2345678901234567e5000".parse::<Decimal>()?)?;
+    let b = Real::from(2);
+    let gap = &a - (&a / &b) * b;
+    for (expr, exact) in [
+        (gap.clone().exp(), Decimal::ONE),
+        (gap.clone().sinh(), Decimal::ZERO),
+        (gap.cosh(), Decimal::ONE),
+    ] {
+        let mut e = expr.evaluator();
+        assert!(e.step_with_budget(64)?);
+        assert!(e.bounds().is_none());
+        assert_eq!(e.progress().reductions, 0);
+        e.step()?;
+        assert_eq!(e.try_round_with(&Context::new(8)?)?, Some(exact));
+    }
+    Ok(())
+}
