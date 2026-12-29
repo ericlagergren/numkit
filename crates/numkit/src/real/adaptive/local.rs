@@ -279,7 +279,7 @@ pub(super) fn plan<T: RealEndpoint>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::{rc::Rc, vec::Vec};
+    use alloc::rc::Rc;
 
     use super::Schedule;
     use crate::{
@@ -302,9 +302,25 @@ mod tests {
         let mut adaptive = point.evaluator();
         let mut resumed = point.evaluator();
         let mut uniform = point.evaluator();
-        let mut series_precisions = [Vec::new(), Vec::new()];
-        let mut high_precision = [0, 0];
-        for (i, eval) in [&mut adaptive, &mut uniform].into_iter().enumerate() {
+        let mut adaptive_series_passes = 0;
+        let mut uniform_series_passes = 0;
+        let mut adaptive_high_precision = 0;
+        let mut uniform_high_precision = 0;
+        for (i, (eval, series_passes, high_precision)) in [
+            (
+                &mut adaptive,
+                &mut adaptive_series_passes,
+                &mut adaptive_high_precision,
+            ),
+            (
+                &mut uniform,
+                &mut uniform_series_passes,
+                &mut uniform_high_precision,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut p = 16;
             for _ in 0..10 {
                 if i == 0 {
@@ -325,18 +341,22 @@ mod tests {
                     p *= 2;
                 }
                 let progress = eval.progress();
-                let entries = [&third, &sum, &cancelling, &exp, &partial, &point].map(|x| {
-                    let e = &eval.cache[&Rc::as_ptr(&x.node)];
-                    (e.precision, e.pass == progress.passes)
-                });
+                let traced = [&third, &sum, &cancelling, &exp, &partial, &point];
+                let mut entries = traced.map(|_| (0, false));
+                for (point, trace) in traced.into_iter().zip(&mut entries) {
+                    let entry = eval
+                        .cache
+                        .get(&Rc::as_ptr(&point.node))
+                        .ok_or("missing traced node")?;
+                    *trace = (entry.precision, entry.pass == progress.passes);
+                }
                 std::println!(
                     "policy {i}, working precision {}, {entries:?}",
                     progress.precision
                 );
-                if entries[3].1 {
-                    series_precisions[i].push(entries[3].0);
-                }
-                high_precision[i] += entries.iter().filter(|&&(p, ran)| ran && p >= 128).count();
+                let [_, _, _, (_, exp_ran), ..] = entries;
+                *series_passes += usize::from(exp_ran);
+                *high_precision += entries.iter().filter(|&&(p, ran)| ran && p >= 128).count();
                 if goal.satisfied(
                     eval.bounds().unwrap(),
                     &mut Context::new(progress.precision)?,
@@ -352,8 +372,8 @@ mod tests {
                 .unwrap()
                 .encloses(uniform.bounds().unwrap().clone())
         );
-        assert!(series_precisions[0].len() < series_precisions[1].len());
-        assert!(high_precision[0] < high_precision[1]);
+        assert!(adaptive_series_passes < uniform_series_passes);
+        assert!(adaptive_high_precision < uniform_high_precision);
         assert!(adaptive.progress().series_terms < uniform.progress().series_terms);
 
         let first = Context::new(16)?;
@@ -386,7 +406,13 @@ mod tests {
         eval.refine_with(&Context::new(60)?)?;
         let displacement_key = Rc::as_ptr(&displacement.node);
         let sum_key = Rc::as_ptr(&sum.node);
-        assert!(eval.cache[&sum_key].bounds.is_singleton());
+        assert!(
+            eval.cache
+                .get(&sum_key)
+                .ok_or("missing sum")?
+                .bounds
+                .is_singleton()
+        );
 
         // Model a valid displacement enclosure cached at lower precision
         // than a singleton sum.
@@ -406,8 +432,17 @@ mod tests {
             },
             None,
         )?;
-        assert_eq!(eval.cache[&displacement_key].precision, 42);
-        assert_ne!(eval.cache[&sum_key].pass, eval.progress().passes);
+        assert_eq!(
+            eval.cache
+                .get(&displacement_key)
+                .ok_or("missing displacement")?
+                .precision,
+            42
+        );
+        assert_ne!(
+            eval.cache.get(&sum_key).ok_or("missing sum")?.pass,
+            eval.progress().passes
+        );
         Ok(())
     }
 
@@ -444,7 +479,10 @@ mod tests {
             None,
         )?;
         for (x, p) in [(&sin, 48), (&cos, 28), (&pi[0], 48), (&pi[1], 28)] {
-            let entry = &eval.cache[&Rc::as_ptr(&x.node)];
+            let entry = eval
+                .cache
+                .get(&Rc::as_ptr(&x.node))
+                .ok_or("missing kernel result")?;
             assert_eq!(entry.precision, p);
             assert_eq!(entry.bounds, x.bounds_with(&Context::new(p)?)?);
         }
@@ -452,7 +490,13 @@ mod tests {
         let prior_width = eval.bounds().unwrap().width_with(&mut cx)?;
         eval.refine_with(&cx)?;
         assert_eq!(eval.progress().precision, 28);
-        assert_eq!(eval.cache[&Rc::as_ptr(&point.node)].uniform, 28);
+        assert_eq!(
+            eval.cache
+                .get(&Rc::as_ptr(&point.node))
+                .ok_or("missing root")?
+                .uniform,
+            28
+        );
         assert!(eval.bounds().unwrap().width_with(&mut cx)? < prior_width);
         Ok(())
     }
