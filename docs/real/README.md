@@ -443,13 +443,27 @@ the magnitude to at most 1/2. Twice the magnitude bound of the first
 omitted exponential term encloses each tail, since successive magnitudes
 decrease by a factor of at least two. Restore the argument by doubling
 after adding the tails. The cosine component is at least one, so division
-for tanh is defined. The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
+for tanh is defined.
+
+At finite precision p, the evaluator uses a direct tanh bound if
+the entire input lies in [2p, ∞) or (−∞, −2p]. For x ≥ 2p, since
+e > 5/2 and p ≥ 1,
+
+    0 < 1 − tanh(x) = 2 / (exp(2x) + 1) < 2 (2/5)^(4p) < 10^(−p).
+
+Thus [1 − R^(−p), 1] encloses the positive tail for radix R = 2 or 10.
+Odd symmetry gives the negative tail. The bound needs no halvings or
+series terms. It includes the limiting endpoint, so it cannot establish
+equality with that endpoint and some directed roundings remain unresolved.
+
+The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
 use a separate directed exponential reduction.
 
 The [cross-checks](../../crates/numkit/tests/real/hyperbolic.rs) use
 1024-bit MPFR bounds on exact dyadics. These include neighbors on both
 sides of 1/2 and 36, where the 16-digit decimal interval implementation
-switches to the large-argument tanh bound. Regenerate with libmpfr6.
+switches to the large-argument tanh bound and the real evaluator at
+18 digits or bits starts its tail bound. Regenerate with libmpfr6.
 
 ```sh
 python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
