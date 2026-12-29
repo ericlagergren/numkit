@@ -165,6 +165,7 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
