@@ -156,12 +156,9 @@ fn alphabet_multiplicativity_and_limits() -> Test {
         failure(cx.dirichlet_l_quartic_integer(s, &CHI));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    {
-        let mut cx = Context::UNLIMITED;
-        failure(cx.dirichlet_l_quartic_integer(1, &CHI));
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
     let mut exact = Context::UNLIMITED;
+    failure(exact.dirichlet_l_quartic_integer(1, &CHI));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     failure(exact.dirichlet_l_quartic_integer(-2, &table("0+j+-jjii+-i-")?));
     assert_eq!(exact.status(), Status::INVALID_OPERATION);
     Ok(())
