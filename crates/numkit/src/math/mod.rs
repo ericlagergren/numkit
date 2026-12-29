@@ -10,7 +10,7 @@ mod bessel;
 mod beta;
 mod elliptic;
 
-pub(crate) use self::{gamma::factorial, work::Work};
+pub(crate) use self::{constants::binary_pi_bounds, gamma::factorial, work::Work};
 use crate::{
     BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
