@@ -356,7 +356,10 @@ impl Context {
     /// Find a lower bound on the magnitude of the exponent passed to exp.
     /// Round the base toward one before the logarithm and the product toward zero.
     fn power_outside_range(&self, base: &Float, exponent: &Float, grows: bool) -> bool {
-        let mut probe = Self::new(128).unwrap().with_rounding(Rounding::Down);
+        let Ok(mut probe) = Self::new(128) else {
+            return false;
+        };
+        probe.rounding = Rounding::Down;
         let toward_one = if base < &Float::ONE {
             Rounding::Ceiling
         } else {
