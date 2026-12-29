@@ -45,7 +45,8 @@ fn relative_near_zero_needs_an_absolute_fallback() -> Result {
     assert_eq!(zero.passes, 1);
     assert!(zero.result()?.is_singleton());
 
-    let x = Real::from(Rational::new(1, 3)?) * Real::from(3) - Real::from(1);
+    // Independent π leaves lie outside the algebraic zero test.
+    let x = Real::pi() - Real::pi();
     let pure = x.evaluate(Accuracy::relative(relative.clone()), limits);
     assert_eq!(pure.stop, Stop::Precision);
     assert_eq!(pure.passes, 2);
