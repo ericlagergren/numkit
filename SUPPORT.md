@@ -1130,6 +1130,11 @@ Exceeding a workspace limit or requesting a series in `UNLIMITED`
 raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
 bypass these limits.
 
+For [binary normalized sinc](docs/math/binary-sinc.md), use
+`cx.sinc_pi(&x)` or `x.sinc_pi()`. It reduces the argument exactly
+and refines directed bounds until the rounded value and flags agree.
+Both signed zeros give one and nonzero integers give positive zero.
+
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
 `binary_split_dynamic`. Use `Term<binary::Float>` and
