@@ -284,3 +284,51 @@ impl Context {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Rounding, bounds, initial};
+
+    #[test]
+    fn taylor_recomputes_initial_values_and_slopes() -> Result<(), Box<dyn std::error::Error>> {
+        const PLACES: usize = 32;
+        let step = Decimal::new(1, 12);
+        let tiny = Decimal::new(1, 36);
+        let mut exact = Context::UNLIMITED;
+        let error = exact.mul(&step, &step);
+        let mut coarse = Context::new(8)?.with_rounding(Rounding::Floor);
+        let mut target = Context::new(16)?;
+        for bi in [false, true] {
+            let (value, derivative) = initial(bi).ok_or("missing Airy initial data")?;
+            let short = (coarse.round(&value), coarse.round(&derivative));
+            let (lo, hi) = bounds(&Decimal::ZERO, bi, PLACES, &short).ok_or("Airy at zero")?;
+            let expected = target.round(&value);
+            assert!(lo < value && value < hi, "Bi={bi}");
+            assert_eq!(target.round(&lo), expected);
+            assert_eq!(target.round(&hi), expected);
+
+            let x = step.clone().with_sign(!bi);
+            let (left, right) = bounds(&x, bi, PLACES, &short).ok_or("Airy at displacement")?;
+            // Move in the direction of the derivative so the secant gives
+            // its magnitude. The remaining Taylor terms are bounded by
+            // step³ because the quadratic coefficient is zero and both
+            // starting magnitudes are below one.
+            let left = exact.sub(&left, &hi);
+            let right = exact.sub(&right, &lo);
+            let left = exact.div(&left, &step);
+            let right = exact.div(&right, &step);
+            let left = exact.sub(&left, &error);
+            let right = exact.add(&right, &error);
+            let slope = target.round(&derivative);
+            assert!(left < derivative && derivative < right, "Bi={bi}");
+            assert_eq!(target.round(&left), slope);
+            assert_eq!(target.round(&right), slope);
+
+            let (left, right) = bounds(&tiny, bi, PLACES, &short).ok_or("Airy at tiny argument")?;
+            assert!(left < lo && hi < right, "Bi={bi}");
+            assert_eq!(target.round(&left), expected);
+            assert_eq!(target.round(&right), expected);
+        }
+        Ok(())
+    }
+}
