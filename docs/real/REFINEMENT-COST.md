@@ -253,6 +253,19 @@ twelve under uniform doubling. The
 checks the same result and counters when each pass is driven by
 one-unit slices.
 
+The shared probe used Rust 1.94.0 at release optimization level 1 on
+x86-64 Linux 6.18.64, logical CPU 4 of an AMD EPYC 9V74 guest. Each of
+five processes ran six warm trials with both policies. The table gives
+the median of the process medians and their median absolute deviation.
+Work and peak heap storage matched across all trials. To reproduce,
+set `CARGO_PROFILE_RELEASE_OPT_LEVEL=1` for the release build command
+above, then pass `--shared` to the executable.
+
+| Policy | Passes | Nodes | Cache hits | Series terms | Reductions | Peak bytes | Warm μs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uniform doubling | 5 | 32 | 14 | 118 | 5 | 2984 | 984.97 ± 242.28 |
+| Local refinement | 5 | 25 | 13 | 17 | 2 | 2568 | 142.81 ± 58.95 |
+
 ## Cooperative passes
 
 The [resumption probe](../../tools/noalloc/examples/resumption_cost.rs)
