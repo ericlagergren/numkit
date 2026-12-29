@@ -275,7 +275,7 @@ fn zero_time_and_work_limits() -> Test {
     ] {
         assert_eq!(f(a, m, p), Err(RealError::Limit));
     }
-    assert_eq!(f(huge.clone(), 0, 513)?.state, [x.clone()]);
+    assert_eq!(&f(huge.clone(), 0, 513)?.state, core::array::from_ref(&x));
     let r = enclose_affine(
         &[[zero.clone()]],
         core::array::from_ref(&huge),
