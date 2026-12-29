@@ -2913,5 +2913,6 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #include "standalone-units.inc"
 #include "standalone-special.inc"
 #include "standalone-powers.inc"
+#include "standalone-gamma-inc.inc"
 #include "standalone-fractions.inc"
 #endif

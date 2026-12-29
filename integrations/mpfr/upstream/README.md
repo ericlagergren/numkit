@@ -268,6 +268,70 @@ reached the Decimal kernels from tests that may only have used MPFR
 conversions, predicates, GMP, or the consumer's own code. These counts measure test coverage of that conversion path. The separate
 C API checks measure which numkit functions were called.
 
+## Standalone upper incomplete gamma
+
+The [private implementation](standalone-gamma-inc.inc) lets
+`tgamma_inc` link without libmpfr. The program still exits 86. With
+the stock MPFR 4.2.1 objects on x86-64 Linux, the first unsupported
+call was Γ(2²⁵, 2⁻²⁵), rounded to nearest at one bit, after 26 calls.
+Repeat with `standalone.py ROOT OUT --tests tgamma_inc`. Either sign of zero
+for x delegates to the existing complete gamma function, with
+its existing limitations. Other than special cases, this adapter
+supports only shapes −n with integer 0 ≤ n ≤ 256.
+
+For x > 0, substitute t = x(1+u) in the integral from x to infinity
+of t^(−n−1) exp(−t). Then Γ(−n,x) = x^(−n) exp(−x) F₀. Define
+
+```text
+fⱼ(u) = exp(−xu) u^j / (1+u)^(n+j+1)
+Fⱼ = ∫₀^∞ fⱼ(u) du
+Gⱼ = ∫₀^∞ fⱼ(u)/(1+u) du
+dⱼ = (n+j+1) Gⱼ/Fⱼ
+```
+
+Splitting 1+u in the numerator gives Fⱼ = Gⱼ + Fⱼ₊₁. The derivative
+of fⱼ is j fⱼ₋₁/(1+u) − x fⱼ − (n+j+1) fⱼ/(1+u), omitting the first
+term at j = 0. The boundary at infinity vanishes. At zero only f₀
+contributes. Integrating the derivative gives
+
+```text
+(x+d₀) F₀ = 1
+(x+dⱼ₊₁) Fⱼ₊₁ = (j+1) Gⱼ
+dⱼ = (n+j+1)(x+dⱼ₊₁)/(x+dⱼ₊₁+j+1).
+```
+
+Since 0 < Gⱼ < Fⱼ, at any depth D we have `0 < d_D < n+D+1`.
+Each step is strictly increasing
+in its last argument. Propagating both endpoint values with outward
+integer division therefore gives strict bounds at zero. Taking the
+reciprocal reverses them. The [C exponential](../../capi/src/decimal.rs)
+uses `Context::exp_certified` on the exact dyadic input −x. Decode
+the floor and ceiling results as rational numbers and combine them
+with x^(−n) and the reciprocal bounds before rounding to binary.
+
+Accept only equal binary results, equal nonzero ternary signs and
+equal newly raised flags. The common sign puts the rounded value
+strictly outside the enclosure. Prior flags are restored separately.
+The depth doubles from 16 through 32,768. Each finite depth encloses
+the result regardless of convergence speed. An unresolved comparison
+stops the test. No rate of convergence is assumed.
+
+The recurrence requires 1/4 ≤ x < 4096 and at most 512 result bits.
+For x = m × 2^e in lowest terms, m has at most 2,048 bits and
+e ≥ −2,048. Check these limits before shifting. Thus mⁿ uses at most
+524,288 bits and the binary grid uses at most 2,048 fractional bits.
+Two range checks avoid expanding sparse exponents. For x ≥ 2⁶³,
+Γ(−n,x) < exp(−x) < 2^(−x), below half the smallest magnitude even
+at the widest MPFR exponent range. For x < 1/4, integrating just
+from x to 2x gives Γ(−n,x) > 2^(−n−2) x^(−n). Use this bound only
+when it proves overflow.
+
+The [regressions](regression.c) include neighboring dyadics on two
+sides of a binary midpoint, aliases, sparse exponents, restricted
+ranges, sticky flags and exceptional values. Define
+`NUMKIT_TEST_GAMMA_INC` when compiling the shared cases against
+stock MPFR. The sparse exponent checks run only in the private build.
+
 ## Limitations
 
 This profile allocates memory and is intended for trusted tests.

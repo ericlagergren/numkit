@@ -3,6 +3,102 @@
 #include <stdio.h>
 #include <mpfr.h>
 
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_GAMMA_INC)
+static void check_gamma_inc(void) {
+    mpfr_t a, x, z;
+    mpfr_init2(a, 12);
+    mpfr_init2(x, 120);
+    mpfr_init2(z, 12);
+    mpz_t m;
+    mpz_init(m);
+    /* Arb at 235 decimal places brackets Gamma(-1,x) on opposite sides
+     * of 2432.5 * 2^-14 at these consecutive multiples of 2^-112. */
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    assert(mpz_set_str(m, "5192684888034851742011631884712205", 10) == 0);
+    for (int j = 0; j < 2; ++j) {
+        assert(mpfr_set_z_2exp(x, m, -112, MPFR_RNDN) == 0);
+        for (size_t i = 0; i < sizeof modes / sizeof *modes; ++i) {
+            mpfr_rnd_t r = modes[i];
+            int up = r == MPFR_RNDU || r == MPFR_RNDA || (r == MPFR_RNDN && !j);
+            assert(mpfr_set_si(a, -1, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            mpfr_set_erangeflag();
+            int t = mpfr_gamma_inc(a, a, x, r);
+            assert(up ? t > 0 : t < 0);
+            assert(mpfr_cmp_ui_2exp(a, 2432 + up, -14) == 0);
+            assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+        }
+        mpz_add_ui(m, m, 1);
+    }
+    mpz_clear(m);
+    mpfr_set_prec(x, 53);
+    assert(mpfr_set_si(a, -1, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(x, 1, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(x, a, x, MPFR_RNDN) > 0);
+    assert(mpfr_cmp_ui_2exp(x, 5350114471857884UL, -55) == 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-8) == 0 && mpfr_set_emax(9) == 0);
+    for (size_t i = 0; i < sizeof modes / sizeof *modes; ++i) {
+        mpfr_rnd_t r = modes[i];
+        int away = r == MPFR_RNDU || r == MPFR_RNDA;
+        assert(mpfr_set_si(a, -3, MPFR_RNDN) == 0);
+        assert(mpfr_set_ui(x, 15, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        int t = mpfr_gamma_inc(z, a, x, r);
+        assert(away ? t > 0 : t < 0);
+        assert(!mpfr_signbit(z));
+        assert(away ? mpfr_cmp_ui_2exp(z, 1, -9) == 0 : mpfr_zero_p(z));
+        assert(mpfr_flags_save() == (MPFR_FLAGS_UNDERFLOW | MPFR_FLAGS_INEXACT));
+
+        assert(mpfr_set_si(a, -64, MPFR_RNDN) == 0);
+        assert(mpfr_set_ui_2exp(x, 1, -2, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        int inf = away || r == MPFR_RNDN;
+        t = mpfr_gamma_inc(z, a, x, r);
+        assert(inf ? t > 0 : t < 0);
+        assert(!mpfr_signbit(z));
+        assert(inf ? mpfr_inf_p(z) : mpfr_cmp_ui_2exp(z, 4095, -3) == 0);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    }
+    assert(mpfr_set_emax(high) == 0);
+    assert(mpfr_set_emin(low) == 0);
+#ifdef NUMKIT_MPFR_STANDALONE
+    /* Neither sparse exponent can be expanded as a GMP integer. */
+    assert(mpfr_set_si(a, -2, MPFR_RNDN) == 0);
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    assert(mpfr_set_ui_2exp(x, 1, mpfr_get_emin() - 1, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) > 0 && mpfr_inf_p(z));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_ui_2exp(x, 1, 63, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) < 0 && mpfr_zero_p(z));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_UNDERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_emin(low) == 0);
+#endif
+
+    mpfr_set_zero(a, -1);
+    mpfr_set_zero(x, 1);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) == 0);
+    assert(mpfr_inf_p(z) && mpfr_signbit(z));
+    assert(mpfr_flags_save() == MPFR_FLAGS_DIVBY0);
+    mpfr_set_inf(a, -1);
+    assert(mpfr_set_ui(x, 1, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) == 0);
+    assert(mpfr_zero_p(z) && !mpfr_signbit(z) && !mpfr_flags_save());
+    assert(mpfr_neg(x, x, MPFR_RNDN) == 0);
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) == 0 && mpfr_nan_p(z));
+    assert(mpfr_flags_save() == MPFR_FLAGS_NAN);
+    mpfr_clear_flags();
+    mpfr_clears(a, x, z, (mpfr_ptr)0);
+}
+#endif
+
 static void exponent_limits(mpfr_ptr a, mpfr_ptr b, mpfr_ptr v) {
     mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
     mpq_t q;
@@ -487,6 +583,9 @@ int main(void) {
     check_scaled_arithmetic();
     check_rounding_range();
     check_logs();
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_GAMMA_INC)
+    check_gamma_inc();
+#endif
     check_rationals();
     check_tiny();
     mpfr_t a, b, c, v;
