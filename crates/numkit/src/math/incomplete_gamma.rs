@@ -189,6 +189,34 @@ impl Context {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
 
+    /// At a small integer shape k the first term is x^k/k!. The
+    /// true P lies strictly below it with relative error less than x.
+    /// Use the side only if the coefficient is short and exact, or
+    /// for k=1 if x² is smaller than the input quantum.
+    fn gamma_leading_term(&self, a: &Decimal, x: &Decimal) -> Option<Decimal> {
+        let k = u32::try_from(a).ok()?;
+        if k == 1 && 2 * (x.adjusted() + 1) <= x.exp {
+            return Some(x.clone());
+        }
+        if k > 64 {
+            return None;
+        }
+        let p = self.p.checked_add(4)?;
+        let mut guard = Self::new(p).ok()?;
+        if !crate::coeff::fits(p as u64) {
+            return None;
+        }
+        let mut term = Decimal::ONE;
+        for i in 1..=k {
+            term = guard.mul(&term, x);
+            term = guard.div(&term, &Decimal::from(i));
+            if !term.is_finite() || term.is_zero() || guard.status().contains(Status::INEXACT) {
+                return None;
+            }
+        }
+        Some(term)
+    }
+
     /// Round the negation once, reflecting all sign-sensitive modes.
     fn reflected_result(&mut self, f: impl FnOnce(&mut Self) -> Decimal) -> Decimal {
         let mut c = self.with_rounding(reflected(self.rounding));

@@ -160,11 +160,7 @@ fn halve<T: RealEndpoint>(
     // a number of halvings proportional to its exponent.
     let (lo, hi) = x.as_bounds();
     let huge = T::from(10_000_000_000_000_000_000u64);
-    let negative = -huge.clone();
-    if lo > &huge || hi < &negative {
-        return Err(RealError::Limit);
-    }
-    if hi > &huge || lo < &negative {
+    if hi > &huge || lo < &-huge {
         return Err(RealError::Unresolved);
     }
     let mut y = x.clone();

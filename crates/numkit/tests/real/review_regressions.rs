@@ -171,10 +171,14 @@ fn shared_differences_prove_zero_after_domain_checks() -> Test {
         let invalid = Real::<T>::from(-1).sqrt();
         assert_eq!((&invalid - &invalid).sign(), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let gap = third * Real::from(3) - Real::from(1);
+        let product = third * Real::from(3);
+        let gap = product - Real::from(1);
         let proven = gap.clone().sqrt();
         assert_eq!((&proven - &proven).sign()?, Ordering::Equal);
-        let uncertain = (gap + Real::from(Rational::new(1, 10_u128.pow(25))?)).sqrt();
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let positive = (gap + &epsilon).sqrt();
+        assert_eq!((&positive - &positive).sign()?, Ordering::Equal);
+        let uncertain = (&root - (&root - epsilon)).sqrt();
         assert_eq!(
             (&uncertain - &uncertain).bounds_with(&T::Context::new(16)?),
             Err(RealError::Unresolved)

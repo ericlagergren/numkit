@@ -62,7 +62,10 @@ fn intermediate_domain_and_exact_context() -> Test {
         assert_eq!((r(1) / r(0)).bounds_with(&cx), Err(RealError::Domain));
         let gap = Real::<T>::from(Rational::new(1, 3)?) * r(3) - r(1);
         assert!(gap.clone().sqrt().bounds_with(&cx)?.is_singleton());
-        let uncertain = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let root = r(2).sqrt();
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
+        assert!((gap + &epsilon).sqrt().bounds_with(&cx)?.as_bounds().0 > &T::ZERO);
+        let uncertain = &root - (&root - epsilon);
         assert_eq!(
             uncertain.sqrt().bounds_with(&cx),
             Err(RealError::Unresolved)
@@ -109,17 +112,29 @@ fn exponent_projection_and_caller_status() -> Test {
 }
 
 #[test]
-fn large_and_out_of_range_arguments() -> Test {
+fn large_arguments_use_the_same_kernels() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let cx = T::Context::new(64)?;
-        let large = Real::<T>::from_exact(T::from(1_u64 << 32))?.sin();
+        let large = Real::<T>::from_exact(T::from(1_u64 << 32))?.exp();
         let mut evaluation = large.evaluator();
         evaluation.refine_with(&cx)?;
         assert_eq!(evaluation.progress().reductions, 33);
         assert_eq!(Some(&large.bounds_with(&cx)?), evaluation.bounds());
         for x in [T::unit(-MAX_EXPONENT)?, -T::unit(-MAX_EXPONENT)?] {
-            let huge = Real::<T>::from_exact(x)?.sin();
-            assert_eq!(huge.bounds_with(&cx), Err(RealError::Limit));
+            let negative = x.is_sign_negative();
+            let huge = Real::<T>::from_exact(x)?;
+            assert_eq!(
+                huge.clone().sin().bounds_with(&cx)?,
+                Bounds::new(-T::ONE, T::ONE)?
+            );
+            let range_error = Err(RealError::Arithmetic(ConversionError::Range));
+            assert_eq!(huge.clone().cosh().round_with(&cx), range_error);
+            if negative {
+                let enclosure = huge.exp().bounds_with(&cx)?;
+                assert!(enclosure.contains_zero() && enclosure.as_bounds().1 > &T::ZERO);
+            } else {
+                assert_eq!(huge.exp().round_with(&cx), range_error);
+            }
         }
         Ok(())
     }

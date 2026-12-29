@@ -129,11 +129,15 @@ impl Context {
         if self.exact {
             return self.storage();
         }
-        let mut bits = self.precision() + 8;
-        while bits <= Self::MAX_PRECISION {
+        let precision = self.precision();
+        for bits in self.refinement_bits().filter(|&bits| bits > precision) {
             let mut n = 4usize;
             while n / 2 <= bits / (n / 2).ilog2() as usize {
                 n *= 2;
+            }
+            // n! ≤ n^n, and the sum is less than twice n! before scaling.
+            if !Self::fits_bits(n * n.ilog2() as usize + bits + 2) {
+                break;
             }
             let (p, s) = crate::math::exp_sum(0, n);
             let mut lower = (s << bits) / p;
@@ -145,7 +149,6 @@ impl Context {
             if let Some(y) = self.agreed(&lo, &hi) {
                 return y;
             }
-            bits *= 2;
         }
         self.storage()
     }
@@ -334,10 +337,13 @@ impl Context {
                     return self.finish(neg, BigUint::ONE, exponent, false);
                 }
                 let limit = (self.precision() * 4).clamp(50_000, Self::MAX_PRECISION);
-                if u32::try_from(n.unsigned_abs()).is_ok()
-                    && n.unsigned_abs() <= (limit / x.precision()) as u64
+                if let Ok(count) = usize::try_from(n.unsigned_abs())
+                    && count <= limit / x.precision()
                 {
-                    let sig = x.sig.pow(n.unsigned_abs() as u32);
+                    if !Self::fits_bits(count * x.precision()) {
+                        return self.storage();
+                    }
+                    let sig = num_traits::Pow::pow(&x.sig, count);
                     return if n < 0 {
                         self.div(&Float::ONE, &Float::finite(neg, sig, -exponent))
                     } else {
