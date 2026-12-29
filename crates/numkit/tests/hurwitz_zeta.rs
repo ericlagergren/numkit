@@ -369,3 +369,107 @@ fn refines_past_256_places_for_a_near_power_of_ten() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn directed_rounding_with_exact_fractional_leading_terms() -> Test {
+    // The leading power is exact in each row. For s > 1 the tail
+    // is strictly positive and less than 2 by comparison with the
+    // sum at unit shift. For s = 1/4 the tail at shift 1+a is
+    // between -3 and -1/2 by the B2 Euler–Maclaurin bound.
+    for (order, shift, proxy) in [
+        ("3.5", "1e-400", "1.000000000000000000000001e1400"),
+        ("2.2", "1e-400", "1.000000000000000000000001e880"),
+        ("0.25", "1e-400", "0.999999999999999999999999e100"),
+    ] {
+        let s: Decimal = order.parse()?;
+        let a: Decimal = shift.parse()?;
+        let proxy: Decimal = proxy.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+            let mut c = Context::new(21)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&proxy);
+            let actual = c.hurwitz_zeta(&s, &a);
+            assert!(
+                actual.total_cmp(&expected).is_eq(),
+                "ζ({s},{a}) {mode:?}: got {actual}, expected {expected}"
+            );
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn positive_tail_moves_exact_leading_midpoint_up() -> Test {
+    // At a = 16·10^-400 and s = 3/2 the leading term is exactly
+    // (1/64)·10^600. It is a midpoint at four digits, and the
+    // strictly positive tail is smaller than 3.
+    let s = Decimal::new(15, 1);
+    let a: Decimal = "16e-400".parse()?;
+    let expected: Decimal = "1.563e598".parse()?;
+    for mode in [Rounding::HalfEven, Rounding::HalfDown, Rounding::HalfFloor] {
+        let mut c = Context::new(4)?.with_rounding(mode);
+        assert!(c.hurwitz_zeta(&s, &a).total_cmp(&expected).is_eq());
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn working_exponent_overflow_signals_storage_limit() -> Test {
+    let tiny: Decimal = format!("1e-{MAX_EXPONENT}").parse()?;
+    let subnormal: Decimal = format!("1e-{}", MAX_EXPONENT + 1).parse()?;
+    let huge: Decimal = format!("9.{}e{MAX_EXPONENT}", "9".repeat(70)).parse()?;
+    // The leading power exceeds the working exponent range in the
+    // first cases, through both the series and extreme-shift paths.
+    // At the subnormal shift even the reciprocal overflows. In the
+    // last two cases an upward input bound overflows.
+    for (s, shift) in [
+        (Decimal::from(3), &tiny),
+        (Decimal::new(25, 1), &tiny),
+        (Decimal::new(15, 1), &tiny),
+        (Decimal::from(3), &subnormal),
+        (Decimal::new(5, 1), &huge),
+        (huge.clone(), &Decimal::from(2)),
+    ] {
+        let mut c = Context::new(21)?.with_traps(Status::INSUFFICIENT_STORAGE);
+        c.raise(Status::DIVISION_BY_ZERO);
+        assert!(c.hurwitz_zeta(&s, shift).is_nan(), "ζ({s},{shift})");
+        assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(
+            c.status(),
+            Status::INSUFFICIENT_STORAGE | Status::DIVISION_BY_ZERO
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn large_shift_rounding_keeps_the_offset_from_a_decimal_grid_point() -> Test {
+    let s = Decimal::new(1, 1000);
+    // At these shifts ζ(s,a) is above −a by less than 1 + 6e18·a·s.
+    // That correction is smaller than the 80-digit shift's offset
+    // from 10^MAX_EXPONENT, even though the working projection loses
+    // the offset at its initial precision.
+    for (shift, proxy) in [
+        (
+            format!("1.{}1", "0".repeat(79)),
+            "-1.000000000000000000000001",
+        ),
+        (
+            format!("0.{}", "9".repeat(80)),
+            "-0.999999999999999999999999",
+        ),
+    ] {
+        let a: Decimal = format!("{shift}e{MAX_EXPONENT}").parse()?;
+        let proxy: Decimal = format!("{proxy}e{MAX_EXPONENT}").parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut c = Context::new(21)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&proxy);
+            assert!(c.hurwitz_zeta(&s, &a).total_cmp(&expected).is_eq());
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
+    Ok(())
+}
