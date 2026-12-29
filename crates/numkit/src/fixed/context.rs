@@ -256,6 +256,39 @@ impl InterchangeContext {
         self.fixed_result(result, |z| Some(flags(n, product(z, d))))
     }
 
+    /// Exact remainder for a quotient truncated toward zero. The result
+    /// uses the finer input scale and the dividend's sign, even when the
+    /// quotient would overflow. The rounding mode has no effect.
+    ///
+    /// # Errors
+    ///
+    /// A zero divisor gives [`ConversionError::DivisionByZero`] and
+    /// raises [`Status::INVALID_OPERATION`]. A zero dividend in this
+    /// case also raises [`Status::DIVISION_UNDEFINED`].
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Scaled128, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Scaled128::new(-1025, 2);
+    /// let y = Scaled128::new(3, 0);
+    /// let r = c.fixed_rem(x, y)?;
+    /// assert_eq!((r.coefficient(), r.scale()), (-125, 2));
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_rem<T: DecimalFixed>(&mut self, x: T, y: T) -> Result<T, ConversionError> {
+        let result = x.try_rem(&y);
+        if matches!(result, Err(ConversionError::DivisionByZero)) {
+            // Match the interchange remainder conditions for a zero divisor.
+            self.raise(if x.is_zero() {
+                Status::INVALID_OPERATION | Status::DIVISION_UNDEFINED
+            } else {
+                Status::INVALID_OPERATION
+            });
+        }
+        result
+    }
+
     /// Add signed fixed-point values, rounding once in the context's
     /// direction. Runtime formats prefer the finer of the input scales.
     /// A nonzero exact value at a coarser scale raises [`Status::ROUNDED`].

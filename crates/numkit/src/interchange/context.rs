@@ -8,7 +8,7 @@ use crate::{DecimalInterchange, Rounding, Status};
 /// trap mask matches. [`Self::fixed_add`], [`Self::fixed_sub`],
 /// [`Self::fixed_mul`], [`Self::fixed_fma`], [`Self::fixed_mul_add_mul`],
 /// [`Self::fixed_mul_sub_mul`], [`Self::fixed_div`], [`Self::fixed_mul_div`]
-/// and [`Self::fixed_sqrt`] report checked fixed-point errors.
+/// [`Self::fixed_rem`] and [`Self::fixed_sqrt`] report checked fixed-point errors.
 /// Use [`Self::checked`] for an automatic trap check at the end of a block.
 /// Use [`Self::record`] to include a result from a directed math operation.
 ///
