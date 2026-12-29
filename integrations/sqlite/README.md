@@ -1,9 +1,9 @@
 # Exact decimal text for SQLite
 
 `numkit-sqlite` provides `SqliteDecimal` with independent `rusqlite` and
-`sqlx` features. The adapter lives outside the core workspace. It writes
-SQLite **TEXT** using numkit's exact decimal display and reads the
-[decimal syntax](../../SUPPORT.md) without a rounding context.
+`sqlx` features. The adapter writes SQLite **TEXT** using numkit's exact
+decimal display and reads the [decimal syntax](../../SUPPORT.md) without
+a rounding context.
 
 Declare a TEXT column. A column declared DECIMAL or NUMERIC can turn
 `123.45000000000000000001` into a binary float at insertion. SQLite can
@@ -64,6 +64,11 @@ async fn example(db: &mut SqliteConnection) -> Result<(), Box<dyn std::error::Er
 The [tests](tests/storage.rs) run each driver against SQLite in memory
 and cross-read both directions in a temporary shared database. The two
 driver versions in the lockfile use a single bundled SQLite library.
+[Shared cases](../../crates/numkit/tests/support/database_cases.rs) compare
+stored UTF-8 bytes against literal expectations and read a separate TEXT
+column supplied as bytes. For example, `-0.0000` keeps its sign and scale,
+and `NaN0007` becomes `NaN7`. Both readers reject embedded NULs and
+invalid UTF-8.
 
 ```sh
 cargo test --locked
