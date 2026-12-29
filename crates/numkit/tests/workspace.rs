@@ -549,7 +549,12 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            assert_eq!(alloc.live.get(), 2);
+            // The two work buffers and the cached transform roots.
+            assert_eq!(alloc.live.get(), 3);
+            let warmed = alloc.calls.get();
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(alloc.calls.get(), warmed);
+            assert_eq!(product, control.mul(&x, &y));
             ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),
