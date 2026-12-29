@@ -270,3 +270,57 @@ fn clipped_grid_keeps_unrelated_roots_out_and_decade_hits_in() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn signed_decades_and_zero_factors() -> Test {
+    for exponent in [-400, 400] {
+        for value in [ten(exponent)?, -ten(exponent)?] {
+            // x²(x²+1)(x−value) has a double zero and a hidden simple
+            // root exactly on the first grid point of its decade.
+            let f = P::new([Q::ONE, -&value, Q::ONE, -&value, Q::ZERO, Q::ZERO]);
+            let a = &value * Q::new(1, 2)?;
+            let b = &value * Q::from_integer(2);
+            let root = A::new(f.clone(), if a < b { a..=b } else { b..=a })?;
+            let radius = ten(exponent - 1)?;
+            let zero = A::new(f, -&radius..=radius)?;
+            assert_eq!(zero.multiplicity(), 2);
+            same(&zero, &Q::ZERO, Context::UNLIMITED);
+            same(&root, &value, Context::UNLIMITED);
+            same(&root, &value, Context::new(901)?);
+            for mode in MODES {
+                let mut cx = Context::new(34)?.with_rounding(mode);
+                cx.traps = Status::ALL;
+                same(&root, &value, cx);
+                same(&root, &value, cx.with_exponents(-8, 8)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn scaled_irrationals_beyond_the_original_cauchy_bound() -> Test {
+    // Place a rational witness in the same 70-place cell as √2.
+    let k = (BigUint::from(10u8).pow(140) * 2u8).sqrt();
+    let witness = (Q::from_ratio(k.into(), BigUint::ONE)? + Q::new(1, 2)?) * ten(-70)?;
+    for exponent in [-400, 400] {
+        let scale = ten(exponent)?;
+        let w = &witness * &scale;
+        let upper = &scale * Q::from_integer(2);
+        let f = P::new([Q::ONE, Q::ZERO, -Q::from_integer(2) * &scale * &scale]);
+        let pos = A::new(f.clone(), Q::ZERO..=upper.clone())?;
+        let neg = A::new(f, -upper..=Q::ZERO)?;
+        for mode in MODES {
+            let mut cx = Context::new(34)?.with_rounding(mode);
+            cx.traps = Status::ALL;
+            for context in [cx, cx.with_exponents(-8, 8)?] {
+                same(&pos, &w, context);
+                same(&neg, &-&w, context);
+            }
+        }
+        let mut exact = Context::UNLIMITED;
+        assert!(pos.to_decimal(&mut exact).is_nan());
+        assert_eq!(exact.status(), Status::INVALID_OPERATION);
+    }
+    Ok(())
+}

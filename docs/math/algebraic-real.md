@@ -93,6 +93,10 @@ roots give `ConversionError::Invalid`. An endpoint that is the unique
 root becomes both bounds. In particular, recheck any open region from
 a root isolation search before treating its endpoints as included.
 
+The constructor accepts arbitrary rational coefficients and common
+denominators. Their sizes can dominate the cost of Sturm factorization.
+Limit them separately for untrusted inputs.
+
 The count identifies the multiplicity of the selected root. Retain
 the corresponding square-free integer factor from the Sturm chain.
 It has a single simple root on this interval, so its sign changes at
@@ -134,12 +138,13 @@ assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
 
 ### Decimal boundaries
 
-For a nonzero root α, the magnitude and its reciprocal are each at
-most 1 + (2⁵¹²−1)² by the [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-For the reciprocal, remove zero roots before reversing the polynomial.
-Each nonzero coefficient magnitude lies between 1/(2⁵¹²−1) and 2⁵¹²−1.
-Hence 10⁻³⁰⁹ < |α| < 10³⁰⁹. At most ten exact comparisons with powers
-of ten determine the adjusted exponent e.
+Handle zero directly, including a zero of repeated multiplicity.
+For a nonzero root α, compare |α| with one. If smaller, compare it
+with 10⁻¹, 10⁻², 10⁻⁴ and so on until a lower bound is known. Otherwise
+use 10, 10², 10⁴ and so on until a strict upper bound is known. A finite
+positive magnitude eventually falls between consecutive probes.
+Bisect the exponent interval to find e with 10ᵉ ≤ |α| < 10ᵉ⁺¹.
+All comparisons are exact, including equality at a power of ten.
 
 For any finite context precision p, search the grid
 k·10^(e−p) for 0 ≤ k < 10^(p+1). On exact equality, convert the signed
@@ -167,23 +172,24 @@ test uses the unreduced grid fraction directly. Only an exact hit
 needs reduction to recover the preferred decimal exponent.
 
 The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons.
-Its largest denominator is 10^(p+309). A cut inside the isolator
+Its denominator before reduction is 10^max(0,p−e). Each interior cut
 can require an integer polynomial evaluation linear in the factor
 degree, with larger intermediate integers. The cost of each comparison
 can grow substantially with precision. Limit precision for untrusted
-requests. The context precision bound leaves room for p+1 and p+309
-in `usize` and for e−p in `i64` on both 32- and 64-bit targets.
+requests. Exponent doubling and e−p use checked `i64` arithmetic.
+The absolute power index must fit `usize`. A range failure signals
+`INSUFFICIENT_STORAGE`. Large integer operations can exhaust memory.
 
 ### Rational shortcuts and exact contexts
 
 Above the historical `MAX_DECIMAL_PRECISION` threshold (900), check
 for rational roots first. A short terminating result then needs no
-precision-sized grid. For this check and `Context::UNLIMITED`, clear the original
-polynomial's denominators. Its absolute integer leading coefficient D
-has at most 512 + 1,024 = 1,536 bits. By the rational root theorem,
-α is rational exactly when D·α is an integer. Search the grid k/D
-up to the strict upper index ⌈D·10^(e+1)⌉. This takes at most
-2,563 comparisons. A rational root delegates to `Rational::to_decimal`
+precision-sized grid. For this check and `Context::UNLIMITED`, use
+the square-free factor retained at construction. It has integer
+coefficients. Let D be the magnitude of its leading coefficient.
+By the rational root theorem, α is rational exactly when D·α is
+an integer. Search the grid k/D up to the strict upper index
+⌈D·10^(e+1)⌉. A rational root delegates to `Rational::to_decimal`
 with the caller's full settings and usual resource limits. In exact
 mode a nonterminating rational is invalid.
 
@@ -513,6 +519,10 @@ at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
+
+Only the degree limit applies to the input polynomial in `new`.
+The coefficient limits below apply to selected arithmetic operations
+and conversions, including the map and result of polynomial evaluation.
 
 | Input or operation | Maximum |
 | --- | ---: |
