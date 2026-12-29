@@ -418,6 +418,13 @@ For the [normalized Fresnel integrals](FRESNEL.md), call
 `x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
 [−16, 16]. The result includes stationary values between endpoints.
 
+The [circular series](../../crates/numkit/src/real/series.rs) encloses
+sin and cos after reduction to [−1/2, 1/2]. After adding the tail
+and after each doubling, intersect both components with [−1, 1].
+The exact values stay in this range at every stage, even for an
+interval of angles. This limits the growth of interval widths under
+repeated squaring without changing the reduction or term counts.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -428,7 +435,48 @@ balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_dn_at(&m, p)`. Both the argument and squared modulus m
 can vary independently.
 
-Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept either representation.
+Hyperbolic `sinh_at`, `cosh_at` and `tanh_at` also accept intervals and balls.
+[Endpoint selection](../../crates/numkit/src/real/sets/trig.rs) uses the
+outward-rounded measurement. If it contains zero, cosh has minimum one
+and maximum at the endpoint of larger magnitude. On [−a, a] the odd
+functions increase, so an upper bound u at a gives [−u, u]. Both cases
+need one endpoint evaluation. Singleton zeros keep their signs for odd
+functions. If the rounded magnitudes differ, sinh and tanh still need
+both endpoints.
+
+These measurements and lazy points use the same
+[paired series](../../crates/numkit/src/real/series.rs). Halving brings
+the magnitude to at most 1/2. Twice the magnitude bound of the first
+omitted exponential term encloses each tail, since successive magnitudes
+decrease by a factor of at least two. Restore the argument by doubling
+after adding the tails. The cosine component is at least one, so division
+for tanh is defined.
+
+At finite precision p, the evaluator uses a direct tanh bound if
+the entire input lies in [2p, ∞) or (−∞, −2p]. For x ≥ 2p, since
+e > 5/2 and p ≥ 1,
+
+    0 < 1 − tanh(x) = 2 / (exp(2x) + 1) < 2 (2/5)^(4p) < 10^(−p).
+
+Thus [1 − R^(−p), 1] encloses the positive tail for radix R = 2 or 10.
+Odd symmetry gives the negative tail. The bound needs no halvings or
+series terms. It includes the limiting endpoint, so it cannot establish
+equality with that endpoint and some directed roundings remain unresolved.
+
+The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
+use a separate directed exponential reduction.
+
+The [cross-checks](../../crates/numkit/tests/real/hyperbolic.rs) use
+1024-bit MPFR bounds on exact dyadics. These include neighbors on both
+sides of 1/2 and 36, where the 16-digit decimal interval implementation
+switches to the large-argument tanh bound and the real evaluator at
+18 digits or bits starts its tail bound. Regenerate with libmpfr6.
+
+```sh
+python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
+cargo test --locked --features alloc --lib hyperbolic_endpoint_counts
+cargo test --locked --features alloc --test real hyperbolic::
+```
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
 and `atanh_at(p)`. Inverse hyperbolic sine accepts all finite inputs.
@@ -587,10 +635,25 @@ you can [control argument reduction](#control-argument-reduction).
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
-evaluation. Angles use radians. Tangent needs a cosine enclosure that
-excludes zero. For a computed π/2 the result can remain unresolved.
-Forward hyperbolic and trigonometric functions use the same 32-halving
-limit.
+evaluation. Angles use radians. Forward hyperbolic and trigonometric
+series use the same 32-halving limit.
+
+For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operations.rs)
+recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
+and the angle is a multiple of π/2. Write its coefficient of π in
+lowest terms as ±n/d with n and d positive. The quarter-turn count
+±2n/d is integral exactly when d divides 2. For d = 1 the residue
+modulo four is twice the signed numerator modulo four. For d = 2 it
+is the signed numerator modulo four. For π / q exchange numerator and
+denominator first. This uses only the component lengths and low limbs.
+
+The expression still evaluates its argument and charges the operation
+before using the residue. An even residue gives zero sine and tangent,
+and an odd residue gives zero cosine and a tangent domain error.
+These zeros keep both possible signs, so rounding can remain unresolved.
+A zero coefficient uses ordinary signed-zero arithmetic. Other angles
+use the ordinary series. Tangent then needs a cosine enclosure excluding
+zero, so a possible pole can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
@@ -796,9 +859,19 @@ and the evaluator's work report. At three working digits the example
 stops with `Stop::Precision` and [104, 107]. The returned value is
 `None`. Check the stopping reason before increasing the budget.
 
+A difference of a shared point expression and itself is exactly zero
+once the evaluator has enclosed the input. For example, with
+`r = DecimalReal::from(2).sqrt()`, the bounds of `&r - &r` are [−0, +0].
+The sign decision proves equality. A signed destination can still need
+a zero sign that the interval does not establish. Independent inputs
+with matching bounds retain the ordinary interval difference.
+
 `sign` can stop as soon as the interval excludes zero. `compare` returns
 bounds on the difference and can prove equality of a shared expression
-once its domain is established. General equality can remain undecided.
+once its domain is established. For arithmetic and square roots over
+rational leaves, a [separation bound](SEPARATION.md) can also prove
+equality of independently built expressions. General equality can
+remain undecided.
 [Tests](../../crates/numkit/tests/real/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 
@@ -974,6 +1047,20 @@ A comparison charges its subtraction to the work budget and shares the
 operand cache. By default, exponential and forward trigonometric reduction
 must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
 permits 64 square roots.
+
+Within one precision pass, the [evaluator](../../crates/numkit/src/real/adaptive.rs)
+computes π once for all explicit `Real::pi()` nodes. A binary operation
+such as `x.clone().sin() - x.cos()` can also use one paired series.
+The two operands must be sine and cosine of the same expression node,
+in either order, and both must still need evaluation. The same rule
+applies to `sinh` and `cosh`. Equal values constructed independently
+still require separate reductions.
+
+Each distinct result retains its own node and scratch charges. Only
+the series terms and reduction steps performed count against their
+respective limits. A new precision pass recomputes inexact bounds.
+The [budget tests](../../crates/numkit/tests/real/adaptive.rs) cover
+both radices, signed zeros, cached operands and interrupted retries.
 
 [Boundary tests](../../crates/numkit/tests/real/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the

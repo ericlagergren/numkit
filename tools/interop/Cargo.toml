@@ -6,9 +6,32 @@ edition = "2024"
 version = "0.0.0"
 publish = false
 
+[features]
+default = ["live"]
+diesel = ["dep:diesel", "numkit/diesel"]
+postgres-types = ["dep:bytes", "dep:postgres-types", "numkit/postgres-types"]
+sqlx = ["dep:sqlx", "numkit/sqlx"]
+live = [
+	"numkit/default",
+	"diesel",
+	"diesel/postgres",
+	"postgres-types",
+	"dep:postgres",
+	"sqlx",
+	"sqlx/runtime-tokio",
+	"dep:tokio",
+]
+
 [dependencies]
-numkit = { path = "../../crates/numkit", features = ["postgres-types", "sqlx", "diesel"] }
-diesel = { version = "2.4", default-features = false, features = ["postgres"] }
-postgres = { version = "0.19", features = ["array-impls"] }
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+numkit = { path = "../../crates/numkit", default-features = false }
+bytes = { version = "1", optional = true }
+diesel = { version = "2.4", default-features = false, features = ["postgres_backend"], optional = true }
+postgres = { version = "0.19", features = ["array-impls"], optional = true }
+postgres-types = { version = "0.2.9", optional = true }
+sqlx = { version = "0.9", default-features = false, features = ["postgres"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+
+[[bin]]
+name = "numkit-interop"
+path = "src/main.rs"
+required-features = ["live"]

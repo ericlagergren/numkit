@@ -46,9 +46,13 @@ rounding to cents, `line_cost` applied to 1.255 and 2.0 gives 2.51.
 Rounding the price to cents first would give 2.52. The full product can
 exceed 256 bits if the final rounded coefficient fits.
 
-Nulls propagate before arithmetic. A non-null zero divisor or
-precision overflow fails the query. Row numbers in execution errors are
-zero-based offsets within the evaluated batch. Scalar-only calls can
+Division by zero and precision overflow fail the query. Each function
+reports the first failing row within its batch, counting from zero.
+It validates present input coefficients in argument order,
+even when the other input is null. Nulls then propagate before arithmetic.
+The function checks the rounded result against the output precision
+before reading the next row. For example, a precision overflow on row 2
+takes precedence over division by zero on row 3. Scalar-only calls can
 also fail during constant folding.
 
 ## Tests

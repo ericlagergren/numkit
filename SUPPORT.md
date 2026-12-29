@@ -49,6 +49,16 @@ All decimal floats admit signed zero, infinities and quiet or signaling
 NaNs. Numerical comparison ignores trailing zeros and leaves NaNs unordered.
 Use `total_cmp` to distinguish signs of zero, exponents and NaN diagnostics.
 
+With the `num-traits` feature, BID and DPD implement
+`num_traits::float::TotalOrder`. With `alloc`, this also covers `Decimal`,
+including custom allocators. For positive representations, equal finite
+values sort by increasing exponent, including zeros. Infinity precedes
+signaling NaNs, then quiet NaNs. Within each NaN kind the smaller payload
+comes first. Negative representations precede positive ones and reverse
+these comparisons. Redundant encodings tie with their canonical forms.
+Generic code that requires both `Classify` and `TotalOrder` can
+disambiguate the two methods with `TotalOrder::total_cmp(&x, &y)`.
+
 On BID and DPD words, `payload()` returns the NaN diagnostic as an unsigned
 integer in the format's native word type, including `Bits96` and `Bits256`.
 It returns `None` for finite values and infinities. Use `NAN.with_payload(n)`
@@ -145,7 +155,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD and `TotalOrder` for decimal floats |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
 | `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
@@ -1077,7 +1087,9 @@ the value. `precision()` counts the remaining bits.
   `HalfEven` is the default. `ZeroFiveUp` increments an inexact magnitude
   when its last retained bit is zero. `SUBNORMAL` tests tininess before
   rounding. Tiny inexact results also raise `UNDERFLOW`. `ROUNDED` and
-  `INEXACT` are raised together. Use `check()` for deferred traps.
+  `INEXACT` are raised together. Use `check()` for deferred traps. See
+  the [MPFR comparisons](docs/math/binary-mpfr.md) for exact subnormals
+  and tiny values that round to the smallest normal magnitude.
 - `UNLIMITED` returns NaN and signals `INVALID_OPERATION` for a repeating
   binary quotient or irrational square root. Exact results beyond resource
   limits signal `INSUFFICIENT_STORAGE`. Large gaps in exact sums can
@@ -1091,6 +1103,10 @@ the value. `precision()` counts the remaining bits.
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
   Both spellings parse exactly. Use `Context::parse` for inexact decimals.
 
+Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
+for real roots and rational powers rounded directly to a binary context.
+The denominator is reduced before testing the sign domain.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
@@ -1099,6 +1115,14 @@ calculations. The decimal context accepts binary inputs through
 `Operand` and returns decimal results. If the exact expansion
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
+
+Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
+to round the logarithm of one plus a dyadic input directly. They
+preserve signed zeros and detect exact powers before refinement.
+
+Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
+ln(exp(x)+exp(y)) without forming the individual exponentials.
+It preserves the direction of a correction too small to represent.
 
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
 includes elementary functions, `gamma`, `erf` and `erfc`. Binary
@@ -1109,6 +1133,20 @@ reduction. The gamma series allows 13,000 bits of result precision.
 Exceeding a workspace limit or requesting a series in `UNLIMITED`
 raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
 bypass these limits.
+
+For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
+`cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
+match the decimal convention. Other finite results use directed
+series bounds and a single final projection.
+
+For [binary normalized sinc](docs/math/binary-sinc.md), use
+`cx.sinc_pi(&x)` or `x.sinc_pi()`. It reduces the argument exactly
+and refines directed bounds until the rounded value and flags agree.
+Both signed zeros give one and nonzero integers give positive zero.
+
+Use [binary `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse tangents directly in half-turns. They preserve signed
+axes and resolve exact diagonals before refinement.
 
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
@@ -1156,7 +1194,11 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   digits. Set a finite precision with `Context::new`. `DECIMAL32` through
   `DECIMAL256` apply the corresponding interchange limits and clamping.
 - For floating words, `InterchangeContext` gets precision from the type
-  and needs no allocator. Both context types accumulate conditions until
+  and needs no allocator. For all signed `DecimalFixed` types use
+  [`fixed_mul` and `fixed_div`](docs/math/fixed-products.md) or
+  [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).
+  These methods record rounding conditions and preserve checked
+  errors. Both context types accumulate conditions until
   `clear_status`. `check` inspects all accumulated traps. `checked` and
   `eval` report only conditions from the current block that intersect the
   parent's trap mask, then retain the flags in the parent.
@@ -1912,6 +1954,16 @@ error, including intermediate overflow.
 
 ## Composite types
 
+With `alloc`, [`Quaternion`](crates/numkit/src/quaternion.rs) stores four
+exact `Rational` components in real, i, j, k order. The Hamilton product
+is associative and order matters. For example, `I * J = K` and `J * I = −K`.
+Iterator products preserve factor order. For nonzero `q`, `checked_recip`
+returns `q.conj()` scaled by the reciprocal of `q.norm_sqr()`. Multiplying
+by this inverse on the left or right solves different equations. Zero
+returns `DivisionByZero`. Large components and repeated products can
+exhaust memory. The [tests](crates/numkit/tests/quaternion.rs) compare
+products against exact complex matrices and check two-sided inverses.
+
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
 accepts a mutable `Context` as the final argument to `add_with`,
 `sub_with`, `mul_with`, `div_with`, `norm_sqr_with` and `abs_with`. Each
@@ -2503,8 +2555,8 @@ moment would round to zero or infinity.
 ### Logistic regression
 
 With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
-for up to 64 predictors and 4,096 observations. Specify any intercept and
-per-column quadratic penalties explicitly. The fit reports the last
+for up to 64 predictors. Specify any intercept and per-column quadratic
+penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
@@ -2609,9 +2661,13 @@ ties.
   each untied sign is independent and equally likely. `Greater` uses the
   upper tail of the positive count. No untied pairs gives `Invalid`.
 
-The limit is 20,000 observations in a table or 20,000 untied pairs.
+The table total or number of untied pairs must fit in `u32`. For
+untrusted inputs, choose application limits on the margins and sample
+lengths. Even a four-cell table can require a long support sweep and
+large integer allocations. See the [work bounds](docs/math/discrete.md#exact-hypothesis-tests).
 The [tests](crates/numkit/tests/inference.rs) include exhaustive small
-samples and exact reference fractions checked against SciPy.
+samples, exact reference fractions checked against SciPy and tables
+whose total equals `u32::MAX`.
 
 ### Rank correlation
 
@@ -2770,9 +2826,11 @@ heuristic.
   `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
   two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
   Lagrange inversion takes at most cubic work in rational operations
-  and linear scratch space up to order 256. Higher orders give `Range`.
-  Limit coefficient sizes separately. These formal identities give no
-  analytic remainder bound.
+  and linear scratch space. A linear input needs no order-sized storage.
+  Otherwise, failure to reserve the coefficient buffers gives `Range`.
+  Limit the order and coefficient sizes for untrusted inputs. Arithmetic
+  can still exhaust memory. These formal identities give no analytic
+  remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit

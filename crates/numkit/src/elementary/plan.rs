@@ -168,3 +168,13 @@ pub(crate) const fn pow(x: &Input, y: &Input) -> Option<Op> {
     let neg = a.neg && some!(integral(*y)).0;
     Some(Op::Pow(neg, a, b))
 }
+
+/// Finite Gaussian integral. Keep special cases in the original kernel.
+pub(crate) const fn erf(x: &Input) -> Option<Op> {
+    Some(Op::Gaussian(some!(visible(x)), false))
+}
+
+/// Complementary Gaussian integral, including direct positive tails.
+pub(crate) const fn erfc(x: &Input) -> Option<Op> {
+    Some(Op::Gaussian(some!(visible(x)), true))
+}

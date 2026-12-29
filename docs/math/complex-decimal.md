@@ -150,3 +150,35 @@ Regenerate with the same FLINT versions.
 ```sh
 python3 tools/complex_decimal_trig.py > crates/numkit/tests/complex_decimal_trig.txt
 ```
+
+## GNU MPC comparisons
+
+The [cut and domain tests](../../crates/numkit/tests/complex_decimal_mpc.rs)
+check circular and hyperbolic functions, their inverses and principal
+powers. Signed zeros select both sides of the cuts. Off-axis inputs use
+a displacement of ±2⁻⁴⁰ near and beyond the branch points.
+
+The [generator](../../tools/complex_decimal_mpc.py) uses gmpy2 2.3.2
+with GNU MPC 1.4.1 and MPFR 4.2.2. All finite inputs are exact in binary.
+It evaluates each row at 512 and 768 bits and requires agreement after
+formatting to 65 significant decimal digits. The Rust test rounds those
+components to 34 digits with ties to even and checks zero signs separately.
+Agreement on these examples gives numerical evidence only.
+
+| Rows | GNU MPC | Complex decimal context |
+| ---: | --- | --- |
+| 228 | Finite results on the axes and near cuts | Compare both components and signs |
+| 8 | Infinite component at atan(±i) or atanh(±1) | `DivisionByZero` |
+| 4 | Infinity and NaN for 0 raised to −0.5 | `DivisionByZero` |
+| 8 | 1 for 0⁰ and 0 for 0 raised to 1 + i | `Invalid` |
+| 168 | Infinite or NaN inputs give 26 finite results and 142 with a nonfinite component | `NonFinite` |
+
+All three errors preserve existing status flags. Each
+[reference row](../../crates/numkit/tests/complex_decimal_mpc.txt)
+lists the operation, the base or input, the exponent for powers, and
+the MPC result. Each complex number uses real then imaginary order.
+
+```sh
+python3 tools/complex_decimal_mpc.py | diff -u crates/numkit/tests/complex_decimal_mpc.txt -
+cargo test --locked --features alloc --test complex_decimal_mpc
+```

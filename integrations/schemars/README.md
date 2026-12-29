@@ -56,3 +56,7 @@ ordinary quoted values. The opt-in `json_number` adapter has a different
 wire format.
 
 Run `cargo test --locked` here to validate real JSON against both schemas.
+The [tests](tests/schema.rs) replay quoted scalars from the
+[historical Serde corpus](../../crates/numkit/tests/serde_compat.tsv).
+They also check that the JSON pair `["1","-0"]` survives conversion to
+Cartesian text `(1, -0)` and back with the imaginary zero sign intact.

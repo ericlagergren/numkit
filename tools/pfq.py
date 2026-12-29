@@ -1,11 +1,20 @@
 """Regenerate crates/numkit/tests/real/pfq.txt with python-flint 0.9 and mpmath 1.3."""
 
+from math import factorial
+
 from flint import arb, ctx
 import mpmath as mp
 
 ctx.dps = 550
 mp.mp.dps = 550
 SCALE = 290
+
+# Verify the uniform estimates in docs/real/PFQ.md using only integers.
+last = 9 * (256 + 32 + 170)
+assert 8 * 3 * 400**4 < 7 * 4 * 385**4
+assert 10 * 3**9 < 4**9
+assert (last + 15)**60 < 10**169 * factorial(15)**4
+assert (last + 15)**5 < 2**63
 
 CASES = [
     ([], [], "16"),
@@ -24,6 +33,12 @@ CASES = [
     ([1, 2, 3], [4, 5, 6, 7], "-1e-100"),
     ([5, 4, 3, 2], [11, 8, 6], "0.249"),
     ([5, 4, 3, 2], [11, 8, 6], "-0.249"),
+    ([5, 4, 3, 2], [11, 8, 6], "0.251"),
+    ([5, 4, 3, 2], [11, 8, 6], "-0.251"),
+    ([16] * 4, [1] * 3, "0.75"),
+    ([16] * 4, [1] * 3, "-0.75"),
+    ([1, 1, 1], [2, 2], "0.75"),
+    ([1, 1, 1], [2, 2], "-0.75"),
 ]
 
 

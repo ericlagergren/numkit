@@ -57,6 +57,7 @@ mod newton;
 mod operations;
 use operations::{BinaryOp, UnaryOp};
 pub mod picard;
+mod separation;
 mod series;
 mod shifted;
 mod taylor;
@@ -446,7 +447,10 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Build the sine of an angle in radians. Using [`Self::pi`] in
-    /// the angle lets the evaluator refine π along with the sine.
+    /// the angle lets the evaluator refine π along with the sine. For
+    /// π and direct products or quotients of π by a nonzero rational
+    /// leaf, exact multiples of π/2 use their quarter-turn values.
+    /// A proved zero can still have both signs.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -457,11 +461,12 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sin(self) -> Self {
-        self.apply(UnaryOp::Sin)
+        let op = operations::quarter_turn(&self.node).map_or(UnaryOp::Sin, UnaryOp::SinQuarter);
+        self.apply(op)
     }
 
-    /// Build the cosine of an angle in radians. Even when the exact
-    /// answer is zero, the computed interval can have positive width.
+    /// Build the cosine of an angle in radians. The same explicit
+    /// quarter turns as for [Self::sin] give exact values.
     ///
     /// ```
     /// use numkit::real::{DecimalReal, RealError};
@@ -471,16 +476,18 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn cos(self) -> Self {
-        self.apply(UnaryOp::Cos)
+        let op = operations::quarter_turn(&self.node).map_or(UnaryOp::Cos, UnaryOp::CosQuarter);
+        self.apply(op)
     }
 
     /// Tangent in radians, with up to 32 halvings by default to reduce
     /// the magnitude to at most one half. Evaluation refines until the
-    /// cosine enclosure excludes zero. A possible pole can remain
-    /// [unresolved](RealError::Unresolved) at every precision, including
-    /// for a computed π/2.
+    /// cosine enclosure excludes zero. At the explicit quarter turns
+    /// recognized by [Self::sin], poles give [RealError::Domain].
+    /// Other possible poles can remain [unresolved](RealError::Unresolved).
     pub fn tan(self) -> Self {
-        self.apply(UnaryOp::Tan)
+        let op = operations::quarter_turn(&self.node).map_or(UnaryOp::Tan, UnaryOp::TanQuarter);
+        self.apply(op)
     }
 
     /// Principal arctangent in radians. Large inputs use a reciprocal,
@@ -534,8 +541,9 @@ impl<T: RealEndpoint> Real<T> {
         self.apply(UnaryOp::Cosh)
     }
 
-    /// Hyperbolic tangent with the reduction limit of [Self::sinh].
-    /// The enclosure stays within the closed interval from −1 to 1.
+    /// Hyperbolic tangent, enclosed within [−1, 1]. At finite precision
+    /// p, arguments entirely above 2p or below −2p need no reduction.
+    /// Otherwise the reduction limit of [Self::sinh] applies.
     pub fn tanh(self) -> Self {
         self.apply(UnaryOp::Tanh)
     }
@@ -659,6 +667,13 @@ fn subtract<T: RealEndpoint>(
     cx: &mut T::Context,
     _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // The evaluator borrows both operands from its live node cache after
+    // checking their domains. Distinct entries have distinct addresses
+    // because Bounds is nonzero-sized. Equal bounds alone prove nothing.
+    // Keep the usual quantum and zero signs for singleton operands.
+    if core::ptr::eq(a, b) && !a.is_singleton() {
+        return Ok(Bounds::new(-T::ZERO, T::ZERO)?);
+    }
     Ok(a.sub_with(b, cx)?)
 }
 

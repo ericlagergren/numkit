@@ -194,3 +194,49 @@ fn extremes_and_cancellation() {
         );
     }
 }
+
+#[test]
+fn narrow_cancellation_and_rectangles_near_zero() {
+    let one = Mag::from_parts(1, 0).unwrap();
+    for k in [29, 30, 31, 96, 256] {
+        // Fuse (1+t)(1-t) + (-1 + 2^-3k), t = 3 * 2^-k.
+        // A separately rounded product can lose the entire -t^2 term.
+        let unit = BigInt::from(1) << k as u32;
+        let r = Mag::from_parts(1, -3 * k).unwrap();
+        let mut x = input(&unit + 3, -k, r);
+        let mut y = input(&unit - 3, -k, r);
+        let z = input(1 - (BigInt::from(1) << (3 * k) as u32), -3 * k, r);
+        for mode in MODES {
+            let cx = Context::new(30, mode).unwrap();
+            let out = x.mul_add(&y, &z, cx).unwrap();
+            for u in endpoints(&x) {
+                for v in endpoints(&y) {
+                    for w in endpoints(&z) {
+                        contains(&out, &u * &v + w);
+                    }
+                }
+            }
+            assert!(endpoints(&out)[1] < Rational::ZERO);
+        }
+
+        // The x interval stops just short of zero and y straddles it.
+        // The shortest vector therefore ends in the interior of an edge.
+        x.radius = one;
+        y.radius = one;
+        let rect = ComplexBox { re: x, im: y };
+        let [a, b] = endpoints(&rect.re);
+        let [d, c] = endpoints(&rect.im);
+        assert!(a > Rational::ZERO && d < Rational::ZERO && c > -d);
+        for mode in MODES {
+            let cx = Context::new(30, mode).unwrap();
+            let root = rect.re.sqrt(cx).unwrap();
+            contains_root(&root, &a);
+            contains_root(&root, &b);
+            assert_eq!(rect.im.sqrt(cx), Err(Error::Domain));
+            let norm = rect.abs(cx).unwrap();
+            assert_eq!(norm, rect.re.hypot(&rect.im, cx).unwrap());
+            contains_root(&norm, &(&a * &a));
+            contains_root(&norm, &(&b * &b + &c * &c));
+        }
+    }
+}
