@@ -639,8 +639,11 @@ evaluation. Angles use radians.
 
 For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operation.rs)
 recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
-and the angle is a multiple of π/2. Write its coefficient of π in
-lowest terms as ±n/d with n and d positive. The quarter-turn count
+and the angle is a multiple of π/2. Use `Real::from` with an `i32` or
+a `Rational` to construct such a leaf. A same-radix `Decimal` or
+`binary::Float` leaf bypasses this shortcut, even when its value is
+an integer. Write the coefficient of π in lowest terms as ±n/d with
+n and d positive. The quarter-turn count
 ±2n/d is integral exactly when d divides 2. For d = 1 the residue
 modulo four is twice the signed numerator modulo four. For d = 2 it
 is the signed numerator modulo four. For π / q exchange numerator and
