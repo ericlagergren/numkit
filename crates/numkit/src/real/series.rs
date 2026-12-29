@@ -62,7 +62,7 @@ pub(crate) fn odd_series<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(odd_series_kernel(x, alternating, cx, meter))
+    crate::real::adaptive::run!(odd_series_kernel(x, alternating, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -99,7 +99,7 @@ pub(crate) fn pi<C: FloatContext<Value: RealEndpoint<Context = C>>>(
     cx: &mut C,
     meter: &mut Meter,
 ) -> Result<Bounds<C::Value>, RealError> {
-    crate::real::adaptive::run(pi_kernel(cx, meter))
+    crate::real::adaptive::run!(pi_kernel(cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -143,7 +143,7 @@ pub(crate) fn ln<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(ln_kernel(x, cx, meter))
+    crate::real::adaptive::run!(ln_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -218,7 +218,7 @@ pub(crate) fn exp<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(exp_kernel(x, cx, meter))
+    crate::real::adaptive::run!(exp_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -307,7 +307,7 @@ pub(crate) fn pair<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    crate::real::adaptive::run(pair_kernel(x, alternating, cx, meter))
+    crate::real::adaptive::run!(pair_kernel(x, alternating, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -433,7 +433,7 @@ pub(crate) fn sin_cos<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    crate::real::adaptive::run(sin_cos_kernel(x, cx, meter))
+    crate::real::adaptive::run!(sin_cos_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -469,7 +469,7 @@ pub(crate) fn tan<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(tan_kernel(x, cx, meter))
+    crate::real::adaptive::run!(tan_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -488,7 +488,7 @@ pub(crate) fn sinh_cosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    crate::real::adaptive::run(sinh_cosh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(sinh_cosh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -506,7 +506,7 @@ pub(crate) fn sinh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(sinh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(sinh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -524,7 +524,7 @@ pub(crate) fn cosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(cosh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(cosh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -542,7 +542,7 @@ pub(crate) fn tanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(tanh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(tanh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.

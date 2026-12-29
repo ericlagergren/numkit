@@ -51,22 +51,19 @@ impl UnaryOp {
         })
     }
 
-    /// Apply a single circular operation or use its ordinary kernel.
-    pub(in crate::real) async fn evaluate_at<T: RealEndpoint>(
+    /// Evaluate a circular operation on a reduced quarter-turn offset.
+    pub(in crate::real) async fn evaluate_offset<T: RealEndpoint>(
         self,
-        x: &Bounds<T>,
-        offset: Option<&Offset<'_, T>>,
+        offset: &Offset<'_, T>,
         cx: &mut T::Context,
         meter: &Meter,
     ) -> Result<Bounds<T>, RealError> {
-        match (self, offset) {
-            (Self::Sin, Some(arg)) => Ok(arg.pair(cx, meter).await?.0),
-            (Self::Cos, Some(arg)) => Ok(arg.pair(cx, meter).await?.1),
-            (Self::Tan, Some(arg)) => {
-                let (s, c) = arg.pair(cx, meter).await?;
-                crate::real::quotient(&s, &c, cx)
-            }
-            _ => self.evaluate(x, cx, meter).await,
+        let (s, c) = offset.pair(cx, meter).await?;
+        match self {
+            Self::Sin => Ok(s),
+            Self::Cos => Ok(c),
+            Self::Tan => crate::real::quotient(&s, &c, cx),
+            _ => Err(RealError::Arithmetic(crate::ConversionError::Invalid)),
         }
     }
 }

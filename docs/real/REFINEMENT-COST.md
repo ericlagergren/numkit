@@ -253,8 +253,9 @@ twelve under uniform doubling. The
 checks the same result and counters when each pass is driven by
 one-unit slices.
 
-The shared probe used Rust 1.94.0 at release optimization level 1 on
-x86-64 Linux 6.18.64, logical CPU 4 of an AMD EPYC 9V74 guest. Each of
+The shared probe built revision `8736e5f5` with Rust 1.94.0 at release
+optimization level 1 on x86-64 Linux 6.18.64, logical CPU 4 of an AMD
+EPYC 9V74 guest. Each of
 five processes ran six warm trials with both policies. The table gives
 the median of the process medians and their median absolute deviation.
 Work and peak heap storage matched across all trials. To reproduce,

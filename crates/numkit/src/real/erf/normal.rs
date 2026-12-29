@@ -71,7 +71,7 @@ pub(in crate::real) fn cdf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(cdf_kernel(x, cx, meter))
+    crate::real::adaptive::run!(cdf_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -89,7 +89,7 @@ pub(in crate::real) fn sf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(sf_kernel(x, cx, meter))
+    crate::real::adaptive::run!(sf_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -176,7 +176,7 @@ pub(crate) fn mills_ratio<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(mills_ratio_kernel(x, cx, meter))
+    crate::real::adaptive::run!(mills_ratio_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.

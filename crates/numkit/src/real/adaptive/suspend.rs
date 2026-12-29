@@ -6,18 +6,28 @@ use core::{
     cell::Cell,
     future::Future,
     panic::{RefUnwindSafe, UnwindSafe},
-    pin::{Pin, pin},
+    pin::Pin,
     task::{Context, Poll, Waker},
 };
 
 use super::{Bounds, Cache, Height, Meter, Node, RealEndpoint, RealError, Schedule, SharedSeries};
 
-/// Run an unrestricted kernel synchronously, including stand-alone kernels
-/// whose term limits can produce an ordinary error.
-pub(in crate::real) fn run<F: Future>(future: F) -> F::Output {
-    match poll(pin!(future)) {
+/// Pin in the caller's frame to avoid passing the whole state machine by value.
+macro_rules! run {
+    ($future:expr $(,)?) => {
+        $crate::real::adaptive::run_pinned(core::pin::pin!($future))
+    };
+}
+pub(in crate::real) use run;
+
+/// Poll an unrestricted kernel synchronously. Its meter cannot request a
+/// pause. If an unexpected suspension occurs, no enclosure is certified.
+pub(in crate::real) fn run_pinned<T>(
+    future: Pin<&mut impl Future<Output = Result<T, RealError>>>,
+) -> Result<T, RealError> {
+    match poll(future) {
         Poll::Ready(result) => result,
-        Poll::Pending => unreachable!("unrestricted Real kernel suspended"),
+        Poll::Pending => Err(RealError::Unresolved),
     }
 }
 
@@ -116,7 +126,7 @@ struct CacheLease<T: RealEndpoint> {
 
 impl<T: RealEndpoint> CacheLease<T> {
     /// Borrow the cache for the traversal.
-    fn cache_mut(&mut self) -> &mut Cache<T> {
+    const fn cache_mut(&mut self) -> &mut Cache<T> {
         &mut self.cache
     }
 }

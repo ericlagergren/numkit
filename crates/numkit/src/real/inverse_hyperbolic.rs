@@ -42,7 +42,7 @@ pub(in crate::real) fn asinh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(asinh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(asinh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -133,7 +133,7 @@ pub(in crate::real) fn acosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(acosh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(acosh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -165,7 +165,7 @@ pub(in crate::real) fn atanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(atanh_kernel(x, cx, meter))
+    crate::real::adaptive::run!(atanh_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.

@@ -10,7 +10,7 @@ use core::{cell::Cell, future::poll_fn, task::Poll};
 
 use local::Schedule;
 use suspend::ActivePass;
-pub(in crate::real) use suspend::run;
+pub(in crate::real) use suspend::{run, run_pinned};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
@@ -289,7 +289,7 @@ impl<T: RealEndpoint> Real<T> {
         } else {
             T::Context::new(target.precision()).map_err(|_| RealError::Limit)?
         };
-        let bounds = run(self.node.pass(
+        let bounds = run!(self.node.pass(
             &mut work,
             &Meter::default(),
             &mut Cache::new(),
@@ -434,7 +434,7 @@ impl<T: RealEndpoint> Evaluator<T> {
             return self.poll_pass(pass, units);
         }
 
-        let result = run(self.point.node.pass(
+        let result = run!(self.point.node.pass(
             &mut cx,
             &meter,
             &mut self.cache,
@@ -658,7 +658,7 @@ impl<T: RealEndpoint> Node<T> {
             // Heights depend on the graph alone. Reuse even a negative
             // result when computing a tighter enclosure on a later pass.
             let prior = cache.get(&key).map(|e| e.height.clone());
-            let (mut bounds, height) = match x {
+            let (bounds, height) = match x {
                 Node::Number(r) => {
                     meter.node().await?;
                     (
@@ -734,17 +734,18 @@ impl<T: RealEndpoint> Node<T> {
                         shared.peer = Some((next_key, precision, right));
                         left
                     } else {
-                        op.evaluate_at(&y.bounds, offset.as_ref(), cx, meter)
-                            .await
-                            .inspect_err(|_| {
-                                if let UnaryOp::Powi(n) = op
-                                    && !y.bounds.contains_zero()
-                                {
-                                    check_overflow::<T>(cx, |c| {
-                                        c.powi(closest(&y.bounds, *n < 0), *n)
-                                    });
-                                }
-                            })?
+                        let result = if let Some(offset) = offset {
+                            op.evaluate_offset(&offset, cx, meter).await
+                        } else {
+                            op.evaluate(&y.bounds, cx, meter).await
+                        };
+                        result.inspect_err(|_| {
+                            if let UnaryOp::Powi(n) = op
+                                && !y.bounds.contains_zero()
+                            {
+                                check_overflow::<T>(cx, |c| c.powi(closest(&y.bounds, *n < 0), *n));
+                            }
+                        })?
                     };
                     let height = prior.unwrap_or_else(|| {
                         // Quarter turns establish an exact integer only after
@@ -786,131 +787,154 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     }
                     meter.node().await?;
-                    let power = if matches!(op, BinaryOp::Pow) {
-                        power::evaluate(a, b, cache, key as usize, cx, meter).await?
-                    } else {
-                        None
-                    };
-                    if let Some(result) = power {
-                        result
-                    } else if matches!(op, BinaryOp::Log)
-                        && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
-                            let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);
-                            x.log_ratio(&Self::Number(b.node.ratio(
-                                cache,
-                                precision,
-                                usize::MAX,
-                            )?))
-                        })
-                    {
-                        (
-                            Bounds::from_rational(&r, cx)?,
-                            prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
-                        )
-                    } else {
-                        let original = op
-                            .evaluate(&y.bounds, &z.bounds, cx, meter)
-                            .await
-                            .inspect_err(|_| match op {
-                                BinaryOp::Add | BinaryOp::Sub => check_sum_overflow(
-                                    &y.bounds,
-                                    &z.bounds,
-                                    matches!(op, BinaryOp::Sub),
-                                    cx,
-                                ),
-                                BinaryOp::Mul | BinaryOp::Div
-                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
-                                {
-                                    let a = closest(&y.bounds, false);
-                                    if matches!(op, BinaryOp::Mul) {
-                                        check_overflow::<T>(cx, |c| {
-                                            c.mul(a, closest(&z.bounds, false))
-                                        });
-                                    } else {
-                                        check_overflow::<T>(cx, |c| {
-                                            c.div(a, closest(&z.bounds, true))
-                                        });
-                                    }
-                                }
-                                _ => {}
-                            });
-                        let stable = displacement.and_then(|arg| {
-                            if original.as_ref().is_ok_and(Bounds::is_singleton) {
-                                return None;
-                            }
-                            let displacement = &cache.get(&core::ptr::from_ref(arg))?.bounds;
-                            root_difference::enclose(displacement, &y.bounds, &z.bounds, *cx)
-                        });
-                        let bounds = match (original, stable) {
-                            (Ok(bounds), Some(stable)) => bounds
-                                .intersection(stable)
-                                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?,
-                            (Err(_), Some(stable)) => stable,
-                            (original, None) => original?,
-                        };
-                        let height = prior.unwrap_or_else(|| {
-                            y.height
-                                .as_deref()
-                                .zip(z.height.as_deref())
-                                .and_then(|(a, b)| a.clone().combine(*op, b.clone()))
-                                .map(Rc::new)
-                        });
-                        (bounds, height)
-                    }
+                    x.combine_at(*op, (a, b), (y, z), cache, cx, meter).await?
                 }
             };
-            if let Some(old) = cache.remove(&key) {
-                bounds = old
-                    .bounds
-                    .intersection(bounds)
-                    .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
-            }
-            if !bounds.is_singleton() {
-                if let Some(h) = &height {
-                    if let Some(exact) = h.identify(&bounds, cx) {
-                        bounds = exact;
-                    }
-                } else if bounds.contains_zero()
-                    && matches!(x, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
-                {
-                    // Allow one visit per enclosed node and the current
-                    // root, plus extra shifted visits at working precision.
-                    let visits = cache.len().saturating_add(1).saturating_add(precision);
-                    let mut values = BTreeMap::new();
-                    if x.logs_cancel(
-                        visits,
-                        |node| {
-                            cache.get(&core::ptr::from_ref(node)).is_some_and(|entry| {
-                                entry.bounds.is_singleton() && entry.bounds.contains_zero()
-                            })
-                        },
-                        |arg| arg.ratio_with_cache(cache, precision, usize::MAX, &mut values),
-                    ) {
-                        bounds = Bounds::singleton(T::ZERO)?;
-                    }
-                }
-            }
-            if bounds.is_singleton() && bounds.contains_zero() {
-                bounds = Bounds::singleton(T::ZERO)?;
-            }
-            cache.insert(
-                key,
-                Enclosed {
-                    bounds,
-                    height,
-                    precision,
-                    uniform: if matches!(schedule, Schedule::Uniform) {
-                        precision
-                    } else {
-                        local::uniform_precision(x, precision, cache)
-                    },
-                    pass,
-                },
-            );
+            let uniform_precision = if matches!(schedule, Schedule::Uniform) {
+                precision
+            } else {
+                local::uniform_precision(x, precision, cache)
+            };
+            x.cache_bound(bounds, height, cx, cache, uniform_precision, pass)?;
         }
         cache
             .get(&core::ptr::from_ref(self))
             .map(|entry| entry.bounds.clone())
             .ok_or(RealError::Unresolved)
+    }
+
+    /// Run binary arithmetic after both children are ready. Keep its
+    /// working frame separate from the leaf and unary paths.
+    async fn combine_at(
+        &self,
+        op: BinaryOp,
+        (a, b): (&Real<T>, &Real<T>),
+        (y, z): (&Enclosed<T>, &Enclosed<T>),
+        cache: &Cache<T>,
+        cx: &mut T::Context,
+        meter: &Meter,
+    ) -> Result<(Bounds<T>, Option<Rc<Height>>), RealError> {
+        let precision = cx.precision();
+        let key = core::ptr::from_ref(self);
+        let prior = cache.get(&key).map(|e| e.height.clone());
+        let power = if matches!(op, BinaryOp::Pow) {
+            power::evaluate(a, b, cache, key as usize, cx, meter).await?
+        } else {
+            None
+        };
+        if let Some(result) = power {
+            return Ok(result);
+        }
+        if matches!(op, BinaryOp::Log)
+            && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
+                let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);
+                x.log_ratio(&Self::Number(b.node.ratio(cache, precision, usize::MAX)?))
+            })
+        {
+            return Ok((
+                Bounds::from_rational(&r, cx)?,
+                prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
+            ));
+        }
+        let original = op
+            .evaluate(&y.bounds, &z.bounds, cx, meter)
+            .await
+            .inspect_err(|_| match op {
+                BinaryOp::Add | BinaryOp::Sub => {
+                    check_sum_overflow(&y.bounds, &z.bounds, matches!(op, BinaryOp::Sub), cx)
+                }
+                BinaryOp::Mul | BinaryOp::Div
+                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
+                {
+                    let a = closest(&y.bounds, false);
+                    if matches!(op, BinaryOp::Mul) {
+                        check_overflow::<T>(cx, |c| c.mul(a, closest(&z.bounds, false)));
+                    } else {
+                        check_overflow::<T>(cx, |c| c.div(a, closest(&z.bounds, true)));
+                    }
+                }
+                _ => {}
+            });
+        let stable = self.root_displacement().and_then(|arg| {
+            if original.as_ref().is_ok_and(Bounds::is_singleton) {
+                return None;
+            }
+            let displacement = &cache.get(&core::ptr::from_ref(arg))?.bounds;
+            root_difference::enclose(displacement, &y.bounds, &z.bounds, *cx)
+        });
+        let bounds = match (original, stable) {
+            (Ok(bounds), Some(stable)) => bounds
+                .intersection(stable)
+                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?,
+            (Err(_), Some(stable)) => stable,
+            (original, None) => original?,
+        };
+        let height = prior.unwrap_or_else(|| {
+            y.height
+                .as_deref()
+                .zip(z.height.as_deref())
+                .and_then(|(a, b)| a.clone().combine(op, b.clone()))
+                .map(Rc::new)
+        });
+        Ok((bounds, height))
+    }
+
+    /// Intersect and publish a complete, certified node result.
+    fn cache_bound(
+        &self,
+        mut bounds: Bounds<T>,
+        height: Option<Rc<Height>>,
+        cx: &mut T::Context,
+        cache: &mut Cache<T>,
+        uniform: usize,
+        pass: usize,
+    ) -> Result<(), RealError> {
+        let precision = cx.precision();
+        let key = core::ptr::from_ref(self);
+        if let Some(old) = cache.remove(&key) {
+            bounds = old
+                .bounds
+                .intersection(bounds)
+                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
+        }
+        if !bounds.is_singleton() {
+            if let Some(h) = &height {
+                if let Some(exact) = h.identify(&bounds, cx) {
+                    bounds = exact;
+                }
+            } else if bounds.contains_zero()
+                && matches!(self, Node::Combine(BinaryOp::Add | BinaryOp::Sub, ..))
+            {
+                // Allow one visit per enclosed node and the current
+                // root, plus extra shifted visits at working precision.
+                let visits = cache.len().saturating_add(1).saturating_add(precision);
+                let mut values = BTreeMap::new();
+                if self.logs_cancel(
+                    visits,
+                    |node| {
+                        cache.get(&core::ptr::from_ref(node)).is_some_and(|entry| {
+                            entry.bounds.is_singleton() && entry.bounds.contains_zero()
+                        })
+                    },
+                    |arg| arg.ratio_with_cache(cache, precision, usize::MAX, &mut values),
+                ) {
+                    bounds = Bounds::singleton(T::ZERO)?;
+                }
+            }
+        }
+        if bounds.is_singleton() && bounds.contains_zero() {
+            bounds = Bounds::singleton(T::ZERO)?;
+        }
+        cache.insert(
+            key,
+            Enclosed {
+                bounds,
+                height,
+                precision,
+                uniform,
+                pass,
+            },
+        );
+        Ok(())
     }
 }

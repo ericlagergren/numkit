@@ -3,6 +3,8 @@
 
 mod offset;
 
+use alloc::boxed::Box;
+
 use super::{
     Bounds, Node, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, quotient,
     series, shifted,
@@ -176,8 +178,10 @@ impl UnaryOp {
             Self::Erfc => erf::point(x, true, cx, meter).await,
             Self::NormalCdf => erf::normal::cdf_kernel(x, cx, meter).await,
             Self::NormalSf => erf::normal::sf_kernel(x, cx, meter).await,
-            Self::NormalInv => erf::normal::inverse::inv_kernel(x, cx, meter).await,
-            Self::NormalIsf => erf::normal::inverse::isf_kernel(x, cx, meter).await,
+            // Quantile inversion nests a tail enclosure in its own loop.
+            // Allocate that larger state only for a quantile node.
+            Self::NormalInv => Box::pin(erf::normal::inverse::inv_kernel(x, cx, meter)).await,
+            Self::NormalIsf => Box::pin(erf::normal::inverse::isf_kernel(x, cx, meter)).await,
             Self::Asinh => inverse_hyperbolic::asinh_kernel(x, cx, meter).await,
             Self::Acosh => inverse_hyperbolic::acosh_kernel(x, cx, meter).await,
             Self::Atanh => inverse_hyperbolic::atanh_kernel(x, cx, meter).await,
