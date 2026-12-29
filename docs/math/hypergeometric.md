@@ -42,6 +42,12 @@ over cancelling coincident parameters. For example ₁F₁(−1; −1; 2)
 equals 1 + 2 in this convention. The method forms the exact rational sum
 and converts it once with the caller's context.
 
+For a nonterminating ₁F₁, Kummer's transformation gives
+₁F₁(a; c; x) = exp(x) ₁F₁(c−a; c; −x). If c−a is a negative integer,
+test the transformed polynomial for exact zero when its degree fits
+the initial working precision (32 for unlimited precision). Otherwise
+leave the exponential factor implicit and use the original series.
+
 For a nonterminating ₂F₁ in range, Euler's transformation can also yield
 a rational result. If c − a or c − b is a nonpositive integer, the
 implementation evaluates the terminating polynomial in

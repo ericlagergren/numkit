@@ -98,6 +98,30 @@ fn rational_euler_powers_and_zero_polynomial() -> Test {
 }
 
 #[test]
+fn kummer_polynomial_zeros() -> Test {
+    let one = Decimal::ONE;
+    let two = Decimal::from(2);
+    for mut c in [
+        Context::UNLIMITED,
+        Context::new(16)?.with_rounding(Rounding::Floor),
+        Context::new(16)?.with_rounding(Rounding::Ceiling),
+    ] {
+        // exp(x) times 1+x and 1+2x/3+x²/12, respectively.
+        assert_eq!(c.hyp1f1(&two, &one, &(-&one)), Decimal::ZERO);
+        assert_eq!(
+            c.hyp1f1(&Decimal::from(5), &Decimal::from(3), &(-&two)),
+            Decimal::ZERO
+        );
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    let mut exact = Context::UNLIMITED;
+    // A nonzero polynomial cannot eliminate the exponential factor.
+    assert!(exact.hyp1f1(&two, &one, &one).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
 fn poles_zero_and_nonfinite_inputs() -> Test {
     let (z, o, t) = (Decimal::ZERO, Decimal::ONE, Decimal::from(2));
     let mut c = Context::new(20)?;

@@ -144,6 +144,29 @@ impl Series<'_> {
         None
     }
 
+    /// Kummer's transformation gives M(a,c,x) = exp(x) M(c-a,c,-x).
+    /// A terminating right-hand polynomial can prove an exact zero.
+    /// Limit this extra work to one term per working digit.
+    fn kummer_zero(&self, work: usize) -> bool {
+        let [a] = self.upper else { return false };
+        let ca = Context::UNLIMITED.clone().sub(self.c, *a);
+        if !ca.is_finite() || !ca.neg || !ca.is_integer() {
+            return false;
+        }
+        let Ok(degree) = u32::try_from(&ca.abs()) else {
+            return false;
+        };
+        if degree == 0 || degree as usize > work {
+            return false;
+        }
+        let transformed = Series {
+            upper: &[&ca],
+            x: &-self.x,
+            ..*self
+        };
+        transformed.polynomial(degree) == Ok(Rational::ZERO)
+    }
+
     /// Euler's transformation can give an exact rational even for an
     /// infinite binomial series. This includes (1−x)^(-a) when b = c.
     fn transformed(&self) -> Option<Rational> {
@@ -274,10 +297,15 @@ impl Context {
         if let Some(value) = series.transformed() {
             return value.to_decimal(self);
         }
-        if self.exact || !fits(self.p as u128 + 32) {
+        // An exact context has no working precision, so use only
+        // the initial guard digits for the optional polynomial.
+        let mut p = if self.exact { 32 } else { self.p + 32 };
+        if series.kummer_zero(p) {
+            return self.round(&Decimal::ZERO);
+        }
+        if self.exact || !fits(p as u128) {
             return self.limit();
         }
-        let mut p = self.p + 32;
         loop {
             let Some((lo, hi)) = series.bounds(p) else {
                 return self.limit();
