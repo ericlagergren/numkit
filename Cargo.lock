@@ -3835,6 +3835,7 @@ version = "0.1.0"
 dependencies = [
  "borsh",
  "numkit",
+ "postcard",
  "rkyv",
  "serde",
 ]
