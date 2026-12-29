@@ -124,3 +124,109 @@ fn charge_the_argument_and_preserve_zero_signs_and_errors() -> Test {
     check::<Decimal>()?;
     check::<Float>()
 }
+
+#[test]
+fn small_offsets_survive_large_negative_quarter_turns() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let x = Real::<T>::from(Rational::new(-1, 3)?);
+        for k in 0..4 {
+            let q = Rational::new(-(1_i128 << 100) + k, 2)?;
+            let turn = Real::from(q) * Real::<T>::pi();
+            for (angle, sign, phase) in [
+                (&x + &turn, -1, k),
+                (&turn + &x, -1, k),
+                (&x - &turn, -1, (4 - k) % 4),
+                (&turn - &x, 1, k),
+            ] {
+                let s = [sign, 1, -sign, -1][phase as usize];
+                let c = [1, -sign, -1, sign][phase as usize];
+                assert_eq!(angle.clone().sin().sign(32)?.value, s.cmp(&0));
+                assert_eq!(angle.clone().cos().sign(32)?.value, c.cmp(&0));
+                assert_eq!(angle.tan().sign(32)?.value, (s * c).cmp(&0));
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn resolve_both_sides_of_a_pole_without_losing_the_residual() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let pi = Real::<T>::pi();
+        let turn = &pi / Real::from(Rational::new(2, (1_u128 << 100) + 1)?);
+        let tiny = Real::from(Rational::new(1, 1_u128 << 100)?);
+        let bound = Real::from(Rational::new(1_i128 << 99, 1)?);
+        // For positive x = 2^-100, cos x > 1/2 and 0 < sin x < x.
+        assert_eq!((&turn - &tiny).tan().compare(&bound, 32)?.value, Greater);
+        let negative = -bound;
+        for angle in [&turn + &tiny, &tiny - &turn] {
+            assert_eq!(angle.tan().compare(&negative, 32)?.value, Less);
+        }
+        let half = &pi / Real::from(2);
+        assert_eq!(
+            (half + Real::from(0)).tan().sign(32),
+            Err(RealError::Unresolved)
+        );
+        for invalid in [&pi / Real::from(0) + &tiny, &turn - Real::from(-1).sqrt()] {
+            assert_eq!(invalid.sin().sign(32), Err(RealError::Domain));
+        }
+        for other in [&turn + Real::from(1), &turn + (&tiny + Real::from(0))] {
+            assert_eq!(other.cos().sign(32), Err(RealError::Limit));
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
+fn shifted_siblings_share_one_series_and_charge_the_angle() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let turn = Real::<T>::pi() * Real::from(Rational::new((1_i128 << 100) + 1, 2)?);
+        let angle = turn - Real::from(Rational::new(1, 2)?);
+        let sin = angle.clone().sin();
+        let cos = angle.cos();
+        let limits = Limits::new(16);
+        let run = |expression: &Real<T>, limits| {
+            expression.evaluate_with_reductions(
+                Accuracy::absolute(T::ONE),
+                limits,
+                ReductionLimits {
+                    max_steps: 0,
+                    ..ReductionLimits::default()
+                },
+            )
+        };
+        let terms = run(&sin, limits).evaluation.work.terms;
+        for pair in [&sin - &cos, &cos - &sin] {
+            let report = run(&pair, limits);
+            assert_eq!(report.halvings, 0);
+            assert_eq!(report.evaluation.work.nodes, 8);
+            assert_eq!(report.evaluation.work.terms, terms);
+            assert_eq!(report.evaluation.stop, Stop::Satisfied);
+            for short in [
+                Limits {
+                    max_terms: terms - 1,
+                    ..limits
+                },
+                Limits {
+                    max_nodes: 7,
+                    ..limits
+                },
+                Limits {
+                    max_scratch: 7,
+                    ..limits
+                },
+            ] {
+                assert_eq!(run(&pair, short).evaluation.stop, Stop::Work);
+            }
+        }
+        assert_eq!((&sin - &cos).sign(16)?.value, Greater);
+        assert_eq!((&cos - &sin).sign(16)?.value, Less);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}

@@ -630,9 +630,22 @@ The expression still evaluates its argument and charges the operation
 before using the residue. An even residue gives zero sine and tangent,
 and an odd residue gives zero cosine and a tangent domain error.
 These zeros keep both possible signs, so rounding can remain unresolved.
-A zero coefficient uses ordinary signed-zero arithmetic. Other angles
-use the ordinary series. Tangent then needs a cosine enclosure excluding
-zero, so a possible pole can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
+A zero coefficient uses ordinary signed-zero arithmetic.
+
+For a single sum or difference of a recognized quarter turn and a nonzero
+rational leaf x in either order, the evaluator also checks the cached
+enclosure of x. If it lies in [−1/2, 1/2], the [offset reduction](../../crates/numkit/src/real/operations/offset.rs)
+uses the ordinary paired series on x. In x − kπ/2 negate k, and in
+kπ/2 − x negate the sine of x. With the resulting sine s and cosine c,
+the angle addition laws give (s, c), (c, −s), (−s, −c), (−c, s)
+for residues 0, 1, 2, 3 respectively. This retains x even when kπ/2 is
+too large for the evaluated sum to distinguish its offset. The full angle
+still consumes its usual nodes and terms. The series on x needs no
+halvings and uses the cached leaf without another scratch entry.
+
+Other angles, including sums with a zero offset, use the ordinary series.
+Tangent needs a cosine enclosure excluding zero, so a possible pole
+can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the

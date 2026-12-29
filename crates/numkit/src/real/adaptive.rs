@@ -486,6 +486,7 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    let offset = op.offset(&a.node, |node| cache.get(&core::ptr::from_ref(node)));
                     // A binary node schedules its left and right operands
                     // consecutively. Only reuse the other component for the
                     // very next node, after their shared input succeeded.
@@ -493,7 +494,8 @@ impl<T: RealEndpoint> Node<T> {
                         && let Node::Apply(peer, b) = next
                         && Rc::ptr_eq(&a.node, &b.node)
                         && !cache.contains_key(&core::ptr::from_ref(next))
-                        && let Some((left, right)) = op.paired(*peer, y, cx, meter)?
+                        && let Some((left, right)) =
+                            op.paired(*peer, y, offset.as_ref(), cx, meter)?
                     {
                         // Store and charge in ordinary postorder. If there is
                         // no room for the second result, the first still counts.
@@ -504,7 +506,7 @@ impl<T: RealEndpoint> Node<T> {
                         key = core::ptr::from_ref(next);
                         right
                     } else {
-                        op.evaluate(y, cx, meter)?
+                        op.evaluate_at(y, offset.as_ref(), cx, meter)?
                     }
                 }
                 Node::Combine(op, a, b) => {
