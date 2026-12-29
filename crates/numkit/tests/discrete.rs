@@ -60,19 +60,26 @@ fn fibonacci_matches_the_additive_recurrence() -> Test {
 }
 
 #[test]
-fn fibonacci_budget_edges() -> Test {
-    for n in [MAX_FIBONACCI + 1, u32::MAX] {
-        assert_eq!(fibonacci(n), Err(ConversionError::Range));
-    }
-    let high = fibonacci(MAX_FIBONACCI)?;
-    assert_eq!(high.bits(), 694_241);
+fn fibonacci_beyond_one_million() -> Test {
+    assert_eq!(MAX_FIBONACCI, u32::MAX);
     // Independent small-word recurrence modulo 10^18.
     const M: u64 = 1_000_000_000_000_000_000;
     let (mut a, mut b) = (0u64, 1u64);
-    for _ in 0..MAX_FIBONACCI {
-        (a, b) = (b, (a + b) % M);
+    let mut index = 0;
+    // Bit counts from GMP mpz_fib_ui and mpz_sizeinbase(F_n, 2).
+    for (n, bits) in [
+        (1_000_000, 694_241),
+        (1_000_001, 694_242),
+        (1 << 20, 727_965),
+    ] {
+        while index < n {
+            (a, b) = (b, (a + b) % M);
+            index += 1;
+        }
+        let high = fibonacci(n)?;
+        assert_eq!(high.bits(), bits, "F({n})");
+        assert_eq!(high % M, BigUint::from(a), "F({n})");
     }
-    assert_eq!(high % M, BigUint::from(a));
     Ok(())
 }
 
