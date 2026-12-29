@@ -209,3 +209,25 @@ fn small_precision_does_not_expand_huge_powers() -> Test {
     }
     Ok(())
 }
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn rational_power_reports_unavailable_workspace() -> Test {
+    let quarter = Context::MAX_PRECISION / 4;
+    if Vec::<u64>::new().try_reserve_exact(quarter / 64).is_ok() {
+        return Ok(());
+    }
+    let two = Float::from(2);
+    // A square root at one-quarter capacity is eligible for the direct
+    // radicand path. At full capacity it uses trial comparisons.
+    for p in [quarter, Context::MAX_PRECISION] {
+        let mut c = Context::new(p)?;
+        assert!(c.pow_ratio(&two, 1, 2).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(c.pow_ratio(&two, -1, 2).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(c.pow_ratio(&Float::from(81), 1, 4), Float::from(3));
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}

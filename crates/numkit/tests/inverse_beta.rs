@@ -7,6 +7,22 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 const HALF: Decimal = Decimal::new(5, 1);
 
 #[test]
+fn inverse_unit_shape_at_extreme_exponent() -> Test {
+    // The quantile is p^(10^16). Directed powers at 90 digits both
+    // round to the same 16-digit value.
+    let p: Decimal =
+        "0.48156666979899402254434830072948869883475708775222301483154296875".parse()?;
+    let expected: Decimal = "4.725139422568395e-3173435791075664".parse()?;
+    let mut cx = Context::new(16)?;
+    assert_eq!(
+        cx.beta_inv(&p, &Decimal::new(1, 16), &Decimal::ONE),
+        expected
+    );
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
 fn mpmath_bisection() -> Test {
     for line in include_str!("inverse_beta.txt").lines() {
         let fields: Vec<_> = line.split_whitespace().collect();

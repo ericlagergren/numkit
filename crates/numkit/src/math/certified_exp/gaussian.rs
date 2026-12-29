@@ -63,13 +63,19 @@ fn series(z: &Endpoints, w: usize) -> Option<Endpoints> {
 /// only controls the width and work, never validity.
 fn denominator(x: &Endpoints, square: u64, w: usize) -> Endpoints {
     let depth = tail_levels(square, 4 * w).min(8 * w as u64 + 8);
-    let step =
-        |k: u64, d: &Coeff, up| quotient(&Small(u128::from(k)).scale(2 * w), &d.add(d), false, up);
     let (a, b) = x;
+    // Divide the exact scaled numerator k·10^(2w)/2 by each endpoint.
+    // Subtract a shared step to advance both outward divisions together.
+    let step = Small(5).scale(2 * w - 1);
+    let mut numerator = step.mul(&Small(u128::from(depth)));
     let mut lo = a.clone();
-    let mut hi = b.add(&step(depth, a, true));
-    for k in (1..depth).rev() {
-        (lo, hi) = (a.add(&step(k, &hi, false)), b.add(&step(k, &lo, true)));
+    let mut hi = b.add(&quotient(&numerator, a, false, true));
+    for _ in 1..depth {
+        numerator = numerator.sub(&step);
+        (lo, hi) = (
+            a.add(&quotient(&numerator, &hi, false, false)),
+            b.add(&quotient(&numerator, &lo, false, true)),
+        );
     }
     (lo, hi)
 }
