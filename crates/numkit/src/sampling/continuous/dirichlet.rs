@@ -1,75 +1,129 @@
 //! Quantize normalized gamma draws onto a decimal simplex.
 
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 
-use num_integer::Integer;
 use num_traits::ToPrimitive;
 
 use super::{BigUint, ConversionError, Decimal, Pcg32, shapes::check_shape};
 
-/// Shorten empty exponent gaps without changing any apportionment decision.
+/// A shared denominator preserving all quota decisions. The grid unit has been
+/// chosen so an active numerator is a coefficient times a power of ten.
+struct Grid {
+    /// Sum of weights in the aligned units, including any positive tail.
+    total: BigUint,
+    /// Lowest coefficient exponent included explicitly.
+    cutoff: i64,
+    /// Decimal places in the grid, plus a shift for the tail if present.
+    shift: usize,
+}
+
+/// Build a single integer in descending exponent order. Across a gap
+/// of g places below exponent e, the sum T of all lower terms satisfies
+/// T < n 10^(m−g) 10^e for n weights of at most m digits. Stop where
+/// that bound is below 10^e / (2N), with N = 10^places.
 ///
-/// Write N = 10^places and W = sum of weights. The floor comparisons
-/// N w_i − k W and the residue comparisons N (w_i − w_j) − (k_i − k_j) W
-/// have integer multipliers of magnitude at most 2N. For n weights with
-/// at most m coefficient digits, choose g with 10^g > 2N n 10^m.
-/// Across a gap of at least g places, the entire lower group is smaller
-/// than one unit of the upper group in every comparison. If the upper
-/// terms cancel exactly the lower terms decide. Thus replacing each such
-/// gap by g preserves signs, including ties, regardless of the exponents.
-fn align(weights: &[Decimal], places: usize) -> Result<Vec<(usize, BigUint)>, ConversionError> {
+/// In units of 10^e, any comparison of floors or residues of the
+/// retained weights has the form A − k T, with A integral and |k| ≤ N.
+/// When A is nonzero its sign wins. Otherwise only the sign of k
+/// matters. Replace T by 1/(10N) in those units, preserving both cases.
+/// The discarded coordinates have zero floors and total ideal quota
+/// below 1/2. Individually their quotas are below 1/n by the same gap
+/// bound. They cannot win a unit (see apportion).
+fn grid(weights: &[Decimal], places: usize) -> Result<Grid, ConversionError> {
     let digits = weights
         .iter()
         .map(Decimal::precision)
         .max()
         .ok_or(ConversionError::Invalid)?;
     let gap = digits + places + weights.len().ilog10() as usize + 2;
-    let mut ordered: Vec<_> = weights.iter().enumerate().collect();
-    ordered.sort_unstable_by_key(|(_, weight)| weight.exponent());
-    let mut previous = None;
-    let mut shift = 0usize;
+    let mut ordered: Vec<_> = weights.iter().collect();
+    ordered.sort_unstable_by_key(|weight| core::cmp::Reverse(weight.exponent()));
+    let mut iter = ordered.into_iter();
+    let first = iter.next().ok_or(ConversionError::Invalid)?;
+    let mut total = first.coefficient();
+    let mut cutoff = first.exponent();
+    let mut shift = places;
     let ten = BigUint::from(10u8);
-    let mut aligned = Vec::with_capacity(weights.len());
-    for (i, weight) in ordered {
-        let exp = weight.exponent();
-        let delta = exp.abs_diff(previous.unwrap_or(exp)).min(gap as u64);
-        previous = Some(exp);
-        shift = shift
-            .checked_add(delta as usize)
-            .ok_or(ConversionError::Range)?;
-        aligned.push((i, weight.coefficient() * num_traits::Pow::pow(&ten, shift)));
+    for weight in iter {
+        let delta = cutoff.abs_diff(weight.exponent());
+        if delta >= gap as u64 {
+            total *= num_traits::Pow::pow(&ten, places + 1);
+            total += 1u8;
+            shift += places + 1;
+            break;
+        }
+        cutoff = weight.exponent();
+        if delta != 0 {
+            total *= num_traits::Pow::pow(&ten, delta as usize);
+        }
+        total += weight.coefficient();
     }
-    Ok(aligned)
+    Ok(Grid {
+        total,
+        cutoff,
+        shift,
+    })
 }
 
-/// Align positive gamma weights once and distribute 10^places units.
-/// For ideal grid counts N w_i / W, the sum of fractional parts equals
-/// N minus the sum of floors, an integer strictly below the dimension.
-/// Awarding that many units by remainder rounds each count up or down
-/// and never increments a count whose fractional part is zero.
+/// Distribute N = 10^places units. If L units remain after flooring,
+/// the remainders sum to L. The L-th largest remainder must be at least
+/// 1/n. The first L−1 sum to at most L−1 and at most n terms remain.
+/// Thus a quota below 1/n can be skipped even in the presence of ties.
+/// Keep only the active rows and their floor counts. Recompute residues
+/// during selection so a long chain of close exponents needs just one aligned
+/// total and a constant number of equally wide temporaries.
 fn apportion(weights: &[Decimal], places: usize) -> Result<Vec<Decimal>, ConversionError> {
-    let aligned = align(weights, places)?;
-    let total: BigUint = aligned.iter().map(|(_, weight)| weight).sum();
-    let units = num_traits::Pow::pow(BigUint::from(10u8), places);
-    let mut left = units.clone();
-    let mut rows = Vec::with_capacity(weights.len());
-    for (index, weight) in aligned {
-        let (count, residue) = (weight * &units).div_rem(&total);
+    let Grid {
+        total,
+        cutoff,
+        shift,
+    } = grid(weights, places)?;
+    let ten = BigUint::from(10u8);
+    let mut left = num_traits::Pow::pow(&ten, places);
+    let top = weights
+        .iter()
+        .map(Decimal::adjusted)
+        .max()
+        .ok_or(ConversionError::Invalid)?;
+    let width = places + weights.len().ilog10() as usize + 1;
+    let mut rows = Vec::new();
+    let exponent = -(places as i64);
+    let mut shares = vec![Decimal::raw(false, crate::Small(0), exponent); weights.len()];
+    for (index, weight) in weights.iter().enumerate() {
+        // W ≥ 10^top. Below this window N w_i/W < 10^(−digits(n)).
+        if weight.exponent() < cutoff || top.abs_diff(weight.adjusted()) > width as u64 {
+            continue;
+        }
+        let offset = usize::try_from(weight.exponent().abs_diff(cutoff))
+            .ok()
+            .and_then(|d| d.checked_add(shift))
+            .ok_or(ConversionError::Range)?;
+        let count = (weight.coefficient() * num_traits::Pow::pow(&ten, offset)) / &total;
         left -= &count;
-        rows.push((index, count, residue));
+        rows.push((index, weight, offset, count));
     }
-    rows.sort_unstable_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
-    for row in rows
-        .iter_mut()
-        .take(left.to_usize().ok_or(ConversionError::Range)?)
-    {
-        row.1 += 1u8;
+    let remaining = left.to_usize().ok_or(ConversionError::Range)?;
+    if remaining > rows.len() {
+        return Err(ConversionError::Invalid);
     }
-    rows.sort_unstable_by_key(|row| row.0);
-    Ok(rows
-        .into_iter()
-        .map(|(_, count, _)| Decimal::raw(false, count.into(), -(places as i64)))
-        .collect())
+    if remaining != 0 && remaining < rows.len() {
+        let residue = |(_, weight, offset, count): &(usize, &Decimal, usize, BigUint)| {
+            weight.coefficient() * num_traits::Pow::pow(&ten, *offset) - count * &total
+        };
+        // The winners need no ordering among themselves. Select the
+        // first loser, using original indices for deterministic ties.
+        rows.select_nth_unstable_by(remaining, |a, b| {
+            residue(b).cmp(&residue(a)).then(a.0.cmp(&b.0))
+        });
+    }
+    for (rank, (i, _, _, mut count)) in rows.into_iter().enumerate() {
+        if rank < remaining {
+            count += 1u8;
+        }
+        *shares.get_mut(i).ok_or(ConversionError::Invalid)? =
+            Decimal::raw(false, count.into(), exponent);
+    }
+    Ok(shares)
 }
 
 impl Pcg32 {
@@ -140,7 +194,39 @@ impl Pcg32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConversionError, Decimal as D, apportion};
+    use super::{ConversionError, Decimal as D, apportion, grid};
+    use alloc::vec::Vec;
+
+    #[test]
+    fn sparse_tail_preserves_ties_without_cumulative_shifts() -> Result<(), ConversionError> {
+        // Every adjacent pair is a million places apart. A separate
+        // dense coefficient per shifted term would need over a GiB.
+        let mut weights: Vec<_> = (1..=32_768i64)
+            .map(|i| D::from_parts(false, 1u8.into(), -i * 1_000_000))
+            .collect::<Result<_, _>>()?;
+        weights.extend([D::from(3), D::ONE]);
+        let g = grid(&weights, 1)?;
+        assert_eq!(g.cutoff, 0);
+        assert_eq!(g.total, 401u32.into());
+        let shares = apportion(&weights, 1)?;
+        let (head, tail) = shares.split_at(32_768);
+        assert!(head.iter().all(|x| x.is_zero() && x.exponent() == -1));
+        assert_eq!(tail, [D::new(7, 1), D::new(3, 1)]);
+        Ok(())
+    }
+
+    #[test]
+    fn close_exponent_chain_keeps_a_small_decisive_remainder() -> Result<(), ConversionError> {
+        // A dense run of powers below the leading pair has no large
+        // gap. Its positive sum still breaks their half-unit tie.
+        let mut weights = Vec::from([D::from(3), D::ONE]);
+        weights.extend((2..=512).map(|i| D::new(1, i)));
+        let shares = apportion(&weights, 1)?;
+        let (pair, tail) = shares.split_at(2);
+        assert_eq!(pair, [D::new(7, 1), D::new(3, 1)]);
+        assert!(tail.iter().all(D::is_zero));
+        Ok(())
+    }
 
     #[test]
     fn ordered_ties_and_exponent_span() -> Result<(), ConversionError> {

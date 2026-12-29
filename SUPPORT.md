@@ -346,12 +346,15 @@ This simulation draws unit-scale gamma weights at `places + 24`
 significant digits, subject to the same discrete probabilities and
 approximate inversions as scalar draws.
 
-The normalization shortens empty exponent gaps only when the
-lower group of weights cannot outweigh one unit of the upper group
-in any comparison. This preserves all floors and remainder rankings,
-including ties broken by very small weights. Take the floor of
-each share of 10^places units, then assign leftover units to the
-largest remainders in descending order. Earlier components win ties.
+The normalization builds one integer total in descending exponent
+order. At a sufficiently large gap the remaining weights cannot
+receive a grid unit. Their combined positive contribution can still
+break a tie, so the total retains a small positive term. The
+[comparison proof](crates/numkit/src/sampling/continuous/dirichlet.rs)
+bounds that term. The algorithm keeps the floor counts and recomputes
+remainders during selection, avoiding a full-width integer for each
+component. The largest remainders receive the leftover units. Earlier
+components win ties.
 Every result has exponent `-places`, and the sum is exactly one.
 Each coordinate is within one grid unit of its share of the computed
 weights. That bound accounts only for quantization. Even with positive
