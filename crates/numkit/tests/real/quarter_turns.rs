@@ -173,8 +173,9 @@ fn resolve_both_sides_of_a_pole_without_losing_the_residual() -> Test {
         for invalid in [&pi / Real::from(0) + &tiny, &turn - Real::from(-1).sqrt()] {
             assert_eq!(invalid.sin().sign(), Err(RealError::Domain));
         }
-        for other in [&turn + Real::from(1), &turn + (&tiny + Real::from(0))] {
-            assert_eq!(other.cos().sign(), Err(RealError::Limit));
+        for other in [&turn + Real::from(1), &turn + (&tiny * Real::from(2))] {
+            let coarse = other.cos().bounds_with(&T::Context::new(16)?)?;
+            assert_eq!(coarse.into_bounds(), (-T::ONE, T::ONE));
         }
         Ok(())
     }
@@ -194,8 +195,7 @@ fn shifted_siblings_share_one_series_and_charge_the_angle() -> Test {
         let terms = one.progress().series_terms;
         for pair in [&sin - &cos, &cos - &sin] {
             let mut evaluation = pair.evaluator();
-            // One less unit than the six leaves and unary operations,
-            // rational multiplication, and subtraction, plus the series.
+            // One less unit than the eight nodes plus the series terms.
             assert!(!evaluation.step_with_budget(terms + 7)?);
             assert!(evaluation.bounds().is_none());
             evaluation.step()?;

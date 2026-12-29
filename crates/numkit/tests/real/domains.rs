@@ -13,7 +13,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn proven_boundary_and_nearby_nonzeros() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let r = Real::<T>::from;
-        let gap = r(2).sqrt() * r(2).sqrt() - r(2);
+        let gap = r(2).sqrt() * (r(8) / r(4)).sqrt() - r(2);
         let cx = T::Context::new(64)?;
         for degree in [2, 3, 4] {
             let root = gap.clone().nth_root(degree);
@@ -159,7 +159,8 @@ fn zero_products_preserve_domain_errors_and_nearby_nonzeros() -> Test {
             (&invalid * -&invalid).round_with(&cx),
             Err(RealError::Domain)
         );
-        let near = &x + Real::from(Rational::new(1, 10_u128.pow(24))?);
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(24))?);
+        let near = r(2).sqrt() - (r(2).sqrt() - epsilon);
         assert!((&near * &near).bounds_with(&cx)?.contains_zero());
         assert_eq!((&near * &near).sign()?, Greater);
         assert_eq!((&near * -&near).sign()?, Less);
