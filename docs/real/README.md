@@ -892,10 +892,14 @@ repeated squaring cannot double the bit length at every node. If an
 operand cannot be reconstructed, the ordinary enclosure stays in force.
 
 The proof propagates rational weights through sums, differences,
-negations and scalings by rational leaves. It visits parents before
-their children, so every use of a shared node contributes to its weight
-before expansion. A logarithm of a ratio contributes opposite weights
-for the numerator and denominator. For integer bases u and v with
+negations and scalings by rational leaves, skipping subexpressions
+already enclosed at exact zero. It visits parents before their children,
+so uses of a shared node at the same radix scale contribute to its weight
+before expansion. Visits are bounded by the number of enclosed nodes plus
+the working precision. If different scales would take more visits, the
+evaluator keeps its ordinary enclosure. A logarithm of a ratio
+contributes opposite weights for the numerator and denominator.
+For integer bases u and v with
 common divisor g > 1, weights a and b become weights a, b and a+b on
 u/g, v/g and g, respectively. Each split decreases the product of the
 unweighted bases. Once all bases are pairwise coprime, the sum is zero
