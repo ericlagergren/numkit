@@ -69,14 +69,26 @@ common decimal scale at the end and rounds the result once.
 
 ## Resource limits and tests
 
-- Use 1–16 coordinates. Each nonzero input has at most 128 coefficient
-  digits and absolute adjusted exponent at most 128. Q is at most 10²⁵⁵.
-  The bordered matrix has order at most 17 and entries of magnitude
-  below 2 × 10³⁸⁴. The determinant expansion bounds every intermediate
-  minor by 17! × (2 × 10³⁸⁴)¹⁷. Elimination takes cubic arithmetic work.
-- Moments allow
-  total order 12 and therefore at most 4,096 stored integers since the
-  product of (kᵢ+1) is at most 2 to the total order.
+- Use any positive number of coordinates with a square covariance.
+  Before expanding Q, bound the integer widths from the supplied
+  digits and exponents. Zero cohorts do not affect the scale. Let w
+  be the maximum width of Q and a lifted entry. Let k = d + 1 and
+  let r be the number of decimal digits of k. A difference in the
+  border takes at most w + 1 digits. Since k! ≤ k^k, every minor
+  takes at most k(w + 1 + r) digits. Allow another r digits for
+  [Wishart derivatives](wishart.md#trace-from-integer-minors) and check
+  room for the sum of five products before elimination. Elimination
+  uses cubic arithmetic work and quadratic matrix storage.
+- For raw moments, check the mixed-radix table length ∏ᵢ(kᵢ+1) before
+  allocating it. At total degree j the multiplicities add to j, and
+  the lifted mean and covariance factors are smaller than 10^(2w).
+  If the requested total degree m has h digits, induction bounds the
+  table entries by 1 + m(2w + h) digits. The table can grow
+  exponentially even when each individual order is small.
+- Both paths check arithmetic width and probe allocation using these
+  conservative bounds. A successful probe cannot guarantee that every
+  later allocation will succeed. Widely separated exponents can require
+  large dense integers even for a small matrix.
 - Malformed dimensions, infinities, asymmetry or failed positive
   definiteness yield NaN with `INVALID_OPERATION`. Size and precision
   limits yield NaN with `INSUFFICIENT_STORAGE`. NaNs propagate by the
