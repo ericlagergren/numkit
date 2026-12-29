@@ -1,4 +1,4 @@
-/* C-locale fixed-point stream output. Buffer the complete result so an
+/* C-locale fixed-point output. Buffer the complete result so an
  * unsupported field never leaves a partially formatted line. No part of
  * the caller's format string is passed to a native printf function. */
 enum { PRINT_LIMIT = 1000000 };
@@ -107,7 +107,7 @@ static int print_field(const char **fmt) {
     return n;
 }
 
-int mpfr_vfprintf(FILE *file, const char *fmt, va_list args) {
+static struct print_buffer print_render(const char *fmt, va_list args) {
     struct print_buffer buf = {0};
     va_list ap;
     va_copy(ap, args);
@@ -168,6 +168,11 @@ int mpfr_vfprintf(FILE *file, const char *fmt, va_list args) {
         print_fixed(&buf, x, p, r, width, upper, f);
     }
     va_end(ap);
+    return buf;
+}
+
+int mpfr_vfprintf(FILE *file, const char *fmt, va_list args) {
+    struct print_buffer buf = print_render(fmt, args);
     int written = (int)buf.used;
     if (buf.used && fwrite(buf.data, 1, buf.used, file) != buf.used) written = -1;
     free(buf.data);
@@ -190,6 +195,68 @@ int mpfr_printf(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     int n = mpfr_vprintf(fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+/* The full length excludes the terminator and is at most PRINT_LIMIT.
+ * An empty result can have a null backing pointer. */
+static void print_copy(char *dst, size_t size, struct print_buffer buf) {
+    if (!size) return;
+    size_t n = buf.used < size ? buf.used : size - 1;
+    if (n) memcpy(dst, buf.data, n);
+    dst[n] = '\0';
+}
+
+int mpfr_vsnprintf(char *dst, size_t size, const char *fmt, va_list ap) {
+    if (size && !dst) return -1;
+    struct print_buffer buf = print_render(fmt, ap);
+    print_copy(dst, size, buf);
+    free(buf.data);
+    return (int)buf.used;
+}
+
+int mpfr_snprintf(char *dst, size_t size, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = mpfr_vsnprintf(dst, size, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int mpfr_vsprintf(char *dst, const char *fmt, va_list ap) {
+    /* The caller supplies enough nonoverlapping storage. */
+    return mpfr_vsnprintf(dst, SIZE_MAX, fmt, ap);
+}
+
+int mpfr_sprintf(char *dst, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = mpfr_vsprintf(dst, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int mpfr_vasprintf(char **dst, const char *fmt, va_list ap) {
+    if (!dst) return -1;
+    struct print_buffer buf = print_render(fmt, ap);
+    /* mpfr_free_str uses the GMP release hook with strlen(s) + 1.
+     * Keep the internal libc buffer private even when it fits exactly. */
+    void *(*allocate)(size_t);
+    mp_get_memory_functions(&allocate, NULL, NULL);
+    char *s = allocate(buf.used + 1);
+    if (s) {
+        print_copy(s, buf.used + 1, buf);
+        *dst = s;
+    }
+    free(buf.data);
+    return s ? (int)buf.used : -1;
+}
+
+int mpfr_asprintf(char **dst, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = mpfr_vasprintf(dst, fmt, ap);
     va_end(ap);
     return n;
 }

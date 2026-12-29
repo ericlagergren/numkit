@@ -129,11 +129,12 @@ In the hybrid run, 198 programs passed and 158 invoked at least one of
 addition, subtraction, multiplication and division. Direct Decimal tests
 separately covered 150 gamma and 210 zeta comparisons.
 
-### Standalone fixed-point stream output
+### Standalone fixed-point output
 
-The [private stream formatter](standalone-printf.inc) implements a
-C-locale subset of `mpfr_printf`, `mpfr_fprintf`, `mpfr_vprintf` and
-`mpfr_vfprintf`. It accepts literal text, `%%` and fixed-point `%Rf`
+The [private formatter](standalone-printf.inc) implements a C-locale
+subset of `mpfr_printf`, `mpfr_fprintf`, `mpfr_sprintf`, `mpfr_snprintf`,
+`mpfr_asprintf` and their `va_list` counterparts. All ten entries use
+one renderer. It accepts literal text, `%%` and fixed-point `%Rf`
 and `%RF` fields with `-`, `+`, space, `0` and `#` flags. Width and
 precision can be literal or supplied with `*`. Rounding defaults to
 nearest with ties to even. Use `N`, `Z`, `U`, `D`, `Y` after `R` or
@@ -151,12 +152,25 @@ fields, malformed conversions and over-budget requests stop with
 status 86 before any output. The adapter never forwards the template
 to a native formatter. Ordinary stream errors return a negative value.
 The wider `tprintf` and `tfprintf` programs still stop at `%Ra`.
+The original `tsprintf` now links but stops on its first conversion,
+`%.20RNg`, with the MPFR 4.2.1 test objects on x86-64 Linux.
+
+String lengths exclude the terminating null byte. Supply a separate
+destination with enough space for the full string when using
+`mpfr_sprintf`. For `mpfr_snprintf` a capacity of zero leaves the
+destination untouched and permits a null pointer. A positive capacity
+reserves one byte for termination. The return value gives the full
+length even when truncated. The output limit applies to the full
+result, including length-only queries. `mpfr_asprintf` uses the GMP
+allocation hook for exactly the length plus one. Release its result
+with `mpfr_free_str`, including for an empty string.
 
 Run `standalone.py ROOT OUT --tests tvalist terandom`. The original
 `tvalist` program checks the variadic entry point with an empty format.
 Run `OUT/terandom 10` to exercise its optional fixed-point diagnostics.
 The [regressions](regression.c) check exact bytes, counts, rounding
-ties, special values and tiny inputs at the minimum exponent.
+ties, special values, tiny inputs at the minimum exponent, repeated
+numeric arguments and every truncation point of a fixed-point example.
 
 ### Standalone exponential draws
 

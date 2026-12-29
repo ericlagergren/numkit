@@ -1,5 +1,6 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <mpfr.h>
@@ -481,6 +482,58 @@ static void check_sparse_sum(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+static void check_variadic_strings(const char *expected, const char *fmt, ...) {
+    char buffer[64], *s;
+    int n = (int)strlen(expected);
+    assert((size_t)n < sizeof(buffer));
+    va_list ap;
+    va_start(ap, fmt);
+    assert(mpfr_vsprintf(buffer, fmt, ap) == n && !strcmp(buffer, expected));
+    va_end(ap);
+    va_start(ap, fmt);
+    assert(mpfr_vsnprintf(NULL, 0, fmt, ap) == n);
+    va_end(ap);
+    va_start(ap, fmt);
+    assert(mpfr_vasprintf(&s, fmt, ap) == n && !strcmp(s, expected));
+    va_end(ap);
+    mpfr_free_str(s);
+}
+
+static void check_fixed_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 53);
+    assert(mpfr_set_d(x, -3.25, MPFR_RNDN) == 0);
+    const char *fmt = "[%+07.*R*f] %% %.1RNf";
+    const char expected[] = "[-0003.3] % -3.2";
+    const int n = sizeof(expected) - 1;
+    char buf[sizeof(expected) + 4], *s;
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    check_variadic_strings(expected, fmt, 1, MPFR_RNDD, x, x);
+    assert(mpfr_sprintf(buf, fmt, 1, MPFR_RNDD, x, x) == n);
+    assert(!strcmp(buf, expected));
+    assert(mpfr_asprintf(&s, fmt, 1, MPFR_RNDD, x, x) == n && !strcmp(s, expected));
+    mpfr_free_str(s);
+    assert(mpfr_snprintf(NULL, 0, fmt, 1, MPFR_RNDD, x, x) == n);
+    for (size_t size = 0; size <= sizeof(expected) + 1; size++) {
+        memset(buf, '!', sizeof(buf));
+        assert(mpfr_snprintf(buf + 1, size, fmt, 1, MPFR_RNDD, x, x) == n);
+        assert(buf[0] == '!');
+        size_t written = size < sizeof(expected) ? size : sizeof(expected);
+        if (written) {
+            assert(!memcmp(buf + 1, expected, written - 1));
+            assert(buf[written] == '\0');
+        }
+        for (size_t j = written + 1; j < sizeof(buf); j++) assert(buf[j] == '!');
+    }
+    check_variadic_strings("", "");
+    assert(mpfr_asprintf(&s, "") == 0 && s[0] == '\0');
+    mpfr_free_str(s);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
 static void check_fixed_print(void) {
     FILE *file = tmpfile();
     assert(file);
@@ -583,6 +636,7 @@ int main(void) {
     check_rationals();
     check_tiny();
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_fixed_strings();
     check_fixed_print();
     check_erandom();
 #endif
