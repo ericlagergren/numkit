@@ -27,6 +27,9 @@ fn exponential(
         a = down.div(&a, &d);
         b = up.mul(&b, &hi);
         b = up.div(&b, &d);
+        if a.is_nan() || b.is_nan() {
+            return None;
+        }
         let stop = b.adjusted() < -(bits as i64);
         if j % 2 == 1 {
             lower = down.sub(&lower, &b);
@@ -38,6 +41,9 @@ fn exponential(
             if !stop {
                 lower = down.add(&lower, &a);
             }
+        }
+        if lower.is_nan() || upper.is_nan() {
+            return None;
         }
         if stop {
             // Intersect with [0, 1] before monotone squaring.
@@ -68,6 +74,9 @@ fn correction(
     let two = Float::from(2);
     let x = down.div(lo, &up.add(&two, lo));
     let y = up.div(hi, &down.add(&two, hi));
+    if x.is_nan() || y.is_nan() {
+        return None;
+    }
     let l = down.mul(&x, &x);
     let h = up.mul(&y, &y);
     let (mut a, mut b) = (Float::ONE, Float::ONE);
@@ -90,6 +99,9 @@ fn correction(
         lower = down.add(&lower, &term);
         let term = up.div(&b, &d);
         upper = up.add(&upper, &term);
+        if lower.is_nan() || upper.is_nan() {
+            return None;
+        }
     }
     None
 }
@@ -107,8 +119,8 @@ impl Context {
     /// Round ln(exp(x) + exp(y)) without overflowing the individual
     /// exponentials. Negative infinity is an identity, positive infinity
     /// dominates, and NaNs propagate first. Two finite inputs require a
-    /// finite-precision context. If refinement exhausts the binary
-    /// precision limit, return NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// finite-precision context. If refinement exhausts the binary precision
+    /// limit or available storage, return NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::binary::{Context, Float};
@@ -128,7 +140,16 @@ impl Context {
         if self.exact {
             return self.storage();
         }
+        if self.precision() as i64 >= Self::PROBE_BITS
+            && Context::DEFAULT.with_rounding(Rounding::Floor).sub(a, b)
+                >= Float::from(2 * MAX_EXPONENT)
+        {
+            return above(self, a);
+        }
         for bits in self.refinement_bits() {
+            if !Self::fits_bits(2 * bits + 1) {
+                return self.storage();
+            }
             let Ok(work) = Self::new(bits) else {
                 return self.storage();
             };
@@ -141,6 +162,9 @@ impl Context {
                 return above(self, a);
             }
             let gap_hi = up.sub(a, b);
+            if !gap_lo.is_finite() || !gap_hi.is_finite() {
+                return self.storage();
+            }
             let Some((lo, hi)) = exponential(gap_lo, gap_hi, &mut down, &mut up)
                 .and_then(|(l, h)| correction(&l, &h, &mut down, &mut up))
             else {
@@ -156,6 +180,9 @@ impl Context {
                 left.add(a, &lo)
             };
             let upper = right.add(a, &hi);
+            if lower.is_nan() || upper.is_nan() {
+                return self.storage();
+            }
             if lower.total_cmp(&upper).is_eq()
                 && left.status() == right.status()
                 && left.status().contains(Status::INEXACT)
