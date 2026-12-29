@@ -1,7 +1,7 @@
 //! Real Jacobi elliptic functions and independent theta-function ratios.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -165,7 +165,8 @@ fn limits_and_unresolved_rounding() -> Test {
     let mut high = Context::new(300)?;
     let k = high.elliptic_k(&m);
     // Both the period count and cancellation near 10K can exceed the budget.
-    for u in [Decimal::new(1, -400), high.mul(&k, &Decimal::from(10))] {
+    let huge = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
+    for u in [huge, high.mul(&k, &Decimal::from(10))] {
         assert!(u.is_finite());
         assert!(c.jacobi_sn(&u, &m).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
