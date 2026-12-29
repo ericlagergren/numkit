@@ -45,6 +45,26 @@ fn integer_products_and_subsets() -> Test {
         assert_eq!(binomial(u32::MAX, k)?, expected);
     }
     assert_eq!(binomial(u32::MAX, u32::MAX)?, BigUint::from(1u8));
+    assert_eq!(binomial(u32::MAX, 0)?, BigUint::ONE);
+    for k in [1, u32::MAX - 1] {
+        assert_eq!(binomial(u32::MAX, k)?, BigUint::from(u32::MAX));
+    }
+    Ok(())
+}
+
+#[test]
+fn binomial_beyond_ten_thousand_factors() -> Test {
+    assert_eq!(MAX_BINOMIAL_TERMS, 10_000);
+    let k = MAX_BINOMIAL_TERMS + 1;
+    // Python math.comb(n, k).bit_length() and math.comb(n, k) % 1_000_000_007.
+    for (n, bits, residue) in [
+        (2 * k, 19_995, 789_734_811u32),
+        (u32::MAX, 201_561, 768_673_683),
+    ] {
+        let coefficient = binomial(n, k)?;
+        assert_eq!(coefficient.bits(), bits);
+        assert_eq!(&coefficient % 1_000_000_007u32, BigUint::from(residue));
+    }
     Ok(())
 }
 
@@ -143,16 +163,44 @@ fn bernoulli_generating_function() -> Test {
 }
 
 #[test]
-fn budget_edges() -> Test {
-    for n in [MAX_FACTORIAL + 1, u32::MAX] {
-        assert_eq!(factorial(n), Err(ConversionError::Range));
+fn factorial_beyond_one_hundred_thousand() -> Test {
+    // Independent modular product, with bit lengths from GMP mpz_fac_ui.
+    const M: u64 = 1_000_000_007;
+    let mut residue = 1u64;
+    let mut index = 0;
+    for (n, bits) in [(100_000, 1_516_705), (100_001, 1_516_721)] {
+        while index < n {
+            index += 1;
+            residue = residue * u64::from(index) % M;
+        }
+        let value = factorial(n)?;
+        assert_eq!(value.bits(), bits);
+        assert_eq!(value.trailing_zeros(), Some(99_994));
+        assert_eq!(value % M, BigUint::from(residue));
     }
+    Ok(())
+}
+
+#[test]
+fn factorial_index_fits_the_output_type() {
+    #[cfg(target_pointer_width = "32")]
+    {
+        assert_eq!(MAX_FACTORIAL, 618_821_159);
+        for n in [MAX_FACTORIAL + 1, u32::MAX] {
+            assert_eq!(factorial(n), Err(ConversionError::Range));
+        }
+    }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(MAX_FACTORIAL, u32::MAX);
+}
+
+#[test]
+fn budget_edges() -> Test {
     assert_eq!(
-        binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1),
-        Err(ConversionError::Range)
+        binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1)?,
+        binomial(u32::MAX, u32::MAX - MAX_BINOMIAL_TERMS - 1)?
     );
 
-    assert_eq!(factorial(MAX_FACTORIAL)?.trailing_zeros(), Some(99_994));
     let k = MAX_BINOMIAL_TERMS;
     assert_eq!(binomial(2 * k, k)? * k, binomial(2 * k, k - 1)? * (k + 1));
     // Von Staudt–Clausen gives exactly these primes for index 1024.

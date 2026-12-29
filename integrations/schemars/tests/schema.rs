@@ -1,6 +1,9 @@
 //! Validate actual numkit JSON with an independent JSON Schema engine.
 #![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 
+#[path = "../../../crates/numkit/tests/support/serde_cases.rs"]
+mod cases;
+
 use jsonschema::Validator;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Decimal, DotNetDecimal, Dpd32, Dpd64, Dpd96,
@@ -177,5 +180,46 @@ fn schema_annotations_and_definitions() -> Test {
     assert!(validator.is_valid(&data));
     data["rate"] = json!("2.00");
     assert!(!validator.is_valid(&data));
+    Ok(())
+}
+
+#[test]
+fn historical_scalar_strings() -> Test {
+    fn scalar<T: Serialize + DeserializeOwned>(name: &str, valid: bool) -> Test
+    where
+        Num<T>: JsonSchema,
+    {
+        let (text, _) = cases::fields(name)?;
+        let json = serde_json::from_str(text)?;
+        let (input, output) = validators::<Num<T>>();
+        assert_eq!(input.is_valid(&json), valid, "{name}");
+        assert_eq!(output.is_valid(&json), valid, "{name}");
+        let decoded = serde_json::from_str::<Num<T>>(text);
+        assert_eq!(decoded.is_ok(), valid, "{name}");
+        if let Ok(value) = decoded {
+            assert_eq!(serde_json::to_string(&value)?, text, "{name}");
+        }
+        Ok(())
+    }
+    cases::scalar_cases!(scalar);
+    Ok(())
+}
+
+#[test]
+fn complex_cartesian_text_preserves_quoted_components() -> Test {
+    use numkit::Complex;
+
+    // The schema is for a pair of quoted scalars. Cartesian notation is
+    // a separate Display/FromStr contract, including the imaginary zero sign.
+    let (text, _) = cases::fields("complex")?;
+    let json = serde_json::from_str(text)?;
+    let (input, output) = validators::<[Num<Bid32>; 2]>();
+    assert!(input.is_valid(&json) && output.is_valid(&json));
+    let pair: Complex<Bid32> = serde_json::from_str(text)?;
+    let cartesian = pair.to_string();
+    assert_eq!(cartesian, "(1, -0)");
+    assert!(!input.is_valid(&json!(cartesian)));
+    let restored: Complex<Bid32> = cartesian.parse()?;
+    assert_eq!(serde_json::to_string(&restored)?, text);
     Ok(())
 }

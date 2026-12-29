@@ -4,7 +4,7 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
     ConversionError, Decimal, FloatContext, Rounding, Status,
-    real::{Bounds, Node, Real, RealEndpoint, RealError, series},
+    real::{BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, series},
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
@@ -479,7 +479,7 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, cx, meter)?
+                    op.evaluate(y, cx, meter)?
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -490,7 +490,19 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx, meter)?
+                    if matches!(op, BinaryOp::Mul)
+                        && let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
+                            (&*a.node, &*b.node)
+                        && Rc::ptr_eq(&u.node, &v.node)
+                        && let Some(radicand) = cache.get(&Rc::as_ptr(&u.node))
+                    {
+                        // Both square roots succeeded, proving the domain.
+                        // Either sign of zero squares to positive zero.
+                        let (lo, hi) = radicand.as_bounds();
+                        Bounds::new(lo.abs(), hi.abs())?
+                    } else {
+                        op.evaluate(y, z, cx, meter)?
+                    }
                 }
             };
             cache.insert(key, result);

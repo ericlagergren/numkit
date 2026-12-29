@@ -85,6 +85,10 @@ jobs:
           for feature in arbitrary bytemuck ctutils diesel postgres-types proptest rand serde_json sqlx zeroize; do
             cargo test --locked --features "$feature"
           done
+      - name: Check isolated PostgreSQL consumers without a server
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: python3 tools/interop/check.py
   # Keep the exhaustive feature and MSRV matrix on x86-64 Linux.
   runtime:
     name: Runtime (${{ matrix.target }})
@@ -200,11 +204,17 @@ jobs:
           python3 -m pip install gmpy2==2.3.2
           python3 tools/turns.py
           git diff --exit-code -- crates/numkit/src/math/turns.bin
+      - name: Verify the complex decimal fixtures with GNU MPC
+        run: python3 tools/complex_decimal_mpc.py | diff -u crates/numkit/tests/complex_decimal_mpc.txt -
       - name: Regenerate the MPFR fixtures
         run: |
           python3 tools/gamma.py
           python3 tools/gaussian.py
           git diff --exit-code -- crates/numkit/src/elementary/stirling.rs crates/numkit/tests/{gaussian,gamma,gamma_near}.txt
+      - name: Verify binary arithmetic and polar coordinates against MPFR and MPC
+        run: |
+          python3 -B tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
+          python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
       - run: python3 -B tools/test_paired.py
       - run: python3 -B tools/test_audit.py
       - run: cargo test --locked -p numkit-comparison --test cli

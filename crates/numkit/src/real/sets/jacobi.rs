@@ -5,6 +5,9 @@ use crate::{
     real::{Bounds, RealError, RealSet, SetImage},
 };
 
+/// Match the scalar Jacobi refinement budget for locating turns.
+const TURN_WORK: usize = 256;
+
 /// The three functions evaluated here.
 #[derive(Clone, Copy, PartialEq)]
 enum Component {
@@ -47,8 +50,7 @@ fn finite(y: Decimal) -> Result<Decimal, RealError> {
 }
 
 /// The positive quarter period ranges from K(m_lo) to K(m_hi).
-/// The upper limit is unbounded when m_hi = 1. Multiplication by
-/// each positive index rounds outward before reflection.
+/// The upper limit is unbounded when m_hi = 1.
 struct Quarter {
     /// Lower bound on the quarter period.
     low: Decimal,
@@ -80,15 +82,41 @@ impl Quarter {
         })
     }
 
-    /// Possible intersections at +kK and −kK.
-    fn turns(&mut self, u: &Bounds, k: u32) -> (bool, bool) {
-        let (a, b) = u.as_bounds();
-        let n = Decimal::from(k);
-        let first = self.down.mul(&n, &self.low);
-        let last = self.high.as_ref().map(|h| self.up.mul(&n, h));
-        let positive = *b >= first && last.as_ref().is_none_or(|x| a <= x);
-        let negative = *a <= -first && last.as_ref().is_none_or(|x| *b >= -x);
-        (positive, negative)
+    /// Which positive indices k modulo four can satisfy a ≤ kK ≤ b?
+    /// Enclose the integers in [a/K_hi, b/K_lo], including both ends.
+    fn classes(&mut self, a: &Decimal, b: &Decimal) -> Result<[bool; 4], RealError> {
+        let mut hits = [false; 4];
+        if *b <= Decimal::ZERO {
+            return Ok(hits);
+        }
+        let first = if *a > Decimal::ZERO
+            && let Some(high) = &self.high
+        {
+            let lower = finite(self.down.div(a, high))?;
+            if lower.is_zero() {
+                Decimal::ONE
+            } else {
+                self.down.ceil(&lower)
+            }
+        } else {
+            Decimal::ONE
+        };
+        let upper = finite(self.up.div(b, &self.low))?;
+        let last = self.up.floor(&upper);
+        if first > last {
+            return Ok(hits);
+        }
+        // Reserve a digit to add up to three exactly. If units are
+        // unresolved, include every class. Only convert the remainder.
+        if first.adjusted() >= self.down.precision() as i64 - 1 {
+            return Ok([true; 4]);
+        }
+        let residue = u32::try_from(&self.down.rem(&first, &Decimal::from(4)))?;
+        for (k, hit) in hits.iter_mut().enumerate() {
+            let offset = (k as u32 + 4 - residue) % 4;
+            *hit = self.down.add(&first, &Decimal::from(offset)) <= last;
+        }
+        Ok(hits)
     }
 }
 
@@ -111,7 +139,7 @@ impl Component {
 
     /// At fixed m, dn has minimum sqrt(1−m) at odd multiples
     /// of K and maximum 1 at even multiples.
-    fn turning_value(self, k: u32, m: &Decimal, mut out: Context) -> Result<Bounds, RealError> {
+    fn turning_value(self, k: usize, m: &Decimal, mut out: Context) -> Result<Bounds, RealError> {
         let value = match self {
             Self::Sn if k % 4 == 3 => -Decimal::ONE,
             Self::Cn if k % 4 == 2 => -Decimal::ONE,
@@ -144,14 +172,17 @@ impl Component {
         if *l == Decimal::ONE || (*a >= -&small && *b <= small) {
             return Ok(y);
         }
-        let work = Context::new(out.precision() + 16).map_err(|_| RealError::Limit)?;
+        // Keep unit resolution in the index even far from the origin.
+        let extra = a.adjusted().max(b.adjusted()).clamp(0, TURN_WORK as i64) as usize;
+        let work = Context::new((out.precision() + 16 + extra).min(TURN_WORK))
+            .map_err(|_| RealError::Limit)?;
         let mut quarter = Quarter::new(m, work)?;
-        // K ≥ π/2, hence 6K > 8. Rounding may include an extra turn.
-        for k in 1..=5 {
+        let positive = quarter.classes(a, b)?;
+        let negative = quarter.classes(&-b, &-a)?;
+        for (k, (positive, negative)) in positive.into_iter().zip(negative).enumerate() {
             if (self == Self::Sn && k % 2 == 0) || (self == Self::Cn && k % 2 == 1) {
                 continue;
             }
-            let (positive, negative) = quarter.turns(u, k);
             if positive || negative {
                 let turn = self.turning_value(k, l, work)?;
                 if positive {
@@ -180,7 +211,11 @@ impl Component {
         let d = one.sub_with(&prod, &mut work)?.sqrt_with(&mut work)?;
         let (a, b) = u.as_bounds();
         let t = if a.total_cmp_abs(b).is_gt() { a } else { b };
-        let lower = Self::Dn.scalar(t, &Decimal::ONE, work.with_rounding(Rounding::Floor))?;
+        // The first bound is already valid if sech is out of range.
+        let Ok(lower) = Self::Dn.scalar(t, &Decimal::ONE, work.with_rounding(Rounding::Floor))
+        else {
+            return Ok(d);
+        };
         d.intersection(Bounds::new(lower, Decimal::ONE)?)
             .ok_or(RealError::Unresolved)
     }
@@ -196,10 +231,8 @@ impl Component {
         let work = Context::new(p + 24).map_err(|_| RealError::Limit)?;
         let u = project(x, work)?;
         let m = project(parameter, work)?;
-        let eight = Decimal::from(8);
-        let (a, b) = u.as_bounds();
         let (l, h) = m.as_bounds();
-        if *a < -&eight || *b > eight || *l < Decimal::ZERO || *h > Decimal::ONE {
+        if *l < Decimal::ZERO || *h > Decimal::ONE {
             return Err(RealError::Limit);
         }
         let mut out = Context::new(p).map_err(|_| RealError::Limit)?;
@@ -228,7 +261,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires 1 through 96 output digits, |u| ≤ 8 and 0 ≤ m ≤ 1.
+    /// Requires 1 through 96 output digits, finite u and 0 ≤ m ≤ 1.
     /// Unsupported work or a failed scalar evaluation gives [`RealError::Limit`].
     /// Arithmetic errors propagate. Inputs outside the window are never clipped.
     pub fn jacobi_sn_at(&self, m: &Self, precision: usize) -> Result<SetImage, RealError> {
@@ -253,5 +286,37 @@ impl RealSet {
     /// from the two estimates give [`RealError::Unresolved`].
     pub fn jacobi_dn_at(&self, m: &Self, precision: usize) -> Result<SetImage, RealError> {
         Component::Dn.image(self, m, precision)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Quarter, RealError, Rounding};
+
+    #[test]
+    fn closed_turn_bounds_and_unresolved_units() -> Result<(), RealError> {
+        // An exact quarter period isolates endpoint comparisons from AGM rounding.
+        let work = Context::new(8).map_err(|_| RealError::Limit)?;
+        let mut q = Quarter {
+            low: Decimal::from(2),
+            high: Some(Decimal::from(2)),
+            down: work.with_rounding(Rounding::Floor),
+            up: work.with_rounding(Rounding::Ceiling),
+        };
+        assert_eq!(
+            q.classes(&Decimal::from(18), &Decimal::from(20))?,
+            [false, true, true, false]
+        );
+        assert_eq!(
+            q.classes(&Decimal::from(24), &Decimal::from(24))?,
+            [true, false, false, false]
+        );
+        assert_eq!(
+            q.classes(&Decimal::from(23), &Decimal::from(23))?,
+            [false; 4]
+        );
+        let huge = Decimal::new(1, -1000);
+        assert_eq!(q.classes(&huge, &huge)?, [true; 4]);
+        Ok(())
     }
 }
