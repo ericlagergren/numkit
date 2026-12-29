@@ -33,12 +33,17 @@
 //! requires an exact fit. BID and DPD may round. Output uses `Display` and
 //! rejects NaN and infinity. Binary formats use ordinary Serde encoding.
 //!
-//! Passing through [`serde_json::Value`], a flattened field or an untagged
-//! enum can turn a fraction into an `f64` before this adapter sees it.
-//! Buffered strings and integers still work. Buffered floats are rejected
-//! unless you opt into [`shortest`]. Also avoid `Value` when validating input
-//! shape, since `serde_json` can interpret an object starting with the private
-//! `$serde_json::private::RawValue` key as the JSON text it contains.
+//! Avoid [`serde_json::Value`] when the original digits matter. It can
+//! store a fraction as an `f64` and supply newly formatted text to this
+//! adapter. For example, `0.10000000000000000001` can arrive as `0.1`.
+//! The adapter cannot detect that loss from the text. Also avoid `Value`
+//! when validating input shape, since `serde_json` can interpret an object
+//! starting with the private `$serde_json::private::RawValue` key as the
+//! JSON text it contains.
+//!
+//! Flattened fields and untagged enums can instead pass an `f64` directly.
+//! The adapter rejects such floats unless you opt into [`shortest`].
+//! Buffered strings and integers still work.
 
 use alloc::string::{String, ToString};
 use core::{fmt, marker::PhantomData, str::FromStr};
@@ -115,8 +120,9 @@ pub fn serialize<T: fmt::Display + Serialize, S: Serializer>(
 ///
 /// # Errors
 ///
-/// Rejects other JSON values, parse errors and numbers already buffered
+/// Rejects other JSON values, parse errors and numbers presented directly
 /// as binary floats. See [`shortest::deserialize`] to allow the latter.
+/// A [`serde_json::Value`] can hide prior rounding by supplying text.
 pub fn deserialize<'de, T, D>(d: D) -> Result<T, D::Error>
 where
     T: Deserialize<'de> + FromStr<Err: fmt::Display>,

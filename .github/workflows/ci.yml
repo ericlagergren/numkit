@@ -199,6 +199,10 @@ jobs:
         run: |
           python3 tools/constants.py
           git diff --exit-code -- crates/numkit/src/elementary/constants.rs
+      - name: Verify the Gaussian and Stirling word tables
+        run: |
+          python3 tools/word_series.py
+          git diff --exit-code -- crates/numkit/src/elementary/approx/{gaussian,stirling}_table.rs
       - name: Certify all packed reciprocal digits with directed MPFR rounding
         run: |
           python3 -m pip install gmpy2==2.3.2
@@ -211,10 +215,17 @@ jobs:
           python3 tools/gamma.py
           python3 tools/gaussian.py
           git diff --exit-code -- crates/numkit/src/elementary/stirling.rs crates/numkit/tests/{gaussian,gamma,gamma_near}.txt
-      - name: Verify binary arithmetic and flags against MPFR
-        run: python3 tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
+      - name: Verify binary arithmetic and polar coordinates against MPFR and MPC
+        run: |
+          python3 -B tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
+          python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
       - run: python3 -B tools/test_paired.py
+      - run: python3 -B tools/check_comparison.py
       - run: python3 -B tools/test_audit.py
+      - run: python3 -B tools/evidence.py
+      - run: python3 -B tools/test_stress.py
+      - shell: bash
+        run: python3 tools/certified_exp.py | diff -u crates/numkit/tests/certified_exp.txt -
       - run: cargo test --locked -p numkit-comparison --test cli
       - run: python3 -B tools/kernels/test_run.py
       - run: tools/check.sh

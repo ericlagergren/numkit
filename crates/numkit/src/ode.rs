@@ -5,6 +5,12 @@
 //! systems [`solve_stiff`] uses linearly implicit Euler step doubling.
 //! [`solve_rk45_until`] monitors one terminal event. All methods
 //! report local numerical estimates without a global error bound.
+//!
+//! Choose practical `u32` budgets. Each trial increments either the
+//! accepted or rejected count, whose sum cannot exceed `max_attempts`.
+//! Derivative, joint Jacobian and event calls can outnumber trials.
+//! A solver returns [`ConversionError::Range`] before making a call
+//! that would overflow the corresponding `u32` report counter.
 
 use alloc::{vec, vec::Vec};
 use core::mem;
@@ -94,7 +100,7 @@ impl Options {
     pub const MAX_STIFF_COMPONENTS: usize = crate::nonlinear::MAX_DIMENSION;
     /// Maximum working precision and input or callback coefficient length.
     pub const MAX_DIGITS: usize = 4096;
-    /// Upper limit on the user-specified attempt budget.
+    /// Historical attempt limit, retained for compatibility and no longer enforced.
     pub const MAX_ATTEMPTS: u32 = 1_000_000;
 
     /// Validate all parameters before evaluating the derivative.
@@ -104,10 +110,7 @@ impl Options {
         end: &Decimal,
         y: &[Decimal],
     ) -> Result<Context, ConversionError> {
-        if y.len() > Self::MAX_COMPONENTS
-            || self.precision > Self::MAX_DIGITS
-            || self.max_attempts > Self::MAX_ATTEMPTS
-        {
+        if y.len() > Self::MAX_COMPONENTS || self.precision > Self::MAX_DIGITS {
             return Err(ConversionError::Range);
         }
         for value in [
@@ -158,7 +161,14 @@ fn arithmetic(cx: &Context) -> Result<(), ConversionError> {
     }
 }
 
-/// A callback with the original context and a count of completed calls.
+/// Count each call before invoking user code. A large budget is safe
+/// whenever the work actually performed fits the report.
+fn count_call(counter: &mut u32) -> Result<(), ConversionError> {
+    *counter = counter.checked_add(1).ok_or(ConversionError::Range)?;
+    Ok(())
+}
+
+/// A callback with the original context and its evaluation count.
 struct Explicit<F> {
     /// Fresh settings for every evaluation.
     base: Context,
@@ -181,10 +191,10 @@ where
     ) -> Result<(), ConversionError> {
         let mut local = self.base;
         out.fill(Decimal::NAN);
+        count_call(&mut self.evaluations)?;
         (self.derivative)(&mut local, time, state, out)?;
         out.iter().try_for_each(validate)?;
         arithmetic(&local)?;
-        self.evaluations += 1;
         Ok(())
     }
 }
@@ -349,8 +359,9 @@ fn endpoint(
 /// tolerance, and nonnegative relative tolerance. Returns
 /// [`ConversionError::Invalid`] for violations, [`ConversionError::NonFinite`]
 /// for nonfinite inputs or incomplete or nonfinite derivatives, and
-/// [`ConversionError::Range`] for invalid precision, [`Options`] limits or
-/// arithmetic failures. Callback errors propagate.
+/// [`ConversionError::Range`] for invalid precision, [`Options`] limits,
+/// unrepresentable evaluation counts or arithmetic failures. Callback
+/// errors propagate.
 pub fn solve(
     start: Decimal,
     end: Decimal,
@@ -455,4 +466,28 @@ pub fn solve(
         last,
         stop,
     })
+}
+
+#[test]
+fn derivative_count_stops_before_an_unreportable_call() -> Result<(), ConversionError> {
+    let mut calls = 0;
+    let mut system = Explicit {
+        base: Context::DEFAULT,
+        derivative: |_: &mut Context, _: &Decimal, _: &[Decimal], out: &mut [Decimal]| {
+            calls += 1;
+            out.fill(Decimal::ZERO);
+            Ok(())
+        },
+        evaluations: u32::MAX - 1,
+    };
+    let state = [Decimal::ZERO];
+    let mut out = [Decimal::ZERO];
+    system.evaluate(&Decimal::ZERO, &state, &mut out)?;
+    assert_eq!(
+        system.evaluate(&Decimal::ZERO, &state, &mut out),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(system.evaluations, u32::MAX);
+    assert_eq!(calls, 1);
+    Ok(())
 }

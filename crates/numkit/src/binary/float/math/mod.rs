@@ -10,8 +10,11 @@ use crate::{
     math::{MATH_PLACES, Work},
 };
 
+mod atan_pi;
 mod exp;
+mod logaddexp;
 mod roots;
+mod shifted;
 mod special;
 mod trig;
 
@@ -189,10 +192,14 @@ impl Float {
 
     functions! {
         sqrt; cbrt; hypot(y: &Self); hypot3(y: &Self, z: &Self);
-        exp; exp_m1; exp2; ln; ln_1p; log2; log10; log_base(base: &Self);
+        nth_root(n: u32); recip_nth_root(n: u32);
+        pow_ratio(numerator: i32, denominator: u32);
+        exp; exp_m1; exp2; ln; ln_1p; log2; log10; log2p1; log10p1; log_base(base: &Self);
+        exp2m1; exp10; exp10m1; logaddexp(y: &Self);
         pow(y: &Self); powi(n: i32);
-        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi;
+        sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;
         asin; acos; atan; atan2(x: &Self);
+        asin_pi; acos_pi; atan_pi; atan2_pi(x: &Self);
         sinh; cosh; tanh; asinh; acosh; atanh;
         erf; erfc; gamma;
     }

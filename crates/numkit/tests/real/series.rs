@@ -85,3 +85,64 @@ fn refine_before_rejecting_a_broad_argument() -> Result<(), Box<dyn std::error::
     );
     Ok(())
 }
+
+#[test]
+fn odd_remainders_cover_directed_witnesses_in_both_radices()
+-> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{
+        binary::Float,
+        real::{Bounds, RealEndpoint, RealSet, SetImage},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>(
+        p: usize,
+        exact: impl Fn(T) -> Result<Decimal, numkit::ConversionError>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut count = 0;
+        for row in include_str!("odd_tail.txt").lines() {
+            let mut fields = row.split_whitespace();
+            let n: usize = fields.next().ok_or("stopping term")?.parse()?;
+            assert_eq!(n, count / 4 + 2);
+            let k: u32 = fields.next().ok_or("exponent")?.parse()?;
+            let op = match fields.next() {
+                Some("sin") => RealSet::<T>::sin_at,
+                Some("sinh") => RealSet::sinh_at,
+                Some("tan") => RealSet::tan_at,
+                Some("tanh") => RealSet::tanh_at,
+                _ => return Err("unknown operation".into()),
+            };
+            let lo: Decimal = fields.next().ok_or("lower")?.parse()?;
+            let hi: Decimal = fields.next().ok_or("upper")?.parse()?;
+            assert!(fields.next().is_none() && lo < hi);
+            let x = T::from(1.0 / f64::from(1_u32 << k));
+            assert_eq!(exact(x.clone())?, Decimal::new(5_i128.pow(k), k as i32));
+            let tolerance = Decimal::new(5_i128.pow(k), k as i32 + 14);
+            for sign in [-1, 0, 1] {
+                let input = match sign {
+                    -1 => Bounds::singleton(-x.clone())?,
+                    1 => Bounds::singleton(x.clone())?,
+                    _ => Bounds::new(-x.clone(), x.clone())?,
+                };
+                let SetImage::Defined(y) = op(&RealSet::from(input), p)? else {
+                    return Err(row.into());
+                };
+                let (a, b) = y.into_bounds();
+                let (a, b) = (exact(a)?, exact(b)?);
+                if sign >= 0 {
+                    assert!(a <= lo && hi <= b, "{row} at {p}");
+                }
+                if sign <= 0 {
+                    assert!(a <= -hi.clone() && -lo.clone() <= b, "{row} at {p}");
+                }
+                if sign != 0 {
+                    assert!(&b - &a <= tolerance, "{row} at {p}: [{a}, {b}]");
+                }
+            }
+            count += 1;
+        }
+        assert_eq!(count, 16);
+        Ok(())
+    }
+    check::<Decimal>(16, Ok)?;
+    check::<Float>(53, |x| x.to_decimal_exact())
+}
