@@ -74,7 +74,30 @@ pub(super) enum BinaryOp {
     Atan2,
 }
 
+/// Two enclosures produced by one series in expression order.
+type Pair<T> = (Bounds<T>, Bounds<T>);
+
 impl UnaryOp {
+    /// Return the same two components as separate evaluations, in operand order.
+    pub(super) fn paired<T: RealEndpoint>(
+        self,
+        other: Self,
+        x: &Bounds<T>,
+        cx: &mut T::Context,
+        meter: &mut Meter,
+    ) -> Result<Option<Pair<T>>, RealError> {
+        let (s, c) = match (self, other) {
+            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => series::sin_cos(x, cx, meter)?,
+            (Self::Sinh, Self::Cosh) | (Self::Cosh, Self::Sinh) => series::sinh_cosh(x, cx, meter)?,
+            _ => return Ok(None),
+        };
+        Ok(Some(if matches!(self, Self::Sin | Self::Sinh) {
+            (s, c)
+        } else {
+            (c, s)
+        }))
+    }
+
     /// Evaluate an operation after its input has been enclosed and charged.
     pub(super) fn evaluate<T: RealEndpoint>(
         &self,
