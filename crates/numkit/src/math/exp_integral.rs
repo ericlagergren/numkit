@@ -18,7 +18,7 @@ const TERMS: u32 = 2048;
 const ORDER: u32 = 64;
 
 /// From this point the asymptotic remainder fits one unit of 10^-w.
-fn cutoff(w: usize) -> u32 {
+const fn cutoff(w: usize) -> u32 {
     6 * (w as u32 + 6)
 }
 
