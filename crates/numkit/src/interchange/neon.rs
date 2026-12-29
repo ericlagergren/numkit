@@ -10,6 +10,8 @@ use core::arch::aarch64::{
 
 use crate::literal::parse::{load, sign, sixteen};
 
+mod products;
+
 #[path = "../simd/blocks.rs"]
 mod blocks;
 mod comparison;
