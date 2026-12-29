@@ -66,6 +66,30 @@ fn rational_weights_and_shared_sums_do_not_expand_powers() -> Test {
 }
 
 #[test]
+fn distinct_radix_scales_in_a_shared_graph_use_a_bounded_proof() -> Test {
+    for (depth, precision, expected) in [(3, 64, Some(Ordering::Equal)), (30, 10, None)] {
+        let mut a = Real::<Decimal>::from(2).ln();
+        let mut b = Real::<Decimal>::from(4).ln() / Real::from(2);
+        for k in 0..depth {
+            let scale = 1_u64 << k;
+            let x = Real::from_exact(format!("1e-{scale}").parse::<Decimal>()?)?;
+            a = &a + &a * &x;
+            b = &b + &b * &x;
+        }
+        // The common factors preserve ln(2) = ln(4)/2, but distributing
+        // them would generate 2^depth different radix shifts on each side.
+        let mut proof = (a - b).evaluator();
+        proof.refine_with(&numkit::Context::new(precision)?)?;
+        assert_eq!(proof.try_sign()?, expected);
+        assert!(proof.progress().nodes_evaluated <= 5 * depth + 7);
+        let bounds = proof.bounds().ok_or(RealError::Unresolved)?;
+        assert!(bounds.contains_zero());
+        assert_eq!(bounds.is_singleton(), expected.is_some());
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_or_nearby_inputs_do_not_prove_equality() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let log = |n: i32| Real::<T>::from(n).ln();
