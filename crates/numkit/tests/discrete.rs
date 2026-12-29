@@ -9,7 +9,7 @@ use numkit::{
     },
 };
 
-type Test = Result<(), Box<dyn std::error::Error>>;
+type Test = Result<(), ConversionError>;
 
 /// Pascal's addition rule, independent of the product quotient.
 fn pascal(n: u32) -> Vec<i128> {
