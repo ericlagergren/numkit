@@ -2626,3 +2626,37 @@ PYTHONPATH=tools python3 -B tools/real/measured_odd.py --witnesses | \
 cargo test --locked --features alloc --lib -- real::series::
 cargo test --locked --features alloc --test real -- series::odd_remainders
 ```
+
+### Width and cost after separating the odd remainder
+
+Repeat the [extended comparison](#measured-odd-functions) at baseline
+15e6197f6 and with the tighter remainder. All 368 rows passed the
+same MPFR checks on the same Linux host and toolchain. All 96 tiny
+singleton set cases narrowed. Of the other 79 bounded set cases,
+12 narrowed and 67 were unchanged. Every new bounded result lay inside
+its old range. The domain outcomes, ray endpoints and interval results
+were unchanged. The two unresolved tangents at p = 16 remained.
+
+For x = 10⁻⁽ᵖ⁄²⁾ the set widths for sine and hyperbolic sine now
+matched the corresponding interval widths at all six precisions.
+Quotients can still be wider. At p = 34, tan was 2.1 times as wide
+and tanh was 20 times as wide as the interval result.
+
+For the following set sine measurements, alternate the order of the
+two release executables over five runs. Each time is the median of
+the five warm medians in nanoseconds. Each pair lists baseline first.
+Across all 96 tiny singleton cases the median time ratio was 1.09.
+The largest observed slowdown was 1.77 for sin(10⁻¹³⁶⁶) at p = 4,096.
+That row used 32 allocation calls and 29,392 peak bytes, up from 22
+and 24,208. Timings varied with load. The cost of the extra directed
+operations can outweigh the benefit for applications needing only a
+loose enclosure.
+
+| p | Sine width at x = 10⁻⁽ᵖ⁄²⁾ | Warm ns | Calls | Peak bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2 × 10⁻¹⁶ / 10⁻²⁴ | 1,262 / 1,733 | 0 / 0 | 0 / 0 |
+| 34 | 2 × 10⁻³⁴ / 10⁻⁵¹ | 1,502 / 1,672 | 0 / 0 | 0 / 0 |
+| 70 | 2 × 10⁻⁷⁰ / 10⁻¹⁰⁵ | 1,562 / 1,602 | 2 / 3 | 80 / 120 |
+| 100 | 2 × 10⁻¹⁰⁰ / 10⁻¹⁵⁰ | 1,482 / 1,912 | 6 / 6 | 208 / 200 |
+| 1,000 | 2 × 10⁻¹⁰⁰⁰ / 10⁻¹⁵⁰⁰ | 2,624 / 2,875 | 8 / 6 | 1,344 / 1,328 |
+| 4,096 | 2 × 10⁻⁴⁰⁹⁶ / 10⁻⁶¹⁴⁴ | 3,405 / 4,007 | 8 / 6 | 5,248 / 5,240 |
