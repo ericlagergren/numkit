@@ -100,6 +100,7 @@ mod polygamma;
 mod polylog;
 mod power_log;
 mod powers;
+mod quarter_turns;
 mod quotient_remainder;
 mod ray;
 mod reductions;

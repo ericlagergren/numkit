@@ -635,10 +635,25 @@ you can [control argument reduction](#control-argument-reduction).
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
-evaluation. Angles use radians. Tangent needs a cosine enclosure that
-excludes zero. For a computed π/2 the result can remain unresolved.
-Forward hyperbolic and trigonometric functions use the same 32-halving
-limit.
+evaluation. Angles use radians. Forward hyperbolic and trigonometric
+series use the same 32-halving limit.
+
+For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operations.rs)
+recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
+and the angle is a multiple of π/2. Write its coefficient of π in
+lowest terms as ±n/d with n and d positive. The quarter-turn count
+±2n/d is integral exactly when d divides 2. For d = 1 the residue
+modulo four is twice the signed numerator modulo four. For d = 2 it
+is the signed numerator modulo four. For π / q exchange numerator and
+denominator first. This uses only the component lengths and low limbs.
+
+The expression still evaluates its argument and charges the operation
+before using the residue. An even residue gives zero sine and tangent,
+and an odd residue gives zero cosine and a tangent domain error.
+These zeros keep both possible signs, so rounding can remain unresolved.
+A zero coefficient uses ordinary signed-zero arithmetic. Other angles
+use the ordinary series. Tangent then needs a cosine enclosure excluding
+zero, so a possible pole can remain unresolved. See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
