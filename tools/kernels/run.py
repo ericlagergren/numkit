@@ -196,6 +196,16 @@ def main(base, head, *suites):
                 print(root.name, 'alloc' if alloc else 'core', run(binary,'sizes','0'),
                       'stack_KiB', stack(binary), sections)
             os.sched_setaffinity(0, {min(cpus)})
+            if 'workloads' in selected:
+                # Covers may differ between revisions, so report their stop
+                # reasons and counts separately from equal-output timings.
+                source = HERE.parent.parent / 'crates/numkit/benches/isolation.rs'
+                for j, command in enumerate(commands):
+                    binary = roots[j] / 'isolation'
+                    sp.run(command + [source, '-o', binary], check=True)
+                    report = run(binary, '--short')
+                    print(f'isolation {j}\n{report}')
+                    (output / f'isolation-{j}.csv').write_text(report + '\n')
             if 'scalar' in selected:
                 const_eval(commands, output)
             if 'workloads' in selected and all(

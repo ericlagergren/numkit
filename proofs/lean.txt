@@ -42,6 +42,7 @@ Inspection.lean Decimal.Inspection fit extract capacity
 IntegerDivision.lean Decimal.IntegerDivision step parity adjust capacity
 Interpolation.lean Decimal.Interpolation expansion affine
 Interval.lean Decimal.Interval sum_difference line fused positive_divisor negative_divisor
+Isolation.lean Decimal.Isolation advance translate left right certify budget
 KernelPairs.lean KernelPairs schedule unique remainderBound
 LimbBoundary.lean Decimal.LimbBoundary exactTiny overflow
 LimbFits.lean Decimal.LimbFits room extend normalized side fit signedEdge
