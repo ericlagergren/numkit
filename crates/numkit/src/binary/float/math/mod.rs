@@ -69,6 +69,15 @@ impl Context {
     /// Reuse the directed binary point kernels, which use only basic
     /// arithmetic, square roots and rigorously bounded series.
     fn certified(&mut self, expr: BinaryReal) -> Float {
+        self.certified_bounds(expr, Self::agreed)
+    }
+
+    /// Refine an expression until its bounds determine the final rounding.
+    fn certified_bounds(
+        &mut self,
+        expr: BinaryReal,
+        round: impl Fn(&mut Self, &Float, &Float) -> Option<Float>,
+    ) -> Float {
         if self.exact {
             return self.storage();
         }
@@ -80,7 +89,7 @@ impl Context {
             }
             if let Some(bounds) = eval.bounds() {
                 let (lo, hi) = bounds.as_bounds();
-                if let Some(y) = self.agreed(lo, hi) {
+                if let Some(y) = round(self, lo, hi) {
                     return y;
                 }
             }
@@ -117,15 +126,6 @@ impl Context {
 }
 
 impl Float {
-    /// Extra fractional bits needed to distinguish the magnitude from one.
-    fn near_one(&self) -> i64 {
-        if (-1..=0).contains(&self.adjusted()) && self.sig != BigUint::ONE {
-            -(self.abs() - Self::ONE).adjusted()
-        } else {
-            0
-        }
-    }
-
     /// A nonzero integral part and a signed displacement so small that
     /// rounding an elementary function can depend on its direction.
     fn near_integer(&self, bits: usize) -> Option<(i64, Self)> {

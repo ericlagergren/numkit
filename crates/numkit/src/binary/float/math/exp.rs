@@ -2,7 +2,7 @@
 
 use num_traits::ToPrimitive;
 
-use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Rounding, Status};
+use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Status};
 
 /// An upper bound on ln(2) in units of 2^-128. Sum the first 40 terms
 /// of 2 atanh(1/3), then bound the tail by 9/8 times its first term.
@@ -288,7 +288,16 @@ impl Context {
         if *y == Float::ONE {
             return self.round(x);
         }
-        let loss = a.near_one();
+        let delta = if (-1..=0).contains(&a.adjusted()) && a.sig != BigUint::ONE {
+            let delta = &a - &Float::ONE;
+            if !delta.is_finite() {
+                return self.storage();
+            }
+            Some(delta)
+        } else {
+            None
+        };
+        let loss = delta.as_ref().map_or(0, |d| -d.adjusted());
         let log_bound_exp = match a.adjusted() {
             e if e >= 1 => i64::from(e.ilog2()),
             e if e <= -2 => i64::from((-e - 1).ilog2()),
@@ -338,37 +347,70 @@ impl Context {
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
             return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);
         }
-        // |log2(a)| < 16 * 2^log_bound_exp, using ln(2) > 1/2 and
-        // |ln(a)| <= 2|a - 1| near one. Probe only near the range limit.
-        threshold.exp -= 4;
-        if !y.cmp_abs(&threshold).is_lt() && self.power_outside_range(&a, y, grows) {
-            return self.extreme(neg, grows);
-        }
         let Ok(exponent) = BinaryReal::from_exact(y.clone()) else {
             return self.invalid();
         };
-        self.unary(&a, |base| {
-            let z = (base.ln() * exponent).exp();
-            if neg { -z } else { z }
-        })
+        // Enclose the displacement directly so the available bits describe
+        // the small logarithm even when the original base rounds to one.
+        let log = match delta {
+            Some(d) => BinaryReal::from_exact(d).map(BinaryReal::ln_1p),
+            None => BinaryReal::from_exact(a).map(BinaryReal::ln),
+        };
+        let Ok(log) = log else {
+            return self.invalid();
+        };
+        let scaled_log = log * exponent;
+        // |log2(a)| < 16 * 2^log_bound_exp, using ln(2) > 1/2 and
+        // |ln(a)| <= 2|a - 1| near one. Probe only near the range limit.
+        threshold.exp -= 4;
+        if !y.cmp_abs(&threshold).is_lt() {
+            return self.certified_power(scaled_log, neg, grows);
+        }
+        let z = scaled_log.exp();
+        self.certified(if neg { -z } else { z })
     }
 
-    /// Find a lower bound on the magnitude of the exponent passed to exp.
-    /// Round the base toward one before the logarithm and the product toward zero.
-    fn power_outside_range(&self, base: &Float, exponent: &Float, grows: bool) -> bool {
-        let Ok(mut probe) = Self::new(128) else {
-            return false;
-        };
-        probe.rounding = Rounding::Down;
-        let toward_one = if base < &Float::ONE {
-            Rounding::Ceiling
-        } else {
-            Rounding::Floor
-        };
-        let base = probe.with_rounding(toward_one).round(base);
-        let log = probe.ln(&base);
-        let exponent = probe.round(exponent);
-        let scaled_log = probe.mul(&log, &exponent);
-        scaled_log.is_finite() && self.exp_outside_range(&scaled_log, grows, 0, false)
+    /// Resolve extreme powers, or enclose the half-exponential and square
+    /// its endpoints exactly before rounding to the destination range.
+    fn certified_power(&mut self, scaled_log: BinaryReal, neg: bool, grows: bool) -> Float {
+        if self.exact {
+            return self.storage();
+        }
+        let mut eval = scaled_log.evaluator();
+        let safe = Float::from(MAX_EXPONENT);
+        for bits in Self::DEFAULT.refinement_bits() {
+            let Ok(work) = Self::new(bits) else {
+                break;
+            };
+            if eval.refine_with(&work).is_err() {
+                break;
+            }
+            if let Some(bounds) = eval.bounds() {
+                let (lo, hi) = bounds.as_bounds();
+                let (near, far) = if grows { (lo, hi) } else { (hi, lo) };
+                if near.neg != grows && self.exp_outside_range(near, grows, 0, false) {
+                    return self.extreme(neg, grows);
+                }
+                // Since ln(2) > 1/2, halving this argument keeps the
+                // exponential within the widest normal exponent range.
+                // This bound overlaps the extreme-result test.
+                if !far.cmp_abs(&safe).is_gt() {
+                    let root = (scaled_log / BinaryReal::from(2)).exp();
+                    return self.certified_bounds(root, |cx, lo, hi| {
+                        if lo < &Float::ZERO {
+                            return None;
+                        }
+                        let lo = cx.product(lo, lo);
+                        let hi = cx.product(hi, hi);
+                        if neg {
+                            cx.agreed(&-hi, &-lo)
+                        } else {
+                            cx.agreed(&lo, &hi)
+                        }
+                    });
+                }
+            }
+        }
+        self.storage()
     }
 }
