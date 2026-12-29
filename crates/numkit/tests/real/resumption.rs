@@ -201,3 +201,30 @@ fn resumption_binary() -> Test {
     both_radices::<binary::Float>(binary::Context::new(5)?.with_exponents(-10, 10)?)?;
     precision_and_drop::<binary::Float>()
 }
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn small_thread_stacks() -> Test {
+    let check = |stack, expression: fn() -> Result<Real<Decimal>, RealError>| -> Test {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(move || -> Result<(), RealError> {
+                let x = expression()?;
+                let mut whole = x.evaluator();
+                whole.step()?;
+                let mut paused = x.evaluator();
+                assert!(!paused.step_with_budget(4)?);
+                paused.step()?;
+                assert_eq!(paused.bounds(), whole.bounds());
+                assert_eq!(paused.progress(), whole.progress());
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "small-stack evaluator thread panicked")??;
+        Ok(())
+    };
+    check(128 << 10, || Ok(Real::from(2).exp()))?;
+    check(256 << 10, || {
+        Ok(Real::from(Rational::new(1, 40)?).normal_isf())
+    })
+}
