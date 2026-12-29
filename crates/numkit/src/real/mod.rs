@@ -482,6 +482,10 @@ impl<T: RealEndpoint> Real<T> {
     /// During evaluation, a reduced rational exponent can admit an exact
     /// rational root. The evaluator then raises that root (or its reciprocal)
     /// by directed squaring, one reduction per remaining numerator bit.
+    /// If [`Evaluator::step_with_budget`] interrupts this operation, the
+    /// completed operands stay cached but the power restarts at its first
+    /// bit. A later call must have enough budget for the whole power.
+    ///
     /// A pass can decline the proof when recovering an operand would expand
     /// a large radix shift or product, or a root index exceeds the integer
     /// kernel. Other paths include directed roots and
