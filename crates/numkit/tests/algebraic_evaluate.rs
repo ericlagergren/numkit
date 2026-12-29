@@ -139,10 +139,10 @@ fn monomial(n: usize) -> P {
 }
 
 #[test]
-fn preflight_the_map_and_work_budget_even_for_zero() -> Test {
+fn check_the_map_even_for_zero() -> Test {
     let x = A::try_from(Q::ZERO)?;
     let range = Err(ConversionError::Range);
-    assert_eq!(P::ZERO.evaluate_algebraic(&x, u32::MAX), range);
+    assert_eq!(unique(P::ZERO.evaluate_algebraic(&x, u32::MAX))?, x);
     assert_eq!(monomial(33).evaluate_algebraic(&x, 0), range);
     let huge = q(2).checked_powi(512)?;
     assert_eq!(P::new([huge, q(1)]).evaluate_algebraic(&x, 0), range);

@@ -9,7 +9,7 @@ impl AlgebraicReal {
     /// Determine the sign, then compare the magnitude with dyadics
     /// in the destination layout. The largest comparison components
     /// are 1,076 bits (the denominator at half the least binary64
-    /// subnormal), within the input bound for rational comparisons.
+    /// subnormal).
     fn binary_cut(&self, format: binary::Format) -> (bool, binary::BinaryCut) {
         let neg = self.compare_at(&Rational::ZERO).is_lt();
         let cut = format.compare_cut(|x| {
