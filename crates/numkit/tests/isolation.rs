@@ -106,3 +106,87 @@ fn mixed_multiplicities() -> Result {
     assert!(r.unresolved.iter().any(|i| i.contains(Decimal::ONE)));
     Ok(())
 }
+
+#[test]
+fn closed_brackets_exclude_other_endpoint_roots() -> Result {
+    // −0.01 x (x − 0.25) (x − 1), with one interior variation.
+    let c = ["-0", "-1e-2", "0.0125", "-0.002500", "-0e-9000"]
+        .map(str::parse::<Decimal>)
+        .into_iter()
+        .collect::<core::result::Result<Vec<_>, _>>()?;
+    let p = Polynomial::new(&c);
+    let domain = Interval::new("-0e-9000".parse()?, "1.00".parse()?)?;
+    for limit in 0..=2 {
+        let cover = p.isolate_roots(domain.clone(), limit)?;
+        assert_eq!(cover.splits, limit);
+        assert!(cover.simple.iter().all(Interval::is_singleton));
+        for root in [Decimal::ZERO, Decimal::new(25, 2), Decimal::ONE] {
+            let found = cover
+                .simple
+                .iter()
+                .filter(|r| r.contains(root.clone()))
+                .count();
+            assert!(found <= 1);
+            assert!(found == 1 || cover.unresolved.iter().any(|r| r.contains(root.clone())));
+        }
+        if limit == 2 {
+            assert_eq!(cover.stop, IsolationStop::Complete);
+            assert_eq!(cover.simple.len(), 3);
+        } else {
+            assert_eq!(cover.stop, IsolationStop::Limit);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn odd_multiplicity_is_not_a_simple_sign_change() -> Result {
+    // (3x − 1)³ (x + 1) has a triple root that no decimal split can hit.
+    let c = [27, 0, -18, 8, -1].map(Decimal::from);
+    let domain = Interval::new((-2).into(), 2.into())?;
+    let r = Polynomial::new(&c).isolate_roots(domain, 48)?;
+    assert_eq!(r.stop, IsolationStop::Limit);
+    assert_eq!(r.simple.len(), 1);
+    assert!(r.simple[0].contains((-1).into()));
+    assert_eq!(r.unresolved.len(), 1);
+    let (lo, hi) = r.unresolved[0].as_bounds();
+    let mut cx = Context::UNLIMITED;
+    assert!(
+        cx.mul(lo, &Decimal::from(3)) < Decimal::ONE
+            && cx.mul(hi, &Decimal::from(3)) > Decimal::ONE
+    );
+    Ok(())
+}
+
+#[test]
+fn close_roots_on_a_negative_decimal_domain() -> Result {
+    // (x + 0.2)(x + 0.200000000001).
+    let c = [
+        Decimal::ONE,
+        "0.400000000001".parse()?,
+        "0.0400000000002".parse()?,
+    ];
+    let domain = Interval::new("-0.3".parse()?, "-0.10".parse()?)?;
+    let r = Polynomial::new(&c).isolate_roots(domain, 64)?;
+    assert_eq!(r.stop, IsolationStop::Complete);
+    assert_eq!(r.simple.len(), 2);
+    for root in ["-0.2", "-0.200000000001"] {
+        let x: Decimal = root.parse()?;
+        assert_eq!(r.simple.iter().filter(|i| i.contains(x.clone())).count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn horner_fallback_preserves_coverage() -> Result {
+    let domain = Interval::new(Decimal::ONE, 2.into())?;
+    let mut high = vec![Decimal::ZERO; 66];
+    high[0] = Decimal::ONE;
+    high[65] = (-2).into();
+    for c in [high, vec![Decimal::ONE, "-1e-5000".parse()?, (-2).into()]] {
+        let r = Polynomial::new(&c).isolate_roots(domain.clone(), 0)?;
+        assert_eq!(r.stop, IsolationStop::Complete);
+        assert_eq!(r.simple, core::slice::from_ref(&domain));
+    }
+    Ok(())
+}
