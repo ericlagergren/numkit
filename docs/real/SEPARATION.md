@@ -7,7 +7,8 @@ bound for the magnitude of any nonzero result. The same test applies to
 the temporary difference used by `compare`.
 
 The [proof](../../crates/numkit/src/real/separation.rs) covers integer,
-`Rational` and exact finite endpoint leaves in the evaluation radix.
+`Rational`, `QuadraticSurd` and exact finite endpoint leaves in the
+evaluation radix.
 Supported operations include negation, addition, subtraction, multiplication,
 division and principal square roots. It runs only on the requested final
 result, after ordinary interval evaluation succeeds. Each square root
@@ -46,6 +47,12 @@ For a square root take the numerator to be b√(a/b), whose square is ab.
 This choice works even when b is negative. It is integral over the
 algebraic integers, hence an algebraic integer. Each conjugate has
 magnitude bounded by the square root of the bound for ab.
+
+A `QuadraticSurd` stores a ± √q with rational a and q. The stored q
+already includes the squared coefficient of the radical. Use the same
+bounds as for one square root followed by addition or subtraction.
+When q = 0 only the rational part remains and the field degree is
+unchanged. The ordinary enclosure still comes from the surd kernel.
 
 Adjoining each distinct square root to the field generated so far
 increases the degree by at most a factor of two. Counting r square-root
