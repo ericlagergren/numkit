@@ -1,8 +1,8 @@
 //! Whole-ball quotient and reciprocal checks with exact rational endpoints.
 
 use super::{
-    Ball, BigInt, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, MODES, Mag, Round, contains,
-    endpoints, input,
+    Ball, BigInt, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, MODES, Mag, Rational, Round,
+    contains, endpoints, input,
 };
 
 fn check_quotient(x: &Ball, y: &Ball, cx: Context) -> Ball {
@@ -120,5 +120,43 @@ fn scale_before_testing_radius_range() {
         // Adding the variations before dividing would overflow Mag.
         let out = check_quotient(&x, &y, cx);
         assert_eq!(out.radius, Mag::from_parts(1, MAX_EXPONENT + 2).unwrap());
+    }
+}
+
+#[test]
+fn gaps_crossing_the_compact_grid() {
+    let one = input(1, 0, Mag::ZERO);
+    let x = input(-1, -3, Mag::from_parts(3, -4).unwrap());
+    let r = Mag::from_parts(1, 0).unwrap();
+    // At 1 the compact step is 2^-29. For k >= 30 the gap is
+    // hidden. Its low bit is below the leading 30 bits of the gap.
+    for k in [29, 30, 31, 96, 256] {
+        let unit = BigInt::from(1) << (k + 31) as u32;
+        let delta = (1_u64 << 31) + 1;
+        for sign in [-1_i32, 1] {
+            let outside = input((&unit + delta) * sign, -k - 31, r);
+            let inside = input((&unit - delta) * sign, -k - 31, r);
+            let contact = input(sign, 0, r);
+            for mode in MODES {
+                let cx = Context::new(31, mode).unwrap();
+                let inverse = check_quotient(&one, &outside, cx);
+                assert_eq!(outside.recip(cx).unwrap(), inverse);
+                check_quotient(&x, &outside, cx);
+                if sign > 0 {
+                    // The input lies between 2^-k and 2.5. Since
+                    // exp(7/10) > 2 and exp(1) > 2.5, this whole
+                    // log range fits in [-7k/10, 1].
+                    let log = outside.ln(cx, 1024).unwrap().unwrap();
+                    let [lo, hi] = endpoints(&log);
+                    assert!(lo <= Rational::from_ratio((-7 * k).into(), 10u32.into()).unwrap());
+                    assert!(hi >= Rational::ONE);
+                }
+                for bad in [&inside, &contact] {
+                    assert_eq!(bad.recip(cx), Err(Error::DivisionByZero));
+                    assert_eq!(x.div(bad, cx), Err(Error::DivisionByZero));
+                    assert_eq!(bad.ln(cx, 1), Err(Error::Domain));
+                }
+            }
+        }
     }
 }
