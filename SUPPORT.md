@@ -1107,6 +1107,11 @@ Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
 for real roots and rational powers rounded directly to a binary context.
 The denominator is reduced before testing the sign domain.
 
+[Binary `log_base`](docs/math/binary-log-base.md) identifies rational
+answers by exact integer arithmetic and rounds the quotient once.
+For example, `cx.log_base(&Float::from(3), &Float::from(9))` returns
+one half without raising `INEXACT`.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.

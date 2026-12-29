@@ -1,12 +1,9 @@
 //! Certify log_b(x) without dividing two already-rounded logarithms.
 
-use num_integer::Integer;
-
 use super::bounds;
-use crate::{BigUint, Context, Decimal, Status};
+use crate::{BigUint, Context, Decimal, Status, math::common_power};
 
-/// The exact rational test can require linearly many divisions of
-/// multiprecision integers. Bound their size independently of exponents.
+/// Bound the work of extracting prime factors independently of exponents.
 pub(super) const COEFFICIENT_DIGITS: usize = 4096;
 
 /// x = 2^u 5^v a, with gcd(a,10) = 1. Keep the exponent symbolic.
@@ -21,34 +18,6 @@ fn factors(x: &Decimal) -> (i128, i128, BigUint) {
         v += 1;
     }
     (e + i128::from(twos), v, a)
-}
-
-/// Maintain the original residuals as a^p b^q and a^s b^t. A common
-/// integer root implies divisibility at every subtraction of exponents.
-/// Each step at least halves a residual and both stay above one, so
-/// both row sums are bounded by the original coefficient bit lengths.
-fn common_power(mut a: BigUint, mut b: BigUint) -> Option<(i128, i128)> {
-    let (mut p, mut q, mut s, mut t) = (1, 0, 0, 1);
-    while a != b {
-        if a > b {
-            let (next, r) = a.div_rem(&b);
-            if r != BigUint::ZERO {
-                return None;
-            }
-            a = next;
-            q += p;
-            t += s;
-        } else {
-            let (next, r) = b.div_rem(&a);
-            if r != BigUint::ZERO {
-                return None;
-            }
-            b = next;
-            p += q;
-            s += t;
-        }
-    }
-    Some((p + q, s + t))
 }
 
 /// For x,base distinct from one, log_base(x)=n/d iff x^d=base^n.

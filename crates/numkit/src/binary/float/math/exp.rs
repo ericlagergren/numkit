@@ -3,7 +3,7 @@
 use num_traits::ToPrimitive;
 
 use super::{BigUint, Context, Float, MAX_EXPONENT, Status};
-use crate::MAX_PRECISION;
+use crate::{MAX_PRECISION, math::common_power};
 
 impl Float {
     /// Whether this value is a finite integer.
@@ -40,6 +40,21 @@ impl Float {
         }
         let n = self.sig.to_i64()? << self.exp;
         Some(if self.neg { -n } else { n })
+    }
+}
+
+/// For x = a·2^e and b = c·2^f, with a and c odd, x^n = b^m
+/// requires both a^n = c^m and en = fm. Outside the pure powers
+/// of two the odd parts must be powers of one integer with m,n > 0.
+fn rational_log(x: &Float, b: &Float) -> Option<(i128, i128)> {
+    let (e, f) = (i128::from(x.exp), i128::from(b.exp));
+    match (x.sig == BigUint::ONE, b.sig == BigUint::ONE) {
+        (true, true) => Some((e, f)),
+        (false, false) if e.signum() == f.signum() => {
+            let (m, n) = common_power(x.sig.clone(), b.sig.clone())?;
+            (e * n == f * m).then_some((m, n))
+        }
+        _ => None,
     }
 }
 
@@ -117,6 +132,9 @@ impl Context {
     }
 
     /// Logarithm in a finite positive base other than one.
+    /// Rational results use a single context division, including
+    /// [`Status::INVALID_OPERATION`] for a repeating binary expansion
+    /// in an exact context. Irrational results use the logarithm series.
     pub fn log_base(&mut self, x: &Float, base: &Float) -> Float {
         self.logarithm(x, Some(base))
     }
@@ -158,8 +176,8 @@ impl Context {
             if x == b {
                 return Float::ONE;
             }
-            if x.sig == BigUint::ONE && b.sig == BigUint::ONE {
-                return self.div(&Float::from(x.exp), &Float::from(b.exp));
+            if let Some((m, n)) = rational_log(x, b) {
+                return self.div(&Float::from(m), &Float::from(n));
             }
             // log2 just above or below an exact power of two can round
             // differently even when the mantissa rounds to the power.
@@ -171,30 +189,6 @@ impl Context {
                     if k != 0 {
                         return self.near(&Float::from(k), delta.neg);
                     }
-                }
-            }
-            // For odd integers the bit lengths bound the exponent.
-            if b.exp == 0 && x.exp == 0 && x > b {
-                let mut lo = 2;
-                let mut hi = (x.precision() - 1) / (b.precision() - 1);
-                while lo <= hi {
-                    let n = lo + (hi - lo) / 2;
-                    match b.sig.pow(n as u32).cmp(&x.sig) {
-                        core::cmp::Ordering::Less => lo = n + 1,
-                        core::cmp::Ordering::Greater => hi = n - 1,
-                        core::cmp::Ordering::Equal => return self.round(&Float::from(n)),
-                    }
-                }
-            }
-            // If b^n = x, the powers of two determine n whenever b.exp != 0.
-            if b.exp != 0 && x.exp % b.exp == 0 {
-                let n = x.exp / b.exp;
-                if n > 0
-                    && n <= x.precision() as i64
-                    && b.precision().saturating_sub(1) <= x.precision() / n as usize
-                    && b.sig.pow(n as u32) == x.sig
-                {
-                    return self.round(&Float::from(n));
                 }
             }
         }
