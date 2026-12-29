@@ -233,6 +233,20 @@ fn fixed_products_allocate_nothing() {
     assert_eq!(LARGEST.get(), 0);
 }
 
+/// Exercise wide coefficients, scale rejection and extreme shifts.
+#[test]
+fn fixed_rounding_allocates_nothing() {
+    use numkit::{InterchangeContext, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let x = Scaled256::new([0, 0, 0, 1 << 63], 1);
+    LARGEST.set(0);
+    assert!(c.fixed_round_to_int(x).is_ok());
+    assert!(c.fixed_quantize(x, i64::MIN).is_err());
+    assert!(c.fixed_scaleb(x, i32::MIN).is_ok());
+    assert_eq!(LARGEST.get(), 0);
+}
+
 /// Even an i32-wide scale gap only needs the guarded alignment window.
 #[test]
 fn fixed_sums_allocate_nothing() {
