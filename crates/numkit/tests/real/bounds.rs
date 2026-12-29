@@ -63,7 +63,9 @@ fn intermediate_domain_and_exact_context() -> Test {
             Err(RealError::Domain)
         );
         assert_eq!((r(1) / r(0)).bounds_with(&cx), Err(RealError::Domain));
-        let uncertain = Real::<T>::from(Rational::new(1, 3)?) * r(3) - r(1);
+        let gap = Real::<T>::from(Rational::new(1, 3)?) * r(3) - r(1);
+        assert!(gap.clone().sqrt().bounds_with(&cx)?.is_singleton());
+        let uncertain = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
         assert_eq!(
             uncertain.sqrt().bounds_with(&cx),
             Err(RealError::Unresolved)

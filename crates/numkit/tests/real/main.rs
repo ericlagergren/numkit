@@ -46,6 +46,7 @@ mod cubature_midpoint;
 mod decision;
 mod digamma;
 mod dirichlet;
+mod domains;
 mod elliptic;
 mod endpoint_integral;
 mod erf;
