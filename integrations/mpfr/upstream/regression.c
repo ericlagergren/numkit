@@ -480,6 +480,51 @@ static void check_sparse_sum(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+/* Check the first guaranteed Ei overflow and underflow, both signs
+ * in place. Test the widest available bounds and a narrower range. */
+static void check_large_ei(void) {
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_t x, expected;
+    mpfr_inits2(53, x, expected, (mpfr_ptr)0);
+    for (int narrow = 0; narrow <= 1; ++narrow) {
+        assert(mpfr_set_emin(narrow ? -32 : mpfr_get_emin_min()) == 0);
+        assert(mpfr_set_emax(narrow ? 70 : mpfr_get_emax_max()) == 0);
+        const long exponents[] = {63, 64, mpfr_get_emax()};
+        for (size_t j = 0; j < sizeof exponents / sizeof exponents[0]; ++j) {
+            for (int sign = -1; sign <= 1; sign += 2) {
+                for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                    mpfr_rnd_t r = modes[k];
+                    int outward = r == MPFR_RNDA || (sign < 0 ? r == MPFR_RNDD :
+                        r == MPFR_RNDU || r == MPFR_RNDN);
+                    if (sign > 0 && !outward)
+                        assert(mpfr_set_ui_2exp(expected, (1UL << 53) - 1,
+                            mpfr_get_emax() - 53, MPFR_RNDN) == 0);
+                    if (sign < 0 && outward)
+                        assert(mpfr_set_si_2exp(expected, -1, mpfr_get_emin() - 1,
+                            MPFR_RNDN) == 0);
+                    assert(mpfr_set_d(x, sign * 0.5, MPFR_RNDN) == 0);
+                    assert(mpfr_set_exp(x, exponents[j]) == 0);
+                    mpfr_clear_flags();
+                    mpfr_set_erangeflag();
+                    int t = mpfr_eint(x, x, r);
+                    assert((outward ? sign : -sign) * t > 0);
+                    assert((mpfr_signbit(x) != 0) == (sign < 0));
+                    if (sign > 0 && outward) assert(mpfr_inf_p(x));
+                    else if (sign < 0 && !outward) assert(mpfr_zero_p(x));
+                    else assert(mpfr_equal_p(x, expected));
+                    mpfr_flags_t range = sign > 0 ? MPFR_FLAGS_OVERFLOW : MPFR_FLAGS_UNDERFLOW;
+                    assert(mpfr_flags_save() == (range | MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+                }
+            }
+        }
+    }
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+}
+
 /* Truncated 53-bit magnitudes and the nearest increment for x=.75*2^e.
  * Generate the table with tools/mpfr_origin.py. The Y1 shift includes -e. */
 static void check_origin(void) {
@@ -565,6 +610,7 @@ static void check_origin(void) {
 
 int main(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_large_ei();
     check_origin();
 #endif
     check_sparse_sum();

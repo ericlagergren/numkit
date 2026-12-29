@@ -108,6 +108,10 @@ Y₀ and Y₁ below the ordinary dyadic conversion range. It runs
 separately from these program counts. The scalar argument limits
 listed above still prevent their first large test inputs.
 
+For [extreme Ei arguments](#ei-at-the-largest-binary-exponents), the
+adapter applies the range result directly when the integral bounds
+settle it for every supported exponent range.
+
 Standalone angle functions use [Rust angle reduction](../../../docs/math/half-turn.md)
 and the C adapter translates MPFR's exceptional conventions, including
 `atan2u` at zero scale. The [real dilogarithm](../../../docs/math/polylog.md)
@@ -288,3 +292,43 @@ reduces large exponent gaps modulo twice the integer divisor before
 calling the Decimal kernel. Individual operations have further range
 limits. Do not install the private library
 or use it in production.
+
+## Ei at the largest binary exponents
+
+Let M = 2⁶². The standalone LP64 adapter allows emin ≥ 1−M and
+emax ≤ M−1. A regular MPFR input with exponent at least 63 has
+magnitude u ≥ M. The [Ei routine](standalone-special.inc) tests that
+exponent before any decimal conversion.
+
+For u ≥ M, Ei(1) > 0 and the integral over the last unit of [1,u]
+gives Ei(u) > exp(u−1)/u. This lower bound increases for u > 1,
+since its derivative is exp(u−1)(u−1)/u². As exp(3) > 16,
+
+```text
+Ei(u) > exp(M−1)/M > 2^(4(M−1)/3 − 62) > 2^(M−1) ≥ 2^emax.
+```
+
+The positive result overflows. Nearest and outward rounding give
+positive infinity. Inward rounding gives the largest finite value.
+
+For the negative argument, −Ei(−u) is the integral of exp(−t)/t
+from u to infinity. Since 1/t < 1/u for t > u,
+
+```text
+0 < −Ei(−u) < exp(−u)/u ≤ exp(−M)/M < 2^(−4M/3 − 62)
+             < 2^(−M−1) ≤ 2^(emin−2).
+```
+
+This is strictly below half the smallest positive value. Round to
+negative zero for nearest, toward zero or toward positive infinity.
+Round to the negative minimum magnitude for the other directed modes.
+Preserve the inexact flag, signed ternary result and range flag in
+each case. No exponent-sized integer or approximation to exp(u) is
+needed.
+
+The [standalone regression](regression.c) checks both signs in place
+at input exponents 63, 64 and the configured maximum with all five
+deterministic modes, sticky flags, and both wide and narrow exponent
+ranges. Stock MPFR 4.2.1 at its widest range returns the negative
+minimum for nearest at −2⁶². The bound above determines the expected
+negative zero and positive ternary result.

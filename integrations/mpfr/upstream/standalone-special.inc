@@ -65,6 +65,13 @@ int mpfr_ai(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 }
 
 int mpfr_eint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    /* For u >= 2^62, Ei(u) > exp(u-1)/u overflows even at the largest
+     * emax. |Ei(-u)| < exp(-u)/u lies below half the smallest positive
+     * value even at the lowest emin, so nearest rounds to negative zero. */
+    if (mpfr_regular_p(y) && y->_mpfr_exp >= 63) {
+        if (mpfr_signbit(y)) return extreme(x, -1, 0, away(-1, r));
+        return mpfr_overflow(x, r, 1);
+    }
     if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
         return origin_limit(x, y, r, ORIGIN_EI, -1);
     return unary(x, y, r, work(x), numkit_decimal_ei);
