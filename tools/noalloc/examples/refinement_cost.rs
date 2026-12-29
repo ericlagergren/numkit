@@ -178,11 +178,7 @@ impl<T: RealEndpoint + Debug> Probe<T> {
             (expr, goal, schedule)
         });
         let (reference, first) = measure(|| evaluate(&expr, &goal, schedule));
-        assert_eq!(
-            reference.satisfied,
-            !(tight && case == Case::Subtract),
-            "{case:?}, {bits} bits, {schedule:?}"
-        );
+        assert!(reference.satisfied, "{case:?}, {bits} bits, {schedule:?}");
         let achieved = check(case, &reference, exact, &exact(tolerance)?)?;
         Ok(Self {
             case,
@@ -277,7 +273,88 @@ fn run<T: RealEndpoint + Debug>(
     Ok(())
 }
 
+fn shared_expression() -> Real<Float> {
+    let large = Real::from_exact(Float::unit(-132).unwrap()).unwrap();
+    let third = Real::from(Rational::new(1, 3).unwrap());
+    let exp = Real::e();
+    ((&large + third) - large + &exp) + exp
+}
+
+fn shared_evaluate(expr: &Real<Float>, adaptive: bool) -> Report<Float> {
+    let mut eval = expr.evaluator();
+    let goal = Accuracy::absolute(Float::unit(8).unwrap());
+    for attempt in 0..12 {
+        if adaptive {
+            eval.step().unwrap();
+        } else {
+            eval.refine_with(&numkit::binary::Context::new(16 << attempt).unwrap())
+                .unwrap();
+        }
+        let mut cx = numkit::binary::Context::new(eval.progress().precision).unwrap();
+        if let Some(bounds) = eval.bounds()
+            && goal.satisfied(bounds, &mut cx).unwrap()
+        {
+            return Report {
+                bounds: bounds.clone(),
+                progress: eval.progress(),
+                satisfied: true,
+            };
+        }
+    }
+    panic!("shared graph missed its target: {:?}", eval.progress());
+}
+
+fn shared_probe() -> Result<()> {
+    let expr = shared_expression();
+    let (lower, upper) = exp_bounds()?;
+    let third = Rational::new(1, 3)?;
+    let lower = &third + &lower + lower;
+    let upper = &third + &upper + upper;
+    println!("policy,trial,precision,passes,nodes,cache_hits,terms,reductions,peak_bytes,ns");
+    for trial in 0..6 {
+        for adaptive in [trial % 2 == 1, trial % 2 == 0] {
+            let mut total = Duration::ZERO;
+            let mut samples = 0;
+            let (reference, first) = measure(|| shared_evaluate(&expr, adaptive));
+            let (lo, hi) = reference.bounds.as_bounds();
+            let (lo, hi) = (lo.to_rational()?, hi.to_rational()?);
+            assert!(lo <= lower && upper <= hi);
+            assert!(hi - lo <= Float::unit(8)?.to_rational()?);
+            loop {
+                let baseline = counter::LIVE.load(Relaxed);
+                let (result, cost) = measure(|| shared_evaluate(black_box(&expr), adaptive));
+                assert_eq!(result, reference);
+                assert_eq!(cost.peak, first.peak);
+                total += cost.elapsed;
+                samples += 1;
+                drop(result);
+                assert_eq!(counter::LIVE.load(Relaxed), baseline);
+                if total.as_millis() >= 20 {
+                    break;
+                }
+            }
+            let label = if adaptive { "adaptive" } else { "uniform" };
+            let progress = reference.progress;
+            let ns = total.as_nanos() as f64 / samples as f64;
+            println!(
+                "{label},{trial},{},{},{},{},{},{},{},{ns:.1}",
+                progress.precision,
+                progress.passes,
+                progress.nodes_evaluated,
+                progress.cache_hits,
+                progress.series_terms,
+                progress.reductions,
+                first.peak,
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--shared") {
+        return shared_probe();
+    }
     println!(
         "radix,bits,case,cap,trial,stop,achieved_bits,precision,passes,nodes,cache_hits,terms,reductions,allocations,peak_bytes,ns,setup_allocations,setup_peak_bytes,setup_ns,first_allocations,first_peak_bytes,first_ns"
     );

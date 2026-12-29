@@ -191,3 +191,42 @@ fn center_flags_cancellation_and_separate_exponent_limits() -> Test {
     assert_eq!(cx.status(), Status::EMPTY);
     Ok(())
 }
+
+#[test]
+fn product_cut_at_decade_and_exponent_boundaries() -> Test {
+    // Exercise both sides of 10^35, an exact cut, one discarded unit,
+    // and the maximum 36-digit product. Compare with a single ceiling.
+    let mut ceiling = Context::new(18)?.with_rounding(Rounding::Ceiling);
+    let mut cx = Context::UNLIMITED;
+    for a in ["1", "1.00000000000000001", "2", "9.99999999999999999"] {
+        for b in [
+            "4.99999999999999999",
+            "5",
+            "5.00000000000000001",
+            "9.99999999999999999",
+        ] {
+            let x = ball("0", a)?;
+            let y = ball("0", b)?;
+            let exact = &x.radius() * &y.radius();
+            assert_eq!(x.mul_direct(&y, &mut cx)?.radius(), ceiling.round(&exact));
+        }
+    }
+
+    // With a full significand at the floor, the raw product may need
+    // more than 17 discarded digits even when it has 35 digits.
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
+    let floor = |c: u64| Decimal::from_parts(false, c.into(), -limit);
+    let x = CompactBall::new(Decimal::ZERO, floor(100_000_000_000_000_001)?)?;
+    for (factor, expected) in [
+        ("1", 100_000_000_000_000_001),
+        ("0.1", 10_000_000_000_000_001),
+        ("1e-17", 2),
+        ("1e-18", 1),
+    ] {
+        assert_eq!(
+            x.mul_direct(&ball("0", factor)?, &mut cx)?.radius(),
+            floor(expected)?
+        );
+    }
+    Ok(())
+}

@@ -217,8 +217,8 @@ fn contradictory_mean_or_center_and_invalid_limits() -> Test {
     assert_eq!(run(point(2)?, point(0)?), Err(RealError::Domain));
     assert_eq!(run(point(1)?, point(24)?), Err(RealError::Domain));
     let giant = Bounds::singleton("9".repeat(4097).parse()?)?;
-    assert_eq!(run(giant.clone(), point(0)?), Err(RealError::Limit));
-    assert_eq!(run(point(1)?, giant), Err(RealError::Limit));
+    assert_eq!(run(giant.clone(), point(0)?), Err(RealError::Domain));
+    assert_eq!(run(point(1)?, giant), Err(RealError::Domain));
     let f = |a, b| {
         integrate_midpoint(&[D::ZERO], &[a], 16, &D::ZERO, b, |_, _, _| {
             Err(RealError::Unresolved)

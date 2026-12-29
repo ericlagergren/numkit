@@ -2,7 +2,7 @@
 
 use super::{Field, MAX_DIGITS, MAX_DIMENSION, check, contains, magnitude, output, restrict};
 use crate::{
-    Context, Decimal,
+    BigUint, Context, Decimal,
     real::{Bounds, RealError},
 };
 
@@ -14,9 +14,11 @@ pub use threshold::{
 /// Fixed work limits for [`validate_polynomial`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolynomialOptions {
-    /// Requested significant digits for state enclosures, 1 through 128.
+    /// Requested significant digits for state enclosures, positive with
+    /// room for 24 working digits in [`Context::MAX_PRECISION`].
     pub precision: usize,
-    /// Use 2^depth equal panels, with depth from 0 through 6.
+    /// Use 2^depth equal panels. Allow space for two field evaluations
+    /// per panel and an initial one, so depth is at most `usize::BITS - 2`.
     pub depth: u32,
 }
 
@@ -86,10 +88,9 @@ pub struct PolynomialReport<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 dimensions, 0–17 coefficients
-/// per component, [`PolynomialOptions`] limits or 4,096 coefficient digits
-/// per external decimal. When E+ρ is positive require L ≤ 1024 to bound
-/// the exponential work. Nonfinite inputs, a tube excluding initial
+/// Returns [`RealError::Limit`] outside 1–8 dimensions or the limits of
+/// [`PolynomialOptions`], or above [`MAX_DIGITS`] digits
+/// per external decimal. Nonfinite inputs, a tube excluding initial
 /// states and detected contradictions give [`RealError::Domain`].
 /// Unproved path containment gives [`RealError::Unresolved`].
 /// Arithmetic and callback errors propagate.
@@ -103,9 +104,8 @@ pub fn validate_polynomial<const N: usize>(
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<PolynomialReport<N>, RealError> {
     if !(1..=MAX_DIMENSION).contains(&N)
-        || !(1..=128).contains(&options.precision)
-        || options.depth > 6
-        || coefficients.iter().any(|p| p.len() > 17)
+        || !(1..=Context::MAX_PRECISION - 24).contains(&options.precision)
+        || options.depth > usize::BITS - 2
     {
         return Err(RealError::Limit);
     }
@@ -185,9 +185,11 @@ impl<const N: usize> Curve<N> {
     }
 }
 
-/// The dyadic grid and its midpoints are exactly representable.
-const fn dyadic(index: usize, depth: u32) -> Decimal {
-    Decimal::new(index as i128 * 5i128.pow(depth), depth as i32)
+/// Encode index / 2^depth exactly. Deep grids can require a coefficient
+/// above i128::MAX even when the number of panels fits in usize.
+fn dyadic(index: usize, depth: u32) -> Result<Decimal, RealError> {
+    let coefficient = BigUint::from(5u8).pow(depth) * index;
+    Ok(Decimal::from_parts(false, coefficient, -i64::from(depth))?)
 }
 
 /// Field and time bounds for the complete step.
@@ -258,9 +260,6 @@ fn error_radius(
     if initial.is_zero() && residual.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    if lipschitz > &Decimal::from(1024) {
-        return Err(RealError::Limit);
-    }
     let sum = point(initial.clone())?.add_with(&point(residual.clone())?, cx)?;
     let growth = point(lipschitz.clone())?.exp_with(cx)?;
     Ok(sum.mul_with(&growth, cx)?.into_bounds().1)
@@ -322,8 +321,8 @@ fn bounded<const N: usize>(
     let mut residual = Decimal::ZERO;
     let mut path = Curve::at(coefficients, &point(0)?, &mut cx)?.value;
     for j in 0..panels {
-        let s = Bounds::new(dyadic(j, options.depth), dyadic(j + 1, options.depth))?;
-        let mid = point(dyadic(2 * j + 1, options.depth + 1))?;
+        let s = Bounds::new(dyadic(j, options.depth)?, dyadic(j + 1, options.depth)?)?;
+        let mid = point(dyadic(2 * j + 1, options.depth + 1)?)?;
         let delta = s.sub_with(&mid, &mut cx)?;
         let mut curve = Curve::at(coefficients, &s, &mut cx)?;
         let mut center = Curve::at(coefficients, &mid, &mut cx)?;

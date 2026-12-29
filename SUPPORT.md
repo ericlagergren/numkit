@@ -305,7 +305,10 @@ consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
-Request 1–96 significant digits. Nonzero parameters have at most
+Use positive precision. Normal and exponential draws require room for
+at least 24 guard digits in the underlying inverse or logarithm.
+Gamma and beta draws accept the precision supported by the corresponding
+inverse for the supplied inputs. Nonzero parameters have at most
 128 digits and absolute adjusted exponent at most 128. Gamma and beta
 shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
 use the exact smaller probability U or 1−U with the corresponding
@@ -332,8 +335,10 @@ of the regularized integrals.
 ### Dirichlet sampling
 
 With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
-samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
-the gamma limits and request 1–72 fractional places. A successful
+samples a **quantized** simplex vector. Supply at least two shapes satisfying
+the gamma limits and request a number of fractional places that
+leaves room for 24 guard digits in the gamma inverse. At zero places
+the entire unit goes to the largest weight. A successful
 d-dimensional draw consumes 2d words in coordinate order. An error
 leaves the stream at its original position, even if the final
 normalization fails.
@@ -341,13 +346,17 @@ normalization fails.
 The ideal distribution normalizes independent positive gamma variables.
 This simulation draws unit-scale gamma weights at `places + 24`
 significant digits, subject to the same discrete probabilities and
-approximate inversions as scalar draws. If the largest and smallest
-coefficient exponents differ by more than 4,096, it returns `Range`
-before expanding the large shift.
+approximate inversions as scalar draws.
 
-The normalization uses exact integer weights. Take the floor of
-each share of 10^places units, then assign leftover units to the
-largest remainders in descending order. Earlier components win ties.
+The normalization builds one integer total in descending exponent
+order. At a sufficiently large gap the remaining weights cannot
+receive a grid unit. Their combined positive contribution can still
+break a tie, so the total retains a small positive term. The
+[comparison proof](crates/numkit/src/sampling/continuous/dirichlet.rs)
+bounds that term. The algorithm keeps the floor counts and recomputes
+remainders during selection, avoiding a full-width integer for each
+component. The largest remainders receive the leftover units. Earlier
+components win ties.
 Every result has exponent `-places`, and the sum is exactly one.
 Each coordinate is within one grid unit of its share of the computed
 weights. That bound accounts only for quantization. Even with positive
@@ -2875,6 +2884,8 @@ heuristic.
   searches a closed interval without a sign-change requirement. Only
   `IsolationStop::Complete` proves a full count. Examine `unresolved` for
   possible multiple roots and regions left over at the subdivision limit.
+  The [isolation argument and limits](docs/math/root-isolation.md) cover
+  exact sign variations, endpoint multiplicities and the Horner fallback.
 - With `alloc`, [`Decimal::brent` and `Decimal::chandrupatla`](crates/numkit/src/brent.rs)
   accept a continuous function, a sign bracket, working precision, an
   absolute width tolerance and a budget for interior evaluations.
@@ -3051,10 +3062,11 @@ provide densities, lower and upper probabilities, quantiles and inverse
 survival probabilities. They use up to 960 requested digits and evaluate
 small tails directly.
 
-The [Dirichlet law](docs/math/dirichlet-law.md) accepts 2–64 dimensions.
-It checks simplex membership exactly, distinguishes path-dependent limits
-from poles, and evaluates the density and log density. Means, covariances
-and mixed moments up to total order 64 divide exact integers once.
+The [Dirichlet law](docs/math/dirichlet-law.md) accepts at least two
+dimensions. It checks simplex membership exactly, distinguishes
+path-dependent limits from poles, and evaluates the density and log
+density. Means, covariances and mixed moments use exact ratios or
+directed bounds.
 
 Gamma has poles at nonpositive integers. The Decimal
 [gamma family](docs/math/gamma.md) uses directed Stirling bounds and
