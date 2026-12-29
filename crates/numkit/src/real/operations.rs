@@ -11,6 +11,8 @@ pub(super) enum UnaryOp {
     Neg,
     /// Principal nonnegative square root.
     Sqrt,
+    /// Real root of the specified degree.
+    NthRoot(u32),
     /// Natural exponential.
     Exp,
     /// Natural logarithm on positive inputs.
@@ -110,6 +112,7 @@ impl UnaryOp {
                 series::log_domain(x)?;
                 Ok(x.clone())
             }
+            Self::NthRoot(n) => nth_root(x, *n, cx),
             Self::Sqrt => {
                 let (lo, hi) = x.as_bounds();
                 if hi < &T::ZERO {
@@ -122,6 +125,49 @@ impl UnaryOp {
             }
         }
     }
+}
+
+/// Both endpoint maps are increasing on the allowed domain. Check the
+/// whole interval before any shortcuts, including the negative unit.
+fn nth_root<T: RealEndpoint>(
+    x: &Bounds<T>,
+    n: u32,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    use crate::{Rounding, interval::directed};
+
+    let (lo, hi) = x.as_bounds();
+    if n == 0 || (n.is_multiple_of(2) && hi < &T::ZERO) {
+        return Err(RealError::Domain);
+    }
+    if n.is_multiple_of(2) && lo < &T::ZERO {
+        return Err(RealError::Unresolved);
+    }
+    let mut root = |value: &T, mode| {
+        if value.is_zero() {
+            return Ok(value.clone());
+        }
+        // A pure radix power with divisible exponent needs no scaled
+        // radicand. This includes ±1 at every valid degree.
+        let e = value.adjusted();
+        if e % i64::from(n) == 0
+            && let Some(places) = e.checked_neg()
+            && let Ok(power) = T::unit(places)
+            && value.abs() == power
+        {
+            let unit = T::unit(places / i64::from(n))?;
+            return Ok(if value.is_sign_negative() {
+                -unit
+            } else {
+                unit
+            });
+        }
+        directed(cx, mode, |work| value.root_in(n, work))
+    };
+    Ok(Bounds::new(
+        root(lo, Rounding::Floor)?,
+        root(hi, Rounding::Ceiling)?,
+    )?)
 }
 
 impl BinaryOp {
@@ -173,6 +219,8 @@ mod tests {
         for (value, expected) in [
             (-&input, UnaryOp::Neg),
             (input.clone().sqrt(), UnaryOp::Sqrt),
+            (input.clone().nth_root(2), UnaryOp::Sqrt),
+            (input.clone().nth_root(7), UnaryOp::NthRoot(7)),
             (input.clone().exp(), UnaryOp::Exp),
             (input.clone().ln(), UnaryOp::Ln),
             (input.clone().ln().exp(), UnaryOp::ExpLn),

@@ -1,4 +1,4 @@
-# Proving zero for expressions with square roots
+# Proving zero for expressions with real roots
 
 The [adaptive evaluator](../../crates/numkit/src/real/adaptive.rs) can prove
 that `sqrt(5 + 2 sqrt(6)) − (sqrt(2) + sqrt(3))` is zero even when
@@ -10,11 +10,20 @@ The [proof](../../crates/numkit/src/real/separation.rs) covers integer,
 `Rational`, `QuadraticSurd` and exact finite endpoint leaves in the
 evaluation radix.
 Supported operations include negation, addition, subtraction, multiplication,
-division and principal square roots. It runs only on the requested final
-result, after ordinary interval evaluation succeeds. Each square root
-therefore has a nonnegative argument, and each divisor excludes zero.
+division and real roots of positive integer degree. The test runs only
+on the requested final result after ordinary interval evaluation succeeds.
+Each even root therefore has a nonnegative argument and each divisor
+excludes zero.
 A domain error, unresolved intermediate or exhausted work budget
 retains its ordinary behavior.
+
+The [root tests](../../crates/numkit/tests/real/nth_root.rs) exercise
+`nth_root(n)` in both radices. Degree zero gives a domain error, degree
+one returns the input and degree two uses `sqrt`. Odd degrees allow
+negative arguments. For larger degrees, signed zeros and exact radix
+powers with exponent divisible by n need no scaled radicand. Other
+endpoints use directed rounding in the native root kernel and remain
+subject to its work and storage limits.
 
 ## A bound for every conjugate
 
@@ -39,14 +48,15 @@ For a second input c/d with bounds C and D, use these rules.
 | a/b ± c/d | 1 + max(A+D, B+C) | B+D |
 | (a/b)(c/d) | A+C | B+D |
 | (a/b)/(c/d) | A+D | B+C |
-| √(a/b) | ⌈(A+B)/2⌉ | B |
+| ⁿ√(a/b) | ⌈(A+(n−1)B)/n⌉ | B |
 
 For addition and subtraction use the triangle inequality on ad ± bc.
 Products and quotients use the products of the indicated components.
-For a square root take the numerator to be b√(a/b), whose square is ab.
-This choice works even when b is negative. It is integral over the
-algebraic integers, hence an algebraic integer. Each conjugate has
-magnitude bounded by the square root of the bound for ab.
+For an nth root take the numerator to be b·ⁿ√(a/b), whose nth power
+is a·b^(n−1). This choice works even when b is negative. The numerator
+is integral over the algebraic integers, hence an algebraic integer.
+Each conjugate has magnitude bounded by the nth root of the bound
+for a·b^(n−1). Only the exponents are needed.
 
 A `QuadraticSurd` stores a ± √q with rational a and q. The stored q
 already includes the squared coefficient of the radical. Use the same
@@ -54,9 +64,10 @@ bounds as for one square root followed by addition or subtraction.
 When q = 0 only the rational part remains and the field degree is
 unchanged. The ordinary enclosure still comes from the surd kernel.
 
-Adjoining each distinct square root to the field generated so far
-increases the degree by at most a factor of two. Counting r square-root
-nodes once each gives an upper bound N = 2ʳ for the degree. If a is
+Adjoining a root of degree n to the field generated so far increases
+the field degree by at most a factor of n. Multiplying the degrees of
+all distinct root nodes, including a factor of two for each surd leaf
+with nonzero q, gives an upper bound N for the field degree. If a is
 nonzero, its field norm is a nonzero integer, with magnitude at least
 one. All factors except the chosen embedding have product of magnitude
 at most 2^((N−1)A). Dividing the resulting lower bound on |a| by the
@@ -133,6 +144,6 @@ the required precision can grow exponentially.
 nearby unequal expressions, signed zeros, invalid inputs and shared nodes.
 
 ```sh
-cargo test --locked --features alloc --test real -- separation::
+cargo test --locked --features alloc --test real -- separation:: nth_root::
 cargo test --locked --features alloc --lib real::separation
 ```

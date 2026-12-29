@@ -86,10 +86,15 @@ impl Height {
         (degree - 1).checked_mul(self.top)?.checked_add(self.bottom)
     }
 
-    /// Write sqrt(a/b) as a suitable root of ab divided by b.
-    fn sqrt(self) -> Option<Self> {
+    /// The numerator b·root(a/b,n) has nth power a·b^(n−1).
+    /// Adjoining this root increases the field degree by at most n.
+    fn root(self, n: u32, degree: &mut u128) -> Option<Self> {
+        let n = u128::from(n);
+        let product = self.bottom.checked_mul(n.checked_sub(1)?)?;
+        let top = self.top.checked_add(product)?.div_ceil(n);
+        *degree = degree.checked_mul(n)?;
         Some(Self {
-            top: self.top.checked_add(self.bottom)?.div_ceil(2),
+            top,
             bottom: self.bottom,
         })
     }
@@ -126,8 +131,7 @@ fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
     h.exponent(degree)
 }
 
-/// Each distinct square root at most doubles the field degree D. Visit
-/// shared nodes only once, including when both arguments are identical.
+/// Count each distinct root once, including for shared operands.
 fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
     let mut degree = 1_u128;
     let mut heights = BTreeMap::<*const Node<T>, Height>::new();
@@ -148,25 +152,23 @@ fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
                 } else {
                     // The stored magnitude squared already includes the
                     // coefficient. One root suffices for either sign.
-                    degree = degree.checked_mul(2)?;
                     let op = if subtract {
                         BinaryOp::Sub
                     } else {
                         BinaryOp::Add
                     };
-                    rational.combine(op, Height::rational(q).sqrt()?)?
+                    rational.combine(op, Height::rational(q).root(2, &mut degree)?)?
                 }
             }
-            Node::Apply(op @ (UnaryOp::Neg | UnaryOp::Sqrt), arg) => {
+            Node::Apply(op @ (UnaryOp::Neg | UnaryOp::Sqrt | UnaryOp::NthRoot(_)), arg) => {
                 let Some(&h) = heights.get(&Rc::as_ptr(&arg.node)) else {
                     stack.extend([node, &arg.node]);
                     continue;
                 };
-                if *op == UnaryOp::Sqrt {
-                    degree = degree.checked_mul(2)?;
-                    h.sqrt()?
-                } else {
-                    h
+                match *op {
+                    UnaryOp::Sqrt => h.root(2, &mut degree)?,
+                    UnaryOp::NthRoot(n) => h.root(n, &mut degree)?,
+                    _ => h,
                 }
             }
             Node::Combine(op, a, b) => {
@@ -231,6 +233,29 @@ mod tests {
         }
         check::<Float>(6)?;
         check::<Decimal>(2)
+    }
+
+    #[test]
+    fn large_root_metadata_is_checked() -> Result<(), &'static str> {
+        let mut degree = 1;
+        let h = Height { top: 3, bottom: 2 };
+        let x = h.root(u32::MAX, &mut degree).ok_or("degree")?;
+        assert_eq!((x.top, x.bottom, degree), (3, 2, u128::from(u32::MAX)));
+        assert!(h.root(0, &mut degree).is_none());
+        let huge = Height {
+            top: 0,
+            bottom: u128::MAX,
+        };
+        assert!(huge.root(3, &mut degree).is_none());
+
+        let mut root = Real::<Decimal>::from(1);
+        for _ in 0..5 {
+            root = root.nth_root(u32::MAX);
+        }
+        assert_eq!(separation(&root.node), None);
+        let ordinary = Bounds::new(-Decimal::ONE, Decimal::ONE).map_err(|_| "bounds")?;
+        assert_eq!(zero_test(&root.node)(ordinary.clone()), ordinary);
+        Ok(())
     }
 
     #[test]
