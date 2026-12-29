@@ -52,26 +52,30 @@ radical coefficient. When q is zero, use the rational point a.
 Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
 sign selects the interval between a and the corresponding signed
 [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-Check a and q against the 4,096-bit component limit before arithmetic
-and check the linear coefficient before computing a².
+Check the linear coefficient before computing a².
 
 A biquadratic value has a minimal polynomial of degree one, two or
-four. The degree-one case is rational. Otherwise isolate the distinct
-real roots of the monic polynomial, use the exact signs of the
-conjugates to select a region and verify its closed root count.
-The Cauchy radius R has at most 513 bits per component. Each cut
-at depth k has the form j·R/2ᵏ with |j| ≤ 2ᵏ. At most 3,583 splits
-keep the component lengths within 4,096 bits. Failure to separate
-the selected root, or exceeding the polynomial limits in either
-conversion, gives `ConversionError::Range`.
+four. The degree-one case gives a rational point directly. In a
+quadratic subfield, sign flips can yield repeated conjugates. Count
+distinct roots with Sturm's theorem so duplicates share one location.
+
+Start with the closed interval from the negative to the positive
+Cauchy bound. If multiple distinct roots remain, compare the value
+with the rational midpoint using exact signs in the biquadratic
+field. Equality collapses the interval to a point. Otherwise keep
+the closed half containing the value. The selected root stays in
+every interval. Each split halves the width, and the finite set of
+other distinct roots has positive distance from the selected one.
+Thus a single distinct root remains after finitely many steps.
+Polynomial size limits still apply to both conversions.
 
 ### Recognizing a quadratic expression
 
 `to_quadratic_surd()` returns an exact `Some` for recognized points,
 zero and roots whose selected square-free factor is linear or
 quadratic. For ax² + bx + c, compare the root to −b/(2a) to choose
-the sign of the square root of (b²−4ac)/(2a)². The integer factor
-coefficients are checked against a 2,046-bit budget before squaring.
+the sign of the square root of (b²−4ac)/(2a)². These operations use the
+integer coefficients of the selected factor.
 
 `Ok(None)` leaves the degree of the value undetermined. For example,
 (t²−2)(t−5) on [0, 2] selects √2, but its square-free factor has
@@ -331,10 +335,10 @@ opposite endpoints or taking the extrema of four products.
 A single distinct root in that closed image certifies the result.
 Otherwise bisect one operand and recompute the image. Alternate
 between operands of positive width. Each bisection uses one step
-of the shared budget. The initial image and all later retained
-endpoints must respect the 4,096-bit component bound. Exceeding
-a size limit returns `ConversionError::Range`, even when a smaller
-defining polynomial could describe the same value.
+of the shared budget. Wide bounds can make image calculations and
+root counts expensive. A polynomial size limit can still give
+`ConversionError::Range` even when a smaller defining polynomial
+could describe the same value.
 
 ## Complex algebraic numbers
 
@@ -480,10 +484,9 @@ reverse their order.
 
 The map t ↦ tⁿ increases strictly on the selected branch. Compare
 each midpoint's exact nth power with the original number to choose
-the next half interval. Both this comparison and powers of input
-endpoints use the 4,096-bit component limit. A b-bit integer has
-an nth power of at least n(b−1)+1 bits, so some oversize powers
-can be rejected before exponentiation.
+the next half interval. Compute powers of the rational numerator
+and denominator separately. A b-bit integer raised to the nth
+power can need up to nb bits.
 
 ## Evaluating a rational polynomial
 
@@ -524,10 +527,9 @@ one step. `Ok(None)` means the budget ran out before the candidate
 was unique.
 
 Check the map's degree and coefficients even for a zero argument.
-The same limits apply to the result polynomial. Every retained
-Horner product and sum, including on the rational path, must fit
-the 4,096-bit component bound. A later cancellation cannot undo a
-size error. There are at most 32 Horner stages per enclosure and
+The same limits apply to the result polynomial. Horner products
+and sums can have much larger rational components. There are
+at most 32 Horner stages per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
@@ -539,12 +541,12 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 | Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
-| Bits of a retained arithmetic image or powered comparison component | 4,096 |
 | Caller-requested bisections per scalar operation | `u32::MAX` |
 
-The arithmetic limit can still reject an image of a wide isolator.
-The original root remains available for exact comparisons and rounding.
-The historical `MAX_STEPS` value no longer limits caller requests.
+The historical `MAX_ENDPOINT_BITS` and `MAX_STEPS` values remain
+available for compatibility. Neither restricts caller requests.
+Limit endpoint sizes and work for untrusted inputs. Exact integer
+arithmetic can exhaust memory.
 
 The 512-bit limit applies to rational point conversions and both
 affine parameters. Limits on the transformed representation can reject
