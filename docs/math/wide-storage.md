@@ -8,6 +8,8 @@ use values that fit at both widths.
 
 The [decoded BID experiment](decoded-storage.md) uses the same timing
 harness to compare packed and unpacked decimal interchange records.
+The [follow-up study](storage-reuse.md) checks narrowing with independent
+signed integer conversions and makes recommendations for both layouts.
 
 ## Range and quantum
 
@@ -59,7 +61,9 @@ not a measure of actual memory traffic.
 ## Layout and generated code
 
 Rust 1.94.0 on x86-64 Linux produced the following sizes in bytes.
-The code columns count just the four non-inlined conversion functions.
+The code columns count the four non-inlined conversions used in the
+timing runs. The added oracle can also emit copies of the fixed-scale
+functions at the scale limits.
 
 | Scale | 256-bit size / alignment | 512-bit size / alignment | Widen code | Narrow code |
 | --- | ---: | ---: | ---: | ---: |
