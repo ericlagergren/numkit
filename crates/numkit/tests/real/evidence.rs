@@ -1,10 +1,11 @@
 //! Independent point enclosures and rounding decisions for issue #435.
-use super::Probe;
 use numkit::{
     Bid128, ConversionError, Decimal, Fixed64, QuadraticSurd, Rational, Rounding,
     binary::Float,
     real::{Bounds, Real, RealEndpoint, RealError},
 };
+
+use super::Probe;
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 type Cents = Fixed64<2>;

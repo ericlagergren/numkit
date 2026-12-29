@@ -1,11 +1,12 @@
 //! Lazy tangent and hyperbolic functions at poles and precision limits.
 use core::{cmp::Ordering, f64::consts::FRAC_PI_2};
 
-use super::Probe;
 use numkit::{
     Bid32, Decimal, Rounding,
     real::{Accuracy, Bounds, DecimalReal as Real, RealError},
 };
+
+use super::Probe;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

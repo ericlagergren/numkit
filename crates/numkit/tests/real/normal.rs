@@ -1,9 +1,10 @@
 //! Both standard normal tails, including inputs where a rounded CDF is one.
-use super::Probe;
 use numkit::{
     Ball, Context, Decimal as D,
     real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 

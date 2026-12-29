@@ -443,12 +443,20 @@ impl<T: RealEndpoint> Node<T> {
                     {
                         return None;
                     }
-                    match op {
+                    let ratio = match op {
                         BinaryOp::Add => u + v,
                         BinaryOp::Sub => u - v,
                         BinaryOp::Mul => u * v,
                         _ => u.checked_div(v).ok()?,
+                    };
+                    // Four bits cover one digit of either radix. Abandon
+                    // only this shortcut. Directed evaluation can still
+                    // settle the result, or a later pass can try again.
+                    let bits = 4 * p as u64;
+                    if ratio.numerator().bits() > bits || ratio.denominator().bits() > bits {
+                        return None;
                     }
+                    ratio
                 }
                 _ => return None,
             };

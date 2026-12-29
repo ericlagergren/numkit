@@ -29,16 +29,50 @@ The parameters α and β must exceed −1, including for degree zero.
 This makes all divisors positive from degree two onward. Supplying the
 linear term separately avoids a zero denominator when α+β = −1.
 
-There is no rounding error in the recurrence. It takes O(n) rational
-operations and a constant number of live rational values. Their bit
-lengths depend on the inputs and degree. For example Hermite values
-can grow factorially. The cap of 10,000 on the degree bounds the number
-of steps only. The implementation returns `ConversionError::Range` for
-a higher degree and `ConversionError::Invalid` for invalid parameters.
+All evaluations are exact and keep a constant number of live rationals.
+The non-Chebyshev families above take O(n) rational operations and return
+`ConversionError::Range` beyond degree 10,000. Invalid parameters give
+`ConversionError::Invalid`. Limit degrees and input bit lengths from
+untrusted sources. Even a short calculation can exhaust memory.
+
+## Chebyshev doubling
+
+For every `u32` degree n, compute both kinds from the pair
+(v, u) = (Uₖ₋₁, Uₖ) for the binary prefix k, starting with (0, 1).
+Squaring the k-th power of the recurrence matrix with rows (2x, −1)
+and (1, 0) gives
+
+    U₂ₖ₋₁ = v(2u − 2xv)
+    U₂ₖ   = u² − v²
+    U₂ₖ₊₁ = u(2xu − 2v).
+
+A zero bit selects the first two values and a one bit the last two.
+The indices are implicit, including the initial −1. Zero and one return
+directly. At most 32 steps use bit positions 31 down to 0, including at
+`u32::MAX`. The final Tₙ = Uₙ − x Uₙ₋₁ has the required first two
+values and recurrence.
+
+Write 2x = p/q in lowest terms. For n ≥ 1, Uₙ and 2Tₙ are monic integer
+polynomials of degree n in 2x. Clearing qⁿ gives pⁿ modulo q, so the
+denominator of each result is divisible by qⁿ, even after dividing
+2Tₙ by two. For x ≥ 1 each recurrence has successive values growing
+by a factor of at least x, by induction from degree one. Parity handles
+x ≤ −1. Thus each absolute numerator is at least (|p|/2)ⁿ outside
+(−1, 1). Inside that interval q > |p|/2 already bounds the larger
+component from below.
+
+If the resulting lower bound requires more bits than the integer
+representation permits, return `ConversionError::Range`. The bit count
+is a `u64`, and on 32-bit targets the integer's vector of 32-bit limbs
+is also limited to `isize::MAX` bytes. The bound uses the component's
+64-bit word count times 64, then multiplies by the degree. Even a
+64-bit count and a 32-bit degree fit this calculation in `u128`. This
+is a sufficient check only. Large results and intermediate allocations
+can still exhaust memory.
 
 The [tests](../../crates/numkit/tests/orthogonal.rs) check exact low-degree
 formulas, Jacobi reflection and endpoints, reduction to Legendre, domain
-errors and the degree cap. Independently, [SymPy 1.14](../../tools/orthogonal.py)
+errors, Chebyshev closed forms and maximum indices. Independently, [SymPy 1.14](../../tools/orthogonal.py)
 constructs the polynomials symbolically before substituting five rational
 arguments. Reproduce the 360 [values](../../crates/numkit/tests/orthogonal.txt)
 from the repository root.
@@ -54,6 +88,14 @@ cargo test --locked --features alloc --test orthogonal
 the coefficients of f = ∑ cₖ Tₖ in descending degree order. Pass the
 output of `RationalPolynomial::to_chebyshev` directly. The constant c₀
 has its full weight.
+
+The constructor checks that the degree, including leading zeros, fits
+the `u32` indices used by truncation and minimax witnesses. A larger
+degree gives `ConversionError::Range`. The series borrows its slice
+without copying. Limit the coefficient count and bit lengths for
+untrusted inputs. Evaluation takes linear work in rational operations
+and minimax bounds can need O(n log n) operations. Even a constant
+number of intermediate rationals can exhaust memory.
 
 For f of degree n start bₙ₊₁ = bₙ₊₂ = 0 and use the same initial values
 for their derivatives d. Clenshaw's backward recurrence for k = n down
@@ -108,7 +150,8 @@ point enclosures expanded on both sides by the mean-value bounds
 For the second bound, Uₖ₋₁ is the sum of T at indices |k−1−2r|
 for r = 0,…,k−1. This follows by taking real parts of the geometric
 sum for Uₖ₋₁(cos θ). Differentiating and using |T′ⱼ| ≤ j² gives
-|T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3.
+|T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3. The undivided product fits
+`u128` for every `u32` index and the division by three is exact.
 
 For T₆₄ on [0.99999, 1] the basic recurrence reaches both global
 caps. The [tests](../../crates/numkit/tests/chebyshev_interval.rs)
@@ -156,7 +199,7 @@ function requires its own bound.
 [Checks](../../crates/numkit/tests/chebyshev_series.rs) compare against
 the first- and second-kind recurrences and exact power-basis evaluation.
 They include an empty series, nonzero constant, endpoint equality and
-the degree cap.
+truncation above degree 10,000, including a target of `u32::MAX`.
 
 ```sh
 cargo test --locked --features alloc --test chebyshev_series
