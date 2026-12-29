@@ -74,7 +74,7 @@ pub trait FloatContext: Copy {
     ///
     /// Rejects precision outside `1..=MAX_PRECISION`.
     fn new(precision: usize) -> Result<Self, crate::InvalidContext>;
-    /// Full exponent range with four guard places for ball arithmetic.
+    /// Full exponent range with up to four guard places for ball arithmetic.
     ///
     /// # Errors
     ///
@@ -83,8 +83,12 @@ pub trait FloatContext: Copy {
         if self.is_unlimited() {
             Ok(Self::UNLIMITED)
         } else {
-            Self::new((self.precision() + 4).min(crate::MAX_PRECISION))
-                .map_err(|_| ConversionError::Range)
+            // Respect the implementing radix's capacity. Never use fewer
+            // places than the caller requested.
+            (0..=4)
+                .rev()
+                .find_map(|extra| Self::new(self.precision().checked_add(extra)?).ok())
+                .ok_or(ConversionError::Range)
         }
     }
     /// Working precision in decimal digits or binary bits.
