@@ -1,7 +1,7 @@
 //! Real Jacobi elliptic functions and independent theta-function ratios.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -48,12 +48,12 @@ fn independent_theta_ratios() -> Test {
         for mode in MODES {
             check(Context::new(34)?.with_rounding(mode));
         }
-        if u == Decimal::from(8) {
+        if u == Decimal::from(8) || u == Decimal::new(1, -50) {
             check(Context::new(96)?);
         }
         rows += 1;
     }
-    assert_eq!(rows, 15);
+    assert_eq!(rows, 24);
     Ok(())
 }
 
@@ -61,7 +61,12 @@ fn independent_theta_ratios() -> Test {
 fn parity_and_identities() -> Test {
     let mut c = Context::new(54)?;
     let m = Decimal::new(75, 2);
-    for u in [Decimal::new(625, 3), Decimal::from(3), Decimal::from(5)] {
+    for u in [
+        Decimal::new(625, 3),
+        Decimal::from(3),
+        Decimal::from(5),
+        Decimal::from(200),
+    ] {
         let sn = c.jacobi_sn(&u, &m);
         let cn = c.jacobi_cn(&u, &m);
         let dn = c.jacobi_dn(&u, &m);
@@ -156,8 +161,16 @@ fn limits_and_unresolved_rounding() -> Test {
         assert!(c.jacobi_cn(&x, &bad).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    assert!(c.jacobi_sn(&Decimal::from(-9), &x).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let m = Decimal::new(5, 1);
+    let mut high = Context::new(300)?;
+    let k = high.elliptic_k(&m);
+    // Both the period count and cancellation near 10K can exceed the budget.
+    let huge = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
+    for u in [huge, high.mul(&k, &Decimal::from(10))] {
+        assert!(u.is_finite());
+        assert!(c.jacobi_sn(&u, &m).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     for mut c in [Context::UNLIMITED, Context::new(97)?] {
         assert!(c.jacobi_dn(&x, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);

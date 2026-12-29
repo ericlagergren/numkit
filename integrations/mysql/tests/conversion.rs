@@ -49,17 +49,37 @@ fn server_limits() {
 
 #[cfg(feature = "sqlx")]
 #[test]
-fn binary_parameter() {
+fn binary_parameters() -> Result<(), sqlx::error::BoxDynError> {
     use sqlx::{Encode, MySql, Type};
-    let x = Money::new(&Decimal::new(-1234, 2)).unwrap();
+
+    fn check<const P: u8, const S: u8>(
+        input: &str,
+        expected: &[u8],
+    ) -> Result<(), sqlx::error::BoxDynError> {
+        let value = MysqlDecimal::<P, S>::new(&input.parse::<Decimal>()?)?;
+        let mut out = Vec::new();
+        let status = <MysqlDecimal<P, S> as Encode<MySql>>::encode_by_ref(&value, &mut out)?;
+        assert!(!status.is_null());
+        assert_eq!(out, expected);
+        Ok(())
+    }
+
+    // One byte counts the following ASCII bytes, including the sign and point.
+    check::<5, 2>("-12.340", b"\x06-12.34")?;
+    check::<5, 2>("-0e+9", b"\x040.00")?;
+    check::<5, 2>("1e-2", b"\x040.01")?;
+    check::<30, 30>("1e-30", b"\x200.000000000000000000000000000001")?;
+    check::<65, 30>(
+        &format!("-{}.{}", "9".repeat(35), "9".repeat(30)),
+        b"\x43-99999999999999999999999999999999999.999999999999999999999999999999",
+    )?;
+
     let mut out = Vec::new();
-    assert!(
-        !<Money as Encode<MySql>>::encode_by_ref(&x, &mut out)
-            .unwrap()
-            .is_null()
-    );
-    assert_eq!(out, b"\x06-12.34");
+    let null = <Option<Money> as Encode<MySql>>::encode_by_ref(&None, &mut out)?;
+    assert!(null.is_null());
+    assert!(out.is_empty());
     assert!(!<Money as Type<MySql>>::compatible(
         &<f64 as Type<MySql>>::type_info()
     ));
+    Ok(())
 }
