@@ -78,6 +78,26 @@ for the corresponding Rust calls in the longer special-function, root,
 rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
+### Tiny J₀ inputs
+
+For either sign of a regular input y with binary exponent e below
+−143067 and e < −p − q − 4 for p destination and q source bits, the
+[alternating series](../../../docs/math/bessel.md#power-series) has
+strictly decreasing magnitudes. Thus
+
+```text
+0 < 1 − J₀(y) < y²/4 < 2^(2e−2) < 2^(−p−1).
+```
+
+The last bound is half the gap to the predecessor of one. Round from
+just below one with [the existing helper](adapter.c), then enforce
+the caller's exponent bounds. When emax is zero, only the modes that
+would reach one overflow. Signed zeros still give one exactly. The
+[regression](regression.c) checks the smallest inputs at 84 bits with
+aliasing and sticky flags. This path makes no Decimal call. The
+historical `tj0` program below still stops earlier at the scalar J
+argument limit on this branch.
+
 ### Tiny J₁ inputs
 
 The [standalone J₁ path](standalone-special.inc) handles regular y

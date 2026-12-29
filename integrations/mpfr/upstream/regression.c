@@ -166,6 +166,45 @@ static void check_rationals(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+/* At either sign of a tiny nonzero argument J0 is strictly below one.
+ * At emax = 0 only the modes rounding up to one overflow. */
+static void check_tiny_j0(void) {
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    mpfr_t x, one, prev;
+    mpfr_inits2(84, x, one, prev, (mpfr_ptr)0);
+    assert(mpfr_set_ui(one, 1, MPFR_RNDN) == 0);
+    assert(mpfr_set(prev, one, MPFR_RNDN) == 0);
+    mpfr_nextbelow(prev);
+    for (int sign = -1; sign <= 1; sign += 2) {
+        mpfr_set_zero(x, sign);
+        mpfr_clear_flags();
+        assert(mpfr_j0(x, x, MPFR_RNDN) == 0 && mpfr_equal_p(x, one));
+        assert(mpfr_flags_save() == 0);
+        for (int narrow = 0; narrow <= 1; ++narrow) {
+            assert(mpfr_set_emax(narrow ? 0 : high) == 0);
+            for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                mpfr_rnd_t r = modes[k];
+                int up = r != MPFR_RNDD && r != MPFR_RNDZ;
+                assert(mpfr_set_si_2exp(x, sign, mpfr_get_emin() - 1, MPFR_RNDN) == 0);
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int t = mpfr_j0(x, x, r);
+                assert((up ? t : -t) > 0);
+                if (up && narrow) assert(mpfr_inf_p(x) && !mpfr_signbit(x));
+                else assert(mpfr_equal_p(x, up ? one : prev));
+                mpfr_flags_t range = up && narrow ? MPFR_FLAGS_OVERFLOW : 0;
+                assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_ERANGE | range));
+            }
+        }
+        assert(mpfr_set_emax(high) == 0);
+    }
+    mpfr_clears(x, one, prev, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+}
+
 /* Midpoints with both lower parities, then the two sides of the
  * underflow threshold and the inward displacement from the minimum. */
 static void check_tiny_j1(void) {
@@ -228,6 +267,7 @@ static void check_tiny_j1(void) {
 
 static void check_tiny(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_tiny_j0();
     check_tiny_j1();
 #endif
     mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();

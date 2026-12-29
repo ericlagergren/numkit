@@ -147,8 +147,11 @@ static int tiny_j1(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r) {
 
 /* MPFR uses a signed long for the order. Reject it before narrowing. */
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
-    if (!second && (n == 1 || n == -1) && tiny(x, y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
-        return tiny_j1(x, n, y, r);
+    if (!second && tiny(x, y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
+        /* The alternating series gives 0 < 1 - J0(y) < y²/4. */
+        if (n == 0) return near_one(x, -1, r);
+        if (n == 1 || n == -1) return tiny_j1(x, n, y, r);
+    }
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
     numkit_decimal *a = decimal(y);
