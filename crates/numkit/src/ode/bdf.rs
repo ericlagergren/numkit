@@ -22,7 +22,7 @@ pub struct BdfReport {
 }
 
 impl BdfReport {
-    /// Maximum corrections per implicit equation, plus one final check.
+    /// Historical correction limit per implicit equation, no longer enforced.
     pub const MAX_NEWTON: u32 = 32;
 }
 
@@ -73,7 +73,7 @@ impl BdfReport {
 /// # Errors
 ///
 /// As for [`super::solve_stiff`]. [`ConversionError::Range`] covers
-/// `max_newton` outside 1 through 32, exact step widths over 4,096
+/// zero `max_newton`, exact step widths over 4,096
 /// digits, coefficients over 16,384 digits, residual product spans over
 /// 20,480 digits and arithmetic range failures. Callback errors propagate.
 pub fn solve_bdf2<const N: usize>(
@@ -90,7 +90,7 @@ pub fn solve_bdf2<const N: usize>(
         &mut [[Decimal; N]; N],
     ) -> Result<(), ConversionError>,
 ) -> Result<BdfReport, ConversionError> {
-    if N > Options::MAX_STIFF_COMPONENTS || !(1..=BdfReport::MAX_NEWTON).contains(&max_newton) {
+    if N > Options::MAX_STIFF_COMPONENTS || max_newton == 0 {
         return Err(ConversionError::Range);
     }
     let base = options.context(&start, &end, initial)?;

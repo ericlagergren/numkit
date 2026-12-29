@@ -1,18 +1,14 @@
 name: Proofs
-# Pull requests run this only with the full-ci label. Main always runs it.
+# A shared arithmetic helper can affect multiple proofs. Run every suite on source changes.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths: ['crates/numkit/src/**', 'crates/numkit/Cargo.toml', 'proofs/**', 'Cargo.*', 'tools/prove.sh', 'tools/*proof*.py', '.github/workflows/proofs.yml']
 permissions:
   contents: read
 concurrency:
-  # Adding an unrelated label must not cancel a run.
-  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   # On main, let the running commit finish. Only the newest waiting one runs next.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
@@ -20,11 +16,34 @@ env:
   RUSTFLAGS: "-D warnings"
   RUSTDOCFLAGS: "-D warnings"
 jobs:
+  # A workflow-level paths filter would leave required checks pending on
+  # unrelated pull requests. Compare the full diff, including large changes.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.paths.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        shell: bash
+        env:
+          # Only filter pull requests. On main a docs-only push can replace
+          # a queued source change, so the latest push must run every suite.
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          run=true
+          if [[ -n "$BASE" ]] && git diff --quiet "$BASE" HEAD -- \
+              crates/numkit/src crates/numkit/{Cargo.toml,build.rs} .cargo proofs \
+              'Cargo.*' tools/prove.sh 'tools/*proof*.py' .github/workflows/proofs.yml; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
   models:
-    if: >-
-      github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'full-ci')
-      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,10 +73,8 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.100.1
           PROOF_BASE: ${{ github.event.pull_request.base.sha }}
   kani:
-    if: >-
-      github.event_name != 'pull_request'
-      || contains(github.event.pull_request.labels.*.name, 'full-ci')
-      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -88,9 +105,18 @@ jobs:
           SUITE: ${{ matrix.suite }}
           PROOF_BASE: ${{ github.event.pull_request.base.sha }}
   verify:
-    needs: [models, kani]
+    needs: [changes, models, kani]
     # Report failures, but let a cancelled run end without waiting for a runner.
-    if: ${{ !cancelled() && needs.models.result != 'skipped' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.models.result }}" = success && test "${{ needs.kani.result }}" = success
+      - shell: bash
+        run: |
+          test "${{ needs.changes.result }}" = success
+          case "${{ needs.changes.outputs.run }}" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) exit 1 ;;
+          esac
+          test "${{ needs.models.result }}" = "$expected"
+          test "${{ needs.kani.result }}" = "$expected"
