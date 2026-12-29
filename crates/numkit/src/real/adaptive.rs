@@ -511,6 +511,24 @@ impl<T: RealEndpoint> Node<T> {
             let scratch = cache.len() + previous;
             let mut charge = || meter.node(scratch);
             let result = match x {
+                // A domain check can tighten the cached operand. Other
+                // unary operations need only an immutable borrow.
+                Node::Apply(
+                    op @ (UnaryOp::Sqrt | UnaryOp::Ln | UnaryOp::ExpLn | UnaryOp::NthRoot(1..)),
+                    a,
+                ) => {
+                    let Some(y) = cache.get_mut(&Rc::as_ptr(&a.node)) else {
+                        stack.extend([x, &a.node]);
+                        continue;
+                    };
+                    charge()?;
+                    if domain_zero(&a.node, y) {
+                        // The shared-square shortcut consults the original
+                        // radicand too. Preserve both possible signs of zero.
+                        *y = Bounds::new(-T::ZERO, T::ZERO)?;
+                    }
+                    op.evaluate(y, cx, meter)?
+                }
                 Node::Number(r) => {
                     charge()?;
                     Bounds::from_rational(r, cx)?
@@ -532,18 +550,11 @@ impl<T: RealEndpoint> Node<T> {
                     series::pi(cx, meter)?
                 }
                 Node::Apply(op, a) => {
-                    let Some(y) = cache.get_mut(&Rc::as_ptr(&a.node)) else {
+                    let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
                         stack.extend([x, &a.node]);
                         continue;
                     };
                     charge()?;
-                    let check = matches!(op, UnaryOp::Sqrt | UnaryOp::Ln | UnaryOp::ExpLn)
-                        || matches!(op, UnaryOp::NthRoot(n) if *n != 0);
-                    if check && domain_zero(&a.node, y) {
-                        // The shared-square shortcut consults the original
-                        // radicand too. Preserve both possible signs of zero.
-                        *y = Bounds::new(-T::ZERO, T::ZERO)?;
-                    }
                     op.evaluate(y, cx, meter)?
                 }
                 Node::Combine(op, a, b) => {
