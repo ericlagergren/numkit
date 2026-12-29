@@ -96,6 +96,10 @@ fn rate_fit_and_changing_exposure() -> Test {
         "{r:?}"
     );
     assert_eq!(r.active_rows, 2);
+    let mut sparse = vec![rows[2].clone(); MAX_ROWS + 2];
+    sparse[0] = rows[0].clone();
+    sparse[MAX_ROWS + 1] = rows[1].clone();
+    assert_eq!(fit(&sparse, [D::ZERO], &[D::ZERO], &o)?, r);
     let log_rate: D = "1.386294361119890618834464242916353".parse()?;
     assert!((&r.optimizer.point[0] - log_rate).abs() < D::new(1, 22));
     for exposure in [D::new(25, 2), D::ONE, D::from(10_000)] {
@@ -235,7 +239,13 @@ fn validate_exposure_even_at_zero_weight() -> Test {
     let check = |rows: &[Observation<1>]| fit(rows, [D::ZERO], &[D::ZERO], &o);
     let report = check(&rows)?;
     assert_eq!(check(&[]), Err(Invalid));
-    assert_eq!(check(&vec![sample.clone(); MAX_ROWS + 1]), Err(Range));
+    let mut late = vec![row([1], 1, D::ZERO, D::ONE); MAX_ROWS + 1];
+    late[0] = sample.clone();
+    late[MAX_ROWS].exposure = D::ZERO;
+    late.push(row([1], 1, D::ZERO, D::NAN));
+    assert_eq!(check(&late), Err(Invalid));
+    late[MAX_ROWS].exposure = D::ONE;
+    assert_eq!(check(&late), Err(NonFinite));
     assert_eq!(check(&[row([1], 1, -D::ONE, D::ONE)]), Err(Invalid));
     assert_eq!(check(&[row([1], 1, D::ZERO, D::ONE)]), Err(Invalid));
     assert_eq!(fit(&rows, [D::ZERO], &[-D::ONE], &o), Err(Invalid));
@@ -264,5 +274,27 @@ fn validate_exposure_even_at_zero_weight() -> Test {
         assert!(r.deviance > D::ZERO);
         assert_eq!(r.mean(&[D::ONE], &exposure)?, exposure);
     }
+    Ok(())
+}
+
+#[test]
+fn hourly_event_counts() -> Test {
+    // At log rate zero, 8,760 zero counts with exposure 1/8 each
+    // contribute exactly 2 * 8760 / 8 to both deviance and gradient.
+    let observation = row([1], 0, D::ONE, D::new(125, 3));
+    let rows = vec![observation.clone(); 8760];
+    let grouped = [Observation {
+        weight: D::from(8760),
+        ..observation
+    }];
+    let model = fit(&rows, [D::ZERO], &[D::ZERO], &at_start())?;
+    let reference = fit(&grouped, [D::ZERO], &[D::ZERO], &at_start())?;
+    assert_eq!(model.active_rows, 8760);
+    assert_eq!(reference.active_rows, 1);
+    assert_eq!(model.optimizer, reference.optimizer);
+    assert_eq!(model.deviance, reference.deviance);
+    assert_eq!(model.penalty, reference.penalty);
+    assert_eq!(model.deviance, D::from(2190));
+    assert_eq!(model.optimizer.gradient, [D::from(2190)]);
     Ok(())
 }

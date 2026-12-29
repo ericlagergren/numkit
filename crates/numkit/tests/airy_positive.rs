@@ -127,8 +127,10 @@ fn scaled_domain_and_unresolved_boundary() -> Test {
         assert!(c.airy_ai_scaled(&Decimal::from(96)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    assert!(cx.airy_ai(&Decimal::from(-33)).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(cx.airy_ai(&Decimal::from(-33)).is_finite());
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert!(cx.airy_ai_scaled(&Decimal::from(-33)).is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     // An adjacent decimal 10^(-1100) higher lies across a scaled value of 1/10.
     let hard: Decimal = include_str!("airy_scaled_hard.txt").trim().parse()?;
     assert!(cx.airy_ai_scaled(&hard).is_nan());

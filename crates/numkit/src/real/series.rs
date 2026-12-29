@@ -165,13 +165,36 @@ fn halve<T: RealEndpoint>(
     let mut y = x.clone();
     let two = point(2)?;
     let limit = meter.reductions().max_halvings;
+    // If |x| ≥ 2^u32::MAX then even the largest representable count
+    // cannot reduce it to 1/2. Avoid billions of futile steps. A wide
+    // interval may need refinement before this is true of every point.
+    // Keep charging reductions when the caller set a step budget, so
+    // exhaustion still reports Stop::Work and the actual step count.
+    if limit == u32::MAX && meter.reductions().max_steps == usize::MAX {
+        let (lo, hi) = x.as_bounds();
+        let large = |z: &T| {
+            !z.is_zero()
+                && i128::from(z.adjusted()) * i128::from(T::RADIX.ilog2()) >= i128::from(limit)
+        };
+        if large(lo) || large(hi) {
+            return Err(if !x.contains_zero() && large(lo) && large(hi) {
+                RealError::Limit
+            } else {
+                RealError::Unresolved
+            });
+        }
+    }
     for n in 0..=limit {
         if reduced(&y) {
             return Ok((y, n));
         }
         if n < limit {
             meter.halving()?;
-            y = y.div_with(&two, cx)?;
+            let next = y.div_with(&two, cx)?;
+            if next == y {
+                return Err(RealError::Unresolved);
+            }
+            y = next;
         }
     }
     // Cancellation can make a coarse interval straddle an argument limit.
@@ -279,7 +302,17 @@ pub(crate) fn pair<T: RealEndpoint>(
             if !alternating && c.as_bounds().0 < &T::ONE {
                 c = Bounds::new(T::ONE, c.into_bounds().1)?;
             }
-            for _ in 0..halves {
+            // Every restored pair still encloses the sine and cosine of
+            // a real angle. Intersect before each doubling so excess width
+            // cannot grow through repeated squaring, then once at output.
+            for step in 0..=halves {
+                if alternating {
+                    s = circular_range(s)?;
+                    c = circular_range(c)?;
+                }
+                if step == halves {
+                    break;
+                }
                 let sc = s.mul_with(&c, cx)?;
                 s = sc.add_with(&sc, cx)?;
                 let cc = c.square_with(cx)?;
@@ -295,6 +328,12 @@ pub(crate) fn pair<T: RealEndpoint>(
         };
     }
     Err(RealError::Limit)
+}
+
+/// A disjoint interval would contradict the series enclosure.
+fn circular_range<T: RealEndpoint>(x: Bounds<T>) -> Result<Bounds<T>, RealError> {
+    x.intersection(Bounds::new(-T::ONE, T::ONE)?)
+        .ok_or(RealError::Arithmetic(crate::ConversionError::Invalid))
 }
 
 /// Enclose the sine and cosine.
@@ -367,6 +406,27 @@ pub(crate) fn tanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // For x ≥ 2p and p ≥ 1, 0 < 1 − tanh(x) < 2 exp(−4p)
+    // < 2 (2/5)^(4p) < 10^(−p), since e > 5/2. The gap below one
+    // at p places is at least this large in both radices. Reflect an
+    // entirely negative tail by oddness. No large exponent is expanded.
+    if !cx.is_unlimited()
+        && let Some(limit) = cx.precision().checked_mul(2)
+    {
+        let threshold = T::from(limit);
+        let (lo, hi) = x.as_bounds();
+        if *lo >= threshold || *hi <= -threshold {
+            let places = i64::try_from(cx.precision()).map_err(|_| RealError::Limit)?;
+            let step = T::unit(places)?;
+            let lower =
+                crate::interval::directed(cx, crate::Rounding::Floor, |c| c.sub(&T::ONE, &step))?;
+            return Ok(if lo.is_sign_negative() {
+                Bounds::new(-T::ONE, -lower)?
+            } else {
+                Bounds::new(lower, T::ONE)?
+            });
+        }
+    }
     let (s, c) = sinh_cosh(x, cx, meter)?;
     let unit = Bounds::new(-T::ONE, T::ONE)?;
     s.div_with(&c, cx)?

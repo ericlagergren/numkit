@@ -2,8 +2,9 @@
 
 use super::{products::product, scaled::conditions::flags};
 use crate::{
-    ConversionError, DecimalFixed, InterchangeContext, Status, bounded::Value,
-    traits::number::extended,
+    ConversionError, DecimalFixed, InterchangeContext, Status,
+    bounded::Value,
+    traits::{capabilities::FixedInput, number::extended},
 };
 
 /// All signed fixed-point formats supply either compact or wide fields.
@@ -38,7 +39,155 @@ impl InterchangeContext {
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     pub fn fixed_sqrt<T: DecimalFixed>(&mut self, x: T) -> Result<T, ConversionError> {
-        let y = match x.try_sqrt_round(self.rounding) {
+        // 2*e_y > e_x exactly when e_y > floor(e_x/2), so comparing
+        // the exact square also detects discarded trailing zeros.
+        self.fixed_result(x.try_sqrt_round(self.rounding), |y| {
+            Some(flags(fields(&x)?, product(y, y)))
+        })
+    }
+
+    /// Multiply two signed fixed-point values in the context's direction.
+    /// Compare the returned value with the exact product. If only zeros
+    /// were discarded relative to the sum of input scales, a nonzero
+    /// result raises [`Status::ROUNDED`] alone. A numerical change raises
+    /// [`Status::INEXACT`] and [`Status::ROUNDED`].
+    ///
+    /// # Errors
+    ///
+    /// Preserve errors from [`DecimalFixed::try_mul_round`]. A result
+    /// outside the format gives [`ConversionError::Range`] and
+    /// [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed64, InterchangeContext, Rounding, Status};
+    /// let mut c = InterchangeContext::new(Rounding::Ceiling);
+    /// let x = Fixed64::<2>::from_raw(125);
+    /// assert_eq!(c.fixed_mul(x, x)?.raw(), 157);
+    /// assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_mul<T: DecimalFixed>(&mut self, x: T, y: T) -> Result<T, ConversionError> {
+        self.fixed_result(x.try_mul_round(&y, self.rounding), |z| {
+            Some(flags(product(fields(&x)?, fields(&y)?), z))
+        })
+    }
+
+    /// Divide two signed fixed-point values in the context's direction.
+    /// The preferred scale is the dividend scale minus the divisor
+    /// scale. Rounding flags follow [`Self::fixed_mul`].
+    ///
+    /// # Errors
+    ///
+    /// Preserve errors from [`DecimalFixed::try_div_round`]. A zero
+    /// divisor gives [`ConversionError::DivisionByZero`]. It raises
+    /// [`Status::DIVISION_BY_ZERO`] for a nonzero numerator, or
+    /// [`Status::DIVISION_UNDEFINED`] and [`Status::INVALID_OPERATION`]
+    /// for 0/0. A result outside the format gives
+    /// [`ConversionError::Range`] and [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Scaled128, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let share = c.fixed_div(Scaled128::new(1, 0), Scaled128::new(8, 0))?;
+    /// assert_eq!((share.coefficient(), share.scale()), (125, 3));
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_div<T: DecimalFixed>(&mut self, x: T, y: T) -> Result<T, ConversionError> {
+        if x.is_zero() && y.is_zero() {
+            self.raise(Status::DIVISION_UNDEFINED | Status::INVALID_OPERATION);
+            return Err(ConversionError::DivisionByZero);
+        }
+        // x/y = z exactly when x = z*y. The same transformation
+        // compares the returned exponent to the preferred exponent.
+        self.fixed_result(x.try_div_round(&y, self.rounding), |z| {
+            Some(flags(fields(&x)?, product(z, fields(&y)?)))
+        })
+    }
+
+    /// Add signed fixed-point values, rounding once in the context's
+    /// direction. Runtime formats prefer the finer of the input scales.
+    /// A nonzero exact value at a coarser scale raises [`Status::ROUNDED`].
+    /// A numerical change raises both [`Status::INEXACT`] and
+    /// [`Status::ROUNDED`]. Exact zero is positive and quiet.
+    ///
+    /// # Errors
+    ///
+    /// An unrepresentable result gives [`ConversionError::Range`] and
+    /// [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Scaled128, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let sum = c.fixed_add(Scaled128::new(125, 2), Scaled128::new(2, 1))?;
+    /// assert_eq!((sum.coefficient(), sum.scale()), (145, 2));
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_add<T: DecimalFixed>(&mut self, x: T, y: T) -> Result<T, ConversionError> {
+        self.fixed_sum(x, y, false)
+    }
+
+    /// Subtract signed fixed-point values, including a minimum coefficient
+    /// on the right. Scale and rounding conditions follow [`Self::fixed_add`].
+    ///
+    /// # Errors
+    ///
+    /// An unrepresentable result gives [`ConversionError::Range`] and
+    /// [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let min = Fixed32::<2>::MIN;
+    /// assert_eq!(c.fixed_sub(min, min)?, Fixed32::ZERO);
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_sub<T: DecimalFixed>(&mut self, x: T, y: T) -> Result<T, ConversionError> {
+        self.fixed_sum(x, y, true)
+    }
+
+    /// An 81-position window covers both 77-digit coefficients whenever
+    /// cancellation can remove more than one leading digit. A tail implies
+    /// at least 80 retained digits, so no destination can store it exactly.
+    fn fixed_sum<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        y: T,
+        subtract: bool,
+    ) -> Result<T, ConversionError> {
+        let (Some(a), Some(mut b)) = (fields(&x), fields(&y)) else {
+            self.raise(Status::INSUFFICIENT_STORAGE);
+            return Err(ConversionError::Inexact);
+        };
+        b.neg ^= subtract;
+        let mut sum = a.sum(b, false);
+        // Match DotNetDecimal even for two negative zeros.
+        if sum.exact_zero() {
+            sum.neg = false;
+        }
+        self.fixed_result(T::fit_fixed(FixedInput(sum), self.rounding), |z| {
+            if sum.tail {
+                return Some(Status::INEXACT | Status::ROUNDED);
+            }
+            // The alignment window may have discarded only zeros.
+            let mut status = flags(sum, z);
+            if !z.exact_zero() && z.e > a.e.min(b.e) {
+                status |= Status::ROUNDED;
+            }
+            Some(status)
+        })
+    }
+
+    /// Record checked failures or compare the stored result to the
+    /// intermediate before rounding to the destination.
+    fn fixed_result<T: DecimalFixed>(
+        &mut self,
+        result: Result<T, ConversionError>,
+        conditions: impl FnOnce(Value) -> Option<Status>,
+    ) -> Result<T, ConversionError> {
+        let value = match result {
             Ok(y) => y,
             Err(error) => {
                 self.raise(match error {
@@ -52,14 +201,11 @@ impl InterchangeContext {
                 return Err(error);
             }
         };
-        let (Some(input), Some(root)) = (fields(&x), fields(&y)) else {
+        let Some(status) = fields(&value).and_then(conditions) else {
             self.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Inexact);
         };
-        // The exact square fits 512 bits, even if it cannot be represented
-        // at y's scale. Comparing exponents also detects discarded zeros:
-        // 2*e_y > e_x exactly when e_y > floor(e_x/2).
-        self.raise(flags(input, product(root, root)));
-        Ok(y)
+        self.raise(status);
+        Ok(value)
     }
 }
