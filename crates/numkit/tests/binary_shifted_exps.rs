@@ -245,16 +245,57 @@ fn wide_context_powers_and_range_limits() -> Test {
     assert_eq!(c.exp2m1(&x), Float::from(7));
     assert_eq!(c.exp10(&x), Float::from(1000));
     assert_eq!(c.exp10m1(&x), Float::from(999));
+    assert_eq!(c.exp2m1(&Float::from(33)), Float::from((1_u64 << 33) - 1));
     assert_eq!(c.status(), Status::EMPTY);
 
     // This exponent falls below the integer-power cutoff. The result
     // overflows the exponent range before any large allocation is needed.
     let x = Float::from(Context::MAX_PRECISION / 4);
-    for exp in [Context::exp10, Context::exp10m1] {
+    for exp in [Context::exp2m1, Context::exp10, Context::exp10m1] {
         assert_eq!(exp(&mut c, &x), Float::INFINITY);
         assert_eq!(
             c.clear_status(),
             Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn exp2m1_first_overflowing_power() -> Test {
+    for p in [3, 33] {
+        for mode in MODES {
+            let mut c = Context::new(p)?
+                .with_exponents(-32, 32)?
+                .with_rounding(mode);
+            for n in [32, 33, 34] {
+                let exact = Float::from((1_u64 << n) - 1);
+                let value = c.round(&exact);
+                let flags = c.clear_status();
+                assert_eq!(c.exp2m1(&Float::from(n)), value, "n={n} p={p} {mode:?}");
+                assert_eq!(c.clear_status(), flags, "n={n} p={p} {mode:?}");
+            }
+        }
+    }
+
+    // The exponent is above the first overflowing integer power, while
+    // the subtraction still places the result below 2^33.
+    let x = Float::from_parts(false, (BigUint::from(33_u32) << 60) + 1_u8, -60)?;
+    let mut c = Context::new(40)?.with_exponents(-32, 32)?;
+    assert_eq!(c.exp2m1(&x), Float::from((1_u64 << 33) - 1));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+
+    let max = Float::from_parts(false, BigUint::from(4095_u32), MAX_EXPONENT - 11)?;
+    for mode in [Rounding::Floor, Rounding::Down, Rounding::ZeroFiveUp] {
+        let mut c = Context::new(12)?.with_rounding(mode);
+        let x = Float::from(MAX_EXPONENT + 1);
+        assert_eq!(c.exp2m1(&x), max);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        let x = Float::from(MAX_EXPONENT + 2);
+        assert_eq!(c.exp2m1(&x), max);
+        assert_eq!(
+            c.clear_status(),
+            Status::INEXACT | Status::ROUNDED | Status::OVERFLOW
         );
     }
     Ok(())
