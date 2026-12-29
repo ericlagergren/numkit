@@ -240,3 +240,20 @@ fn wider_matrices_and_degrees_of_freedom() -> Test {
     assert!(exact.status().is_empty());
     Ok(())
 }
+
+#[test]
+fn extreme_degrees_of_freedom_keep_density_limits_separate_from_moments() -> Test {
+    // A scalar Wishart has a finite mean at unit scale even when
+    // the exact subtraction in its log density exceeds storage.
+    let df: D = "1e999999999999999999".parse()?;
+    let unit = [D::ONE];
+    let mut c = Context::new(21)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.wishart_mean(&unit, &df, 0, 0), df);
+    assert_eq!(c.status(), Status::EMPTY);
+    for density in [Context::wishart_pdf, Context::wishart_log_pdf] {
+        assert!(density(&mut c, &unit, &unit, &df).is_nan());
+        assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
+    Ok(())
+}

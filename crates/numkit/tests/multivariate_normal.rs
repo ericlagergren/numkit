@@ -332,3 +332,38 @@ fn mixed_moment_cancellation_returns_exact_zero() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn mixed_moment_table_size_overflow_reports_storage_limit() -> Test {
+    let mean = [D::ZERO, D::ZERO];
+    let covariance = [D::ONE, D::ZERO, D::ZERO, D::ONE];
+    let mut c = Context::new(21)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    // Each dimension needs 2^32 table entries. Their product cannot
+    // be represented in the host's usize on 32- or 64-bit targets.
+    c.raise(Status::DIVISION_BY_ZERO);
+    assert!(
+        c.multivariate_normal_moment(&mean, &covariance, &[u32::MAX; 2])
+            .is_nan()
+    );
+    assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(
+        c.clear_status(),
+        Status::INSUFFICIENT_STORAGE | Status::DIVISION_BY_ZERO
+    );
+    assert_eq!(
+        c.multivariate_normal_moment(&mean, &covariance, &[2, 2]),
+        D::ONE
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // On 64-bit targets the state count fits, but the coefficient
+    // storage bound for all 8e18 states does not fit in a u64.
+    let mean = [D::ZERO, D::ZERO, D::ZERO];
+    let covariance = [1, 0, 0, 0, 1, 0, 0, 0, 1].map(D::from);
+    assert!(
+        c.multivariate_normal_moment(&mean, &covariance, &[2_000_000; 3])
+            .is_nan()
+    );
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
