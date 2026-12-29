@@ -266,17 +266,16 @@ fn domain_and_work_limits() -> Test {
     let mut wide = Context::new(129)?;
     let y = wide.regularized_beta_complement_inv(&p, &HALF, &HALF);
     assert!(y > Decimal::new(97, 2) && y < Decimal::new(98, 2));
-    for mut unsupported in [Context::UNLIMITED] {
-        unsupported.traps = Status::INSUFFICIENT_STORAGE;
-        unsupported.raise(Status::OVERFLOW);
-        assert_eq!(
-            unsupported.checked(|c| c.regularized_beta_complement_inv(&p, &HALF, &HALF)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-        assert_eq!(
-            unsupported.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
-        );
-    }
+    let mut unsupported = Context::UNLIMITED;
+    unsupported.traps = Status::INSUFFICIENT_STORAGE;
+    unsupported.raise(Status::OVERFLOW);
+    assert_eq!(
+        unsupported.checked(|c| c.regularized_beta_complement_inv(&p, &HALF, &HALF)),
+        Err(Status::INSUFFICIENT_STORAGE)
+    );
+    assert_eq!(
+        unsupported.clear_status(),
+        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+    );
     Ok(())
 }
