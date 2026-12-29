@@ -187,13 +187,18 @@ impl Context {
                 self.near(&-Float::ONE, false)
             };
         }
-        // 2^(MAX_EXPONENT+1)−1 exceeds the overflow midpoint even
-        // at MAX_PRECISION. Both guards precede integer conversion.
-        if *x >= Float::from(MAX_EXPONENT + 1) {
+        // At the first overflowing power of two, subtracting one can
+        // keep the binary result in range. One extra exponent suffices
+        // to put it beyond the widest context's range under every mode.
+        let limit = MAX_EXPONENT + if decimal { 1 } else { 2 };
+        if *x >= Float::from(limit) {
             return self.extreme(false, true);
         }
         if let Some(n) = x.integer() {
             if !decimal {
+                if n > self.log2_range_limit(true) {
+                    return self.extreme(false, true);
+                }
                 // The binary adder retains a guard and sticky bit even
                 // when the exponent gap exceeds the destination width.
                 return self.sub(&Float::finite(false, BigUint::ONE, n), &Float::ONE);
