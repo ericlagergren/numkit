@@ -1,7 +1,7 @@
 //! Real Hurwitz zeta with independent Arb enclosures.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -160,6 +160,174 @@ fn extreme_shifts_and_rounding() -> Test {
             .status()
             .contains(Status::SUBNORMAL | Status::UNDERFLOW)
     );
+    Ok(())
+}
+
+#[test]
+fn extreme_integrals_and_positive_underflow() -> Test {
+    let large_shift: Decimal = format!("1e{MAX_EXPONENT}").parse()?;
+    // At a = 10^MAX_EXPONENT, 1/a < ζ(2,a) < 1/a + 1/a².
+    // The proxy is also above 1/a and below the first rounding midpoint.
+    let near_integral: Decimal = format!("1.000000000000000000000001e-{MAX_EXPONENT}").parse()?;
+    // For s = 3/2, the integral is 2√10 × 10^(-(MAX_EXPONENT+1)/2).
+    // Squaring bounds 2√10, and a^(-3/2) bounds the sum's excess.
+    let exponent = (MAX_EXPONENT + 1) / 2;
+    let half_lo: Decimal = format!("6.32455532033675866399778708886e-{exponent}").parse()?;
+    let half_hi: Decimal = format!("6.32455532033675866399778708887e-{exponent}").parse()?;
+    let a = Decimal::new(1, -17);
+    for mode in MODES {
+        let mut c = Context::new(21)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.round(&half_lo);
+        assert!(expected.total_cmp(&oracle.round(&half_hi)).is_eq());
+        let actual = c.hurwitz_zeta(&Decimal::new(15, 1), &large_shift);
+        assert!(
+            actual.total_cmp(&expected).is_eq(),
+            "ζ(1.5,{large_shift}) {mode:?}: got {actual}, expected {expected}"
+        );
+        assert_eq!(c.clear_status(), oracle.status());
+        let tiny: Decimal = format!("1e{}", c.etiny() - 2).parse()?;
+        let subnormal: Decimal = format!("2.22e{}", c.etiny()).parse()?;
+        // ζ(3,a) < 1/a². For s = 10²⁰, ζ(s,2) < 2^(1−s), and
+        // 2^4 > 10. At s = 6e16 and a = 1e17 the integral comparison
+        // gives ζ(s,a) < 3 × 10^(-1020000000000000000).
+        // At s = 58823529411764707 and a = 1e17, a^(-s) is one unit
+        // at Etiny. The integral and half the first power give a lower
+        // bound of over 2.19 units. The B2 remainder adds less than
+        // s/(12a) units, keeping the upper bound below 2.25 units.
+        for (order, shift, proxy) in [
+            (Decimal::from(2), &large_shift, &near_integral),
+            (Decimal::from(3), &large_shift, &tiny),
+            (Decimal::new(1, -20), &Decimal::from(2), &tiny),
+            (Decimal::new(6, -16), &a, &tiny),
+            (Decimal::from(58_823_529_411_764_707u64), &a, &subnormal),
+        ] {
+            let mut oracle = c;
+            let expected = oracle.round(proxy);
+            let actual = c.hurwitz_zeta(&order, shift);
+            assert!(
+                actual.total_cmp(&expected).is_eq(),
+                "ζ({order},{shift}) {mode:?}: got {actual}, expected {expected}"
+            );
+            assert_eq!(c.clear_status(), oracle.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn extreme_orders_near_zero_at_half_shift() -> Test {
+    let half = Decimal::new(5, 1);
+    for (exponent, p) in [
+        (1_000_000_000, 21),
+        (MAX_EXPONENT, 21),
+        (MAX_EXPONENT, 1),
+        (MAX_EXPONENT + 100_000_001, 21),
+    ] {
+        let order: Decimal = format!("1e-{exponent}").parse()?;
+        // ζ(s,1/2) = (2^s−1) ζ(s,1), with −1/2−2s < ζ(s,1) < −1/2.
+        // Set x = s ln 2 and use x < exp(x)−1 < x/(1−x) to put
+        // ζ(s,1/2)/s within 4s of −ln 2/2. Bound ln 2/2 by the
+        // first 40 terms of Σ 3^(-2k−1)/(2k+1) and its geometric tail.
+        let lo: Decimal = format!("-0.346573590279972654708616060730e-{exponent}").parse()?;
+        let hi: Decimal = format!("-0.346573590279972654708616060728e-{exponent}").parse()?;
+        for mode in MODES {
+            let mut c = Context::new(p)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&lo);
+            assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
+            let actual = c.hurwitz_zeta(&order, &half);
+            assert!(
+                actual.total_cmp(&expected).is_eq(),
+                "ζ({order},1/2) {mode:?}: got {actual}, expected {expected}"
+            );
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn extreme_orders_and_shifts_at_rounding_boundaries() -> Test {
+    for mode in MODES {
+        let mut c = Context::new(21)?.with_rounding(mode);
+        // The first three inputs have exact first powers. The rest of
+        // the sum is below 2·10^-250 times the first power by integral
+        // comparison at a+1, (1+1/a)^a >= 2 and s/a >= 1000.
+        for (order, shift, proxy) in [
+            ("1e12", "10", "1.000000000000000000000001e-1000000000000"),
+            ("1e12", "1e9", "1.000000000000000000000001e-9000000000000"),
+            (
+                "1000000000.5",
+                "100",
+                "1.000000000000000000000001e-2000000001",
+            ),
+            // At a = 10^1000000000 the integral for s = 3/2 is exact.
+            // The excess is positive and less than a^(-3/2).
+            (
+                "1.5",
+                "1e1000000000",
+                "2.000000000000000000000001e-500000000",
+            ),
+            // ζ(1/2,a)−a^(-1/2) = ζ(1/2,1+a) is negative and has
+            // magnitude below 3 by Euler–Maclaurin with its B2 remainder.
+            (
+                "0.5",
+                "1e-1000000000",
+                "0.999999999999999999999999e500000000",
+            ),
+            // At a = 1e9+1/2, the value at s=0 is -1e9. The change in
+            // the Euler–Maclaurin integral is between 9as and 60as
+            // (use 18 < ln(a) < 30 and x-x²/2 < 1-exp(-x) < x).
+            // The endpoint change lies between -15s and 0 and the
+            // positive remainder is below s/(12a).
+            (
+                "1e-1000000000",
+                "1000000000.5",
+                "-999999999.999999999999999",
+            ),
+            // For a = s here, ζ(s,1+a) lies between -1/2−4s and -1/2.
+            // Use the near-zero bound at a=1 and |∂ζ/∂a| < 1+s on
+            // [1,1+a]. The first power exceeds 1 by between
+            // s ln(1/a) and 2s ln(1/a), so the sum is just above 1/2.
+            (
+                "1e-1000000000",
+                "1e-1000000000",
+                "0.500000000000000000000001",
+            ),
+            // At a = 10^Emax, a^(-s) < 1−s since s ln a > −ln(1−s).
+            // This gives ζ(s,a) > −a. The same Euler–Maclaurin bounds
+            // with ln a < 3e18 give ζ(s,a) < −a + 6e18 as + 1.
+            (
+                "1e-1000000000",
+                "1e999999999999999999",
+                "-0.999999999999999999999999e999999999999999999",
+            ),
+        ] {
+            let mut oracle = c;
+            let expected = oracle.round(&proxy.parse::<Decimal>()?);
+            let actual = c.hurwitz_zeta(&order.parse::<Decimal>()?, &shift.parse::<Decimal>()?);
+            assert!(
+                actual.total_cmp(&expected).is_eq(),
+                "ζ({order},{shift}) {mode:?}: got {actual}, expected {expected}"
+            );
+            assert_eq!(c.clear_status(), oracle.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn limiting_values_check_work_before_rounding() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION)?;
+    for order in ["1e20", "1e-999999999999999999"] {
+        assert!(
+            c.hurwitz_zeta(&order.parse::<Decimal>()?, &Decimal::ONE)
+                .is_nan()
+        );
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     Ok(())
 }
 

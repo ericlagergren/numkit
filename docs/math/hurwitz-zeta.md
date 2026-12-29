@@ -20,11 +20,12 @@ the result is quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Finite sum and tail
 
-At p working digits take N = p if a < p and N = 0 otherwise. Sum
+At p working digits take N = p if a < p or s > a and N = 0 otherwise. Sum
 (a+k)⁻ˢ for 0 ≤ k < N. Use [interval arithmetic](../../crates/numkit/src/interval.rs)
 with directed rounding throughout. Evaluate integral powers by repeated
-squaring of the reciprocal. For fractional powers use directed
-[logarithms](certified-log.md) and [exponentials](certified-exp.md).
+squaring of the reciprocal when the order fits `u32`. Evaluate other
+powers with the directed [certified power](certified-power.md) operation,
+which can retain exact powers on the decimal grid.
 
 For t = a+N, the remaining Euler–Maclaurin expansion is
 
@@ -53,15 +54,28 @@ series in −v²/(2πk)². The remainder equals the first omitted term
 divided by 1+v²/(2πk)². All these remainders have the same sign. The
 positive integration weight preserves the strict bound.
 
-At s ≥ 2 and an absolute adjusted exponent of a greater than p+8,
-integral comparison suffices. Both a⁻ˢ and a^(1−s)/(s−1) are strict
-lower bounds, and their sum is a strict upper bound.
+Use integral comparison for s > 1 and an adjusted exponent of a greater
+than p+8, or for s ≥ 2 and an adjusted exponent less than −(p+8). Both
+a⁻ˢ and a^(1−s)/(s−1) are strict lower bounds, and their sum is a strict
+upper bound. Enclose the integral directly so it can remain in range
+when a⁻ˢ underflows.
 
-When s > 1 and s > t, the Bernoulli terms may grow from the start.
-Apply the same integral comparison to the remaining sum starting at t.
-Add its integral and enclose the positive correction by [0, t⁻ˢ].
-The finite prefix grows with precision until this suffices or the
-Euler–Maclaurin expansion becomes useful.
+When s > 1 and s > t, or the first tail power underflows, apply the
+same integral comparison to the remaining sum starting at t. Add its
+integral and enclose the positive correction by [0, t⁻ˢ]. Stop the
+Bernoulli corrections at the working exponent floor and use the signed
+remainder bound there.
+
+For orders too close to zero to resolve the variation directly, enclose
+(ζ(s,a) − ζ(0,a))/s when the slope's leading term fits in the working
+range. Replace each difference x⁻ˢ − 1 by its stable quotient by s, and
+cancel the first rising factorial factor s. Recover ζ(s,a) by fused
+multiply-add with the constant 1/2 − a. For s < 1/2 and a ≥ 10, an
+independent lower bound is −a because a⁻ˢ < 1−s.
+
+For s < 1 and an adjusted shift exponent less than −(p+8), separate
+a⁻ˢ from ζ(s,a+1) before summing to preserve the sign of the tail
+when it is smaller than a working digit of the first power.
 
 For a = 1 and 0 < s < 1/2 the first omitted correction at t = 1 is
 strictly between zero and s/12. Hence −1/2 − 2s < ζ(s,1) < −1/2.
@@ -74,6 +88,10 @@ of the last requested digit, round on the proved side of −1/2 or 1.
 Use the one-sided rounding limits inside the open bounds. Require
 agreement on the representation and flags, an interval excluding zero,
 and a rounded result outside the open interval to establish inexactness.
+When s > 1, the series is strictly positive. When 0 < s < 1 and a = 1/2,
+the identity ζ(s,1/2) = (2ˢ−1)ζ(s,1) proves strict negativity. With the
+sign known, an interval that bounds the magnitude below one tenth of
+the smallest positive value certifies rounding and underflow.
 Only the selected flags are applied to the caller. This implementation
 has no machine-verified rounding proof.
 
