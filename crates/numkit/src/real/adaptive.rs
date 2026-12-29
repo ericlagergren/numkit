@@ -344,8 +344,8 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// Zero units perform no new charged steps.
     ///
     /// Completed nodes and prior bounds remain certified. Partial kernel
-    /// state is private and stored until the pass completes, a higher working
-    /// precision is requested with [Self::refine_with], or the evaluator is
+    /// state is private and survives until the pass completes, a different
+    /// uniform pass starts with [Self::refine_with], or the evaluator is
     /// dropped. A finite pass can be finished by repeatedly supplying one
     /// unit. Later precision passes may still be needed to settle a decision.
     /// Individual integer operations are indivisible, so the budget gives
@@ -384,7 +384,8 @@ impl<T: RealEndpoint> Evaluator<T> {
 
     /// Advance one uniform pass at a chosen working precision. Only the
     /// precision is read. Requests at or below the last uniform precision
-    /// reuse the existing work.
+    /// reuse the existing work. A suspended pass at the requested
+    /// precision finishes before any remaining uniform work.
     ///
     /// # Errors
     ///

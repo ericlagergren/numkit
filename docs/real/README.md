@@ -1146,10 +1146,11 @@ A pause retains completed nodes, previously certified bounds and the private
 state of the traversal and active kernels. The extra storage holds pending
 node visits and live local values such as reduced arguments, term indices,
 outward sums and a power's accumulator. It grows with traversal depth and
-the sizes of those values. Completed steps require no history. The evaluator releases this state on
-completion or drop. Requesting higher working precision discards the old
-incomplete operation while retaining certified nodes and bounds. Scratch
-arithmetic flags stay in the working context.
+the sizes of those values. The evaluator releases this state on completion
+or drop. A request at the active precision finishes the paused pass before
+any remaining uniform work. Starting a uniform pass at a different
+precision releases the old kernel state and retains certified nodes and
+bounds. Scratch arithmetic flags stay in the working context.
 
 Each charged operation may include indivisible integer arithmetic. The work
 budget gives no wall-clock guarantee. The
