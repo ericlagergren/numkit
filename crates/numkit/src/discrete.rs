@@ -27,8 +27,8 @@ use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial a
 pub const MAX_FACTORIAL: u32 = 100_000;
 /// Maximum number of factors after applying binomial symmetry.
 pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
-/// Largest index for [`fibonacci`].
-pub const MAX_FIBONACCI: u32 = 1_000_000;
+/// Largest index representable by the argument type of [`fibonacci`].
+pub const MAX_FIBONACCI: u32 = u32::MAX;
 /// Largest argument for [`harmonic`].
 pub const MAX_HARMONIC: u32 = 10_000;
 /// Largest even index for [`bernoulli`]. All odd indices are inexpensive.
@@ -71,15 +71,15 @@ pub fn binomial(n: u32, k: u32) -> Result<BigUint, ConversionError> {
 
 /// The nth Fibonacci number, with F₀ = 0, F₁ = 1 and Fₙ₊₂ = Fₙ₊₁ + Fₙ.
 ///
-/// Uses one fast doubling step per significant bit of the index.
+/// Every `u32` index is accepted. Fast doubling takes one step per
+/// significant bit of the index, at most 32 steps. The number of bits
+/// in the result grows linearly with n. Choose an index that fits the
+/// available time and memory.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_FIBONACCI`].
+/// The return type is retained for compatibility. No index returns an error.
 pub fn fibonacci(n: u32) -> Result<BigUint, ConversionError> {
-    if n > MAX_FIBONACCI {
-        return Err(ConversionError::Range);
-    }
     // For the prefix k read so far, keep (F_k, F_{k+1}).
     let (mut a, mut b) = (BigUint::ZERO, BigUint::from(1u8));
     for bit in (0..u32::BITS - n.leading_zeros()).rev() {
