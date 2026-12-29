@@ -88,7 +88,7 @@ pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
 /// Apply the given sign to the input magnitude without copying it.
 /// Four halvings per integer digit suffice since 16 > 10. Extra
 /// halvings shorten the Taylor series.
-fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
@@ -304,3 +304,28 @@ impl Context {
 }
 
 mod powers;
+
+#[cfg(test)]
+mod tests {
+    use super::{Decimal, Small, reduce, series, square};
+
+    #[test]
+    fn outward_steps() {
+        // 0.10001 / 16 scaled by 10^4 is 62.50625. Even when the
+        // truncated dividend divides evenly, a discarded digit matters.
+        assert_eq!(
+            reduce(&Decimal::new(10001, 5), 4, 4),
+            (Small(62), Small(63))
+        );
+        assert_eq!(reduce(&Decimal::new(9601, 5), 4, 4), (Small(60), Small(61)));
+        // exp(10^-4) is strictly between 1.0001 and 1.0002.
+        // The first omitted term is one unit, so two upper units are needed.
+        assert_eq!(
+            series((Small(1), Small(1)), 4),
+            Some((Small(10000), Small(10002)))
+        );
+        let x = Decimal::new(123, 2);
+        assert_eq!(square(x.clone(), 3, false), Some(Decimal::new(151, 2)));
+        assert_eq!(square(x, 3, true), Some(Decimal::new(152, 2)));
+    }
+}

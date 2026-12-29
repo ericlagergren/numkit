@@ -181,17 +181,24 @@ fn compare_to_vertex_before_choosing_the_sign() -> Test {
 }
 
 #[test]
-fn reject_oversized_inputs_or_polynomials() -> Test {
-    let range = Err(ConversionError::Range);
+fn large_rational_and_radical_conversions() -> Test {
     let large = q(2).checked_powi(511)?;
     let huge = q(2).checked_powi(4097)?;
-    assert_eq!(A::try_from(S::sqrt(huge.clone())?), range);
-    assert_eq!(A::try_from(S::from(huge)), range);
-    assert_eq!(A::try_from(S::new(large.clone(), q(1), q(2))?), range);
+    let shifted = S::new(large.clone(), q(1), q(2))?;
+    for surd in [S::sqrt(huge.clone())?, S::from(huge), shifted.clone()] {
+        assert_eq!(A::try_from(&surd)?.to_quadratic_surd()?, Some(surd));
+    }
     let quadratic = B::new([q(2), q(3)], [large, q(1), q(0), q(0)])?;
-    assert_eq!(A::try_from(quadratic), range);
+    assert_eq!(A::try_from(quadratic)?, A::try_from(shifted)?);
     let tiny = q(2).checked_powi(-130)?;
-    let quartic = B::new([q(2), q(3)], [q(0), q(1), tiny, q(0)])?;
-    assert_eq!(A::try_from(quartic), range);
+    let quartic = B::new([q(2), q(3)], [q(0), q(1), tiny.clone(), q(0)])?;
+    let sum = A::try_from(quartic)?;
+    let a = A::try_from(S::sqrt(q(2))?)?;
+    let b = A::try_from(S::new(q(0), tiny, q(3))?)?;
+    assert_eq!(a.checked_add(&b, 300)?, Some(sum));
+
+    // The source type still checks its own minimal polynomial.
+    let wide = B::new([q(2), q(3)], [q(2).checked_powi(2049)?, q(1), q(0), q(0)])?;
+    assert_eq!(A::try_from(wide), Err(ConversionError::Range));
     Ok(())
 }

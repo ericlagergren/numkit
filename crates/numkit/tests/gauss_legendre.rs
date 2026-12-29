@@ -3,7 +3,7 @@
 
 use numkit::{
     Context, ConversionError, Decimal, GaussLegendre,
-    GaussLegendreError::{Arithmetic, InvalidParameters, NoConvergence, Resolution},
+    GaussLegendreError::{Arithmetic, InvalidParameters, NoConvergence},
     Rational, Rounding, Status,
 };
 
@@ -13,9 +13,24 @@ const REFERENCES: &str = include_str!("gauss_legendre.txt");
 #[test]
 fn reference_nodes_weights_and_symmetry() -> Test {
     let mut checks = 0;
-    for n in [1, 2, 3, 8, 17, 32, 128] {
-        let p = if n == 128 { 16 } else { 90 };
-        let rule = GaussLegendre::new(n, p)?;
+    for n in [1, 2, 3, 8, 17, 32, 128, 129] {
+        let p = if n >= 128 { 16 } else { 90 };
+        let rule = if n > 128 {
+            let rule = GaussLegendre::with_iteration_limit(n, p, u32::MAX)?;
+            assert_eq!(
+                rule.integrate(&-Decimal::ONE, &Decimal::ONE, |_, _| Ok(Decimal::ONE))?,
+                Decimal::from(2)
+            );
+            for k in [2, 128, 256, 257] {
+                let area =
+                    rule.integrate(&-Decimal::ONE, &Decimal::ONE, |cx, x| Ok(cx.powi(x, k)))?;
+                let exact = Rational::new(if k % 2 == 0 { 2 } else { 0 }, (k + 1) as u128)?;
+                assert_eq!(area, exact.to_decimal(&mut Context::new(p)?), "k={k}");
+            }
+            rule
+        } else {
+            GaussLegendre::new(n, p)?
+        };
         let nodes = rule.nodes_weights();
         assert_eq!(nodes.len(), n as usize);
         assert_eq!(rule.order(), nodes.len());
@@ -47,7 +62,7 @@ fn reference_nodes_weights_and_symmetry() -> Test {
             assert_eq!(fields.next(), None);
         }
     }
-    assert_eq!(checks, 138);
+    assert_eq!(checks, 152);
     Ok(())
 }
 
@@ -106,7 +121,7 @@ fn analytic_integrals_against_arb() -> Test {
 #[test]
 fn translated_coordinates_reversal_and_context_isolation() -> Test {
     let rule = GaussLegendre::new(9, 30)?;
-    let origin = Decimal::new(1, -200);
+    let origin = Decimal::new(1, -600);
     let end = &origin + &Decimal::ONE;
     for (lo, hi, expected) in [
         (&origin, &end, Decimal::new(5, 1)),
@@ -159,10 +174,9 @@ fn exact_weighted_accumulation_after_large_cancellation() -> Test {
 fn iteration_and_precision_limits() -> Test {
     for (n, p, limit) in [
         (0, 8, 32),
-        (129, 8, 32),
         (2, 0, 32),
-        (2, 4097, 32),
-        (2, 16, 33),
+        (2, Context::MAX_PRECISION - 23, 32),
+        (2, usize::MAX, 32),
     ] {
         assert_eq!(
             GaussLegendre::with_iteration_limit(n, p, limit),
@@ -175,16 +189,21 @@ fn iteration_and_precision_limits() -> Test {
             Err(NoConvergence)
         );
     }
+    // Even a maximum order must fail without reserving space for nodes.
+    assert_eq!(
+        GaussLegendre::with_iteration_limit(u32::MAX, Context::MAX_PRECISION - 24, 0),
+        Err(NoConvergence)
+    );
     let midpoint = GaussLegendre::with_iteration_limit(1, 20, 0)?;
     assert_eq!(
         midpoint.nodes_weights(),
         &[(Decimal::ZERO, Decimal::from(2))]
     );
-    let high = GaussLegendre::new(2, 4096)?;
+    let high = GaussLegendre::new(2, 4097)?;
     let area = high.integrate(&Decimal::ZERO, &Decimal::ONE, |cx, x| Ok(cx.mul(x, x)))?;
     assert_eq!(
         area,
-        Rational::new(1, 3)?.to_decimal(&mut Context::new(4096)?)
+        Rational::new(1, 3)?.to_decimal(&mut Context::new(4097)?)
     );
     Ok(())
 }
@@ -192,15 +211,15 @@ fn iteration_and_precision_limits() -> Test {
 #[test]
 fn coordinate_callback_and_arithmetic_failures() -> Test {
     let rule = GaussLegendre::new(4, 16)?;
-    let offset = Decimal::new(1, -600);
-    let end = &offset + &Decimal::ONE;
+    // A nonzero half-width can still give inexact subnormal samples.
+    let end: Decimal = "1e-999999999999999999".parse()?;
     let mut calls = 0;
     assert_eq!(
-        rule.integrate(&offset, &end, |_, _| {
+        rule.integrate(&Decimal::ZERO, &end, |_, _| {
             calls += 1;
             Ok(Decimal::ONE)
         }),
-        Err(Resolution)
+        Err(Arithmetic(ConversionError::Range))
     );
     assert_eq!(calls, 0);
     let zero = Decimal::ZERO;
