@@ -283,11 +283,11 @@ fn shared_expression() -> Real<Float> {
 fn shared_evaluate(expr: &Real<Float>, adaptive: bool) -> Report<Float> {
     let mut eval = expr.evaluator();
     let goal = Accuracy::absolute(Float::unit(8).unwrap());
-    for uniform in [16, 32, 64, 128, 256, 512, 1024] {
+    for attempt in 0..12 {
         if adaptive {
             eval.step().unwrap();
         } else {
-            eval.refine_with(&numkit::binary::Context::new(uniform).unwrap())
+            eval.refine_with(&numkit::binary::Context::new(16 << attempt).unwrap())
                 .unwrap();
         }
         let mut cx = numkit::binary::Context::new(eval.progress().precision).unwrap();

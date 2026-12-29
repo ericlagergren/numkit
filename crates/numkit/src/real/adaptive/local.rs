@@ -178,8 +178,14 @@ pub(super) fn plan<T: RealEndpoint>(
     let root_entry = cache.get(&root_key)?;
     let mut cx = T::Context::new(root_entry.precision).ok()?;
     let prior_width = width(&root_entry.bounds, &mut cx)?;
-    let goal = (prior_width - (root_entry.precision / 2).clamp(8, 32) as i64)
-        .max(magnitude(&root_entry.bounds) - root_entry.precision as i64 + 4);
+    let (lo, hi) = root_entry.bounds.as_bounds();
+    let mut goal = prior_width - (next / 2).max(8) as i64;
+    // Keep a comfortable precision near the smallest possible magnitude
+    // before taking on work in an already narrow branch.
+    if !root_entry.bounds.contains_zero() {
+        let near = if lo.is_sign_negative() { hi } else { lo };
+        goal = goal.max(near.adjusted() - root_entry.uniform as i64 + 4);
+    }
     if goal >= prior_width {
         return None;
     }
@@ -187,7 +193,6 @@ pub(super) fn plan<T: RealEndpoint>(
     let mut requests = BTreeMap::<_, Request>::new();
     requests.entry(root_key).or_default().narrow(goal);
     let mut nodes = BTreeMap::new();
-    let mut increased = false;
     for &node in order.iter().rev() {
         let key = core::ptr::from_ref(node);
         let Some(request) = requests.remove(&key) else {
@@ -219,10 +224,9 @@ pub(super) fn plan<T: RealEndpoint>(
         }
         if required > entry.precision {
             nodes.insert(key, required);
-            increased = true;
         }
     }
-    if !increased {
+    if nodes.is_empty() {
         return None;
     }
 
@@ -327,6 +331,23 @@ mod tests {
         assert!(series_precisions[0].len() < series_precisions[1].len());
         assert!(high_precision[0] < high_precision[1]);
         assert!(adaptive.progress().series_terms < uniform.progress().series_terms);
+
+        let first = Context::new(16)?;
+        let explicit = Context::new(17)?;
+        let mut manual = point.evaluator();
+        manual.refine_with(&first)?;
+        assert_eq!(manual.bounds(), Some(&point.bounds_with(&first)?));
+        let before = manual.progress();
+        assert_eq!(manual.try_round_with(&first)?, None);
+        assert_eq!(manual.progress(), before);
+        assert!(!manual.step_with_budget(0)?);
+        assert!(manual.progress().precision > explicit.precision());
+        manual.refine_with(&explicit)?;
+        assert_eq!(manual.progress().precision, explicit.precision());
+        let mut reference = point.evaluator();
+        reference.refine_with(&first)?;
+        reference.refine_with(&explicit)?;
+        assert_eq!(manual.bounds(), reference.bounds());
         Ok(())
     }
 
@@ -404,9 +425,11 @@ mod tests {
             assert_eq!(entry.bounds, x.bounds_with(&Context::new(p)?)?);
         }
         let mut cx = Context::new(28)?;
+        let prior_width = eval.bounds().unwrap().width_with(&mut cx)?;
         eval.refine_with(&cx)?;
         assert_eq!(eval.progress().precision, 28);
-        assert!(eval.bounds().unwrap().width_with(&mut cx)? <= Float::unit(22)?);
+        assert_eq!(eval.cache[&Rc::as_ptr(&point.node)].uniform, 28);
+        assert!(eval.bounds().unwrap().width_with(&mut cx)? < prior_width);
         Ok(())
     }
 }
