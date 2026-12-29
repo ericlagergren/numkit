@@ -7,6 +7,9 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
+mod gaussian;
+mod gaussian_table;
+
 use super::{
     Trig, arith,
     kernel::{self, Real, some},
@@ -126,6 +129,8 @@ pub(crate) enum Inverse {
 /// One elementary function with its operands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
+    /// Gaussian integral or its complement.
+    Gaussian(Arg, bool),
     /// Exponential family.
     Exp(Exp, Arg),
     /// Logarithm of a positive number, or of 1 + x > 0.
@@ -156,6 +161,7 @@ impl Op {
     #[inline(never)]
     pub(crate) const fn eval<const N: usize>(self) -> Option<Approx<N>> {
         match self {
+            Self::Gaussian(x, complement) => Approx::gaussian(x, complement),
             Self::Exp(op, x) => Approx::exp(x, op),
             Self::Log(op, x) => Approx::log(x, op),
             Self::LogBase(x, b) => Approx::log_base(x, b),
