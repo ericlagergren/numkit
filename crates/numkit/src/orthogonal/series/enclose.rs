@@ -301,7 +301,8 @@ fn full_degree_second_derivative() {
 #[cfg(test)]
 #[test]
 fn chebyshev_guards_above_the_legacy_precision() -> Result<(), ConversionError> {
-    let series = ChebyshevSeries::new(&[Rational::ONE, Rational::ZERO])?;
+    let coefficients = [Rational::ONE, Rational::ZERO];
+    let series = ChebyshevSeries::new(&coefficients)?;
     let p = crate::MAX_PRECISION + 1;
     let mut cx = Context::new(p).map_err(|_| ConversionError::Invalid)?;
     let (value, _) = series.evaluate_bounds::<false>(
