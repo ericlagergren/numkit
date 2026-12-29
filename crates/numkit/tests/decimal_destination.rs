@@ -237,3 +237,73 @@ fn exact_division_needs_no_padding() {
         }
     }
 }
+
+/// A full inverse window starts at 2048 words with four quotient blocks.
+/// Change just the least significant word, then restore the previous key.
+#[test]
+fn repeated_inverse_windows() {
+    let mut digits = vec![8_000_000_000_000_000_003; 2048];
+    let mut out = Decimal::ZERO;
+    #[cfg(has_allocator_api)]
+    let mut scratch = Scratch::new_in(&std::alloc::System);
+    #[cfg(not(has_allocator_api))]
+    let mut scratch = Scratch::new();
+    let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
+    for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
+        digits[0] = digit;
+        let d = Decimal::from_decimal_limbs(i % 2 == 0, &digits, i as i64).unwrap();
+        let mut c = Context::new(2048 * 19 * 4 + 7)
+            .unwrap()
+            .with_rounding(Rounding::Ceiling);
+        let mut reference = c;
+        let expected = reference.div(&x, &d);
+        c.div_into_with_scratch(&mut out, &x, &d, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(c.status(), reference.status());
+    }
+}
+
+/// Exercise table growth, prefix reuse, cyclic repair, uneven tails, and
+/// carry propagation across adjacent blocks. Compare to a binary integer.
+#[test]
+fn planned_products() {
+    #[cfg(has_allocator_api)]
+    let mut scratch = Scratch::new_in(&std::alloc::System);
+    #[cfg(not(has_allocator_api))]
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (m, n) in [
+        (1024, 1024),
+        (1025, 2050),
+        (1280, 5123),
+        (1281, 1281),
+        (1284, 1284),
+        (1285, 1285),
+        (1281, 5051),
+        (512, 1216),
+        (2048, 4096),
+        (1025, 2700),
+        (512, 512),
+    ] {
+        let value = |n, k| {
+            let mut limbs = vec![9_999_999_999_999_999_999; n];
+            for (i, x) in limbs.iter_mut().enumerate().step_by(5) {
+                *x -= (i as u64 + 1) * k;
+            }
+            Decimal::from_decimal_limbs(false, &limbs, 0).unwrap()
+        };
+        let a = value(m, 3);
+        let b = value(n, 5);
+        let expected = Decimal::from(a.coefficient() * b.coefficient());
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let mut c = Context::UNLIMITED;
+            c.mul_into_with_scratch(&mut out, x, y, &mut scratch);
+            assert_eq!(out, expected, "{m} by {n}");
+            c.fma_into_with_scratch(&mut out, x, y, &Decimal::ONE, &mut scratch);
+            assert_eq!(out, c.add(&expected, &Decimal::ONE));
+            let mut c = Context::new(16).unwrap();
+            c.mul_into_with_scratch(&mut out, x, y, &mut scratch);
+            assert_eq!(out, c.round(&expected));
+        }
+    }
+}

@@ -1269,8 +1269,11 @@ the machine has. It does not measure elapsed time. Bound the precision, the
 exponents and the length of untrusted input before calculating with it.
 
 See the [numerical guarantees](docs/math/guarantees.md) for rounding
-rules, unresolved decisions and approximations. Some functions still
-have limits of their own.
+rules, unresolved decisions and approximations. Decimal gamma and
+Gaussian functions refine within the context's working precision
+capacity. The Gaussian `*_certified_with_limit` methods accept an
+explicit limit on working precision. Some functions still have limits
+of their own.
 
 | Operation | Limit |
 | --- | --- |
@@ -2971,12 +2974,19 @@ directed result alone cannot certify an enclosure. Powers that end
 within the working precision, such as 4^1.5 and 32^−0.2, round correctly
 in every mode, including midpoints. The fixed-width `pow` also resolves
 bases next to a short number with a rational power, as in 3.000…01^5
-and 3.000…01^−3. For other fixed-width powers, arbitrary-base logs and special
-functions, check each operation’s guarantee. See the [decimal scalar
-rules](docs/math/guarantees.md) for allocation-backed arithmetic. Use `try_erfc` directly for
-small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
-computes the standard normal upper tail directly and `normal_pdf` gives
-the density. Both use directed bounds to decide rounding and flags.
+and 3.000…01^−3. Other fixed-width powers and arbitrary-base logs can
+round guarded approximations.
+The bounded `try_gamma` method uses a guarded approximation. The bounded
+`try_erf` and `try_erfc` methods use a guarded fallback when the word
+kernel leaves the rounding undecided. Use `try_erfc` directly for small
+Gaussian tails.
+
+With `alloc`, [`Context::erf` and `Context::erfc`](docs/math/certified-erf.md)
+use directed enclosures to settle rounding and status. The [normal
+methods](docs/math/normal.md) provide the same guarantee, including
+`normal_sf` for the direct upper tail and `normal_pdf` for the density.
+See the [decimal scalar rules](docs/math/guarantees.md) for the guarantees
+of other allocation-backed operations.
 
 The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
@@ -2998,8 +3008,9 @@ It checks simplex membership exactly, distinguishes path-dependent limits
 from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
-Gamma has poles at nonpositive integers. The decimal [gamma family](docs/math/gamma.md)
-uses directed Stirling bounds and checks the destination conditions.
+Gamma has poles at nonpositive integers. The Decimal
+[gamma family](docs/math/gamma.md) uses directed Stirling bounds and
+refines to settle the destination rounding and status.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)
