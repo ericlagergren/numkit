@@ -1,5 +1,6 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <mpfr.h>
 
@@ -166,6 +167,60 @@ static void check_rationals(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+/* At m = 257 and |y| = 17 the strict upper bound equals half the
+ * minimum for emin = -512. Exercise both extreme signed orders too. */
+static void check_jn_underflow(void) {
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    const long orders[] = {LONG_MIN, -LONG_MAX, LONG_MAX, -257, 257};
+    mpfr_exp_t low = mpfr_get_emin();
+    mpfr_t y, minimum;
+    mpfr_inits2(53, y, minimum, (mpfr_ptr)0);
+    for (size_t j = 0; j < sizeof orders / sizeof orders[0]; ++j) {
+        long n = orders[j];
+        assert(mpfr_set_emin(n == 257 || n == -257 ? -512 : mpfr_get_emin_min()) == 0);
+        for (int input = -1; input <= 1; input += 2) {
+            int sign = n % 2 == 0 ? 1 : n < 0 ? -input : input;
+            assert(mpfr_set_si_2exp(minimum, sign, mpfr_get_emin() - 1, MPFR_RNDN) == 0);
+            for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                mpfr_rnd_t r = modes[k];
+                int outward = r == MPFR_RNDA || r == (sign < 0 ? MPFR_RNDD : MPFR_RNDU);
+                assert(mpfr_set_si(y, 17 * input, MPFR_RNDN) == 0);
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int t = mpfr_jn(y, n, y, r);
+                assert((outward ? sign : -sign) * t > 0);
+                assert((mpfr_signbit(y) != 0) == (sign < 0));
+                assert(outward ? mpfr_equal_p(y, minimum) : mpfr_zero_p(y));
+                assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT |
+                    MPFR_FLAGS_UNDERFLOW));
+            }
+        }
+    }
+    /* J₂(1/8) lies just below 2^-9. Increasing the argument by
+     * 2^-12 takes it above. Test the fallback near both thresholds. */
+    for (long e = -8; e <= -7; ++e) {
+        assert(mpfr_set_emin(e) == 0);
+        assert(mpfr_set_si_2exp(minimum, 1, e - 1, MPFR_RNDN) == 0);
+        for (int j = 0; j <= 1; ++j) {
+            assert(mpfr_set_si_2exp(y, 512 + j, -12, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            int t = mpfr_jn(y, 2, y, MPFR_RNDN);
+            if (e == -8 && j) {
+                assert(t && mpfr_greater_p(y, minimum));
+                assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+            } else {
+                int up = e == -8 || j;
+                assert((up ? t : -t) > 0);
+                assert(up ? mpfr_equal_p(y, minimum) : mpfr_zero_p(y));
+                assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_UNDERFLOW));
+            }
+        }
+    }
+    mpfr_clears(y, minimum, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+}
+
 /* At either sign of a tiny nonzero argument J0 is strictly below one.
  * At emax = 0 only the modes rounding up to one overflow. */
 static void check_tiny_j0(void) {
@@ -267,6 +322,7 @@ static void check_tiny_j1(void) {
 
 static void check_tiny(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_jn_underflow();
     check_tiny_j0();
     check_tiny_j1();
 #endif

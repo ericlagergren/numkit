@@ -145,6 +145,16 @@ static int tiny_j1(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r) {
     return near_value(x, &half, -half._mpfr_sign, r);
 }
 
+/* For m = |n| > 0 and 2^(2e-2) <= 2^k <= m, J_m(|y|) is strictly
+ * between zero and (|y|/2)^m/m! < 2^(m(e+1-k)). If that bound is
+ * at most half the minimum, the exact result rounds to zero in nearest. */
+static int jn_below_half(mpfr_srcptr y, unsigned long m) {
+    if (!m || !mpfr_regular_p(y)) return 0;
+    int k = GMP_NUMB_BITS - 1 - __builtin_clzl(m);
+    __int128 e = y->_mpfr_exp;
+    return 2 * e - 2 <= k && (e + 1 - k) * m <= (__int128)emin - 2;
+}
+
 /* MPFR uses a signed long for the order. Reject it before narrowing. */
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
     if (!second && tiny(x, y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
@@ -153,6 +163,12 @@ static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
         if (n == 1 || n == -1) return tiny_j1(x, n, y, r);
     }
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
+    /* The unsigned magnitude is valid even for LONG_MIN. */
+    unsigned long m = n < 0 ? 0UL - (unsigned long)n : (unsigned long)n;
+    if (!second && jn_below_half(y, m)) {
+        int sign = (m & 1) && ((n < 0) != (y->_mpfr_sign < 0)) ? -1 : 1;
+        return extreme(x, sign, 0, away(sign, r));
+    }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
     numkit_decimal *a = decimal(y);
     numkit_decimal_result z = (second ? numkit_decimal_bessel_y : numkit_decimal_bessel_j)(

@@ -78,6 +78,37 @@ for the corresponding Rust calls in the longer special-function, root,
 rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
+### Large-order J underflow
+
+For a finite nonzero argument y with binary exponent e and order
+m = |n| > 0, take k = floor(log₂ m). If 2e−2 ≤ k, the first ratio
+y²/(4(m+1)) is below one. The ratios of the [J series](../../../docs/math/bessel.md#power-series)
+decrease thereafter. The leading term and m! > (m/3)^m give
+
+```text
+0 < Jₘ(|y|) < (|y|/2)^m / m! < (3|y|/(2m))^m < 2^(m(e+1−k)).
+```
+
+The last inequality uses |y| < 2^e and m ≥ 2^k. When m(e+1−k)
+is at most emin−2, the result is strictly below half the minimum,
+including at equality of the exponents. Restore the sign by odd-order
+parity in the input and order, then round once. Only the outward
+directions give the signed minimum. Nearest gives signed zero.
+
+The [adapter](standalone-special.inc) forms m by unsigned subtraction
+before any narrowing, including for `LONG_MIN`. Since m ≤ 2^63,
+k ≤ 63 and |e| < 2^62, both exponent comparisons fit signed 128-bit
+arithmetic. This shortcut uses neither an order-sized allocation nor a
+Decimal call. An inconclusive bound retains the existing evaluation
+path and its order limits.
+
+The [regression](regression.c) checks both signs, the extreme signed
+orders, and exponent equality for m = 257, |y| = 17 and emin = −512.
+At y = 1/8 and y = 1/8 + 2^−12 the first two alternating terms give
+y²/8 − y⁴/96 < J₂(y) < y²/8, placing the two results on opposite
+sides of 2^−9. The ordinary path checks both the normal and half-minimum
+thresholds there.
+
 ### Tiny J₀ inputs
 
 For either sign of a regular input y with binary exponent e below
