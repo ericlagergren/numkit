@@ -1,18 +1,7 @@
 //! Integer-order Hankel functions on the positive real axis.
 
-use crate::{Complex, Context, Decimal, Operand, Rounding};
-
-/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
-/// also depend on the sign, including when the result is a signed zero.
-const fn reflected(mode: Rounding) -> Rounding {
-    match mode {
-        Rounding::Ceiling => Rounding::Floor,
-        Rounding::Floor => Rounding::Ceiling,
-        Rounding::HalfCeiling => Rounding::HalfFloor,
-        Rounding::HalfFloor => Rounding::HalfCeiling,
-        other => other,
-    }
-}
+use super::reflected;
+use crate::{Complex, Context, Decimal, Operand};
 
 impl Context {
     /// Integer-order Hankel function Hₙ⁽¹⁾(x) = Jₙ(x) + i Yₙ(x).
@@ -71,7 +60,8 @@ impl Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, Decimal, Rounding, reflected};
+    use super::{Context, Decimal, reflected};
+    use crate::Rounding;
 
     // Exact halfway inputs test the sign-sensitive tie rules separately
     // from the transcendental reference cases.

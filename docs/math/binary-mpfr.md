@@ -56,7 +56,37 @@ MPFR has no separate flags for `SUBNORMAL`, `ROUNDED` or
 checks deferred traps, accumulated flags after a second operation and
 reset with `clear_status`.
 
+## Binary polar coordinates
+
+The [polar generator](../../tools/binary_mpc.py) uses MPFR 4.2.2 and
+MPC 1.4.1 through gmpy2 2.3.2. The 52 complex inputs include all four
+signed origins, signed axes, all quadrants, infinities and component
+ratios of 2⁸⁰ and 2⁻⁸⁰. Every finite input is an exact dyadic number.
+
+Each [polar row](../../crates/numkit/tests/binary_mpc.txt) gives the
+precision, real and imaginary parts, and the two components of an exact
+principal square root when tested. Two dashes mark an omitted root.
+Five pairs follow in the same rounding order as above. MPFR computes
+each angle with `atan2(y, x)` and magnitude with `hypot(x, y)`. At
+24, 53 and 113 bits with wide exponent limits, the test checks 1,560
+scalar results, flags, deferred inexact traps and reset.
+
+MPC phase and magnitude must agree with MPFR in nearest-even mode,
+including the signs of zeros. The default 53-bit `Complex<Float>` methods
+`try_arg` and `try_abs` supply 104 comparisons against these results.
+Sixteen `try_sqrt` cases check exact MPC components, including both
+sides of the negative real axis distinguished by signed imaginary zero.
+The comparisons cover these inputs. They establish no general rounding
+guarantee for composite complex operations.
+
+The directed scalar checks use MPFR directly. In gmpy2 2.3.2 with
+24 bits and `RoundDown`, `abs(gmpy2.mpc(1, 1))` returned the upper
+neighbor of √2 (1.41421366), while `gmpy2.hypot(1, 1)` returned
+the lower neighbor (1.41421354). This discrepancy was observed through
+the Python interface. Its source remains unresolved.
+
 ```sh
-python3 tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
-cargo test --locked --features alloc --test binary_mpfr
+python3 -B tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
+python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
+cargo test --locked -p numkit --features alloc --test binary_mpfr
 ```
