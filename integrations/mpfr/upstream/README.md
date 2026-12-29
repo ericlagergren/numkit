@@ -129,6 +129,35 @@ In the hybrid run, 198 programs passed and 158 invoked at least one of
 addition, subtraction, multiplication and division. Direct Decimal tests
 separately covered 150 gamma and 210 zeta comparisons.
 
+### Standalone fixed-point stream output
+
+The [private stream formatter](standalone-printf.inc) implements a
+C-locale subset of `mpfr_printf`, `mpfr_fprintf`, `mpfr_vprintf` and
+`mpfr_vfprintf`. It accepts literal text, `%%` and fixed-point `%Rf`
+and `%RF` fields with `-`, `+`, space, `0` and `#` flags. Width and
+precision can be literal or supplied with `*`. Rounding defaults to
+nearest with ties to even. Use `N`, `Z`, `U`, `D`, `Y` after `R` or
+supply one of those five modes with `R*`.
+
+To print p decimal places, scale the exact binary significand by 5^p,
+add p to the binary shift and round the resulting ratio once using the
+original sign. For MPFR exponent e < −4p, the scaled magnitude is below
+one half because |x| < 2^e and 10^p ≤ 2^(4p). This case only needs the
+rounding direction. Preserve the sign when rounding to zero and leave
+the caller's sticky flags untouched.
+
+Fields and total output are capped at 1,000,000 bytes. Unsupported
+fields, malformed conversions and over-budget requests stop with
+status 86 before any output. The adapter never forwards the template
+to a native formatter. Ordinary stream errors return a negative value.
+The wider `tprintf` and `tfprintf` programs still stop at `%Ra`.
+
+Run `standalone.py ROOT OUT --tests tvalist terandom`. The original
+`tvalist` program checks the variadic entry point with an empty format.
+Run `OUT/terandom 10` to exercise its optional fixed-point diagnostics.
+The [regressions](regression.c) check exact bytes, counts, rounding
+ties, special values and tiny inputs at the minimum exponent.
+
 ### Standalone exponential draws
 
 The private [`mpfr_erandom` implementation](standalone-erandom.inc)
@@ -151,10 +180,10 @@ The pseudo-random stream and number of consumed bits differ from stock
 MPFR. Reproduction requires the same GMP generator and seed, adapter
 version, precision, rounding mode and exponent limits.
 
-Run `standalone.py ROOT OUT --tests terandom_chisq` to exercise the
-upstream chi-square test and require a Rust logarithm call. With the
-stock MPFR 4.2.1 test objects on x86-64 Linux this passes without
-libmpfr. The separate `terandom` program still needs `mpfr_printf`.
+Run `standalone.py ROOT OUT --tests terandom terandom_chisq` to exercise
+the original sampler and chi-square tests. Both must call the Rust
+logarithm. Both pass with the stock MPFR 4.2.1 test objects on x86-64
+Linux without libmpfr.
 The [adapter regressions](regression.c) use a deterministic GMP state
 to check the second prefix block at a rounding midpoint, near both
 ends of the distribution and under restricted exponent limits.

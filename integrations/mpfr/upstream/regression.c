@@ -1,6 +1,7 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include <mpfr.h>
 
 static void exponent_limits(mpfr_ptr a, mpfr_ptr b, mpfr_ptr v) {
@@ -480,6 +481,41 @@ static void check_sparse_sum(void) {
 }
 
 #ifdef NUMKIT_MPFR_STANDALONE
+static void check_fixed_print(void) {
+    FILE *file = tmpfile();
+    assert(file);
+    mpfr_t x, y;
+    mpfr_inits2(137, x, y, (mpfr_ptr)0);
+    mpfr_set_d(x, -2.5, MPFR_RNDN);
+    mpfr_set_d(y, 3.25, MPFR_RNDN);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* Nearest ties, negative dynamic width, alternate radix point,
+     * zero padding and multiple fields in a single call. */
+    const char expected[] = "-2.  |+003.3|%|-3|3.2\n";
+    int n = mpfr_fprintf(file, "%#*.0RNf|%+06.*R*f|%%|%.RYf|%.1RZf\n",
+                         -5, x, 1, MPFR_RNDU, y, x, y);
+    assert(n == (int)sizeof(expected) - 1);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_set_zero(x, -1);
+    mpfr_set_inf(y, 1);
+    assert(mpfr_fprintf(file, "%Rf|%+08RF\n", x, y) == 19);
+    mpfr_set_nan(x);
+    mpfr_setsign(x, x, 0, MPFR_RNDN);
+    mpfr_set_si_2exp(y, -1, mpfr_get_emin() - 1, MPFR_RNDN);
+    mpfr_clear_flags();
+    assert(mpfr_fprintf(file, "%RF|%.2RDf|%.2RUf\n", x, y, y) == 16);
+    assert(!mpfr_flags_save());
+    rewind(file);
+    char line[64];
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, expected));
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, "-0.000000|    +INF\n"));
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, "NAN|-0.01|-0.00\n"));
+    assert(fgetc(file) == EOF && feof(file));
+    assert(fclose(file) == 0);
+    mpfr_clears(x, y, (mpfr_ptr)0);
+}
+
 /* A deterministic GMP state for testing prefix extension. Each step adds
  * delta to the top 17 bits, exactly the first two block sizes at p=1.
  * None of these cases can be resolved from the first block alone. */
@@ -547,6 +583,7 @@ int main(void) {
     check_rationals();
     check_tiny();
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_fixed_print();
     check_erandom();
 #endif
     mpfr_t a, b, c, v;
