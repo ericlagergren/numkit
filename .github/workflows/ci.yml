@@ -200,6 +200,8 @@ jobs:
           python3 -m pip install gmpy2==2.3.2
           python3 tools/turns.py
           git diff --exit-code -- crates/numkit/src/math/turns.bin
+      - name: Verify the complex decimal fixtures with GNU MPC
+        run: python3 tools/complex_decimal_mpc.py | diff -u crates/numkit/tests/complex_decimal_mpc.txt -
       - name: Regenerate the MPFR fixtures
         run: |
           python3 tools/gamma.py
