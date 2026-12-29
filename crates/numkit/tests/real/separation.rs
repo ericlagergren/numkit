@@ -100,3 +100,29 @@ fn shared_nodes_and_deep_negation() -> Test {
     assert_eq!(gap.sign(128)?.value, Equal);
     Ok(())
 }
+
+#[test]
+fn native_radicals_against_rational_leaves() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>(radix: u128) -> Test {
+        let cube = radix.pow(3);
+        for (k, q) in [
+            (3, Rational::new(1, cube)?),
+            (-3, Rational::from_integer(i128::try_from(cube)?)),
+        ] {
+            let input = -Real::<T>::from_exact(-T::unit(k)?)?;
+            let root = input.sqrt();
+            let reference = Real::<T>::from(q).sqrt();
+            assert_eq!(root.compare(&reference, 256)?.value, Equal);
+            let epsilon = Real::<T>::from(Rational::new(1, 10_u128.pow(20))?);
+            assert_eq!((root - reference - epsilon).sign(256)?.value, Less);
+        }
+        let negative = Real::<T>::from_exact(-T::unit(3)?)?.sqrt();
+        assert_eq!((&negative - &negative).sign(64), Err(RealError::Domain));
+        let zero = Real::<T>::from_exact(-T::ZERO)?;
+        let cx = T::Context::new(8)?;
+        assert!(zero.round_with(&cx, 16)?.value.is_sign_negative());
+        Ok(())
+    }
+    check::<Decimal>(10)?;
+    check::<Float>(2)
+}

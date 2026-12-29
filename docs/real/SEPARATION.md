@@ -6,8 +6,9 @@ independent interval evaluations keep straddling zero. It uses a lower
 bound for the magnitude of any nonzero result. The same test applies to
 the temporary difference used by `compare`.
 
-The [proof](../../crates/numkit/src/real/separation.rs) covers integers
-and `Rational` leaves, negation, addition, subtraction, multiplication,
+The [proof](../../crates/numkit/src/real/separation.rs) covers integer,
+`Rational` and exact finite endpoint leaves in the evaluation radix.
+Supported operations include negation, addition, subtraction, multiplication,
 division and principal square roots. It runs only on the requested final
 result, after ordinary interval evaluation succeeds. Each square root
 therefore has a nonnegative argument, and each divisor excludes zero.
@@ -21,7 +22,16 @@ with b nonzero. Store only two integer exponents A and B such that
 every conjugate of a has magnitude at most 2ᴬ and every conjugate of b
 has magnitude at most 2ᴮ. A rational leaf uses the component bit lengths,
 with B = 0 for a unit denominator. Negating the numerator preserves its
-bound. For a second input c/d with bounds C and D, use these rules.
+bound.
+
+For an exact binary or decimal input x = c Rᵉ, let h = min(e, 0).
+Its denominator R^(−h) has exponent bound B = −h in binary and B = −4h
+in decimal. For a nonzero input the integer numerator c R^(e−h) has
+d = adjusted(x) + 1 − h radix digits. Take A = d in binary and A = 4d
+in decimal, using 10 < 2⁴. Either signed zero uses A = B = 0. This
+calculation never expands a large positive or negative power.
+
+For a second input c/d with bounds C and D, use these rules.
 
 | Value | Numerator exponent | Denominator exponent |
 | --- | --- | --- |

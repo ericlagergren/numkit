@@ -47,6 +47,24 @@ struct Height {
 }
 
 impl Height {
+    /// x = c R^e. Move negative exponents into the denominator, without
+    /// forming either power. The adjusted exponent counts all digits in
+    /// the integer numerator after that shift, including trailing zeros.
+    fn exact<T: RealEndpoint>(x: &T) -> Option<Self> {
+        if x.is_zero() {
+            return Some(Self { top: 0, bottom: 0 });
+        }
+        // Widen before negation or subtraction. The difference of two
+        // i64 exponents plus one, scaled by at most four, fits in u128.
+        let low = i128::from(x.exponent().min(0));
+        let digits = i128::from(x.adjusted()) + 1 - low;
+        let factor = u128::from(T::RADIX.next_power_of_two().ilog2());
+        Some(Self {
+            top: u128::try_from(digits).ok()? * factor,
+            bottom: low.unsigned_abs() * factor,
+        })
+    }
+
     /// Write sqrt(a/b) as a suitable root of ab divided by b.
     fn sqrt(self) -> Option<Self> {
         Some(Self {
@@ -94,6 +112,7 @@ fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
             continue;
         }
         let height = match node {
+            Node::Exact(x) => Height::exact(x)?,
             Node::Number(q) => Height {
                 top: bits(q.numerator_limbs()),
                 bottom: if q.is_integer() {
@@ -134,12 +153,29 @@ fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
 
 #[cfg(test)]
 mod tests {
-    use super::{inside, separation, zero_test};
+    use super::{Height, inside, separation, zero_test};
     use crate::{
         Decimal,
         binary::Float,
         real::{Bounds, Real, RealEndpoint},
     };
+
+    #[test]
+    fn native_input_extreme_exponents() -> Result<(), Box<dyn std::error::Error>> {
+        fn check<T: RealEndpoint>(factor: u128) -> Result<(), Box<dyn std::error::Error>> {
+            let k = crate::MAX_EXPONENT;
+            let n = u128::try_from(k)?;
+            let tiny = Height::exact(&-T::unit(k)?).ok_or("tiny")?;
+            assert_eq!((tiny.top, tiny.bottom), (factor, n * factor));
+            let huge = Height::exact(&T::unit(-k)?).ok_or("huge")?;
+            assert_eq!((huge.top, huge.bottom), ((n + 1) * factor, 0));
+            let zero = Height::exact(&-T::ZERO).ok_or("zero")?;
+            assert_eq!((zero.top, zero.bottom), (0, 0));
+            Ok(())
+        }
+        check::<Float>(1)?;
+        check::<Decimal>(4)
+    }
 
     #[test]
     fn strict_radix_thresholds() -> Result<(), Box<dyn std::error::Error>> {
