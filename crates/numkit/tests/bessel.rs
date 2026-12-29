@@ -142,11 +142,17 @@ fn budgets_and_nan_propagation() -> Test {
     // below a rounding boundary. Do not guess at the work limit.
     let hard: Decimal = format!("2.{}1e-5000", "0".repeat(1099)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.bessel_j(1, &hard).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.bessel_j(1, &hard), Decimal::new(1, 5000));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.bessel_i(1, &Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.bessel_i(1, &Decimal::ONE);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 513);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
         assert_eq!(c.bessel_j(0, &Decimal::ZERO), Decimal::ONE);
         assert_eq!(
             c.bessel_j(1, &"-NaN7".parse::<Decimal>()?).to_string(),

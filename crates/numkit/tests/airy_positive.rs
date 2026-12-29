@@ -51,7 +51,10 @@ fn independent_positive_airy_enclosures() -> Test {
             match x {
                 // Even the least asymptotic term is too large here.
                 "33" => check(Context::new(160)?),
-                "96" => check(Context::new(512)?),
+                "96" => {
+                    check(Context::new(512)?);
+                    check(Context::new(513)?);
+                }
                 // The first correction is only about 10^-181 relative.
                 "1e120" => {
                     check(Context::new(190)?.with_rounding(Rounding::Floor));
@@ -108,7 +111,7 @@ fn extreme_inputs_and_underflow_traps() -> Test {
 }
 
 #[test]
-fn scaled_domain_and_unresolved_boundary() -> Test {
+fn scaled_domain_and_resolved_boundary() -> Test {
     let mut cx = Context::new(16)?;
     for x in [Decimal::ZERO, -Decimal::ZERO, Decimal::INFINITY] {
         assert_eq!(cx.airy_ai_scaled(&x), cx.airy_ai(&x));
@@ -123,17 +126,21 @@ fn scaled_domain_and_unresolved_boundary() -> Test {
         assert!(cx.airy_ai_scaled(&bad).is_nan());
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     }
-    for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.airy_ai_scaled(&Decimal::from(96)).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.airy_ai_scaled(&Decimal::from(96)).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     assert!(cx.airy_ai(&Decimal::from(-33)).is_finite());
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     assert!(cx.airy_ai_scaled(&Decimal::from(-33)).is_nan());
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     // An adjacent decimal 10^(-1100) higher lies across a scaled value of 1/10.
     let hard: Decimal = include_str!("airy_scaled_hard.txt").trim().parse()?;
-    assert!(cx.airy_ai_scaled(&hard).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let neighbor = &hard + &Decimal::new(1, 1100);
+    cx.rounding = Rounding::Floor;
+    assert_eq!(cx.airy_ai_scaled(&hard), Decimal::new(1, 1));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let below = cx.next_minus(&Decimal::new(1, 1));
+    assert_eq!(cx.airy_ai_scaled(&neighbor), below);
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

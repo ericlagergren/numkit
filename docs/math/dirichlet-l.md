@@ -53,10 +53,13 @@ there because the subtracted Mellin integral converges at one.
 The q^(−s) multiplier is applied after cancellation, so its derivative
 multiplies zero. Divide the signed sum by the exact integer qˢ.
 
-The positive-order series requires 1 through 96 requested digits.
-Start 24 digits above the request, doubling up to 256 working digits.
-Per progression and attempt use at most 256 initial terms, 112 Bernoulli
-terms including the omitted term and 1,024 places for a certified log.
+The positive-order series uses the same precision limits as the
+[Hurwitz kernel](../../crates/numkit/src/math/hurwitz.rs). Its working
+limit is the smaller of `Context::MAX_PRECISION` and `u32::MAX / 2`.
+Allow guard digits for refinement. Start up to 24 digits above the
+request and double up to the working limit. Each
+progression sums one initial term per working digit and bounds the
+remaining tail with Bernoulli corrections indexed by even integers.
 At least one unit has a nonzero coefficient and each remainder bound
 is strict. The signed sum therefore lies strictly inside its enclosure.
 Use the [Hurwitz rounding test](hurwitz-zeta.md#rounding-and-verification)
@@ -93,8 +96,8 @@ NaNs propagate before table validation. For a valid character, positive
 infinity gives one and negative infinity signals `INVALID_OPERATION`.
 
 Use the same residue progressions, bounds and rounding test as above.
-Compute real powers by directed certified logarithms and exponentials,
-each with a 1,024-place limit. The two cancellation regimes below use
+Compute real powers by directed certified logarithms and exponentials
+with the context precision limit. The two cancellation regimes below use
 the divided difference
 
 ```text
@@ -102,11 +105,11 @@ D(x,u) = (x^(−u)−1)/u = −ln(x) (exp(w)−1)/w,    w = −u ln(x).
 ```
 
 The last quotient has limit one at zero. Write it as R₀ with
-Rₖ = 1 + w Rₖ₊₁/(k+2). Here 1/32 ≤ x ≤ 257 and |u| ≤ 0.05.
-Check |w| ≤ 1/2 on the outward interval. In each remaining series
+Rₖ = 1 + w Rₖ₊₁/(k+2). Here |u| ≤ 0.05. Check |w| ≤ 1/2 on
+the outward interval, since the shift grows with working precision. In each remaining series
 the absolute term ratio is at most 1/4, so |Rₖ−1| ≤ 1/3. Starting
 the backward recurrence with [0,2] is safe at every depth. Use at
-most six steps beyond the working precision, hence at most 262 steps.
+most six steps beyond the working precision.
 
 ### Near one
 

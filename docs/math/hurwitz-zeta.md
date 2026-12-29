@@ -66,10 +66,8 @@ and a rounded result outside the open interval to establish inexactness.
 Only the selected flags are applied to the caller. This implementation
 has no machine-verified rounding proof.
 
-Start 24 digits above the request and double up to 256 working digits.
-Each attempt uses at most 256 initial summands and 112 Bernoulli terms
-including the first omitted one. Each directed log or exponential has
-a separate limit of 1,024 working places.
+Start 24 digits above the request and double as needed.
+The initial sum and Bernoulli correction budget grow with precision.
 
 The [generator](../../tools/hurwitz_zeta.py) uses python-flint 0.9.0
 at 360 decimal digits to produce [Arb bounds](../../crates/numkit/tests/hurwitz_zeta.txt).

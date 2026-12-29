@@ -7,7 +7,7 @@ use crate::{
 
 /// Destination and outward ball projection contexts.
 fn contexts(precision: usize) -> Result<(Context, Context), RealError> {
-    if !(1..=256).contains(&precision) {
+    if !(1..=Context::MAX_PRECISION).contains(&precision) {
         return Err(RealError::Limit);
     }
     let out = Context::new(precision).map_err(|_| RealError::Limit)?;
@@ -52,7 +52,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires 1 through 256 output digits. Unsupported
+    /// Requires positive precision. Unsupported
     /// work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces zero, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
@@ -105,7 +105,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires n ≤ 64 and 1 through 256 output digits.
+    /// Requires n ≤ 64 and positive precision.
     /// Unsupported work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces a pole, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.

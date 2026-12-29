@@ -7,7 +7,7 @@ use crate::{
 
 /// Keep tiny distances from the pole when projecting a nontrivial ball.
 /// The cap bounds alignment work even across a large exponent gap.
-const PROJECTION: usize = 8192;
+const PROJECTION: usize = Context::MAX_PRECISION;
 
 /// Project the original components afresh when cancellation in s−1
 /// would leave fewer than eight guard digits beside the pole.
@@ -98,12 +98,12 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Negative inputs, precision outside 1 through 128 digits or a
+    /// Negative inputs, unsupported precision or a
     /// scalar rounding refusal give [`RealError::Limit`]. If projection
-    /// at 8192 digits alone introduces the pole into a nonsingleton ball,
+    /// at maximum precision alone introduces the pole into a nonsingleton ball,
     /// returns [`RealError::Unresolved`]. Arithmetic failures propagate.
     pub fn zeta_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        if !(1..=128).contains(&precision) {
+        if !(1..=Context::MAX_PRECISION).contains(&precision) {
             return Err(RealError::Limit);
         }
         let out = Context::new(precision).map_err(|_| RealError::Limit)?;

@@ -146,16 +146,21 @@ fn extreme_shifts_and_limits() -> Result {
     for s in [D::new(6401, 2), D::new(1, 1001)] {
         assert_eq!(clipped.hurwitz_zeta_at(&s, 16), Err(RealError::Limit));
     }
-    for p in [0, 97, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(clipped.hurwitz_zeta_at(&D::ZERO, p), Err(RealError::Limit));
     }
     for shift in [D::new(1, -1001), D::new(1, 1001)] {
         let x = ball(shift, D::ZERO)?;
         assert_eq!(x.hurwitz_zeta_at(&two, 20), Err(RealError::Limit));
     }
-    // The displacement of the leading term is beyond the scalar budget.
+    // The displacement of the leading term requires more than 300 places.
     let hard: D = format!("1.{}1e-400", "0".repeat(299)).parse()?;
     let x = interval(hard.clone(), hard)?;
-    assert_eq!(x.hurwitz_zeta_at(&two, 34), Err(RealError::Limit));
+    let top = D::new(1, -800);
+    let lo = Context::new(34)?.next_minus(&top);
+    assert_eq!(
+        defined(x.hurwitz_zeta_at(&two, 34)?)?,
+        Bounds::new(lo, top)?
+    );
     Ok(())
 }

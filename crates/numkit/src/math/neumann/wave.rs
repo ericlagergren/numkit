@@ -3,8 +3,6 @@
 use super::{Bounds, Evaluation, TERMS, constants, interval, point, recurrence};
 use crate::{BigInt, Context, ConversionError, Decimal, Rounding};
 
-const _: () = assert!(2 * TERMS <= u16::MAX as u32);
-
 /// For orders zero and one the normalized K integral has a complex
 /// remainder bounded by the first omitted magnitude from k = 1 on.
 /// Project onto J or Y after rotating by (−i)^n and the phase x−π/4.
@@ -23,14 +21,21 @@ fn project(
         _ => real.clone().try_neg()?,
     };
     let mut a = point(1)?;
-    for k in 1..=TERMS {
-        let factor = (2 * k - 1).pow(2).abs_diff(4 * u32::from(first));
+    let terms = if second {
+        u64::from(TERMS)
+    } else {
+        2 * (c.p as u64 + 8)
+    };
+    for k in 1..=terms {
+        let factor = (2 * u128::from(k) - 1)
+            .pow(2)
+            .abs_diff(4 * u128::from(first));
         let next = a
             .mul_with(inverse, c)?
-            .mul_with(&point(factor)?, c)?
-            .div_with(&point(8 * k)?, c)?;
+            .mul_with(&Bounds::finite_point(Decimal::from(factor)), c)?
+            .div_with(&Bounds::finite_point(Decimal::from(8 * k)), c)?;
         let h = next.as_bounds().1;
-        if h >= a.as_bounds().1 || h.adjusted() < -(c.p as i64) || k == TERMS {
+        if h >= a.as_bounds().1 || h.adjusted() < -(c.p as i64) || k == terms {
             // The unnormalized wave has modulus √2, strictly below two.
             let error = c.with_rounding(Rounding::Ceiling).mul(h, &Decimal::from(2));
             return sum.add_with(&Bounds::new(-&error, error)?, c);
@@ -38,7 +43,7 @@ fn project(
         a = next;
         // Each factor contributes −i except the first one at order one,
         // which contributes +i. Extract the imaginary component via −i.
-        let index = (rotation + k + 2 * u32::from(first)) % 4;
+        let index = (u64::from(rotation) + k + 2 * u64::from(first)) % 4;
         let wave = if index % 2 == 0 { real } else { imag };
         let term = a.mul_with(wave, c)?;
         sum = if index < 2 {

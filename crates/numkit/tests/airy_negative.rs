@@ -69,15 +69,28 @@ fn independent_negative_airy_enclosures() -> Test {
 #[test]
 fn sparse_phase_and_traps() -> Test {
     let mut c = Context::new(66)?.with_traps(Status::INSUFFICIENT_STORAGE);
-    for x in [
-        Decimal::from_parts(true, 1u8.into(), MAX_EXPONENT)?,
-        "-1e800".parse()?,
-    ] {
-        assert!(c.airy_ai(&x).is_nan());
-        assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.airy_bi(&x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let extreme = Decimal::from_parts(true, 1u8.into(), MAX_EXPONENT)?;
+    assert!(c.airy_ai(&extreme).is_nan());
+    assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.airy_bi(&extreme).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+
+    // At x = 10^800 the phase needs over 1200 digits. The first
+    // omitted correction is below 10^−1200 relative to the amplitude.
+    // Independent leading terms evaluated at 1360 and 1450 digits.
+    let x: Decimal = "-1e800".parse()?;
+    assert_eq!(
+        c.airy_ai(&x),
+        "-4.53351676118654417922939544469125796683599615223115002538726263204e-201"
+            .parse::<Decimal>()?
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        c.airy_bi(&x),
+        "-3.35830528606613334293674986935669268195298921458942488015843699454e-201"
+            .parse::<Decimal>()?
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

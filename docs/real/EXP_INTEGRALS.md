@@ -36,7 +36,7 @@ image partial even if zero is the only valid argument.
 
 ## Limits and verification
 
-Use 1 to 256 significant digits. Ei requires a finite upper result.
+Use positive precision. Ei requires a finite upper result.
 Exact interval endpoints and singleton balls retain their original
 decimal values. Project other balls outward with 16 guard digits.
 The projected endpoints must fit the working context. For Eₙ, clip
@@ -47,8 +47,8 @@ gives `RealError::Unresolved`. Empty measurements give `Empty`.
 The [scalar kernels](../math/exp-integrals.md) use strict
 Taylor and asymptotic bounds for positive Ei, directed exponentials
 and interval recurrences for Eₙ, and a continued fraction for
-negative Ei and Eₙ beyond magnitude 128. They allow up to 768 working
-digits or places. Exceeding a work bound or failing to resolve the
+negative Ei and Eₙ beyond magnitude 128. Working precision increases
+as needed. Exceeding a work bound or failing to resolve the
 directed scalar result gives `RealError::Limit`. Other
 arithmetic failures propagate.
 

@@ -6,12 +6,11 @@ Both take a signed 32-bit integer order followed by a real decimal operand.
 For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 1.266065878 respectively.
 
-For nonzero finite x both functions support 1 through 512 requested digits.
 The power series supports |x| ≤ 928 and |n| ≤ 1,539,948. Above that
-argument limit J uses a [Hankel expansion](bessel-wave.md) for |n| ≤ 256
-and adjusted exponents through 1,572,864. I retains the power series limit.
-Inputs beyond these ranges, unlimited precision
-and unresolved rounding all return a quiet NaN with `INSUFFICIENT_STORAGE`.
+argument limit J uses a [Hankel expansion](bessel-wave.md) or the convergent
+series for |n| ≤ 256 and adjusted exponents through 1,572,864. I uses
+the power series within |x| ≤ 928. Unsupported inputs, exact contexts
+and unresolved rounding return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are
 handled before the work limits.
 
@@ -47,9 +46,9 @@ For r = |x|, the sum of absolute magnitudes is Iₘ(r) ≤ exp(r).
 Indeed each term is bounded by r^(2k+m)/(2k+m)! since the binomial
 coefficient C(2k+m,k) is at most 2^(2k+m). As exp(r) < 10^(r/2)
 for positive r, start with the requested precision plus 48 digits and
-ceil(r/2) additional places for possible cancellation. The current
-1,024 working digits leave room for r ≤ 2(1,024 − 512 − 48) = 928
-even at the maximum request.
+ceil(r/2) additional places for possible cancellation. The fallback for
+large J arguments adds the same cancellation guard to the current working
+precision.
 
 The stopping threshold is relative to the leading term of the
 normalized series. It does not imply a small absolute error in J.
@@ -64,17 +63,16 @@ To bound the index, k! > (k/3)^k gives
 tₖ/t₀ ≤ (r/2)^(2k)/(k!)² < (3r/(2k))^(2k) ≤ 4^(−k)   for k ≥ 3r.
 ```
 
-For k ≥ 2(p+8) this is below 10^(−p−8). The shared index bound
-is max(3·928, 2(1,024+8)) = 2,784. This estimate sets the work
-budget. The actual stopping test still uses the directed terms.
+For k ≥ 2(p+8) this is below 10^(−p−8). The scalar index bound
+is max(3·ceil(r), 2(p+8)), recalculated at each working precision. The
+actual stopping test still uses the directed terms.
 
 Cancellation near a zero of J can erase many digits. Double the
-working precision up to 1,024 digits. Require equal rounded endpoints
+working precision on retry. Require equal rounded endpoints
 and equal inexact flags. For the ordinary series also exclude a rounded
 value strictly inside the interval, where it could be exact. The tiny
 case uses the strict correction sign. A failed tail test or unresolved
-rounding returns uncertainty. These finite budgets remain limits under
-[#1085](https://github.com/ericlagergren/numkit/issues/1085).
+rounding returns uncertainty.
 
 The [tests](../../crates/numkit/tests/bessel.rs) compare both functions
 in ten rounding modes with [mpmath references](../../tools/bessel.py)

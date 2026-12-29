@@ -1,6 +1,6 @@
 //! Positive-axis Ai via the scaled K_{1/3} integral.
 
-use super::{PRECISION, STEPS, WORK, bounds, initial};
+use super::{STEPS, bounds, initial};
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 /// Positive-axis enclosures, including underflow to zero.
@@ -26,8 +26,7 @@ fn correction(x: &Decimal, root: &Bounds, c: Context) -> Result<Bounds, Conversi
     let (mut lower, mut upper) = (Decimal::ONE, Decimal::ONE);
     let (mut l, mut h) = (Decimal::ONE, Decimal::ONE);
     for k in 0..STEPS {
-        let factor = Decimal::from((6 * k + 1) * (6 * k + 5));
-        let divisor = Decimal::from(48 * (k + 1));
+        let (factor, divisor) = super::factors(k);
         let previous = h;
         let t = up.mul(&previous, &hi);
         h = up.mul_div(&t, &factor, &divisor);
@@ -92,8 +91,8 @@ fn enclose(x: &Decimal, p: usize, scaled: bool, series: bool) -> Result<Bounds, 
 impl Context {
     /// Scaled Ai(x), exp(2x√x/3) times [`Self::airy_ai`] for x ≥ 0.
     /// At positive infinity the limit is positive zero. Negative nonzero
-    /// inputs signal invalid operation. Finite inputs allow up to 512
-    /// requested digits. Exceeded work limits and unresolved rounding
+    /// inputs signal invalid operation. Finite inputs require finite
+    /// precision. Exceeded work limits and unresolved rounding
     /// give quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -145,34 +144,34 @@ impl Context {
 
     /// Evaluate positive Ai, scaled or unscaled, within the common budget.
     pub(super) fn positive_ai(&mut self, x: &Decimal, scaled: bool) -> Decimal {
-        if self.exact || self.p > PRECISION {
+        let Some(mut p) = self.places(16) else {
             return self.limit();
-        }
+        };
         let series = *x <= Decimal::from(32);
         // For x > 32 the scaled function is below one and ζ > x.
         // Since e³ > 10, this suffices even for the finest subnormal.
         if !scaled && *x >= Decimal::from(3 * (1 - self.etiny())) {
             return self.extreme(false, false);
         }
-        let mut p = self.p + 48;
         loop {
             if let Ok(range) = enclose(x, p, scaled, series)
                 && let Some(y) = self.decide_ai(range)
             {
                 return y;
             }
-            if p == WORK {
-                break;
+            // A divergent asymptotic expansion can stop improving
+            // well before the requested precision. Try Taylor now.
+            if !series
+                && super::can_expand(x, p)
+                && let Ok(range) = enclose(x, p, scaled, true)
+                && let Some(y) = self.decide_ai(range)
+            {
+                return y;
             }
-            p = (2 * p).min(WORK);
+            let Some(next) = super::super::finer(p) else {
+                return self.limit();
+            };
+            p = next;
         }
-        if !series
-            && super::can_expand(x)
-            && let Ok(range) = enclose(x, WORK, scaled, true)
-            && let Some(y) = self.decide_ai(range)
-        {
-            return y;
-        }
-        self.limit()
     }
 }

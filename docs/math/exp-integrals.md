@@ -15,8 +15,8 @@ with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
 `INVALID_OPERATION` and return quiet NaN. NaNs propagate and signaling
 NaNs raise `INVALID_OPERATION`.
 
-Nonzero finite evaluations require 1 to 256 significant digits. Values
-beyond the order or precision limits and unresolved rounding give
+Nonzero finite evaluations require positive finite precision.
+Exhausted storage or unresolved rounding gives
 quiet NaN with `INSUFFICIENT_STORAGE`. Neither integral imposes a fixed
 argument magnitude limit. The result can overflow or underflow the
 destination context.
@@ -43,8 +43,8 @@ tail is strictly between zero and twice the first omitted term. For
 negative arguments it lies strictly between zero and the first omitted
 signed term, since the signs alternate.
 
-For |x| ≤ 128 allow 2,048 terms. For larger positive Ei arguments
-below B = 6(w+6), the Taylor budget grows with w. Write v ≤ B for
+The Taylor budget grows with w. Since w ≥ 33, the cutoff
+B = 6(w+6) exceeds 128. Write v ≤ B for
 the upper grid argument. The upward recurrence starts at T and
 satisfies qₙ ≤ v qₙ₋₁/n + 1. Unrolling gives qₙ ≤ (T+1) exp(v),
 because the product of any j consecutive denominators is at least
@@ -74,8 +74,9 @@ on the entire positive half-line gives S = Σₖ₌₀^(N−1) k!/xᵏ.
   term satisfies (t/x)ᵏ ≤ 2⁻ᵏ exp(2kr/x) ≤ 2⁻ᵏ exp(2r/3). Integrating
   against exp(−t) and summing over k bounds this excess by 6 exp(−x/2).
 
-Since e³ > 10 and x exp(−x/2) decreases here, both x exp(−x/2)
-and 6 exp(−x/2) are below B·10⁻⁽ʷ⁺⁶⁾ ≤ 0.005·10⁻ʷ for w ≤ 768.
+Since e³ > 20 and x exp(−x/2) decreases here, both x exp(−x/2)
+and 6 exp(−x/2) are below B·20⁻⁽ʷ⁺⁶⁾ ≤ (36/20⁶)·10⁻ʷ,
+using (w+6)/2ʷ ≤ 6 for every nonnegative w.
 Consequently |F−S| < 10⁻ʷ. Evaluate S by directed Horner steps,
 widen by one unit of 10⁻ʷ, then multiply by the directed
 [exponential bounds](certified-exp.md) and divide by x. Keep the
@@ -96,7 +97,7 @@ j E_(j+1)(x) = exp(−x) − x E_j(x).
 ```
 
 The [exponential](certified-exp.md) uses floor and ceiling at w
-significant digits with a 1,200-place kernel limit. At a nonzero
+significant digits. At a nonzero
 decimal argument its exact value lies strictly inside these bounds.
 Use interval arithmetic through the recurrence. Tight cancellation
 at large x or high order can cause the first attempt to lose many
@@ -135,8 +136,9 @@ Rⱼ = Tⱼ(Rⱼ₊₁)
 Tⱼ(t) = (x+(j+1)t)/(x+(j+1)t+j+n).
 ```
 
-The map increases strictly in both t and x. At depth m = w+n start
-with 0 and 1 and iterate backwards, rounding outwards. These endpoints
+The map increases strictly in both t and x. Use depth m = w + min(w,n)
+so that even at the largest order a pass uses at most 2w steps.
+Start with 0 and 1 and iterate backwards, rounding outwards. These endpoints
 bound the exact remainder at every depth. Specifically, if u and v
 bound Rⱼ₊₁ with u < v, the exact width after the step is
 
@@ -160,8 +162,8 @@ also avoids expanding a sparse enormous x.
 
 ## Rounding
 
-Start w at the requested precision plus 32 and double as needed up
-to 768. Reconsider the Ei cutoff at each attempt. When the bounds exclude
+Start w at the requested precision plus 32 and double as needed.
+Reconsider the Ei cutoff at each attempt. When the bounds exclude
 zero, round from the interior at both endpoints. Require identical
 representations and flags and a rounded result outside the open bounds
 to establish inexactness. Only the agreed flags reach the caller.

@@ -86,8 +86,14 @@ fn orders_poles_and_limits() -> Test {
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     for mut c in [Context::new(129)?, Context::UNLIMITED] {
-        assert!(c.trigamma(&Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.trigamma(&Decimal::ONE);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 129);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     for n in [33, u32::MAX] {
         assert!(c.polygamma(n, &Decimal::ONE).is_nan());

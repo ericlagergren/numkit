@@ -131,7 +131,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires 1 through 512 output digits and inputs in [−32, 32].
+    /// Requires a positive precision and inputs in [−32, 32].
     /// Unsupported work or a required scalar rounding refusal gives
     /// [`RealError::Limit`]. Arithmetic errors propagate.
     pub fn airy_ai_at(&self, precision: usize) -> Result<SetImage, RealError> {
@@ -150,7 +150,7 @@ impl RealSet {
 
     /// Keep exact endpoints and protect small radii near a root.
     fn airy_image(&self, bi: bool, p: usize) -> Result<SetImage, RealError> {
-        if !(1..=512).contains(&p) {
+        if !(1..=Context::MAX_PRECISION).contains(&p) {
             return Err(RealError::Limit);
         }
         let out = Context::new(p).map_err(|_| RealError::Limit)?;
@@ -171,10 +171,9 @@ impl RealSet {
                 let extra = if c.is_zero() {
                     0
                 } else {
-                    (c.adjusted() - r.adjusted()).clamp(0, 1024) as usize
+                    (c.adjusted() - r.adjusted()).clamp(0, p as i64 + 24) as usize
                 };
-                let mut work =
-                    Context::new((p + 24 + extra).min(1024)).map_err(|_| RealError::Limit)?;
+                let mut work = Context::new(p + 24 + extra).map_err(|_| RealError::Limit)?;
                 let (a, b) = ball.interval_with(&mut work)?.into_bounds();
                 image(&a, &b, bi, out)
             }

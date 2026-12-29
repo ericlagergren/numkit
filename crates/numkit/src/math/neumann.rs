@@ -3,7 +3,7 @@
 mod wave;
 
 use super::{
-    bessel::{GUARD, argument_ceiling, term_bound},
+    bessel::{GUARD, argument_ceiling, term_bound, wave_series},
     certified_log, constants,
 };
 use crate::{BigInt, Context, ConversionError, Decimal, Interval, Operand, Status};
@@ -230,9 +230,18 @@ impl Context {
         if x.adjusted() > WAVE_MAX_ADJUSTED {
             return self.limit();
         }
-        let work = if second { WORK } else { super::bessel::WORK };
-        self.round_bessel(self.p + GUARD, work, reflect, |p| {
-            wave::evaluate(x, n, second, p)
+        let Some(p) = self.places(GUARD - 32) else {
+            return self.limit();
+        };
+        let work = if second { WORK } else { Self::MAX_PRECISION };
+        self.round_bessel(p, work, reflect, |p| {
+            // The asymptotic series has an error floor for fixed x. Use
+            // the convergent series once x is comparable to the precision.
+            if !second && let Some(size) = argument_ceiling(x, 2 * p) {
+                wave_series(x, n, size, p)
+            } else {
+                wave::evaluate(x, n, second, p)
+            }
         })
     }
 
@@ -273,6 +282,9 @@ impl Context {
                 return self.limit();
             }
             p = (2 * p).min(work);
+            if !crate::coeff::fits(p as u64) {
+                return self.limit();
+            }
         }
     }
 }

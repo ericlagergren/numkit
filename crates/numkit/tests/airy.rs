@@ -43,7 +43,7 @@ fn independent_arb_intervals() -> Test {
 }
 
 #[test]
-fn maximum_precision_and_unresolved_zero() -> Test {
+fn high_precision_and_near_zero() -> Test {
     let row = include_str!("airy.txt")
         .lines()
         .find(|line| line.starts_with("32 "))
@@ -61,8 +61,11 @@ fn maximum_precision_and_unresolved_zero() -> Test {
     }
     let hard: Decimal = include_str!("airy_root.txt").trim().parse()?;
     let mut c = Context::new(16)?;
-    assert!(c.airy_ai(&hard).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(
+        c.airy_ai(&hard),
+        "-3.895484365135843e-1101".parse::<Decimal>()?
+    );
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -94,8 +97,14 @@ fn domains_special_values_and_destination_range() -> Test {
     assert!(c.airy_bi(&Decimal::from(33)).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.airy_ai(&Decimal::ZERO).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.airy_ai(&Decimal::ZERO);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 513);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     let mut tiny = Context::new(6)?.with_exponents(-2, 2)?;
     let x = Decimal::from(32);

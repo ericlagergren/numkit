@@ -8,18 +8,12 @@ use crate::{
     coeff::ten,
 };
 
-/// Upper bound on requested significant digits.
-const PRECISION: usize = 256;
-/// Fractional places in the series and significant digits in the recurrence.
-const WORK: usize = 768;
-/// Taylor budget through magnitude 128.
-const TERMS: u32 = 2048;
 /// Largest index in the forward recurrence.
 const ORDER: u32 = 64;
 
 /// From this point the asymptotic remainder fits one unit of 10^-w.
-const fn cutoff(w: usize) -> u32 {
-    6 * (w as u32 + 6)
+const fn cutoff(w: usize) -> u64 {
+    6 * (w as u64 + 6)
 }
 
 /// A strict enclosure of the real principal value Ei(±x), for x > 0.
@@ -40,14 +34,10 @@ fn series(x: &Decimal, negative: bool, w: usize) -> Result<Interval<Decimal>, Co
     };
     let b = &a + u8::from(lost);
     let (mut left, mut right) = (scale.clone(), scale.clone());
-    // Beyond 128, x < cutoff(w). The upper recurrence contracts by
-    // at least a factor of two (before rounding) after 2*cutoff steps.
+    // For v ≤ max(128, cutoff(w)) the upper recurrence contracts
+    // by at least a factor of two before rounding after 2v terms.
     // See docs/math/exp-integrals.md for the remaining halving count.
-    let terms = if *x > Decimal::from(128) {
-        4 * cutoff(w) + 4 * w as u32 + 4
-    } else {
-        TERMS
-    };
+    let terms = 4 * cutoff(w).max(128) + 4 * w as u64 + 4;
     for n in 1..=terms {
         // First bound x^n/n!, then divide by n for the integral term.
         let divisor = &scale * n;
@@ -108,11 +98,11 @@ fn positive_tail(x: &Decimal, w: usize) -> Result<Interval<Decimal>, ConversionE
             ..Context::DEFAULT
         };
         let mut sum = Decimal::ONE;
-        for k in (1..2 * (w as u32 + 1)).rev() {
+        for k in (1..2 * (w as u64 + 1)).rev() {
             let term = c.mul_div(&sum, &Decimal::from(k), x);
             sum = c.add(&Decimal::ONE, &term);
         }
-        let error = Decimal::new(1, w as i32).with_sign(rounding == Rounding::Floor);
+        let error = Decimal::raw(rounding == Rounding::Floor, crate::Small(1), -(w as i64));
         sum = c.add(&sum, &error);
         unscale(&mut c, e, &sum, x)
     };
@@ -142,7 +132,12 @@ fn decay(x: &Decimal, n: u32, w: usize) -> Result<Interval<Decimal>, ConversionE
             if rounding == Rounding::Floor {
                 tail = Decimal::ZERO;
             }
-            for j in (0..w as u32 + n).rev() {
+            // Any depth gives rigorous brackets. Keep work proportional
+            // to the precision even at n = u32::MAX. Both j and j+n fit
+            // in u64 since w is bounded by Context::MAX_PRECISION.
+            let n = u64::from(n);
+            let depth = w as u64 + n.min(w as u64);
+            for j in (0..depth).rev() {
                 let t = c.fma(&Decimal::from(j + 1), &tail, &argument);
                 let divisor = other.add(&t, &Decimal::from(j + n));
                 tail = c.div(&t, &divisor);
@@ -167,10 +162,7 @@ fn en(x: &Decimal, n: u32, w: usize) -> Result<Interval<Decimal>, ConversionErro
         ..Context::DEFAULT
     };
     let exponent = -x;
-    let exponential = |mode| {
-        c.with_rounding(mode)
-            .exp_certified_with_limit(&exponent, 1200)
-    };
+    let exponential = |mode| c.with_rounding(mode).exp_certified(&exponent);
     let e = Interval::new(exponential(Rounding::Floor), exponential(Rounding::Ceiling))?;
     let argument = Interval::singleton(x.clone())?.round_with(&mut c)?;
     if n == 0 {
@@ -190,7 +182,7 @@ impl Context {
     /// the integral of exp(t)/t from −∞ to x. Returns −∞ at either
     /// zero with [`Status::DIVISION_BY_ZERO`], −0 at −∞ and +∞ at +∞.
     ///
-    /// Finite nonzero inputs require 1 to 256 requested digits.
+    /// Finite nonzero inputs require finite precision.
     /// Exceeded work limits or unresolved rounding return quiet
     /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -209,8 +201,8 @@ impl Context {
     /// at integer orders 0 through 64. Negative inputs raise
     /// [`Status::INVALID_OPERATION`]. At either zero return 1/(n−1)
     /// for n ≥ 2 and +∞ with [`Status::DIVISION_BY_ZERO`] otherwise.
-    /// At +∞ return +0. Positive finite inputs require 1 to 256
-    /// requested digits. Work limits and unresolved rounding
+    /// At +∞ return +0. Positive finite inputs require finite
+    /// precision. Work limits and unresolved rounding
     /// give quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     pub fn expint(&mut self, n: u32, x: &impl Operand) -> Decimal {
         self.exp_integral(&x.as_decimal(), Some(n))
@@ -247,9 +239,9 @@ impl Context {
             return Decimal::INFINITY.with_sign(order.is_none());
         }
         let u = x.abs();
-        if self.exact || self.p > PRECISION {
+        let Some(mut w) = self.places(0) else {
             return self.limit();
-        }
+        };
         let large = u > Decimal::from(128);
         if large && (order.is_some() || x.neg) {
             // Eₙ(u) ≤ exp(−u)/u < 10^(−u/3), and Ei(−u) = −E₁(u).
@@ -260,7 +252,6 @@ impl Context {
             // Ei(x) > exp(x−1)/x > exp(3x/4) > 10^(x/4).
             return self.overflow(false);
         }
-        let mut w = self.p + 32;
         loop {
             let result = match order {
                 Some(n) if large => decay(&u, n, w),
@@ -291,10 +282,10 @@ impl Context {
                     return a;
                 }
             }
-            if w == WORK {
+            let Some(next) = super::finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(WORK);
+            };
+            w = next;
         }
     }
 }

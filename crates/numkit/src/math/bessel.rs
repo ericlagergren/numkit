@@ -1,22 +1,15 @@
 //! Integer-order Bessel functions of the first kind on a bounded real domain.
 
-use crate::{Context, Decimal, Operand, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 /// Bound the forward recurrence beyond the power series domain.
 const WAVE_ORDER: u32 = 256;
-/// Maximum requested precision for nontrivial results.
-const PRECISION: usize = 512;
-/// Maximum working precision, including cancellation near a zero of J.
-pub(super) const WORK: usize = 1024;
+/// Preserve the supported order range of the blocked leading product.
+const ORDER: u32 = 1_539_948;
 /// Reserve the original rounding margin after allowing for series growth.
 pub(super) const GUARD: usize = 48;
-/// I₀(x) ≤ exp(x) < 10^(x/2). Reserve one digit per two units.
-const ARGUMENT: usize = 2 * (WORK - PRECISION - GUARD);
-/// Upper bound across all attempts, including the indexed-zero sampler.
-const TERMS: u32 = term_bound(ARGUMENT, WORK);
-/// The largest order for which k(k+m) fits u32 throughout the series.
-/// This also bounds the number of factors in the leading term.
-const ORDER: u32 = u32::MAX / TERMS - TERMS;
+/// Preserve the scalar series domain, independently of precision.
+const ARGUMENT: usize = 928;
 
 /// For k ≥ 3x, (x/2)^(2k)/(k!)² < (3x/(2k))^(2k) ≤ 4^(-k).
 /// At k ≥ 2(p+8) this is below 10^(-p-8). Higher orders only
@@ -38,7 +31,8 @@ pub(super) fn argument_ceiling(x: &Decimal, limit: usize) -> Option<usize> {
     if x.adjusted() < 0 {
         return Some(1);
     }
-    usize::try_from(&Context::default().ceil(x)).ok()
+    let mut exact = Context::UNLIMITED;
+    usize::try_from(&exact.ceil(x)).ok()
 }
 
 /// Enclose (u/2)^m / m! for a large order. All factors are positive.
@@ -125,7 +119,13 @@ impl Side {
 
 /// Bound the normalized series, retaining the sign in case J crosses
 /// zero. A tail flag in the return value describes a tiny correction.
-fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Decimal, bool)> {
+fn series(
+    x: &Decimal,
+    m: u32,
+    modified: bool,
+    size: usize,
+    p: usize,
+) -> Option<(Decimal, Decimal, bool)> {
     let c = Context {
         p,
         ..Context::DEFAULT
@@ -144,8 +144,11 @@ fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Dec
     hi.set_ratio(x);
     let twice = hi.c.mul(&hi.ratio, &Decimal::from(2));
     let cutoff = hi.term.adjusted() - p as i64;
-    for k in 1..=TERMS {
-        let divisor = Decimal::from(k * (k + m));
+    // The same estimate as term_bound, with a wider index at high
+    // precision. Only a directed tail check can accept a result.
+    let terms = (3 * size).max(2 * (p + 8));
+    for k in 1..=terms as u64 {
+        let divisor = Decimal::from(u128::from(k) * (u128::from(k) + u128::from(m)));
         lo.advance(&divisor);
         hi.advance(&divisor);
         let subtract = !modified && k % 2 == 1;
@@ -174,14 +177,32 @@ fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Dec
     None
 }
 
+/// A convergent enclosure when the asymptotic remainder is too wide.
+pub(super) fn wave_series(
+    x: &Decimal,
+    m: u32,
+    size: usize,
+    p: usize,
+) -> Result<Interval<Decimal>, ConversionError> {
+    let p = p + size.div_ceil(2);
+    if p > Context::MAX_PRECISION || !crate::coeff::fits(p as u64) {
+        return Err(ConversionError::Range);
+    }
+    let (mut lo, mut hi, _) = series(x, m, false, size, p).ok_or(ConversionError::Range)?;
+    let scale = x.adjusted() * i64::from(m);
+    lo.exp += scale;
+    hi.exp += scale;
+    Interval::new(lo, hi)
+}
+
 mod zeros;
 
 impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
     /// For 0 < |x| ≤ 928 the power series accepts |n| ≤ 1,539,948.
-    /// Larger finite arguments use a Hankel expansion for |n| ≤ 256
-    /// and adjusted exponents through 1,572,864. Both paths allow
-    /// up to 512 requested digits. Exceeding a limit or failing to
+    /// Larger finite arguments use a Hankel expansion or a convergent
+    /// series for |n| ≤ 256 and adjusted exponents through 1,572,864.
+    /// Exceeding a limit or failing to
     /// resolve cancellation or rounding returns NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -202,7 +223,7 @@ impl Context {
 
     /// Integer-order modified Bessel function of the first kind Iₙ(x).
     /// For finite nonzero arguments the limits are |n| ≤ 1,539,948, |x| ≤ 928
-    /// and at most 512 requested digits.
+    /// and finite requested precision.
     ///
     /// I₀(0) = 1. Other orders give zero at the origin. The limit at
     /// positive infinity is positive infinity. Negating x negates the
@@ -230,7 +251,7 @@ impl Context {
             return self.round(&value.with_sign(neg));
         }
         let x = x.abs();
-        if m > ORDER || self.exact || self.p > PRECISION {
+        if m > ORDER || self.exact {
             return self.limit();
         }
 
@@ -247,9 +268,11 @@ impl Context {
             return self.extreme(neg, false);
         }
 
-        let mut p = self.p + GUARD + size.div_ceil(2);
+        let Some(mut p) = self.places(GUARD - 32 + size.div_ceil(2)) else {
+            return self.limit();
+        };
         loop {
-            let Some((lo, hi, tiny)) = series(&x, m, modified, p) else {
+            let Some((lo, hi, tiny)) = series(&x, m, modified, size, p) else {
                 return self.limit();
             };
             // Round both endpoints separately. Near a root, substantial
@@ -283,10 +306,10 @@ impl Context {
                 self.raise(flags);
                 return a;
             }
-            if p == WORK {
+            let Some(next) = super::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
     }
 }

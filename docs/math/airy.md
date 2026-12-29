@@ -15,8 +15,8 @@ give Ai(0), and the limit at positive infinity is positive zero.
 The [measurement methods](../../crates/numkit/src/real/sets/airy.rs)
 retain the interval [−32, 32].
 
-Finite inputs allow up to 512 requested digits. Exceeding these limits
-or failing to resolve a sign or rounding within the working budget
+Finite inputs require finite precision. Exceeding these limits
+or failing to resolve a sign or rounding within the available precision
 returns a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Initial data and series
@@ -30,9 +30,8 @@ The value and derivative at the origin determine each solution.
 
 The [generator](../../tools/airy.py) uses Arb to bound all four magnitudes
 from these gamma formulas. Each [stored value](../../crates/numkit/src/math/airy_constants.txt)
-is the lower of two consecutive decimals at 1,040 fractional places. At
-any working precision the implementation rounds this lower bound down.
-Its next representable neighbor bounds the exact magnitude from above.
+is the lower of two consecutive decimals at 2,112 fractional places. For higher
+precision evaluate the gamma formulas with directed bounds.
 
 Write t₀ = y(0), t₁ = x y′(0), t₂ = 0. Comparing powers in the differential
 equation gives tⱼ = x³ tⱼ₋₃ / (j(j−1)) for j ≥ 3. The two nonzero series
@@ -82,8 +81,8 @@ series is required. Form 1/(x√x) by two divisions and use
 keeps the scaled path usable when x√x would overflow.
 
 If the asymptotic enclosure cannot resolve rounding, retry with the
-Taylor kernel at maximum working precision whenever its geometric
-tail test can still succeed. For example at x = 33 the least term
+Taylor kernel once its ratios can halve in at most p steps. Each
+retry can use either method. For example at x = 33 the least term
 is too large for 160 digits. At x = 96 the scaled expansion supports
 the tested 512-digit results. Close rounding boundaries can defeat
 both methods.
@@ -159,19 +158,18 @@ refinement. If x ≥ 10ᵖ, the spacing at ζ already exceeds a full
 turn at p working digits. Skip that grid before forming x√x.
 
 Retry with more working digits when the projection fails to resolve
-the result. At the 1,024-digit limit the Taylor solution can still
-resolve moderate inputs such as −33 when the omitted term is too
-large. Return uncertainty if neither method succeeds. Very large
-phases, unresolved zeros and the fixed precision and step budgets
-remain limitations under [#1085](https://github.com/ericlagergren/numkit/issues/1085).
+the result. At each precision the Taylor solution can still resolve
+moderate inputs such as −33 when the omitted term is too large.
+The same ratio check as on the positive axis keeps the Taylor
+fallback from expanding a distant argument. Very large phases or
+unresolved zeros can exhaust arithmetic or storage capacity.
 
 ## Cancellation and verification
 
 At x = 32, Ai is about 10⁻⁵⁴ while the individual series reach about
 10⁵¹. Near a zero, even the sign may be uncertain at first. Each attempt
 starts with a fresh enclosure at higher precision. The initial 48 guard
-digits are included in the working precision, which doubles up to 1,024
-digits. Each attempt allows 2,048 paired steps. Both endpoints must round
+digits are included in the working precision, which doubles on retry. Both endpoints must round
 to the same representation with the same flags, and the rounded value
 must lie strictly outside the interval. There is no formal proof of the
 implementation's bounds.
@@ -188,8 +186,8 @@ on both sides of 32, through 10⁶ for Ai and 10¹²⁰ for scaled Ai.
 The [generator](../../tools/airy_positive.py) checks all 13 inputs
 with Arb and the first ten through 96 with MPFR. It also verifies
 a [pair of adjacent arguments](../../crates/numkit/tests/airy_scaled_hard.txt)
-10⁻¹¹⁰⁰ apart straddling a scaled value of 1/10. The lower argument
-exercises unresolved rounding. Additional checks cover signed zero,
+10⁻¹¹⁰⁰ apart straddling a scaled value of 1/10. The tests check
+directed rounding on both sides. Additional checks cover signed zero,
 directed corrections, extreme exponents and underflow traps.
 
 The [negative-axis tests](../../crates/numkit/tests/airy_negative.rs)
@@ -258,7 +256,7 @@ as Bessel J zeros. Allow 176 probes, the first 16 with optional
 secant proposals. Use 12 guard digits for the coordinates. Refinement
 signs start with 52 guard digits, with ambiguous signs retried at
 doubled precision up to 192 digits. Every attempt retains the Airy
-limit of 2,048 paired series steps. Accept only matching rounded
+degree limit of the paired series. Accept only matching rounded
 bracket endpoints with matching inexact flags and a rounded value
 outside the open bracket.
 

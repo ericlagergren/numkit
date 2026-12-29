@@ -6,12 +6,12 @@ accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 
 | Argument | Result |
 | --- | --- |
-| Positive finite s other than 1 | Series or a one-sided estimate, up to 128 requested digits |
+| Positive finite s other than 1 | Series or a one-sided estimate, positive finite precision |
 | 1 | Positive infinity with `DIVISION_BY_ZERO` |
 | Positive infinity | 1 |
 | Either zero | −1/2 |
 | Negative even integer | 0 |
-| Negative odd integer −m down to −1023 | Exact rational −Bₘ₊₁ / (m + 1), rounded by the context |
+| Negative odd integer −m | Exact rational −Bₘ₊₁ / (m + 1) when m + 1 fits in `u32` and its Bernoulli workspace can be reserved |
 | Negative infinity | Quiet NaN with `INVALID_OPERATION` |
 
 The [Bernoulli numbers](discrete.md) use B₁ = −1/2. At a negative odd
@@ -45,9 +45,10 @@ it bounds k⁻ˢ by [directed logarithms](certified-log.md) and
 when s is integral. Composite powers use products of previous bounds.
 
 At working precision p, N = 4p. The solver starts with 28 guard digits
-and doubles p up to 384 digits, or 1,536 terms. The power of two used in
-the denominator gets up to 152 extra digits for cancellation near the
-pole. Auxiliary logarithms and exponentials have a 1,200-place limit.
+and doubles p as needed. It reserves the table of power bounds before
+constructing the weights and signals `INSUFFICIENT_STORAGE` if the
+allocator refuses the workspace. The distance from the pole determines
+the extra digits needed in the denominator.
 Both endpoints must agree on the destination representation and inexact
 flags. There is no formal proof of the bounds or guarantee of success on
 every rounding boundary.

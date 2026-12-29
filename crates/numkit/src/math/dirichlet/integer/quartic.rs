@@ -39,7 +39,8 @@ impl Context {
     /// part +0, including the principal pole (+∞, +0) at one.
     ///
     /// Orders −32 through 0 round exact rational components. Positive
-    /// orders through 64 require 1 to 96 digits except at the pole.
+    /// orders through 64 require finite precision and room for Hurwitz
+    /// refinement except at the principal pole.
     /// Components round separately in the requested mode. Exact zeros
     /// are positive and underflow retains the component sign.
     ///

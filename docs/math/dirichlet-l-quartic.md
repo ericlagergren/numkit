@@ -24,9 +24,9 @@ Split the table into real and imaginary weights. Apply the
 to each coordinate at positive integer orders. The two vanishing sums
 allow the common pole at one to be removed separately in each coordinate.
 Each nonempty sum has a strict truncation bound, so rounding can use
-the one-sided endpoint test. Each coordinate refines independently up
-to 256 working digits. The pair evaluates at most q progressions per
-precision level. For nonpositive orders use the
+the one-sided endpoint test. Each coordinate refines independently
+under the same working limit as the real character sum. The pair
+evaluates at most q progressions per precision level. For nonpositive orders use the
 [exact Bernoulli polynomial](dirichlet-l.md#nonpositive-orders)
 on each signed table.
 
@@ -39,8 +39,9 @@ to sticky status and traps are observed through `Context::check`.
 ## Limits and failures
 
 Orders −32 through 0 use exact rational continuations, with a final
-conversion to each decimal. Positive orders through 64 support 1 through
-96 requested digits, with the principal pole handled at any precision.
+conversion to each decimal. Positive orders through 64 require finite
+precision with room for Hurwitz refinement, except at the principal
+pole, which works at any precision.
 An empty or malformed table in the size budget or a repeating component
 in an exact context signals `INVALID_OPERATION`. Excess length, unsupported
 order or precision and unresolved rounding signal `INSUFFICIENT_STORAGE`.

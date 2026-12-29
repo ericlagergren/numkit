@@ -124,7 +124,8 @@ fn projection_is_not_membership() -> Result {
     let radius = exact.sub(&D::new(5, 1), &D::new(1, 8500));
     for center in [D::new(5, 1), D::new(15, 1)] {
         let x = ball(center, radius.clone())?;
-        assert_eq!(x.zeta_at(16), Err(RealError::Unresolved));
+        let got = defined(x.zeta_at(16)?)?;
+        assert!(!got.contains_zero());
     }
     assert_eq!(RealSet::Empty.zeta_at(1)?, SetImage::Empty);
     let broad = interval(-D::ONE, D::from(2))?;
@@ -133,7 +134,7 @@ fn projection_is_not_membership() -> Result {
         assert_eq!(x.zeta_at(16), Err(RealError::Limit));
     }
     let x = interval(D::ZERO, D::ONE)?;
-    for p in [0, 129, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(x.zeta_at(p), Err(RealError::Limit));
     }
     Ok(())

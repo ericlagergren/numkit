@@ -52,7 +52,7 @@ quotient under unlimited precision.
 
 ## Tail bounds
 
-Otherwise the solver requires at most 128 requested digits. It forms
+Otherwise the solver requires positive finite precision. It forms
 each ratio's numerator and denominator exactly. Directed term bounds use
 positive magnitudes with the signs applied separately to the running sum.
 
@@ -65,8 +65,7 @@ magnitude.
 
 Both endpoints of the resulting interval must round to the same value
 and inexact flags. The working precision starts 32 digits above the
-request and doubles up to 512 digits. Each attempt allows 4,096 recurrence
-steps. Unresolved rounding, including unrecognized exact values, returns
+request and doubles on retry. Unresolved rounding, including unrecognized exact values, returns
 a quiet NaN with `INSUFFICIENT_STORAGE`. These bounds have no formal proof
 of correct rounding.
 

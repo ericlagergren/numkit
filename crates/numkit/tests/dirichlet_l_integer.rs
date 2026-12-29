@@ -37,7 +37,11 @@ fn acb_and_exact_continuations() -> Test {
         let a = fields.next().ok_or("missing value")?;
         let b = fields.next();
         assert!(fields.next().is_none());
-        let p = if chi.len() == 5 && s == 1 { 96 } else { 34 };
+        let p = match (chi.len(), s) {
+            (3, 1) => 97,
+            (5, 1) => 96,
+            _ => 34,
+        };
         for mode in MODES {
             let mut cx = Context::new(p)?.with_rounding(mode);
             let mut oracle = cx;
@@ -113,7 +117,7 @@ fn exact_zero_order_and_principal_pole() {
 }
 
 #[test]
-fn shape_validation_precedes_evaluation() -> Test {
+fn shape_validation_precedes_evaluation() {
     for chi in [
         &[][..],
         &[-1],
@@ -138,11 +142,9 @@ fn shape_validation_precedes_evaluation() -> Test {
         assert!(cx.dirichlet_l_integer(n, &[1]).is_nan());
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for mut cx in [Context::UNLIMITED, Context::new(97)?] {
-        assert!(cx.dirichlet_l_integer(1, &[0, 1, -1]).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    Ok(())
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.dirichlet_l_integer(1, &[0, 1, -1]).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
 }
 
 #[test]

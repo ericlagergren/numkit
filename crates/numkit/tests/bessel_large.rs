@@ -89,7 +89,7 @@ fn check_arb(data: &str, expected: usize) -> Test {
 
 #[test]
 fn strict_arb_enclosures() -> Test {
-    check_arb(include_str!("bessel_large.txt"), 104)
+    check_arb(include_str!("bessel_large.txt"), 107)
 }
 
 #[test]

@@ -23,6 +23,8 @@ def rows():
     ]:
         yield "nearest", kind, n, text, digits
     yield "all", "j", 0, "70000", 48
+    yield "nearest", "j", 0, "70000", 1050
+    yield "nearest", "j", 0, "929", 900
     for kind in ["j", "y"]:
         for order in ([3, 1, -3] if kind == "j" else [0, 1, -3]):
             yield "directed", kind, order, "70000", 48
@@ -45,7 +47,7 @@ def rows():
                 yield "directed", kind, n, a, 34
                 yield "directed", kind, n, b, 34
             else:
-                yield "limit", kind, n, a, p
+                yield "nearest" if kind == "j" else "limit", kind, n, a, p
     # mpmath only proposes adjacent inputs. Arb verifies the sign changes.
     mp.dps = 100
     for kind, n, zero in [

@@ -67,7 +67,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires n ≤ 32 and 1 through 128 output digits. Unsupported
+    /// Requires n ≤ 32 and a positive precision. Unsupported
     /// work, scalar failure, overflow or a ball projection that loses
     /// a positive endpoint give [`RealError::Limit`]. Order zero inherits
     /// the domain, work limits and errors of [`Self::digamma_at`].
@@ -75,7 +75,7 @@ impl RealSet {
         if n == 0 {
             return self.digamma_at(precision);
         }
-        if n > 32 || !(1..=128).contains(&precision) {
+        if n > 32 || !(1..=Context::MAX_PRECISION).contains(&precision) {
             return Err(RealError::Limit);
         }
         let out = Context::new(precision).map_err(|_| RealError::Limit)?;

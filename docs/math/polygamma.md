@@ -9,7 +9,7 @@ For positive orders the result is positive for odd n and negative for even n.
 
 | Input | Result |
 | --- | --- |
-| x > 0, finite | Orders 1 to 32 and up to 128 requested digits |
+| x > 0, finite | Orders 1 to 32 and positive finite precision |
 | Either signed zero | Right-hand limit, signed infinity with division by zero |
 | Positive infinity | Signed zero |
 | Negative x, including negative infinity | Quiet NaN with invalid operation |
@@ -45,9 +45,8 @@ Its sign is the same for all k. Integration preserves these bounds.
 
 All positive powers use directed products. The algorithm rounds the two
 final endpoints, requiring the same representation and inexact flags.
-The working precision starts 24 digits above the request and doubles up
-to 320 digits. Each attempt allows up to 960 initial terms and 160
-Bernoulli corrections. There is no formal proof of the implementation's
+The working precision starts 24 digits above the request and doubles as needed.
+The number of terms grows with precision. There is no formal proof of the implementation's
 rounding guarantees.
 
 ## Extreme inputs

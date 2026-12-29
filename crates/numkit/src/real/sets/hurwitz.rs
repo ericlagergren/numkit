@@ -66,7 +66,7 @@ impl RealSet {
     /// # Errors
     ///
     /// Nonfinite or negative orders and the pole s = 1 give
-    /// [`RealError::Domain`]. Requires s ≤ 64 and 1 to 96 output digits.
+    /// [`RealError::Domain`]. Requires s ≤ 64 and a positive precision.
     /// At positive orders the order and each required positive shift
     /// endpoint must have adjusted exponents in −1000..=1000.
     /// Unsupported work or unresolved scalar rounding gives
@@ -75,7 +75,7 @@ impl RealSet {
         if !s.is_finite() || *s < Decimal::ZERO || *s == Decimal::ONE {
             return Err(RealError::Domain);
         }
-        if !(1..=96).contains(&precision)
+        if !(1..=Context::MAX_PRECISION).contains(&precision)
             || *s > Decimal::from(64)
             || (!s.is_zero() && s.adjusted() < -1000)
         {

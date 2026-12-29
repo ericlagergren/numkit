@@ -37,8 +37,9 @@ fn project(phase: &Bounds, power: &Bounds, c: &mut Context) -> Result<Bounds, Co
     let mut a = point(1)?;
     let mut sum = cos.clone();
     for k in 0..STEPS {
-        let factor = point((6 * k + 1) * (6 * k + 5))?;
-        let divisor = point(48 * (k + 1))?;
+        let (factor, divisor) = super::factors(k);
+        let factor = Bounds::singleton(factor)?;
+        let divisor = Bounds::singleton(divisor)?;
         let next = a
             .mul_with(&inverse, c)?
             .mul_with(&factor, c)?

@@ -146,12 +146,12 @@ fn projection_refines_without_assigning_a_false_pole() -> Result {
         "-2e-1000000000000003000".parse()?,
         "1e-1000000000000003000".parse()?,
     )?;
-    assert_eq!(beyond.lambert_wm1_at(16), Err(RealError::Unresolved));
+    assert!(defined(beyond.lambert_wm1_at(16)?)?.as_bounds().1 < &"-2e18".parse::<D>()?);
     let zero = ball(D::ZERO, D::ZERO)?;
     assert!(matches!(zero.lambert_w0_at(512)?, SetImage::Defined(_)));
     for evaluate in BOTH {
         assert_eq!(evaluate(&RealSet::Empty, 1)?, SetImage::Empty);
-        for p in [0, 513, usize::MAX] {
+        for p in [0, usize::MAX] {
             assert_eq!(evaluate(&zero, p), Err(RealError::Limit));
         }
     }
@@ -179,15 +179,18 @@ fn inverse_inequalities_at_maximum_precision() -> Result {
 }
 
 #[test]
-fn domain_and_scalar_exhaustion_are_distinct() -> Result {
-    // Rounded toward the interior of the branch. The first gap
-    // exceeds the scalar solver's half-precision threshold. The second
-    // cannot be separated from the branch point at the comparison cap.
-    for (digits, expected) in [(1100, RealError::Limit), (2100, RealError::Unresolved)] {
+fn resolve_both_sides_of_former_precision_caps() -> Result {
+    for digits in [1100, 2100] {
         let mut down = Context::new(digits)?.with_rounding(Rounding::Floor);
         let arg = -down.exp_certified(&-D::ONE);
         let x = ball(arg, D::ZERO)?;
-        assert_eq!(x.lambert_w0_at(16), Err(expected));
+        let above = Context::new(16)?.next_plus(&-D::ONE);
+        assert_eq!(defined(x.lambert_w0_at(16)?)?, Bounds::new(-D::ONE, above)?);
+        let below = Context::new(16)?.next_minus(&-D::ONE);
+        assert_eq!(
+            defined(x.lambert_wm1_at(16)?)?,
+            Bounds::new(below, -D::ONE)?
+        );
     }
     Ok(())
 }

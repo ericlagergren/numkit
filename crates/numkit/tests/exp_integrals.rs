@@ -213,17 +213,39 @@ fn recurrence_and_first_order_identity() -> Test {
 fn work_limits_and_unresolved_direction() -> Test {
     for mut c in [Context::UNLIMITED, Context::new(257)?] {
         assert_eq!(c.expint(2, &Decimal::ZERO), Decimal::ONE);
-        assert!(c.ei(&Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.ei(&Decimal::ONE);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 257);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     let mut c = Context::DEFAULT;
     assert!(c.expint(65, &Decimal::ONE).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     // E₀ is close to 10^900. The displacement of the reciprocal
-    // from that boundary is beyond the working precision.
+    // from that boundary is about 10^100, far larger than the exponential correction.
     let x: Decimal = format!("0.{}e-900", "9".repeat(800)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.expint(0, &x).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.expint(0, &x), Decimal::new(1, -900));
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn positive_tail_above_the_old_work_limit() -> Test {
+    // At 800 digits B = 6(832+6) = 5028, so x = 6000 takes
+    // the large-positive branch. mpmath at 900 and 1000 digits.
+    let mut cx = Context::new(800)?;
+    let y = cx.ei(&Decimal::from(6000));
+    assert_eq!(y.precision(), 800);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        Context::new(70)?.round(&y),
+        "9.745689479932564617081473169784405903979848047991277770849225166415777e+2601"
+            .parse::<Decimal>()?
+    );
     Ok(())
 }

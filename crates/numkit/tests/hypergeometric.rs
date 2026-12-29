@@ -5,6 +5,15 @@ use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn excessive_precision_refuses_nonterminating_series() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION - 64)?;
+    assert!(c.hyp0f1(&Decimal::from(2), &Decimal::ONE).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
 #[test]
 fn independent_mpmath_values() -> Test {
     let mut count = 0;
@@ -126,8 +135,14 @@ fn poles_zero_and_nonfinite_inputs() -> Test {
 fn range_precision_and_budget() -> Test {
     let o = Decimal::ONE;
     for mut c in [Context::UNLIMITED, Context::new(129)?] {
-        assert!(c.hyp0f1(&o, &o).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.hyp0f1(&o, &o);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 129);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     let mut c = Context::new(16)?;
     for x in [

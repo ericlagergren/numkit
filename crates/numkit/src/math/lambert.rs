@@ -4,13 +4,13 @@
 use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Requested digits, working digits and Newton steps per attempt.
-const PRECISION: usize = 512;
+const PRECISION: usize = WORK - 64;
 /// Allow extra digits when the derivative approaches zero at the branch point.
-const WORK: usize = 2048;
+const WORK: usize = Context::MAX_PRECISION;
 /// Bound the work of the certified exponential at every trial precision.
-const EXP_PLACES: usize = 4096;
+const EXP_PLACES: usize = Context::MAX_PRECISION;
 /// A Newton step outside the working bracket is replaced by bisection.
-const STEPS: usize = 48;
+const STEPS: usize = usize::BITS as usize;
 
 /// Solve for the positive magnitude t of w. For the negative branches
 /// t exp(−t) is increasing up to one and decreasing thereafter.
@@ -170,7 +170,7 @@ impl Context {
     /// Both signs of zero are preserved. Positive infinity maps to itself.
     ///
     /// Inputs below −1/e signal [`Status::INVALID_OPERATION`]. Nonzero
-    /// finite inputs require a precision of at most 512 digits. A work
+    /// finite inputs require a finite precision. A work
     /// limit or undecided rounding returns NaN and signals
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -218,7 +218,11 @@ impl Context {
             negative: x.neg,
             lower,
         };
-        let mut p = self.p.min(PRECISION) + 48;
+        let mut p = if self.exact {
+            48
+        } else {
+            self.p.min(PRECISION) + 48
+        };
         loop {
             let mut c = Self { p, ..Self::DEFAULT };
             let mut distance = None;
@@ -233,6 +237,18 @@ impl Context {
                 }
                 if u >= down.next_plus(&cut) {
                     return self.invalid();
+                }
+                // At w = -1+d, integrate t exp(-1+t) from 0 to d.
+                // For |d| <= 1 this gives w exp(w)+1/e >= d²/16.
+                // A smaller gap than 1/16 puts both branches inside
+                // that neighborhood by monotonicity. For decimal u
+                // the gap is strictly positive even when u == cut.
+                if !self.exact && u <= cut {
+                    let mut up = c.with_rounding(Rounding::Ceiling);
+                    let gap_max = up.sub(&down.next_plus(&cut), &u);
+                    if gap_max.is_finite() && gap_max.adjusted() < -2 * (self.p as i64 + 4) {
+                        return self.near(&-Decimal::ONE, lower);
+                    }
                 }
                 let gap = c.sub(&cut, &u);
                 if gap <= Decimal::ZERO || -gap.adjusted() > p as i64 / 2 {
