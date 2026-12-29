@@ -396,6 +396,42 @@ cargo test --locked --features alloc --lib -- real::sets::trig::
 cargo test --locked --features alloc --test real -- measured_functions::
 ```
 
+**Tangent and hyperbolic tangent near zero.**
+
+For a singleton argument x already on the p-place endpoint grid,
+write a = |x| and let b be the radix. The [measured tangent
+kernels](../../crates/numkit/src/real/sets/trig.rs) check
+0 < a ≤ b⁻ᵏ for k = ⌈p/2⌉ by adjusted exponent and comparison with an exact
+radix power. This implies a ≤ 1/2 even for p = 1 and b = 2.
+The cosine is positive throughout this region.
+
+For 0 < a ≤ 1/2, the derivative of tan(a) − a is tan²(a), positive
+away from zero. Using sin(a) ≤ a and cos(a) ≥ 1 − a²/2 gives
+tan(a) ≤ a/(1 − a²/2) < a + a³. Similarly, the derivative of
+a − tanh(a) is tanh²(a), positive away from zero. Since tanh(t) ≤ t
+for t ≥ 0, integration gives a − tanh(a) ≤ a³/3.
+Thus each displacement is strictly positive and at most
+a³ ≤ a b⁻ᵖ. Round δ = a b⁻ᵖ upward and enclose tan(a) in
+[a, a + δ] or tanh(a) in [a − δ, a], with the final operation directed
+outward. Reflect the whole range for a negative input.
+
+In the normal range the spacing at a with adjusted exponent e is
+b^(e+1−p), strictly greater than a b⁻ᵖ. At a = bᵉ the spacing
+immediately below a can instead be b^(e−p), exactly a b⁻ᵖ. These
+spacings are representable, so rounding δ upward cannot overshoot
+either one. In the subnormal range the minimum spacing applies, and
+the upward rounding still covers underflow of δ. The endpoint at a
+is a bound, even when a is the smallest positive input and the lower
+bound on tanh becomes zero.
+
+The shortcut runs on the singleton enclosures entering the tangent
+endpoint test or the individual endpoints selected by hyperbolic
+monotonicity. A non-singleton, zero or failed auxiliary calculation
+keeps the ordinary path. The outer period and sign checks still apply.
+The [tests](../../crates/numkit/tests/real/measured_functions.rs) cover
+the two different spacings at the threshold, both signs, balls,
+zero-crossing intervals and signed zeros in both radices.
+
 All three inverse circular functions are monotone, so the hull of
 the endpoint enclosures covers the whole valid range. For asin and
 acos the [range tests](../../crates/numkit/tests/real/measured_functions.rs) check that a

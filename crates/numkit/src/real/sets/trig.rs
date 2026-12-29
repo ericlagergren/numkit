@@ -53,6 +53,52 @@ fn near_pole<T: RealEndpoint>(
     Ok((tangent, sin.as_bounds().1 < &T::ZERO))
 }
 
+/// For 0 < a ≤ radix^−ceil(p/2), tan(a) is above a and tanh(a)
+/// below it. Either displacement is less than a³ ≤ a·radix^−p.
+/// Singleton inputs here are already rounded to the output grid.
+/// Keep ordinary evaluation for zeros, uncertain inputs, or if any
+/// directed operation fails in the private context.
+fn tiny_tangent<T: RealEndpoint>(
+    arg: &Bounds<T>,
+    hyperbolic: bool,
+    mut cx: T::Context,
+) -> Option<Bounds<T>> {
+    use crate::{
+        Rounding::{Ceiling, Floor},
+        interval::directed,
+    };
+
+    if !arg.is_singleton() || arg.contains_zero() {
+        return None;
+    }
+    let x = arg.as_bounds().0;
+    let p = cx.precision();
+    let k = i64::try_from(p.div_ceil(2)).ok()?;
+    let e = x.adjusted();
+    if e > -k || (e == -k && x.total_cmp_abs(&T::unit(k).ok()?).is_gt()) {
+        return None;
+    }
+    let a = x.try_abs().ok()?;
+    let step = T::unit(i64::try_from(p).ok()?).ok()?;
+    let delta = directed(&mut cx, Ceiling, |c| c.mul(&a, &step)).ok()?;
+    if delta.is_zero() || delta > a {
+        return None;
+    }
+    let positive = if hyperbolic {
+        let lo = directed(&mut cx, Floor, |c| c.sub(&a, &delta)).ok()?;
+        Bounds::new(if lo.is_zero() { T::ZERO } else { lo }, a)
+    } else {
+        let hi = directed(&mut cx, Ceiling, |c| c.add(&a, &delta)).ok()?;
+        Bounds::new(a, hi)
+    }
+    .ok()?;
+    if x.is_sign_negative() {
+        positive.try_neg().ok()
+    } else {
+        Some(positive)
+    }
+}
+
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose sine in radians over the whole measurement, including interior extrema.
     ///
@@ -176,6 +222,10 @@ impl<T: RealEndpoint> RealSet<T> {
             _ => None,
         };
         let mut endpoint = |x: &Bounds<T>, original: Option<&T>| -> Result<_, RealError> {
+            if let Some(tan) = tiny_tangent(x, false, cx) {
+                // This singleton lies in [−1/2, 1/2], where cosine is positive.
+                return Ok((tan, true, true));
+            }
             let (sin, cos) = series::sin_cos(x, &mut cx, &mut meter)?;
             if cos.contains_zero() {
                 let value = original.ok_or(RealError::Unresolved)?;
@@ -351,7 +401,14 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// Rejects invalid precision, unrepresentable bounds or failed argument reduction.
     pub fn tanh_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.hyperbolic(precision, series::tanh, false)
+        self.hyperbolic(
+            precision,
+            |x, cx, meter| match tiny_tangent(x, true, *cx) {
+                Some(tanh) => Ok(tanh),
+                None => series::tanh(x, cx, meter),
+            },
+            false,
+        )
     }
 
     /// Enclose a hyperbolic function.
@@ -464,8 +521,43 @@ fn arc<T: RealEndpoint>(a: &Sample<T>, b: &Sample<T>) -> Result<Bounds<T>, RealE
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, H, HIGH, LOW, RealError, hyperbolic_range};
-    use crate::{ConversionError, Decimal, Rational, binary::Float};
+    use super::{Bounds, H, HIGH, LOW, RealError, hyperbolic_range, tiny_tangent};
+    use crate::{
+        ConversionError, Decimal, FloatContext, Rational, binary::Float, real::RealEndpoint,
+    };
+
+    #[test]
+    fn tiny_tangent_checks_the_full_threshold() -> Result<(), RealError> {
+        fn check<T: RealEndpoint>(p: usize) -> Result<(), RealError> {
+            let cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
+            let mut exact = T::Context::UNLIMITED;
+            let k = p.div_ceil(2) as i64;
+            let x = T::unit(k)?;
+            let step = T::unit(k + p as i64)?;
+            let inside = exact.sub(&x, &step);
+            let outside = exact.add(&x, &T::unit(k + p as i64 - 1)?);
+            // Even a value just above the threshold with the same
+            // adjusted exponent must stay on the ordinary path.
+            for hyperbolic in [false, true] {
+                let eligible = |a| tiny_tangent(&a, hyperbolic, cx).is_some();
+                for a in [inside.clone(), x.clone()] {
+                    assert!(eligible(Bounds::singleton(a.clone())?));
+                    assert!(eligible(Bounds::singleton(-a)?));
+                }
+                for a in [T::ZERO, -T::ZERO, outside.clone(), -outside.clone()] {
+                    assert!(!eligible(Bounds::singleton(a)?));
+                }
+                assert!(!eligible(Bounds::new(inside.clone(), x.clone())?));
+                assert!(!eligible(Bounds::new(-x.clone(), x.clone())?));
+            }
+            Ok(())
+        }
+        for p in [1, 2, 3, 8, 16, 34, 53, 70, 100] {
+            check::<Decimal>(p)?;
+            check::<Float>(p)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn split_half_pi_contains_the_machin_bounds() -> Result<(), ConversionError> {

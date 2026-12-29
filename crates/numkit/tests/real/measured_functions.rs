@@ -347,3 +347,103 @@ fn first_tangent_poles_preserve_distinct_endpoints() -> Result {
     assert!(defined(x.tan_at(90)?)?.as_bounds().1 < &Decimal::ZERO);
     Ok(())
 }
+
+#[test]
+fn tiny_tangent_ranges_at_a_radix_transition() -> Result {
+    use numkit::{
+        FloatContext,
+        binary::Float,
+        real::{RealEndpoint, RealSet as Set},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>(p: usize) -> Result {
+        let mut exact = T::Context::UNLIMITED;
+        let k = i64::try_from(p.div_ceil(2))?;
+        let n = i64::try_from(p)?;
+        let x = T::unit(k)?;
+        // The spacing immediately below a radix power is smaller.
+        let previous = exact.sub(&x, &T::unit(k + n)?);
+        let next = exact.add(&x, &T::unit(k + n - 1)?);
+        assert!(exact.status().is_empty());
+        for set in [
+            Set::from(Bounds::singleton(x.clone())?),
+            Set::from(Ball::new(x.clone(), T::ZERO)?),
+        ] {
+            assert_eq!(
+                set.tan_at(p)?,
+                SetImage::Defined(Bounds::new(x.clone(), next.clone())?)
+            );
+            assert_eq!(
+                set.tanh_at(p)?,
+                SetImage::Defined(Bounds::new(previous.clone(), x.clone())?)
+            );
+        }
+        let negative = Set::from(Bounds::singleton(-x.clone())?);
+        assert_eq!(
+            negative.tan_at(p)?,
+            SetImage::Defined(Bounds::new(-next.clone(), -x.clone())?)
+        );
+        assert_eq!(
+            negative.tanh_at(p)?,
+            SetImage::Defined(Bounds::new(-x.clone(), -previous)?)
+        );
+        let symmetric = Set::from(Bounds::new(-x.clone(), x.clone())?);
+        assert_eq!(
+            symmetric.tan_at(p)?,
+            SetImage::Defined(Bounds::new(-next.clone(), next)?)
+        );
+        assert_eq!(
+            symmetric.tanh_at(p)?,
+            SetImage::Defined(Bounds::new(-x.clone(), x)?)
+        );
+        for op in [Set::<T>::tan_at, Set::tanh_at] {
+            for zero in [T::ZERO, -T::ZERO] {
+                let point = Set::from(Bounds::singleton(zero.clone())?);
+                let SetImage::Defined(y) = op(&point, p)? else {
+                    return Err("expected finite zero".into());
+                };
+                let (a, b) = y.as_bounds();
+                assert!(a.is_zero() && b.is_zero());
+                assert_eq!(a.is_sign_negative(), zero.is_sign_negative());
+                assert_eq!(b.is_sign_negative(), zero.is_sign_negative());
+            }
+        }
+        Ok(())
+    }
+    for p in [1, 2, 3, 7, 16, 34, 53, 70, 100, 1000, 4096] {
+        check::<Decimal>(p)?;
+        check::<Float>(p)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_tangent_displacement_rounds_outward_at_underflow() -> Result {
+    use numkit::{
+        MAX_EXPONENT,
+        binary::Float,
+        real::{RealEndpoint, RealSet as Set},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>(p: usize) -> Result {
+        let tiny = T::unit(MAX_EXPONENT + i64::try_from(p)? - 1)?;
+        for value in [tiny.clone(), -tiny] {
+            let point = Set::from(Bounds::singleton(value.clone())?);
+            for op in [Set::<T>::tan_at, Set::tanh_at] {
+                let SetImage::Defined(out) = op(&point, p)? else {
+                    return Err("expected a finite tiny image".into());
+                };
+                let (lo, hi) = out.as_bounds();
+                assert!(lo <= &value && &value <= hi && lo < hi);
+                assert_eq!(lo.is_sign_negative(), value.is_sign_negative());
+                assert_eq!(hi.is_sign_negative(), value.is_sign_negative());
+            }
+        }
+        Ok(())
+    }
+    for p in [1, 2, 16, 53] {
+        check::<Decimal>(p)?;
+        check::<Float>(p)?;
+    }
+    Ok(())
+}
