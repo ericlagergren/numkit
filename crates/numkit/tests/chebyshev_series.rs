@@ -80,15 +80,16 @@ fn sharp_bounds_at_one_and_full_constant() -> Test {
 }
 
 #[test]
-fn empty_zero_padding_and_degree_limits() -> Test {
+fn empty_zero_padding_and_wide_degrees() -> Test {
     let empty = ChebyshevSeries::new(&[])?;
     assert_eq!(empty.evaluate_with_derivative(&Q::ONE), (Q::ZERO, Q::ZERO));
     assert_eq!(empty.truncate(0).series, empty);
     let padded = [Q::ZERO, Q::ZERO, Q::ONE];
     assert_eq!(ChebyshevSeries::new(&padded)?.evaluate(&-Q::ONE), Q::ONE);
-    let mut terms = vec![Q::ZERO; MAX_DEGREE as usize + 2];
-    assert_eq!(ChebyshevSeries::new(&terms), Err(ConversionError::Range));
-    terms.pop();
+    let degree = MAX_DEGREE + 1;
+    let mut terms = vec![Q::ZERO; degree as usize + 1];
+    let padded = ChebyshevSeries::new(&terms)?;
+    assert_eq!(padded.evaluate(&Q::ONE), Q::ZERO);
     terms[0] = Q::ONE;
     let series = ChebyshevSeries::new(&terms)?;
     let full = series.truncate(u32::MAX);
@@ -97,7 +98,13 @@ fn empty_zero_padding_and_degree_limits() -> Test {
         (full.value_error, full.derivative_error),
         (Q::ZERO, Q::ZERO)
     );
-    let n = i128::from(MAX_DEGREE);
+    let n = i128::from(degree);
+    let cut = series.truncate(degree - 1);
+    assert_eq!(cut.series.coefficients().len(), degree as usize);
+    assert_eq!(cut.value_error, Q::ONE);
+    assert_eq!(cut.derivative_error, Q::from_integer(n * n));
+    assert_eq!(series.truncate(degree).series, series);
+    assert_eq!(series.evaluate(&-Q::ONE), -Q::ONE);
     assert_eq!(
         series.evaluate_with_derivative(&Q::ONE),
         (Q::ONE, Q::from_integer(n * n))
