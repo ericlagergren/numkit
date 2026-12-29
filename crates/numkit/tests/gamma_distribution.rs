@@ -86,29 +86,26 @@ fn clamped_gamma_and_chi_square_inverse_endpoints() -> Test {
         Decimal::from(3),
         Decimal::from(5),
     );
-    for value in [
-        cx.gamma_p_inv(&shape, &zero),
-        cx.gamma_q_inv(&shape, &one),
-        cx.gamma_inv(&zero, &shape, &scale),
-        cx.gamma_isf(&one, &shape, &scale),
-        cx.chi_square_inv(&zero, &df),
-        cx.chi_square_isf(&one, &df),
-    ] {
+    let mut check = |at_zero: &Decimal,
+                     at_infinity: &Decimal,
+                     inverse: &dyn Fn(&mut Context, &Decimal) -> Decimal| {
+        let value = inverse(&mut cx, at_zero);
         assert_eq!(value, Decimal::ZERO);
         assert!(!value.is_sign_negative());
         assert_eq!(value.exponent(), -2);
-    }
-    assert_eq!(cx.status(), Status::CLAMPED);
-    for value in [
-        cx.gamma_p_inv(&shape, &one),
-        cx.gamma_q_inv(&shape, &zero),
-        cx.gamma_inv(&one, &shape, &scale),
-        cx.gamma_isf(&zero, &shape, &scale),
-        cx.chi_square_inv(&one, &df),
-        cx.chi_square_isf(&zero, &df),
-    ] {
-        assert_eq!(value, Decimal::INFINITY);
-    }
+        assert_eq!(cx.clear_status(), Status::CLAMPED);
+        assert_eq!(inverse(&mut cx, at_infinity), Decimal::INFINITY);
+        assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
+    };
+    check(&zero, &one, &|cx, p| cx.gamma_p_inv(&shape, p));
+    check(&one, &zero, &|cx, q| cx.gamma_q_inv(&shape, q));
+    check(&zero, &one, &|cx, p| cx.gamma_inv(p, &shape, &scale));
+    check(&one, &zero, &|cx, q| cx.gamma_isf(q, &shape, &scale));
+    check(&zero, &one, &|cx, p| cx.chi_square_inv(p, &df));
+    check(&one, &zero, &|cx, q| cx.chi_square_isf(q, &df));
+
+    cx.raise(Status::CLAMPED);
+    assert_eq!(cx.chi_square_isf(&zero, &df), Decimal::INFINITY);
     assert_eq!(cx.status(), Status::CLAMPED | Status::DIVISION_BY_ZERO);
     Ok(())
 }
