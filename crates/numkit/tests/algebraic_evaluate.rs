@@ -139,10 +139,10 @@ fn monomial(n: usize) -> P {
 }
 
 #[test]
-fn preflight_the_map_and_work_budget_even_for_zero() -> Test {
+fn check_the_map_even_for_zero() -> Test {
     let x = A::try_from(Q::ZERO)?;
     let range = Err(ConversionError::Range);
-    assert_eq!(P::ZERO.evaluate_algebraic(&x, u32::MAX), range);
+    assert_eq!(unique(P::ZERO.evaluate_algebraic(&x, u32::MAX))?, x);
     assert_eq!(monomial(33).evaluate_algebraic(&x, 0), range);
     let huge = q(2).checked_powi(512)?;
     assert_eq!(P::new([huge, q(1)]).evaluate_algebraic(&x, 0), range);
@@ -165,21 +165,28 @@ fn preflight_the_map_and_work_budget_even_for_zero() -> Test {
 }
 
 #[test]
-fn bounded_horner_products_sums_and_resultants() -> Test {
+fn large_horner_images_and_resultant_limits() -> Test {
     let range = Err(ConversionError::Range);
     let f = p([1, 0, -2]);
     let upper = q(2).checked_powi(2048)?;
     let x = A::new(f.clone(), Q::ONE..=upper.clone())?;
-    assert_eq!(f.evaluate_algebraic(&x, 32), range);
+    assert_eq!(unique(f.evaluate_algebraic(&x, 0))?, A::try_from(Q::ZERO)?);
     assert_eq!(x.bounds(), (&Q::ONE, &upper));
 
-    // The affine image fits, but its product endpoint 2^4096 does not.
+    // The intermediate product reaches 2^4096 before subtraction.
     let affine = A::new(f.clone(), Q::ONE..=q(2).checked_powi(4095)?)?;
-    assert_eq!(p([2, -1]).evaluate_algebraic(&affine, 0), range);
+    assert_eq!(
+        unique(p([2, -1]).evaluate_algebraic(&affine, 0))?,
+        root(p([1, 2, -7]), 1, 2)?
+    );
 
     let max = q(2).checked_powi(4096)? - Q::ONE;
     let y = A::new(f, Q::ONE..=max)?;
-    assert_eq!(p([1, 1, 0]).evaluate_algebraic(&y, 1), range);
+    assert_eq!(
+        unique(p([1, 1, 0]).evaluate_algebraic(&y, 0))?,
+        root(p([1, -4, 2]), 3, 4)?
+    );
+    // The rational result itself still exceeds the coefficient limit.
     let point = A::try_from(q(2).checked_powi(-500)?)?;
     assert_eq!(monomial(9).evaluate_algebraic(&point, 1), range);
 

@@ -288,3 +288,74 @@ fn zero_lies_on_every_grid() {
         }
     }
 }
+
+#[test]
+fn comparison_matches_aligned_integer_reference() {
+    // Each input has its leading one at the same exponent. Include long
+    // common prefixes and gaps that span entire words of zero bits.
+    let widths = [
+        1usize, 2, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128, 129, 191, 192, 193, 255, 256, 257,
+        511, 512, 513,
+    ];
+    let mut seed = 0xa82e_1467_a05e_5821u64;
+    let mut sample = |width| {
+        let mut sig = BigUint::ONE;
+        for _ in 1..width {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            sig = (sig << 1usize) | BigUint::from(seed & 1);
+        }
+        sig | BigUint::ONE
+    };
+    for p in widths {
+        for q in widths {
+            for (a, b) in [
+                (sample(p), sample(q)),
+                ((BigUint::ONE << p) - 1u8, (BigUint::ONE << q) - 1u8),
+                (
+                    (BigUint::ONE << (p - 1)) | BigUint::ONE,
+                    (BigUint::ONE << (q - 1)) | BigUint::ONE,
+                ),
+            ] {
+                let exp = MAX_EXPONENT - 512;
+                let x = Float::from_parts(false, a, exp - p as i64).unwrap();
+                let y = Float::from_parts(false, b, exp - q as i64).unwrap();
+                // Shift by at most 512 bits even near the exponent limit.
+                let low = x.exponent().min(y.exponent());
+                let left = x.significand() << (x.exponent() - low);
+                let right = y.significand() << (y.exponent() - low);
+                let expected = left.cmp(&right);
+                assert_eq!(x.total_cmp_abs(&y), expected, "{p}, {q}");
+                assert_eq!(x.partial_cmp(&y), Some(expected));
+                assert_eq!((-x).partial_cmp(&-y), Some(expected.reverse()));
+            }
+        }
+    }
+}
+
+#[test]
+fn binary_digit_views_agree_at_both_ends() {
+    use numkit::Inspect;
+    for x in [
+        Float::ZERO,
+        -Float::ZERO,
+        Float::ONE,
+        -Float::INFINITY,
+        Float::NAN,
+        Float::SNAN,
+        Float::from_parts(true, (BigUint::ONE << 256usize) + 5u8, -MAX_EXPONENT).unwrap(),
+    ] {
+        // The public owning type must remain usable without the receiver.
+        let mut owned: std::vec::IntoIter<u8> = x.digits();
+        let mut borrowed = x.iter_digits();
+        assert_eq!(borrowed.len(), x.coefficient_digits());
+        while owned.len() != 0 {
+            assert_eq!(borrowed.len(), owned.len());
+            assert_eq!(borrowed.next(), owned.next());
+            assert_eq!(borrowed.next_back(), owned.next_back());
+        }
+        assert_eq!(borrowed.next(), None);
+        assert_eq!(borrowed.next_back(), None);
+    }
+}

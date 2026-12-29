@@ -42,6 +42,16 @@ const AVX2: u8 = 3;
 /// All features required by [`read`] are available.
 const VBMI2: u8 = 4;
 
+/// Test-only digit classifier. Production dispatch never selects it.
+#[cfg(test)]
+const SSE42: u8 = 5;
+
+/// Requires both the SSSE3 shuffles and the SSE4.2 range comparisons.
+#[cfg(test)]
+fn has_sse42() -> bool {
+    std::is_x86_feature_detected!("ssse3") && std::is_x86_feature_detected!("sse4.2")
+}
+
 /// Generic no_std builds have no runtime detection.
 #[cfg(not(any(feature = "std", test)))]
 const fn detected() -> u8 {
@@ -104,6 +114,13 @@ pub(crate) fn short(s: &str) -> Option<(bool, u128, i64)> {
             let (neg, bytes) = sign(s.as_bytes());
             // SAFETY: the CPU has all features of the function.
             let (m, e) = unsafe { read(bytes) }?;
+            Some((neg, m, e))
+        }
+        #[cfg(test)]
+        SSE42 if (16..=33).contains(&s.len()) => {
+            let (neg, bytes) = sign(s.as_bytes());
+            // SAFETY: only the timing test selects SSE42, after checking both features.
+            let (m, e) = unsafe { ssse3::read_sse42(bytes) }?;
             Some((neg, m, e))
         }
         AVX2 | SSSE3 if (16..=33).contains(&s.len()) => {

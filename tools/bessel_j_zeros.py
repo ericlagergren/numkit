@@ -13,7 +13,10 @@ def sign(n, x):
 def generate():
     # Consecutive zeros on [1,64] are more than two units apart.
     # Count them from the Arb endpoint signs independently of mpmath.
-    for n in range(9):
+    # Scan all cells, including the initial cells skipped by the Rust
+    # search and the first orders beyond its supported indices.
+    total = 0
+    for n in range(65):
         a, previous, k = 1, sign(n, arb(1)), 0
         assert previous == 1
         for b in [*range(3, 64, 2), 64]:
@@ -26,10 +29,11 @@ def generate():
                 x, y = arb(lo) / 10**60, arb(hi) / 10**60
                 assert a < x < y < b
                 assert sign(n, x) == previous and sign(n, y) == current
-                if k <= 16:
-                    print(n, k, f"{lo}e-60", f"{hi}e-60")
+                print(n, k, f"{lo}e-60", f"{hi}e-60")
             a, previous = b, current
-        assert k == 20 - n // 2
+        assert (k > 0) == (n <= 56)
+        total += k
+    assert total == 506
 
 
 if __name__ == "__main__":

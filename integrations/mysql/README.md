@@ -30,6 +30,12 @@ cause server-side rounding. The wrapper checks its own declared type.
 
 ## Verification
 
+The offline tests check the [result parser](src/lib.rs) shared by SQLx
+and Diesel with zero padding, signed zero, malformed fields and exact
+rescaling. The [SQLx parameter tests](tests/conversion.rs) compare the
+length byte and payload for values through DECIMAL(65,30), including
+the least positive DECIMAL(30,30). A null parameter has no payload.
+
 Run from this directory. The live suite needs a MySQL database with
 permission to create temporary tables. It uses one temporary table per
 connection. The `live` feature additionally links the native MySQL client
