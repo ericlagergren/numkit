@@ -2,6 +2,7 @@
 use super::{Context, Float};
 use crate::{BigUint, MAX_EXPONENT, Rounding, Status, real::BinaryReal};
 
+mod atan_pi;
 mod exp;
 mod logaddexp;
 mod roots;
@@ -179,6 +180,7 @@ impl Float {
         pow(y: &Self); powi(n: i32);
         sin; cos; tan; sin_cos -> (Self, Self); sin_pi; cos_pi; tan_pi; sinc_pi;
         asin; acos; atan; atan2(x: &Self);
+        atan_pi; atan2_pi(x: &Self);
         sinh; cosh; tanh; asinh; acosh; atanh;
         erf; erfc; gamma;
     }

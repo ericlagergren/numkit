@@ -115,7 +115,7 @@ pub(super) fn atanh_bounds(q: u64, bits: usize) -> (BigUint, BigUint) {
 }
 
 /// Enclose pi in units of 2^-bits.
-pub(super) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
+pub(crate) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
     // Truncating the series changes Q/T by a relative 2^-(bits+64) at
     // most, less than a unit of the result. A unit of the root is worth
     // 426880 Q/T < 1/32 and the final division loses less than one.

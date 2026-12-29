@@ -175,7 +175,10 @@ impl<T: RealEndpoint> Node<T> {
     /// Called only after the pass has established every operand's domain.
     /// Visit parents before their children, combining the weights of all
     /// references to a shared node before processing it.
-    pub(super) fn logs_cancel<'a>(&'a self) -> bool {
+    pub(super) fn logs_cancel<'a>(
+        &'a self,
+        mut ratio: impl FnMut(&Self) -> Option<Rational>,
+    ) -> bool {
         let mut pending = BTreeMap::new();
         pending.insert(
             (usize::MAX, core::ptr::from_ref(self), 0i128),
@@ -195,6 +198,7 @@ impl<T: RealEndpoint> Node<T> {
             };
             let term = |r| Weight(alloc::vec![(scale, r)]);
             match node {
+                Self::Number(q) if q == &Rational::ZERO => (),
                 Self::Apply(UnaryOp::Ln, x) => {
                     // Keep a radix exponent as a weight, even if expanding
                     // the argument as a fraction would exhaust memory.
@@ -205,7 +209,7 @@ impl<T: RealEndpoint> Node<T> {
                         factors.push((m, term(weight)));
                         continue;
                     }
-                    let Some(r) = x.node.rational_leaf() else {
+                    let Some(r) = x.node.rational_leaf().or_else(|| ratio(&x.node)) else {
                         return false;
                     };
                     if r <= Rational::ZERO {
