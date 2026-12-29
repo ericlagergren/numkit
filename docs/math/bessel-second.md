@@ -16,7 +16,8 @@ At zero use the right-hand limit. Apply the order symmetry also at
 zero and infinity. NaNs propagate, quieting signaling inputs with
 `INVALID_OPERATION`.
 
-The finite positive domain is 10⁻¹⁰⁰⁰ ≤ x ≤ 64, |n| ≤ 64 and 1 through
+The finite positive domain is 10⁻¹⁰⁰⁰ ≤ x ≤ 672 for Y and
+10⁻¹⁰⁰⁰ ≤ x ≤ 336 for K. Both support |n| ≤ 64 and 1 through
 256 significant digits. Exceeded work limits and unresolved rounding
 return quiet NaN with `INSUFFICIENT_STORAGE`. There is no large-argument
 asymptotic expansion or formal proof of correct rounding.
@@ -49,10 +50,13 @@ for large x.
 
 Stop before term m when x ≤ m+1 and aₘ < 10^(−p−8) for p working
 digits. Then a_(m+j) ≤ aₘ/4ʲ. Throughout the domain |L| < 2,305 and
-m ≤ 1,024, so |L−H_(m+j)| < 4,000+j. After extracting aₘ/4ʲ, both
+m ≤ 2,016, so Hₘ ≤ 1 + ln(m) < 9 and |L−H_(m+j)| < 4,000+j. After extracting aₘ/4ʲ, both
 tails have term magnitudes bounded by
 `(1+2(m+1)·4001)(1+j)²`. Since the sum of (1+j)²/4ʲ for j ≥ 0
-is less than 3, a strict absolute bound for either tail is 10⁸ aₘ.
+is less than 3, and 3(1+2·2017·4001) < 10⁸, a strict absolute
+bound for either tail is 10⁸ aₘ. This is an absolute bound on F
+and G before division and recurrence. Propagate the resulting intervals
+through both operations.
 
 For tiny x and positive n set A = 2^(n−1) (n−1)! / xⁿ. The ratio Kₙ/A
 is the average of exp(−x²/(4t)) with respect to the density
@@ -66,9 +70,22 @@ for v > 0 gives
 When the adjusted exponent of x is below −p−4, use these strict bounds
 to preserve directed rounding just below a terminating leading term.
 
-Start p at the requested precision plus 48 digits. Double up to 640
-working digits, with eight additional places for constants. Each
-attempt allows up to 1,024 series steps. Require nonzero bounds of
+The unweighted sum of absolute magnitudes is I₀(x) ≤ exp(x)
+< 10^(x/2). For Y reserve ceil(x/2) additional digits beyond the
+usual 48 guard digits. K decays on the exp(−x) scale, so reserve
+ceil(x) digits for cancellation. With 640 working digits and at most
+256 requested digits, 640 − 256 − 48 = 336 places remain. This gives
+the stated upper limits of 672 and 336. These initial precision choices
+do not establish accuracy by themselves. The directed intervals
+include the harmonic weights and losses in the order recurrence.
+
+Double p up to 640 working digits, with eight additional places for
+constants. The [first-kind term estimate](bessel.md#guard-digits-and-tail-size)
+also applies to aₘ, whose leading term is one. The index bound is
+max(3·672, 2(640+8)) = 2,016. The order, argument and precision
+budgets still limit this implementation under
+[#1085](https://github.com/ericlagergren/numkit/issues/1085).
+Require nonzero bounds of
 one sign and agreement on the representation and flags from inside
 the open interval. The rounded result must lie outside the open
 interval to establish inexactness. Only the agreed flags reach the caller.
@@ -82,6 +99,11 @@ at 560 decimal digits, increasing to 2,250 digits at 10⁻¹⁰⁰⁰. The
 modes at 40 digits, plus 256-digit results at x = 64. Cases cover
 zeros of Y, order recurrences, signs, exponent limits, traps and
 unresolved rounding.
+
+The [large-argument tests](../../crates/numkit/tests/bessel_large.rs)
+check Y₀ and Y₁ at 96 in all modes with 39 digits, arguments on either
+side of the 31st positive zero of Y₁, and 256-digit results at both
+upper limits. See the [generation commands](bessel.md#guard-digits-and-tail-size).
 
 ```sh
 python3 -B tools/bessel_second.py

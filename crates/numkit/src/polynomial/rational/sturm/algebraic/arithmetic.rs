@@ -158,9 +158,6 @@ impl AlgebraicReal {
         op: Operation,
         steps: u32,
     ) -> Result<Option<Self>, ConversionError> {
-        if steps > Self::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         if matches!(op, Operation::Difference) && self == other {
             return Self::try_from(Rational::ZERO).map(Some);
         }
@@ -235,9 +232,9 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if the budget exceeds
-    /// [`Self::MAX_STEPS`] or required endpoints or coefficients exceed
-    /// the limits of [`Self::new`]. For two general operands the product
+    /// Returns [`ConversionError::Range`] if image endpoints exceed
+    /// [`Self::MAX_ENDPOINT_BITS`] or the polynomial exceeds the limits
+    /// of [`Self::new`]. For two general operands the product
     /// of the defining degrees must fit [`Self::MAX_DEGREE`]. Known
     /// rational operands use [`Self::checked_affine`] or a rational point.
     pub fn checked_add(&self, other: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
@@ -271,9 +268,6 @@ impl AlgebraicReal {
     /// limits of [`Self::checked_recip`] and the budgets and unresolved
     /// result of [`Self::checked_mul`] apply.
     pub fn checked_div(&self, other: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
-        if steps > Self::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         if other.compare_at(&Rational::ZERO).is_eq() {
             return Err(ConversionError::DivisionByZero);
         }

@@ -91,10 +91,8 @@ fn domains_special_values_and_destination_range() -> Test {
     assert_eq!(c.clear_status(), Status::EMPTY);
     assert_eq!(c.airy_ai(&"sNaN4".parse::<Decimal>()?).to_string(), "NaN4");
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for x in [Decimal::new(-3201, 2), Decimal::from(33)] {
-        assert!(c.airy_bi(&x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    assert!(c.airy_bi(&Decimal::from(33)).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     for mut c in [Context::UNLIMITED, Context::new(513)?] {
         assert!(c.airy_ai(&Decimal::ZERO).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);

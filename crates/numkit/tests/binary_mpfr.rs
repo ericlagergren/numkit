@@ -114,3 +114,67 @@ fn values_flags_and_traps() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!((count, exact_tiny, carry), (975, 50, 30));
     Ok(())
 }
+
+/// MPFR polar results use the requested context. The complex methods
+/// use the default 53-bit context and the nearest-even MPC references.
+#[test]
+fn polar_values_and_exact_roots() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut scalar, mut complex, mut roots) = (0, 0, 0);
+    for row in include_str!("binary_mpc.txt").lines() {
+        let fields: Vec<_> = row.split_ascii_whitespace().collect();
+        let &[bits, x, y, re, im, ref pairs @ ..] = fields.as_slice() else {
+            panic!("missing fields in {row}");
+        };
+        let z = numkit::Complex::new(x.parse::<Float>()?, y.parse::<Float>()?);
+        let base = Context::new(bits.parse()?)?.with_traps(Status::INEXACT);
+        if (re, im) != ("-", "-") {
+            assert_eq!(base.precision(), 53);
+            let w = z.try_sqrt()?;
+            assert!(w.re.total_cmp(&re.parse()?).is_eq(), "{row}");
+            assert!(w.im.total_cmp(&im.parse()?).is_eq(), "{row}");
+            roots += 1;
+        }
+        let modes = [HalfEven, Floor, Ceiling, Down, Up];
+        let (pairs, extra) = pairs.as_chunks::<2>();
+        assert!(extra.is_empty());
+        assert_eq!(pairs.len(), modes.len());
+        for (mode, pair) in modes.into_iter().zip(pairs) {
+            for (op, reference) in ["atan2", "hypot"].into_iter().zip(pair) {
+                let (word, flags) = reference.split_once(':').unwrap();
+                let want: Float = word.parse()?;
+                let mut cx = base.with_rounding(mode);
+                let value = if op == "atan2" {
+                    cx.atan2(&z.im, &z.re)
+                } else {
+                    cx.hypot(&z.re, &z.im)
+                };
+                assert!(
+                    value.total_cmp(&want).is_eq(),
+                    "{op} {mode:?} returned {value} instead of {want} for {row}"
+                );
+                let raised = status(op, false, flags);
+                let outcome = if raised.contains(Status::INEXACT) {
+                    Err(Status::INEXACT)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(cx.check(), outcome, "{op} {mode:?} {row}");
+                assert_eq!(cx.clear_status(), raised, "{op} {mode:?} {row}");
+                assert_eq!(cx.check(), Ok(()));
+                scalar += 1;
+
+                if base.precision() == 53 && mode == HalfEven {
+                    let got = if op == "atan2" {
+                        z.try_arg()?
+                    } else {
+                        z.try_abs()?
+                    };
+                    assert!(got.total_cmp(&want).is_eq(), "{op} {row}");
+                    complex += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((scalar, complex, roots), (1560, 104, 16));
+    Ok(())
+}

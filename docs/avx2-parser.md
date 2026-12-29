@@ -73,10 +73,11 @@ of the test.
 
 ## Correctness checks
 
-The [scanner tests](../crates/numkit/src/simd/blocks.rs) call both
-SSSE3 and AVX2 where supported, including on VBMI2 hosts. They exercise 32
-alignments, all point positions, each possible byte in every position,
-pairs of points, and signed and malformed exponents. The
+The [scanner tests](../crates/numkit/src/simd/blocks.rs) call
+SSSE3, the test-only SSE4.2 variant and AVX2 where supported, including
+on VBMI2 hosts. They exercise 32 alignments, all point positions, each
+possible byte in every position, pairs of points, and signed and
+malformed exponents. The
 [batch tests](../crates/numkit/tests/batch_parse.rs) compare encodings,
 flags, the first error and the untouched output suffix with const parsing.
 To exercise one path through the public API on a compatible machine,
@@ -87,3 +88,53 @@ detection off in the library.
 RUSTFLAGS='-C target-feature=+ssse3' cargo test --locked -p numkit --no-default-features --test batch_parse --test const_parse
 RUSTFLAGS='-C target-feature=+avx2' cargo test --locked -p numkit --no-default-features --test batch_parse --test const_parse
 ```
+
+## SSE4.2 range checks
+
+The [test-only variant](../crates/numkit/src/simd/ssse3.rs) shares the
+SSSE3 loads, shuffles, exponent logic and coefficient conversion. It
+replaces the two digit checks with SSE4.2 `PCMPESTRM` instructions. Each
+compares sixteen unsigned bytes with the inclusive range 0–9 and returns
+a mask of bytes outside it. The lengths must be explicit because XOR
+turns ASCII zero into a NUL byte, including the leading padding. Implicit
+string lengths would stop at the first zero. The test checks support for
+both SSSE3 and SSE4.2 before calling this variant. The library continues
+to use the original SSSE3 check below AVX2.
+
+Run the [timing test](#reproducing-the-comparison) with a generic target
+to compare all supported kernels. It checks first failures on each
+backend before measuring. Each 12-row BID64 batch has two malformed
+fields. One contains a NUL and the other lacks exponent digits. The
+first bad field moves through every position before the second error.
+Successful fields include 15, 16, 17, 31, 32 and 33
+bytes at 32 alignments, a long run of zeros, a signaling NaN, a rounding
+tie and an overflow. For all ten rounding modes, the test checks the
+first error and its row, compares the preceding encodings and flags with
+const parsing and checks that the failing row and suffix retain their
+original bits and flags.
+
+The following run used the same six corpora, 1,025 rows and nine rotating
+samples per backend in each of [20 processes](sse42-parser.csv). We used
+Rust 1.94.0, LLVM 21.1.8 and generic x86-64 release flags, pinning each
+process to CPU 3 of a shared AMD EPYC 9V74 guest. The one-minute load
+average at process start ranged from 4.76 to 6.47. Times are medians of
+the process medians in ns/row. The last column gives the median and
+range of per-process SSE4.2 time divided by SSSE3 time.
+
+| Corpus | Scalar | SSSE3 | SSE4.2 | AVX2 | VBMI2 | SSE4.2 / SSSE3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Short fields | 28.18 | 28.41 | 30.11 | 28.63 | 25.59 | 1.020 (0.927–1.594) |
+| 8–15 bytes | 26.91 | 25.69 | 26.57 | 25.88 | 23.15 | 1.014 (0.776–1.387) |
+| 16–32 bytes, digits | 27.30 | 18.48 | 21.76 | 18.75 | 21.25 | 1.129 (0.951–1.826) |
+| 16–32 bytes, point | 36.53 | 24.63 | 28.63 | 19.83 | 23.24 | 1.161 (1.043–1.607) |
+| Mixed lengths | 35.59 | 30.18 | 30.80 | 28.23 | 28.43 | 1.059 (0.774–1.241) |
+| 16–32 bytes, exponent | 51.20 | 41.66 | 46.09 | 39.31 | 37.75 | 1.084 (0.672–1.519) |
+
+SSSE3 took less time in 18 of 20 runs for digits, all 20 for points and
+16 each for mixed lengths and exponents. The two shorter controls use
+the same scalar fallback on both paths and still show large variation.
+Disassembly of this test binary shows two `PCMPESTRM` instructions and a
+call to `finish` in `read_sse42`. LLVM inlined `finish` in the SSSE3 path.
+These timings include that difference and all test dispatch overhead.
+They give no reason to change dispatch on this host. Older SSE4.2-only
+hardware remains unmeasured.

@@ -14,11 +14,45 @@ mod fx;
 #[path = "../../crates/numkit/examples/usage_invoice.rs"]
 mod usage;
 
-use numkit::{Fixed64, Scaled256, read_cbor_decimal, write_cbor_decimal};
+use numkit::{Fixed64, Fixed128, Rounding, Scaled256, read_cbor_decimal, write_cbor_decimal};
 
 use super::measure;
 
-pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+// ECB quotes are foreign units per EUR. Divide once, directly to cents.
+fn line64((amount, rate): (&str, &str)) -> (i128, String) {
+    let amount = Fixed64::<4>::parse_exact(amount).unwrap();
+    let rate = Fixed64::<6>::parse_exact(rate).unwrap();
+    let euros: Fixed64<2> = amount.checked_div_to(rate, Rounding::HalfEven).unwrap();
+    (euros.raw().into(), format!("{euros:.2}"))
+}
+
+fn line128((amount, rate): (&str, &str)) -> (i128, String) {
+    let amount = Fixed128::<4>::parse_exact(amount).unwrap();
+    let rate = Fixed128::<6>::parse_exact(rate).unwrap();
+    let euros: Fixed128<2> = amount.checked_div_to(rate, Rounding::HalfEven).unwrap();
+    (euros.raw(), format!("{euros:.2}"))
+}
+
+// Inputs are ten-thousandths of a foreign unit and millionths of a unit
+// per euro. Round their exact quotient to the nearest even cent.
+fn cents(amount: i128, rate: i128) -> i128 {
+    let n = amount.abs() * 10_000;
+    let q = n / rate;
+    let twice = 2 * (n % rate);
+    let increment = twice > rate || (twice == rate && q % 2 != 0);
+    amount.signum() * (q + i128::from(increment))
+}
+
+fn check_line(input: (&str, &str), expected: i128) {
+    let sign = if expected < 0 { "-" } else { "" };
+    let n = expected.abs();
+    let text = format!("{sign}{}.{:02}", n / 100, n % 100);
+    let reference = (expected, text);
+    assert_eq!(line64(input), reference, "{input:?}");
+    assert_eq!(line128(input), reference, "{input:?}");
+}
+
+pub(crate) fn run(wide_first: bool) -> Result<(), Box<dyn std::error::Error>> {
     let date = "2025-12-31".parse()?;
     assert_eq!(
         bills::audit(bills::SAMPLE)?,
@@ -51,9 +85,20 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Construct independent scaled integers directly from the ECB fields.
     let mut values = Vec::new();
     let mut messages = Vec::new();
+    let mut lines = Vec::new();
     for &text in &quotes {
         let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
         let raw = format!("{whole}{frac}").parse::<i64>()? * 10i64.pow(6 - frac.len() as u32);
+        for (amount, units) in [
+            ("12345.6789", 123_456_789),
+            ("-18.20", -182_000),
+            ("9000000", 90_000_000_000),
+            ("0", 0),
+        ] {
+            let input = (amount, text);
+            check_line(input, cents(units, raw.into()));
+            lines.push(input);
+        }
         let x = Fixed64::<6>::from_raw(raw);
         assert_eq!(Fixed64::<6>::parse_exact(text)?, x);
         let mut bytes = [0u8; 42];
@@ -68,6 +113,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         values.push(x);
         messages.push(reference);
     }
+    // An artificial rate of two gives ties on both sides of zero,
+    // including a negative half cent that rounds to unsigned zero.
+    for (amount, expected) in [("0.01", 0), ("-0.01", 0), ("0.03", 2), ("-0.03", -2)] {
+        let input = (amount, "2");
+        check_line(input, expected);
+        lines.push(input);
+    }
+    assert_eq!(lines.len(), 256);
     let fields = messages.iter().map(Vec::as_slice).collect::<Vec<_>>();
     measure("bill-quote", &rows, 4, |b| {
         bills::quote(b.days, b.year, b.discount).unwrap()
@@ -87,6 +140,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     measure("clock-fit", &[clock::SAMPLE], 64, |s| {
         clock::report(s).unwrap()
     });
+    let narrow = || measure("fx-line-fixed64", &lines, 128, line64);
+    let wide = || measure("fx-line-fixed128", &lines, 128, line128);
+    if wide_first {
+        wide();
+        narrow();
+    } else {
+        narrow();
+        wide();
+    }
     measure("ecb-parse", &quotes, 512, |s| {
         Fixed64::<6>::parse_exact(s).unwrap()
     });

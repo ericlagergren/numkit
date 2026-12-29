@@ -204,8 +204,8 @@ fn reject_excessive_degrees_samples_and_bounds() -> Test {
     assert_eq!(x.checked_sub(&y, 8), range);
     assert_eq!(x.checked_mul(&y, 8), range);
     assert_eq!(x.checked_div(&y, 8), range);
-    assert_eq!(x.checked_sub(&x, u32::MAX), range);
-    assert_eq!(x.checked_div(&x, u32::MAX), range);
+    assert_eq!(unique(x.checked_sub(&x, u32::MAX))?, A::try_from(Q::ZERO)?);
+    assert_eq!(unique(x.checked_div(&x, u32::MAX))?, A::try_from(Q::ONE)?);
 
     // All defining polynomials fit. The monic resultants would have
     // a constant term too large for the sample numerator, the common
