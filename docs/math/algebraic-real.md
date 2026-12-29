@@ -496,11 +496,13 @@ let n = Q::from_integer;
 let p = P::new([1, 0, 0, 0, 0, 0, -2].map(n));
 let x = AlgebraicReal::new(p, n(1)..=n(2))?;
 let shifted = x.checked_affine(&n(1), &n(1))?;
-assert_eq!(x.checked_mul(&shifted, 16), Err(ConversionError::Range));
+let product = x.checked_mul(&shifted, 32)?.unwrap();
+assert_eq!(product.polynomial().degree(), Some(36));
 let f = P::new([1, 1, 1].map(n));
 let y = f.evaluate_algebraic(&x, 16)?.unwrap();
 let expected = P::new([1, -6, 15, -24, 9, 6, 1].map(n));
 assert_eq!(y, AlgebraicReal::new(expected, n(3)..=n(4))?);
+assert_eq!(y, product.checked_affine(&Q::ONE, &Q::ONE)?);
 # Ok::<(), ConversionError>(())
 ```
 
