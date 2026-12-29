@@ -79,13 +79,18 @@ fn documented() -> &'static Path {
             .args(["build", "--locked", "--lib"])
             .args((!cfg!(feature = "decimal")).then_some("--no-default-features"))
             .args(release.then_some("--release"));
-        // With --target the output is one level down, in a directory named
-        // after the target. Cargo keeps this file at the top level.
+        // With --target the output is one level down, named after the
+        // target. Check the name with rustc. Cargo's optional compiler
+        // cache may be absent even at the root of a native target dir.
         let output = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
         let mut top = output;
-        if !output.join(".rustc_info.json").is_file() {
+        let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let targets = run(Command::new(rustc).args(["--print", "target-list"]));
+        if let Some(name) = output.file_name()
+            && targets.lines().any(|target| name == target)
+        {
             top = output.parent().unwrap();
-            command.arg("--target").arg(output.file_name().unwrap());
+            command.arg("--target").arg(name);
         }
         run(command.arg("--target-dir").arg(top));
         output.join(if release { "release" } else { "debug" })
