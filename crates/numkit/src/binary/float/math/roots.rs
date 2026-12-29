@@ -1,4 +1,5 @@
 //! Cube roots and Euclidean norms with integer remainders.
+mod rational;
 
 use super::{Context, Float};
 

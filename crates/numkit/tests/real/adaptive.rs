@@ -1,5 +1,6 @@
 //! Resumable observation, sharing and mathematical decisions.
 use core::cmp::Ordering;
+
 use numkit::{
     Context, Decimal, Rational, Rounding, binary,
     real::{Accuracy, BinaryReal, DecimalReal as Real, RealError},

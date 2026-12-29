@@ -270,6 +270,12 @@ impl Biquadratic {
         }
     }
 
+    /// Compare exactly with a rational cut, which need not be stored
+    /// as a field element.
+    pub(crate) fn cmp_rational(&self, q: &Q) -> Ordering {
+        self.compare([q.clone(), Q::ZERO, Q::ZERO, Q::ZERO])
+    }
+
     /// Compare without a floating-point approximation.
     ///
     /// # Errors
@@ -333,8 +339,7 @@ impl Biquadratic {
         check(core::slice::from_ref(lo))?;
         check(core::slice::from_ref(hi))?;
         let inside = |x: &Self| {
-            let cmp = |q: &Q| x.compare([q.clone(), Q::ZERO, Q::ZERO, Q::ZERO]);
-            cmp(lo) == Ordering::Greater && cmp(hi) == Ordering::Less
+            x.cmp_rational(lo) == Ordering::Greater && x.cmp_rational(hi) == Ordering::Less
         };
         if !inside(self) {
             return Ok(false);

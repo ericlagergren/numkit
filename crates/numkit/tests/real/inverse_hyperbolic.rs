@@ -1,10 +1,11 @@
 //! Lazy refinement and original-measurement domains at ±1.
 
-use super::Probe;
 use numkit::{
     Ball, Decimal as D, MAX_EXPONENT,
     real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

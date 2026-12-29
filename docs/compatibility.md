@@ -84,14 +84,21 @@ Then it runs the [public API tests](../tools/downstream/tests/consumer.rs).
 The `real` case uses a [test fixture](../tools/downstream/bounds/Cargo.toml)
 that re-exports `numkit::real::Real`. Its dependency enables allocation
 and defaults even when the consumer disables both on its direct path.
-Here `wire` groups `serde`, `num-traits` and `large-dpd-tables`.
+The consumer tests `serde`, `num-traits` and `large-dpd-tables` separately
+and together as `wire`. Every row checks redundant DPD encodings. The
+`alloc,serde` row also checks Decimal Postcard bytes for signed zero,
+trailing zeros and a diagnostic payload without enabling numkit's `std`.
 
 | Consumer selection | Active numkit features |
 | --- | --- |
 | No defaults | None |
 | Consumer defaults | `default` (empty) |
+| Only `large-dpd-tables` | `large-dpd-tables` |
+| Only `num-traits` | `num-traits` |
+| Only `serde` | `serde` |
 | Only `wire` | The three wire features |
 | Only `alloc` | `alloc` |
+| `alloc,serde` without defaults | `alloc`, `serde` |
 | Only `std` | `std`, `alloc` |
 | Only `real` | `alloc` and `default` requested by the bounds fixture |
 | All consumer features | `default`, `std`, `alloc` and the three wire features |
@@ -101,6 +108,23 @@ The host harness uses the standard library. The separate
 feature boundaries. The downstream check samples public behavior.
 Use the [full verification instructions](../VERIFICATION.md) for the
 library and adapter suites.
+
+### PostgreSQL consumers
+
+The [PostgreSQL client](../tools/interop/Cargo.toml) has an independent
+lockfile. Run `rustup run 1.94.0 python3 tools/interop/check.py` or
+`rustup run stable python3 tools/interop/check.py` from the repository root.
+Each [test](../tools/interop/tests/minimal.rs) enables one of
+`postgres-types`, `diesel` and `sqlx` with default features disabled.
+The driver must resolve one copy of numkit with just its own feature,
+`std` and `alloc`. The host graph excludes the other drivers, libpq,
+Tokio and the synchronous and asynchronous PostgreSQL clients.
+
+The tests check binary NUMERIC parameters for postgres-types and SQLx
+and a bound Diesel query using the PostgreSQL backend. They require
+no server. The [live client](../tools/interop/src/main.rs) still enables
+all three drivers by default. Its existing run command needs libpq
+and a PostgreSQL server specified by `DATABASE_URL`.
 
 ## Proposed SemVer policy for a first release
 

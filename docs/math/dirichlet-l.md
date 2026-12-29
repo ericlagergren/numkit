@@ -53,10 +53,10 @@ there because the subtracted Mellin integral converges at one.
 The q^(−s) multiplier is applied after cancellation, so its derivative
 multiplies zero. Divide the signed sum by the exact integer qˢ.
 
-The positive-order series requires 1 through 96 requested digits.
-Start 24 digits above the request, doubling up to 256 working digits.
-Per progression and attempt use at most 256 initial terms, 112 Bernoulli
-terms including the omitted term and 1,024 places for a certified log.
+The positive-order series requires finite precision. Start 24 digits
+above the request and double working precision as needed. Each progression
+uses the shared Hurwitz kernel with a growing prefix and Bernoulli tail,
+subject to context capacity and representable recurrence indices.
 At least one unit has a nonzero coefficient and each remainder bound
 is strict. The signed sum therefore lies strictly inside its enclosure.
 Use the [Hurwitz rounding test](hurwitz-zeta.md#rounding-and-verification)
