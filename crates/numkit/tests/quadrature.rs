@@ -77,7 +77,7 @@ fn flags_invalid_and_cancellation() -> Result {
 #[cfg(feature = "alloc")]
 #[test]
 fn precision() -> Result {
-    use numkit::{Context, Decimal, DecimalQuadrature};
+    use numkit::{Context, Decimal, Integrate};
     let y = [Decimal::ZERO, Decimal::ONE, Decimal::ZERO];
     let mut cx = Context::new(3)?;
     assert_eq!(cx.integrate(&y, &Decimal::ONE, Simpson)?, "1.33".parse()?);

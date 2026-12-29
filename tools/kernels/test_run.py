@@ -20,7 +20,7 @@ class Inventory(unittest.TestCase):
     def test_first_member_inside_main_content(self):
         for page, tag, signature in [
             ("enum.Rounding.html", "variant.HalfEven", "HalfEven"),
-            ("trait.DecimalArithmetic.html", "tymethod.try_neg", "fn try_neg(&amp;self)"),
+            ("trait.Arithmetic.html", "tymethod.try_neg", "fn try_neg(&amp;self)"),
             ("struct.Bid64.html", "impl-Bid64", "impl Bid64"),
         ]:
             with self.subTest(page=page):

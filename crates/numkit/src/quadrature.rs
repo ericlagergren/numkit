@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{Context, ConversionError, Decimal, DecimalDot, Status};
 
 /// Guard digits for recurrence, mapping and callback arithmetic.
@@ -138,13 +140,25 @@ fn weight(cx: &mut Context, n: u32, x: &Decimal, tolerance: &Decimal) -> Result<
 /// assert_eq!(area, Decimal::from(4));
 /// # Ok::<(), numkit::GaussLegendreError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 #[must_use]
-pub struct GaussLegendre {
+pub struct GaussLegendre<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Reference abscissas in increasing order and their weights.
+    #[cfg(not(has_allocator_api))]
     nodes: Vec<(Decimal, Decimal)>,
+    /// Storage allocated by the caller.
+    #[cfg(has_allocator_api)]
+    nodes: Vec<(Decimal, Decimal), A>,
     /// Final precision in significant decimal digits.
     precision: usize,
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, GaussLegendre)> for allocated!(A, GaussLegendre)
+{
+    fn eq(&self, other: &allocated!(B, GaussLegendre)) -> bool {
+        self.precision == other.precision && self.nodes == other.nodes
+    }
 }
 
 impl GaussLegendre {
@@ -169,12 +183,55 @@ impl GaussLegendre {
     /// residual corrections, unordered nodes or inconsistent weights.
     /// Propagates arithmetic failures.
     pub fn with_iteration_limit(order: u32, precision: usize, limit: u32) -> Result<Self> {
+        Self::build(
+            order,
+            precision,
+            limit,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, GaussLegendre) {
+    /// Use `allocator` for nodes and mapped samples (Rust 1.100+).
+    ///
+    /// # Errors
+    ///
+    /// The same parameter checks and numerical errors as [`GaussLegendre::new`] apply.
+    #[cfg(has_allocator_api)]
+    pub fn new_in(order: u32, precision: usize, allocator: A) -> Result<Self> {
+        Self::build(order, precision, 32, allocator)
+    }
+
+    /// Use a custom allocator and limit the iterations per root (Rust 1.100+).
+    ///
+    /// # Errors
+    ///
+    /// See [`GaussLegendre::with_iteration_limit`].
+    #[cfg(has_allocator_api)]
+    pub fn with_iteration_limit_in(
+        order: u32,
+        precision: usize,
+        limit: u32,
+        allocator: A,
+    ) -> Result<Self> {
+        Self::build(order, precision, limit, allocator)
+    }
+
+    /// Construct the rule in the selected storage.
+    fn build(
+        order: u32,
+        precision: usize,
+        limit: u32,
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self> {
         if !(1..=128).contains(&order) || !(1..=4096).contains(&precision) || limit > 32 {
             return Err(GaussLegendreError::InvalidParameters);
         }
         let mut work = context(precision + GUARD)?;
         let tolerance = Decimal::new(1, precision as i32 + 12);
-        let mut nodes = Vec::with_capacity(order as usize);
+        let mut nodes = vec_in!(order as usize, allocator);
         let mut previous = Decimal::ONE;
         for k in 1..=order / 2 {
             let x = positive_root(&mut work, order, k, &tolerance, limit)?;
@@ -225,7 +282,7 @@ impl GaussLegendre {
     }
 
     /// Map and check all coordinates and positive weights before sampling.
-    fn map(&self, lo: &Decimal, hi: &Decimal) -> Result<Vec<(Decimal, Decimal)>> {
+    fn map(&self, lo: &Decimal, hi: &Decimal) -> Result<allocated!(A, Vec, (Decimal, Decimal))> {
         let mut work = context(self.precision + GUARD)?;
         // Scale before combining endpoints. The full span can overflow
         // even when the half-width and every mapped weight fit.
@@ -250,7 +307,8 @@ impl GaussLegendre {
         let mut coord = context(work.precision() + extra as usize)?;
         let midpoint = coord.mul_add_mul(hi, &scale, lo, &scale);
         check(&coord)?;
-        let mut samples: Vec<(Decimal, Decimal)> = Vec::with_capacity(self.order());
+        let mut samples: allocated!(A, Vec, (Decimal, Decimal)) =
+            vec_in!(self.order(), self.nodes.allocator().clone());
         for (offset, w) in &self.nodes {
             let x = coord.fma(&half, offset, &midpoint);
             let weight = work.mul(&half, w);

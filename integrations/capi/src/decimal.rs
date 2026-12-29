@@ -3,15 +3,13 @@
 use core::ffi::c_char;
 use std::panic::{UnwindSafe, catch_unwind};
 
-use numkit::{Context, Decimal, DecimalClassify, MAX_PRECISION, Status};
+use numkit::{Classify, Context, Decimal, Status};
 
 use crate::{
-    abi::{Class, Flagged, NUMKIT_MAX_PRECISION, Order, status_bits},
+    abi::{Class, Flagged, Order, status_bits},
     bid::{class, compare},
     boundary::{borrow, copy, guard},
 };
-
-const _: () = assert!(NUMKIT_MAX_PRECISION as usize == MAX_PRECISION);
 
 /// An immutable decimal of any precision, behind a pointer.
 ///
@@ -298,5 +296,5 @@ pub unsafe extern "C" fn numkit_decimal_class(x: *const Handle) -> Class {
 pub unsafe extern "C" fn numkit_decimal_is_negative(x: *const Handle) -> bool {
     // SAFETY: the caller upholds the same condition on the operand, which is
     // not used after this call.
-    unsafe { operand(x) }.is_some_and(DecimalClassify::is_sign_negative)
+    unsafe { operand(x) }.is_some_and(Classify::is_sign_negative)
 }

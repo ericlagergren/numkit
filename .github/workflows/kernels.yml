@@ -56,15 +56,14 @@ jobs:
           BASE: ${{ inputs.baseline || github.event.pull_request.base.sha }}
         run: |
           ulimit -c 0
-          python3 -u tools/kernels/run.py "$BASE" "$GITHUB_SHA" scalar numeric wide moments ntt scratch plans storage workloads | tee kernel.log
+          python3 -u tools/kernels/run.py "$BASE" "$GITHUB_SHA" scalar numeric wide moments ntt scratch destinations storage workloads | tee kernel.log
       - name: Collect public API signatures
         if: matrix.arch == 'x86_64'
         run: |
           cargo doc -p numkit --no-deps --locked --target-dir core-doc
           cargo doc -p numkit --no-deps --locked --features alloc --target-dir alloc-doc
           cargo doc -p numkit --no-deps --locked --all-features --target-dir all-doc
-          cargo doc -p numkit-real --no-deps --locked --target-dir real-doc
-          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit real-doc/doc/numkit_real > kernel-results/api.csv
+          python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit > kernel-results/api.csv
           python3 tools/kernels/inventory.py core-doc/doc/numkit alloc-doc/doc/numkit > kernel-results/methods.csv
       - uses: actions/upload-artifact@v4
         with:

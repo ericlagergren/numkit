@@ -56,10 +56,14 @@ const fn axis(neg: bool, q: u8, op: Trig) -> Result<(Value, Option<Value>), Conv
     Ok((Value::new(sign, m, 0), None))
 }
 
-/// sin(t) / 10^a and cos(t) for t = π |d| and a = adjusted(d).
-/// Keep the sine normalized throughout, including at i32::MAX scale.
-const fn series(d: Value, a: i64) -> (Int, Int) {
-    let p = ratio(CIRCLE, extend(d.m), ten(a - d.e));
+/// π |x| / 10^a with a = adjusted(x), including at i32::MAX scale.
+const fn normalized(x: Value, a: i64) -> Int {
+    ratio(CIRCLE, extend(x.m), ten(a - x.e))
+}
+
+/// sin(t) / 10^a or sin(t) / t, and cos(t) for t = π |d|.
+const fn series(d: Value, a: i64, sinc: bool) -> (Int, Int) {
+    let p = normalized(d, a);
     // p < 32 and 32 Q < 10^291.
     let t = if a <= -291 {
         Int::ZERO
@@ -67,8 +71,9 @@ const fn series(d: Value, a: i64) -> (Int, Int) {
         div_rem(p, ten(-a)).0
     };
     let square = times(t, t);
-    let (mut s, mut c) = (p, Q);
-    let (mut odd, mut even) = (p, Q);
+    let first = if sinc { Q } else { p };
+    let (mut s, mut c) = (first, Q);
+    let (mut odd, mut even) = (first, Q);
     let mut k = 2;
     while !odd.const_is_zero() || !even.const_is_zero() {
         odd = by_word(times(odd, square), k * (k + 1));
@@ -112,7 +117,7 @@ pub(crate) const fn fixed_turn(
         let m = power(80).wrapping_sub(Wide::ONE);
         return Ok((Value::new(neg, m, -80), None));
     }
-    let (s, c) = series(d, a);
+    let (s, c) = series(d, a, false);
     let (m, e) = match op {
         Trig::Tan if swap => (ratio(c, Q, s), -a),
         Trig::Tan => (ratio(s, Q, c), a),
@@ -125,4 +130,49 @@ pub(crate) const fn fixed_turn(
         endpoint(m.wrapping_sub(error), e, neg),
         Some(endpoint(m.wrapping_add(error), e, neg)),
     ))
+}
+
+/// Normalized sinc is even. Reduce |x| and keep the numerator and
+/// denominator scales separate, especially near a nonzero integer.
+pub(crate) const fn fixed_sinc(x: Value) -> (Value, Option<Value>) {
+    if x.exact_zero() {
+        return (Value::new(false, Wide::ONE, 0), None);
+    }
+    let b = x.adjusted();
+    if b <= -43 {
+        // 0 < 1 - sinc(x) < 2 x². Keep the strict side of one.
+        let m = power(80).wrapping_sub(Wide::ONE);
+        return (Value::new(false, m, -80), None);
+    }
+    let (q, d, _) = reduce(x);
+    if d.exact_zero() && q & 1 == 0 {
+        return (Value::new(false, Wide::ZERO, 0), None);
+    }
+    let general = Int::ONE.wrapping_shl(492);
+    let (m, e, neg, error) = if q & 1 != 0 {
+        let c = if d.exact_zero() {
+            Q
+        } else {
+            series(d, d.adjusted(), false).1
+        };
+        (ratio(c, Q, normalized(x, b)), -b, q == 3, general)
+    } else {
+        // |sinc(x)| = sinc(d) |d/x|. Start the series at exactly one,
+        // so the uncertainty in π affects only the quadratic and
+        // higher terms. The ratio of decimal mantissas is exact.
+        let a = d.adjusted();
+        let s = series(d, a, true).0;
+        let num = product(extend(d.m), ten(b - x.e));
+        let den = product(extend(x.m), ten(a - d.e));
+        let error = if a <= -33 {
+            Int::ONE.wrapping_shl(300)
+        } else {
+            general
+        };
+        (ratio(s, num, den), a - b, (q == 2) ^ d.neg, error)
+    };
+    (
+        endpoint(m.wrapping_sub(error), e, neg),
+        Some(endpoint(m.wrapping_add(error), e, neg)),
+    )
 }

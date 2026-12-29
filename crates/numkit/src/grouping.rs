@@ -11,7 +11,7 @@ use core::{
     str::FromStr,
 };
 
-use crate::{DecimalOperand, literal::Buffer};
+use crate::{Operand, literal::Buffer};
 
 /// Separators for the integer digits and the decimal point.
 ///
@@ -74,7 +74,7 @@ impl Grouping {
     ///
     /// Only the integer part is grouped. A value that prints with an
     /// exponent needs a precision to print all of its integer digits.
-    pub const fn display<T: DecimalOperand + fmt::Display>(self, x: &T) -> Grouped<'_, T> {
+    pub const fn display<T: Operand + fmt::Display>(self, x: &T) -> Grouped<'_, T> {
         Grouped { style: self, x }
     }
 
@@ -85,7 +85,7 @@ impl Grouping {
     ///
     /// Rejects misplaced separators and anything that [`FromStr`] rejects.
     /// Without the `alloc` feature, the ungrouped text is limited to 104 bytes.
-    pub fn parse<T: DecimalOperand + FromStr>(self, s: &str) -> Result<T, T::Err> {
+    pub fn parse<T: Operand + FromStr>(self, s: &str) -> Result<T, T::Err> {
         // No numeric type parses an empty string.
         let invalid = || "".parse();
         if !self.placed(s) {

@@ -1,6 +1,6 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
-use super::{Context, Decimal, DecimalOperand, Status, normalization};
+use super::{Context, Decimal, Operand, Status, normalization};
 
 mod fisher;
 
@@ -37,15 +37,15 @@ enum Op {
 macro_rules! methods{
     ($beta:ident,$t:ident,$f:ident,$x:ident,$op:ident,$doc:literal)=>{
         #[doc=concat!($doc," for the beta distribution with positive shapes a and b.")]
-        pub fn $beta(&mut self,$x:&impl DecimalOperand,a:&impl DecimalOperand,b:&impl DecimalOperand)->Decimal{
+        pub fn $beta(&mut self,$x:&impl Operand,a:&impl Operand,b:&impl Operand)->Decimal{
             self.beta_law(Law::Beta,Op::$op,&$x.as_decimal(),&a.as_decimal(),&b.as_decimal())
         }
         #[doc=concat!($doc," for the standard Student t distribution with positive degrees of freedom.")]
-        pub fn $t(&mut self,$x:&impl DecimalOperand,df:&impl DecimalOperand)->Decimal{
+        pub fn $t(&mut self,$x:&impl Operand,df:&impl Operand)->Decimal{
             self.beta_law(Law::Student,Op::$op,&$x.as_decimal(),&df.as_decimal(),&Decimal::ONE)
         }
         #[doc=concat!($doc," for the F distribution with positive numerator and denominator degrees of freedom.")]
-        pub fn $f(&mut self,$x:&impl DecimalOperand,df1:&impl DecimalOperand,df2:&impl DecimalOperand)->Decimal{
+        pub fn $f(&mut self,$x:&impl Operand,df1:&impl Operand,df2:&impl Operand)->Decimal{
             self.beta_law(Law::Fisher,Op::$op,&$x.as_decimal(),&df1.as_decimal(),&df2.as_decimal())
         }
     }

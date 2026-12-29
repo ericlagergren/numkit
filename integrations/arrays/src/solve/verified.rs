@@ -15,6 +15,8 @@ pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 /// normal matrix AᵀA. Its reference point is MᵀM for the midpoint
 /// design M. The radius bounds coefficient displacement, while the
 /// returned loss interval encloses the optimal residual sum of squares.
+/// [`crate::VerifiedWeightedLeastSquares`] uses AᵀWA and MᵀCM for
+/// diagonal weights W and their midpoint C.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verification<V> {
     /// Every admissible matrix is nonsingular. The bounds enclose the
@@ -43,6 +45,9 @@ pub enum Verification<V> {
         defect: Rational,
     },
 }
+
+mod pseudoinverse;
+pub use pseudoinverse::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
 
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,6 +282,7 @@ pub(super) mod kernel {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "each real column has even length")]
     pub(super) fn complex_bounds(data: Vec<Bounds>) -> Vec<BoxEntry> {
         let mut bounds = Vec::with_capacity(data.len() / 2);
         let mut axes = data.into_iter();

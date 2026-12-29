@@ -2,8 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BrentStop, Context, ConversionError, Decimal as D, Interval, MAX_PRECISION, Rounding, Status,
-    d64, dec,
+    BrentStop, Context, ConversionError, Decimal as D, Interval, Rounding, Status, d64, dec,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
@@ -201,7 +200,7 @@ fn invalid_inputs_and_callback_errors() {
         (D::ONE, D::ZERO, 16, D::ZERO, Invalid),
         (D::ZERO, D::ONE, 16, -D::ONE, Invalid),
         (D::ZERO, D::ONE, 0, D::ZERO, Range),
-        (D::ZERO, D::ONE, MAX_PRECISION + 1, D::ZERO, Range),
+        (D::ZERO, D::ONE, Context::MAX_PRECISION + 1, D::ZERO, Range),
         (D::ZERO, D::INFINITY, 16, D::ZERO, NonFinite),
         (D::NAN, D::ONE, 16, D::ZERO, NonFinite),
         (D::ZERO, D::ONE, 16, D::NAN, NonFinite),

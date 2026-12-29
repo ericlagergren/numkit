@@ -3,8 +3,8 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Compact64, DecimalArithmetic, DecimalFused, DecimalRoots, DotNetDecimal, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, Numeric, Rounding, Scaled96, Scaled128, Scaled256, d32, d64, d128,
+    Arithmetic, Compact64, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Fused,
+    Numeric, Roots, Rounding, Scaled96, Scaled128, Scaled256, d32, d64, d128,
 };
 
 fn measure<T: core::fmt::Debug>(name: &str, mut f: impl FnMut() -> T) {
@@ -395,7 +395,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     measure("d64 hypot3", || {
         black_box(x).hypot3(black_box(x), black_box(d64::ONE))
     });
-    measure("d64 generic sqrt", || DecimalRoots::try_sqrt(&black_box(x)));
+    measure("d64 generic sqrt", || Roots::try_sqrt(&black_box(x)));
     measure("d64 sin", || black_box(x).try_sin());
     measure("d64 inherent sin", || black_box(x).sin());
     measure("d64 pi directed", || {
@@ -444,10 +444,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let carry = Scaled96::new(999995, 3)?;
     numeric_layout()?;
     measure("Numeric precision carry", || {
-        <Numeric<5, 2> as numkit::DecimalConvert>::try_from_rounded(
-            black_box(&carry),
-            Rounding::HalfEven,
-        )
+        <Numeric<5, 2> as numkit::Convert>::try_from_rounded(black_box(&carry), Rounding::HalfEven)
     });
     {
         let mut buf = [0u8; 32];
@@ -616,7 +613,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Numeric::<19, 2>::const_from_rounded(black_box(operand).const_operand(), Rounding::HalfEven)
     });
     measure("Numeric from BID128 trait", || {
-        <Numeric<19, 2> as numkit::DecimalConvert>::try_from_rounded(
+        <Numeric<19, 2> as numkit::Convert>::try_from_rounded(
             &black_box(operand),
             Rounding::HalfEven,
         )

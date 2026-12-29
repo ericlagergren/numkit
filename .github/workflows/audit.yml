@@ -32,8 +32,8 @@ jobs:
       matrix:
         build: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '["all"]'
-          || github.event_name == 'schedule' && '["core","alloc","all","real","branches","merged"]'
-          || '["core","alloc","all","real","branches"]') }}
+          || github.event_name == 'schedule' && '["core","alloc","all","branches","merged"]'
+          || '["core","alloc","all","branches"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup component add llvm-tools-preview
@@ -52,14 +52,12 @@ jobs:
             core) args=(-p numkit --no-default-features) ;;
             alloc) args=(-p numkit --features alloc) ;;
             all) args=(-p numkit --all-features); checks=(--check-floors) ;;
-            real) args=(-p numkit-real) ;;
             merged)
               cargo llvm-cov clean --workspace
               cargo llvm-cov --locked --no-report -p numkit --no-default-features
               cargo llvm-cov --locked --no-report -p numkit --features alloc
               cargo llvm-cov --locked --no-report -p numkit --all-features
-              cargo llvm-cov --locked --no-report -p numkit-real
-              args=(report -p numkit -p numkit-real) ;;
+              args=(report -p numkit) ;;
             branches)
               rustup toolchain install nightly --profile minimal --component llvm-tools-preview
               export RUSTUP_TOOLCHAIN=nightly

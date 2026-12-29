@@ -1,4 +1,4 @@
-// node tools/measured_gamma.mjs > crates/real/tests/gamma.txt
+// node tools/measured_gamma.mjs > crates/numkit/tests/real/gamma.txt
 // Enclose the integral of t^(n-1) exp(-t)/(n-1)! by integrating
 // the alternating exponential series. Track lower and upper integer
 // bounds in units of 10^-places, including cancellation and truncation.

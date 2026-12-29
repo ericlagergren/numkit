@@ -1,4 +1,4 @@
-//! Checked roots against independent rational and directed MPFR comparisons.
+//! Checked roots and rational powers against independent rational and directed MPFR comparisons.
 
 use numkit::{
     Compact64, ConversionError, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
@@ -29,26 +29,47 @@ fn integer(m: [u64; 4]) -> String {
 
 #[test]
 fn directed_endpoints_and_exact_roots() -> Test {
+    compare(include_str!("fixed_roots.txt"), false, 4200)
+}
+
+#[test]
+fn directed_and_exact_powers() -> Test {
+    compare(include_str!("fixed_ratio.txt"), true, 2720)
+}
+
+fn compare(data: &str, ratio: bool, expected: usize) -> Test {
     let mut count = 0;
-    for line in include_str!("fixed_roots.txt").lines() {
+    for line in data.lines() {
         let mut input = line.split_whitespace();
         let kind = input.next().ok_or("type")?;
         let m = input.next().ok_or("coefficient")?;
         let scale = input.next().ok_or("scale")?.parse::<i32>()?;
         let degree = input.next().ok_or("degree")?.parse::<i64>()?;
-        let n = u32::try_from(degree.unsigned_abs())?;
+        let (a, n) = if ratio {
+            (
+                i32::try_from(degree)?,
+                input.next().ok_or("denominator")?.parse::<u32>()?,
+            )
+        } else {
+            (
+                if degree < 0 { -1 } else { 1 },
+                u32::try_from(degree.unsigned_abs())?,
+            )
+        };
         macro_rules! check {
             ($x:expr, $parts:expr) => {{
                 let x = $x;
                 let parts = $parts;
                 for mode in MODES {
                     let want = input.next().ok_or("missing reference")?;
-                    let value = if degree > 0 {
+                    let value = if ratio {
+                        x.checked_pow_ratio(a, n, mode)
+                    } else if a > 0 {
                         x.checked_nth_root(n, mode)
                     } else {
                         x.checked_recip_nth_root(n, mode)
                     };
-                    if degree == 2 {
+                    if a == 1 && n == 2 {
                         assert_eq!(value, x.try_sqrt_round(mode));
                     }
                     let got = match value {
@@ -59,7 +80,7 @@ fn directed_endpoints_and_exact_roots() -> Test {
                         Err(ConversionError::Range) => String::from("range"),
                         Err(e) => return Err(e.into()),
                     };
-                    assert_eq!(got, want, "{kind} {m} {scale} {degree} {mode:?}");
+                    assert_eq!(got, want, "{kind} {m} {scale} {a}/{n} {mode:?}");
                     count += 1;
                 }
             }};
@@ -106,7 +127,7 @@ fn directed_endpoints_and_exact_roots() -> Test {
         }
         assert!(input.next().is_none());
     }
-    assert_eq!(count, 4200);
+    assert_eq!(count, expected);
     Ok(())
 }
 
@@ -174,5 +195,72 @@ fn const_paths_and_direct_reciprocal() -> Test {
             Large::from_raw([1, 0, 0, 0])?
         );
     }
+    Ok(())
+}
+
+#[test]
+fn reduced_parity_and_signed_zero() -> Test {
+    let mode = Rounding::HalfEven;
+    let x = Scaled128::new(-80000, 4);
+    for (m, n, coefficient, scale) in [
+        (2, 6, -200, 2),
+        (4, 6, 4000, 3),
+        (-4, 6, 25, 2),
+        (0, 4, 1, 0),
+    ] {
+        let y = x.checked_pow_ratio(m, n, mode)?;
+        assert_eq!((y.coefficient(), y.scale()), (coefficient, scale));
+    }
+    let z = DotNetDecimal::new(true, 0, 5)?;
+    let odd = z.checked_pow_ratio(2, 4, mode)?;
+    let even = z.checked_pow_ratio(4, 6, mode)?;
+    assert!(odd.is_sign_negative());
+    assert!(!even.is_sign_negative());
+    assert_eq!((odd.scale(), even.scale()), (3, 4));
+    assert_eq!(
+        x.checked_pow_ratio(2, 4, mode),
+        Err(ConversionError::NonFinite)
+    );
+    assert_eq!(
+        x.checked_pow_ratio(3, 0, mode),
+        Err(ConversionError::NonFinite)
+    );
+    assert_eq!(
+        z.checked_pow_ratio(0, 3, mode),
+        Err(ConversionError::NonFinite)
+    );
+    assert_eq!(
+        z.checked_pow_ratio(-3, 2, mode),
+        Err(ConversionError::DivisionByZero)
+    );
+    Ok(())
+}
+
+#[test]
+fn midpoint_signs_and_maximal_exponent_products() -> Test {
+    type T = Fixed64<2>;
+    // 4^(-3/2) and (-0.5)^3 are at the two signed midpoints ±0.125.
+    const HALF: Result<T, ConversionError> =
+        T::from_raw(400).checked_pow_ratio(-3, 2, Rounding::HalfEven);
+    assert_eq!(HALF?.raw(), 12);
+    for (mode, pos, neg) in [
+        (Rounding::HalfCeiling, 13, -12),
+        (Rounding::HalfFloor, 12, -13),
+    ] {
+        assert_eq!(T::from_raw(400).checked_pow_ratio(-3, 2, mode)?.raw(), pos);
+        assert_eq!(T::from_raw(-50).checked_pow_ratio(3, 1, mode)?.raw(), neg);
+    }
+    let large = Scaled256::MAX;
+    let small = Scaled256::from_i128(2, i32::MAX);
+    let up = Rounding::Up;
+    let tiny = large.checked_pow_ratio(i32::MIN, 1, up)?;
+    assert_eq!(tiny, Scaled256::from_i128(1, i32::MAX));
+    assert_eq!(tiny.scale(), i32::MAX);
+    assert_eq!(
+        small.checked_pow_ratio(i32::MIN, 1, up),
+        Err(ConversionError::Range)
+    );
+    let z = Scaled256::from_i128(0, i32::MAX);
+    assert_eq!(z.checked_pow_ratio(i32::MAX, 1, up)?.scale(), i32::MAX);
     Ok(())
 }

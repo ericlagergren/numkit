@@ -25,6 +25,65 @@ assert_eq!(twice, x);
 # Ok::<(), numkit::ConversionError>(())
 ```
 
+## Combining independent radicals
+
+[Convert a `QuadraticSurd` or `Biquadratic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/surd.rs)
+by value or by reference. The following example checks that
+√8/2 + √12/2 equals √2 + √3, then adds an independent third radical.
+
+```rust
+use numkit::{AlgebraicReal as A, Biquadratic, QuadraticSurd, Rational as Q};
+
+let n = Q::from_integer;
+let x = QuadraticSurd::new(n(0), Q::new(1, 2)?, n(8))?;
+let y = QuadraticSurd::new(n(0), Q::new(1, 2)?, n(12))?;
+let pair = Biquadratic::new([n(2), n(3)], [0, 1, 1, 0].map(n))?;
+let sum = A::try_from(&x)?.checked_add(&A::try_from(&y)?, 16)?.unwrap();
+assert_eq!(sum, A::try_from(pair)?);
+let third = A::try_from(QuadraticSurd::sqrt(n(5))?)?;
+let total = sum.checked_add(&third, 32)?.unwrap();
+assert_eq!(total.polynomial().degree(), Some(8));
+assert_eq!(A::try_from(&x)?.to_quadratic_surd()?, Some(x));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+For a quadratic expression a ± √q, q includes the square of the
+radical coefficient. When q is zero, use the rational point a.
+Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
+sign selects the interval between a and the corresponding signed
+[Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
+Check a and q against the 4,096-bit component limit before arithmetic
+and check the linear coefficient before computing a².
+
+A biquadratic value has a minimal polynomial of degree one, two or
+four. The degree-one case is rational. Otherwise isolate the distinct
+real roots of the monic polynomial, use the exact signs of the
+conjugates to select a region and verify its closed root count.
+The Cauchy radius R has at most 513 bits per component. Each cut
+at depth k has the form j·R/2ᵏ with |j| ≤ 2ᵏ. At most 3,583 splits
+keep the component lengths within 4,096 bits. Failure to separate
+the selected root, or exceeding the polynomial limits in either
+conversion, gives `ConversionError::Range`.
+
+### Recognizing a quadratic expression
+
+`to_quadratic_surd()` returns an exact `Some` for recognized points,
+zero and roots whose selected square-free factor is linear or
+quadratic. For ax² + bx + c, compare the root to −b/(2a) to choose
+the sign of the square root of (b²−4ac)/(2a)². The integer factor
+coefficients are checked against a 2,046-bit budget before squaring.
+
+`Ok(None)` leaves the degree of the value undetermined. For example,
+(t²−2)(t−5) on [0, 2] selects √2, but its square-free factor has
+degree three. This conversion performs no irreducible factorization.
+There is no general conversion back to a biquadratic basis.
+
+The [radical tests](../../crates/numkit/tests/algebraic_surds.rs)
+cover equivalent bases, cancellation, closely spaced roots and
+repeated factors. The [biquadratic tests](../../crates/numkit/tests/biquadratic.rs)
+check the selected roots against stored FLINT bounds. Run both with
+`cargo test --locked -p numkit --features alloc --test algebraic_surds --test biquadratic`.
+
 ## Choosing and refining a root
 
 `new` checks the closed interval with an exact
@@ -270,11 +329,168 @@ endpoints must respect the 4,096-bit component bound. Exceeding
 a size limit returns `ConversionError::Range`, even when a smaller
 defining polynomial could describe the same value.
 
+## Complex algebraic numbers
+
+Use [`Complex<AlgebraicReal>`](../../crates/numkit/src/pairs/algebraic.rs)
+when the real and imaginary components are known separately.
+Each component has its own polynomial and real isolator. Equality
+compares both values exactly, even across different defining
+polynomials. Construction does not require a common number field.
+
+```rust
+use numkit::{AlgebraicReal as A, Complex, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let x = A::new(P::new([1, 0, -2].map(n)), n(1)..=n(2))?;
+let y = A::new(P::new([1, 0, -3].map(n)), n(1)..=n(2))?;
+let z = Complex::new(x.clone(), y.clone());
+let w = Complex::new(y, x);
+let value = z.try_div(&w, 32)?.unwrap();
+// (√2 + i√3)/(√3 + i√2) = (2√6 + i)/5.
+let real = A::new(P::new([25, 0, -24].map(n)), n(0)..=n(1))?;
+assert_eq!(value, Complex::new(real, A::try_from(Q::new(1, 5)?)?));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+The step limit applies to **each** scalar isolation. For a limit
+of s ≤ 4,096 the maximum number of bisections is as follows.
+
+| Method | Calculation for z = a + ib and w = c + id | Bisections |
+| --- | --- | --- |
+| `try_conj()` | a − ib | 0 |
+| `try_add(w, s)`, `try_sub(w, s)` | Component sums or differences | 2s |
+| `try_norm_sqr(s)` | a² + b² | 3s |
+| `try_mul(w, s)` | (ac − bd) + i(ad + bc) | 6s |
+| `try_div(w, s)` | ((ac + bd) + i(bc − ad))/(c² + d²) | 11s |
+
+The product of conjugates uses the squared modulus. For a square,
+double the single product ab to compute the imaginary part.
+Dividing by a real or purely imaginary value skips the squared
+modulus. Check the divisor's components against zero exactly,
+even when both isolators contain zero. A zero divisor gives
+`DivisionByZero`, including for zero divided by zero.
+
+The first unresolved isolation gives `Ok(None)`. Neither input
+changes. The scalar size limits apply to every intermediate,
+so degree growth can cause `Range` even for a simple result.
+The representation requires two real algebraic inputs. It does
+not isolate complex roots from a polynomial and a region.
+Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
+
+## Integer powers and real roots
+
+[`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
+use the same exact `Some` and unresolved `None` results as binary
+arithmetic. The budget counts input bisections for a power and
+output bisections for a root. Excessive budgets or exponent magnitudes
+return `ConversionError::Range` even for rational inputs.
+
+```rust
+use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
+
+let neg = A::new(
+    P::new([1, 0, -2].map(Q::from_integer)),
+    Q::from_integer(-2)..=Q::ONE,
+)?;
+let cube = neg.checked_nth_root(3, 0)?.unwrap();
+assert_eq!(cube.checked_powi(3, 0)?, Some(neg));
+let reciprocal_square = cube.checked_powi(-2, 4)?.unwrap();
+let half = A::try_from(Q::new(1, 2)?)?;
+assert_eq!(reciprocal_square.checked_powi(3, 4)?, Some(half));
+# Ok::<(), numkit::ConversionError>(())
+```
+
+### Raising a root to a power
+
+Zero to zero is one. A negative exponent first takes the reciprocal,
+so a zero base gives `ConversionError::DivisionByZero`. For a positive
+power k of a general input, use the resultant of monic p(x) and
+t−xᵏ. The product of t−αᵏ over all roots α of p has the original
+degree. Different roots can produce the same power, which increases
+its multiplicity. For example, cubing a root of x³−2 gives a root
+of (t−2)³.
+
+First clip the input interval to the sign of the selected root.
+The power is monotone on this interval. Compute the two endpoint
+powers and order them before counting distinct roots. If several
+candidates remain, bisect the input and repeat.
+
+### Selecting a real nth root
+
+Zero degree and even roots of negative numbers give
+`ConversionError::Invalid`. An even root is nonnegative. An odd root
+has the sign of its input. Recognized rational points with an exact
+rational root can be returned directly. Otherwise substitute tⁿ
+into p. Check n times the original degree against the degree limit
+before constructing the polynomial.
+
+On the chosen side of zero, map the endpoints to integer root
+bounds rounded outward. For a nonnegative rational a/b, the integer
+floor of its nth root equals the integer nth root of ⌊a/b⌋. For the
+ceiling, compare the floor's nth power times b with a to decide
+whether to add one. For a negative branch, reflect the bounds and
+reverse their order.
+
+The map t ↦ tⁿ increases strictly on the selected branch. Compare
+each midpoint's exact nth power with the original number to choose
+the next half interval. Both this comparison and powers of input
+endpoints use the 4,096-bit component limit. A b-bit integer has
+an nth power of at least n(b−1)+1 bits, so some oversize powers
+can be rejected before exponentiation.
+
+## Evaluating a rational polynomial
+
+Use [`RationalPolynomial::evaluate_algebraic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/evaluate.rs)
+for a polynomial f at one root α. For example, if α⁶ = 2, the
+binary product α(α+1) uses two degree-six inputs and would exceed
+the degree limit of 32. Direct evaluation of α² + α + 1 uses the
+same α throughout and needs degree six.
+
+```rust
+use numkit::{AlgebraicReal, ConversionError, Rational as Q, RationalPolynomial as P};
+
+let n = Q::from_integer;
+let p = P::new([1, 0, 0, 0, 0, 0, -2].map(n));
+let x = AlgebraicReal::new(p, n(1)..=n(2))?;
+let shifted = x.checked_affine(&n(1), &n(1))?;
+assert_eq!(x.checked_mul(&shifted, 16), Err(ConversionError::Range));
+let f = P::new([1, 1, 1].map(n));
+let y = f.evaluate_algebraic(&x, 16)?.unwrap();
+let expected = P::new([1, -6, 15, -24, 9, 6, 1].map(n));
+assert_eq!(y, AlgebraicReal::new(expected, n(3)..=n(4))?);
+# Ok::<(), ConversionError>(())
+```
+
+For a monic defining polynomial p of degree d, the resultant in z of
+p(z) and t−f(z) equals the product of t−f(β) over all roots β of p,
+counting multiplicity. Its degree is d, including when distinct
+conjugates have the same image. Recover the polynomial by the same
+d+1 exact samples used for arithmetic. Constant polynomials, recognized
+rational arguments and affine functions have direct paths.
+
+Enclose the selected value by interval Horner evaluation. At each
+step take the extrema of four exact endpoint products before adding
+the next coefficient. The enclosure can contain extra candidate
+values, including real images of nonreal roots. If so, bisect the
+input isolator and recompute the enclosure. Each bisection costs
+one step. `Ok(None)` means the budget ran out before the candidate
+was unique.
+
+Check the map's degree and coefficients even for a zero argument.
+The same limits apply to the result polynomial. Every retained
+Horner product and sum, including on the rational path, must fit
+the 4,096-bit component bound. A later cancellation cannot undo a
+size error. There are at most 32 Horner stages per enclosure and
+at most 4,096 bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
+with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
+
 ## Limits and checks
 
 | Input or operation | Maximum |
 | --- | ---: |
 | Defining polynomial degree | 32 |
+| Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
 | Bits of a reduced endpoint or comparison component | 4,096 |
@@ -291,9 +507,12 @@ roots, shared factors outside the overlap, narrow separation, failure
 without partial refinement, and integer polynomial checks of 225
 rational maps. The [arithmetic tests](../../crates/numkit/tests/algebraic_arithmetic.rs)
 also check independent quadratic and cubic polynomials, zero factors,
-99 pairs of hidden rational roots and budget failures.
+99 pairs of hidden rational roots and budget failures. The
+[power and root tests](../../crates/numkit/tests/algebraic_powers.rs)
+cover nested radicals, signed rational inputs, conjugates that
+coincide after powering and exact budget boundaries.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
-cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test polynomial_bases
+cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
 ```

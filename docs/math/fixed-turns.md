@@ -19,6 +19,8 @@ integers. A pole of tangent gives `ConversionError::DivisionByZero`.
 Overflow gives `Range`. If the bounded workspace cannot decide
 rounding the methods give `Inexact`.
 
+See also [inverse angles](fixed-arcs.md) for radians and half-turns.
+
 ## Exact reduction
 
 The [reduction](../../crates/numkit/src/interchange/transcendental/power/turns.rs)
@@ -94,5 +96,56 @@ full runtime scales in all ten modes.
 
 ```sh
 python3 -B tools/fixed_turns.py | diff - crates/numkit/tests/fixed_turns.txt
+cargo test --locked -p numkit --no-default-features --test fixed_turns
+```
+
+## Normalized sinc
+
+`checked_sinc_pi(mode)` rounds sin(πx)/(πx) on the same eleven
+formats. At either zero it gives one rounded to the destination.
+Nonzero integers give positive zero at preferred scale zero. For
+other inputs, sin(πx) is a nonzero algebraic number because x is
+rational. The transcendence of π excludes any further rational
+results or midpoint ties. The operation reports `Range` on overflow
+and `Inexact` if the endpoints do not settle rounding.
+
+Use even symmetry and the same exact reduction |x| = n/2 + d.
+Let b be the adjusted decimal exponent of |x|. For b ≤ −43 and
+nonzero x, 0 < 1 − sinc(x) < 2x² by the alternating series.
+Use the same displacement below one as for cosine. For odd n use
+the cosine numerator divided by π|x| × 10^−b, carrying exponent −b
+separately. The denominator exceeds three and has error below
+2 × 10^−149. This fits the existing quotient error allowance.
+
+For even n and nonzero d, set a = adjusted(d). Compute
+
+```text
+|sinc(x)| = sinc(d) × (|d| × 10^−a)/(|x| × 10^−b) × 10^(a−b).
+```
+
+The ratio of decimal mantissas lies between 0.1 and 10. Form the
+numerator and denominator with at most 155 digits each in 1,024
+bits. A double-width product and integer division round the product
+with sinc(d) down by less than one working unit. Evaluate sinc(d)
+by starting the sine series at exactly one, leaving all uncertainty
+in π in the quadratic and higher terms. The usual error allowance
+covers this operation as well.
+
+When a ≤ −33 the error in t = π|d| is below 3 × 10^−182, and
+t < 32 × 10^−33. The error in z is below 2 × 10^−213, including
+truncation. The derivative of sinc(d) as a series in z has magnitude
+below three. With the term and tail bounds above and the mantissa
+ratio below ten, the error is below 10^−211. Use 2^300 working
+units here to retain the correction at the closest integer neighbors.
+For example, at h = 10^−76, |sinc(1±h)| starts with h ∓ h².
+The next term (1−π²/6)h³ moves the result just below a rounding
+boundary in both cases.
+
+The [reference vectors](../../crates/numkit/tests/fixed_sinc.txt)
+divide directed MPFR sine bounds by independent directed bounds for
+π|x|. Denominator rounding depends on the sign of the numerator.
+
+```sh
+python3 -B tools/fixed_turns.py --sinc | diff - crates/numkit/tests/fixed_sinc.txt
 cargo test --locked -p numkit --no-default-features --test fixed_turns
 ```

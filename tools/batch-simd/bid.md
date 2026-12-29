@@ -19,7 +19,7 @@ The [four paths](src/bin/bid/convert.rs) use distinct checks.
 
 | CSV name | Operation |
 | --- | --- |
-| public | Apply `DecimalConvert::try_from_exact` to every row. |
+| public | Apply `Convert::try_from_exact` to every row. |
 | scalar | Check each exponent field and use the public conversion only on misses. |
 | plain | Accumulate field mismatches with ordinary Rust operations on blocks of eight or four words. |
 | explicit | Use `wide` masks for blocks of the same size. |

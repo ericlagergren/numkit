@@ -1,7 +1,6 @@
 //! Integer-period growth with exact or outward-rounded powers.
 
-use super::MATH_PLACES;
-use crate::{Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status};
+use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status};
 
 mod annuity;
 
@@ -55,15 +54,15 @@ fn power(x: &Decimal, mut n: u32, inverse: bool, p: usize, mode: Rounding) -> De
 /// Build (1+x)^n exactly when both alignment and growth fit the budget.
 /// The result's exponent is nonpositive, so the same bound covers
 /// aligning one with this power for the increment or reciprocal.
-fn exact_power(x: &Decimal, n: u32) -> Option<Decimal> {
+fn exact_power(x: &Decimal, n: u32, limit: usize) -> Option<Decimal> {
     let span = x.adjusted().max(0) - x.exp.min(0) + 1;
-    if span > MATH_PLACES as i64 {
+    if span > limit as i64 {
         return None;
     }
-    let mut exact = Context::UNLIMITED;
+    let mut exact = Context::UNLIMITED.with_work_limit(limit);
     let base = exact.add(&Decimal::ONE, x);
     let width = base.precision().max((-base.exp) as usize);
-    if n as usize > MATH_PLACES / width {
+    if n as usize > limit / width {
         return None;
     }
     Some(Decimal::raw(
@@ -81,7 +80,7 @@ impl Context {
     /// zero. A zero count otherwise gives one, including for quiet NaN.
     ///
     /// Finite context precision, rate digits and working precision are
-    /// limited to 100,000. An unresolved result gives a quiet NaN with
+    /// limited by default to 100,000. An unresolved result gives a quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`]. See [`Self::compound_m1`] for
     /// the growth relative to the initial principal.
     ///
@@ -92,7 +91,7 @@ impl Context {
     /// assert_eq!(cx.compound(&rate, 100_000_000), Decimal::new(271828, 5));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn compound(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn compound(&mut self, x: &impl Operand, n: i32) -> Decimal {
         self.growth(&x.as_decimal(), n, false)
     }
 
@@ -107,7 +106,7 @@ impl Context {
     /// assert_eq!(cx.compound_m1(&Decimal::new(1, 20), 12), Decimal::new(12,20));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn compound_m1(&mut self, x: &impl DecimalOperand, n: i32) -> Decimal {
+    pub fn compound_m1(&mut self, x: &impl Operand, n: i32) -> Decimal {
         self.growth(&x.as_decimal(), n, true)
     }
 
@@ -141,7 +140,7 @@ impl Context {
                 self.round(&Decimal::ZERO)
             };
         }
-        if (!self.exact && self.p > MATH_PLACES) || x.precision() > MATH_PLACES {
+        if (!self.exact && self.p > self.math_places()) || x.precision() > self.math_places() {
             return self.limit();
         }
         if n == 1 {
@@ -152,7 +151,7 @@ impl Context {
             };
         }
         let k = n.unsigned_abs();
-        if let Some(v) = exact_power(x, k) {
+        if let Some(v) = exact_power(x, k, self.math_places()) {
             if n > 0 {
                 return if increment {
                     self.sub(&v, &Decimal::ONE)
@@ -196,17 +195,17 @@ impl Context {
         } else {
             0
         };
-        let mut p = (self.p + 16 + extra).min(MATH_PLACES);
+        let mut p = (self.p + 16 + extra).min(self.math_places());
         loop {
             let lo = power(x, k, n < 0, p, Rounding::Floor);
             let hi = power(x, k, n < 0, p, Rounding::Ceiling);
             if let Some(result) = self.decide_growth(&lo, &hi, increment, p) {
                 return result;
             }
-            if p == MATH_PLACES {
+            if p == self.math_places() {
                 return self.limit();
             }
-            p = (2 * p).min(MATH_PLACES);
+            p = (2 * p).min(self.math_places());
         }
     }
 

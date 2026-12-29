@@ -1,8 +1,13 @@
 //! A variable-length sum of finite binary64 values with bounded scratch.
 
+#[cfg(not(has_allocator_api))]
 use alloc::boxed::Box;
+#[cfg(has_allocator_api)]
+use alloc::vec::Vec;
 
 use super::{ConversionError, DoubleDouble, QuadDouble};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 
 /// If a nearest component has leading exponent e, its remainder is at
 /// most 2^(e-53) in magnitude. The next component cannot exceed that
@@ -50,13 +55,20 @@ impl Buffer {
     }
 
     /// Allocate only the normalized result, retaining one zero for zero.
-    fn finish(mut self) -> Result<FloatExpansion, ConversionError> {
+    fn finish<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+        mut self,
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<allocated!(A, FloatExpansion), ConversionError> {
         let terms = self
             .terms
             .get_mut(..self.used)
             .ok_or(ConversionError::Range)?;
         let parts = DoubleDouble::normalize::<WIDTH>(terms)?;
-        Ok(FloatExpansion::trimmed(&parts))
+        Ok(FloatExpansion::trimmed(
+            &parts,
+            #[cfg(has_allocator_api)]
+            allocator,
+        ))
     }
 }
 
@@ -84,16 +96,58 @@ impl Buffer {
 /// assert_eq!(remaining.hi(), 2.0*d);
 /// # Ok::<(), ConversionError>(())
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 #[must_use]
-pub struct FloatExpansion {
+pub struct FloatExpansion<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Nonempty, in decreasing magnitude and without zero padding.
+    #[cfg(not(has_allocator_api))]
     parts: Box<[f64]>,
+    /// Normalized components in the selected allocator.
+    #[cfg(has_allocator_api)]
+    parts: Vec<f64, A>,
 }
 
-impl FloatExpansion {
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, FloatExpansion) {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("FloatExpansion")
+            .field("parts", &self.parts)
+            .finish()
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, FloatExpansion)> for allocated!(A, FloatExpansion)
+{
+    fn eq(&self, other: &allocated!(B, FloatExpansion)) -> bool {
+        self.parts == other.parts
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, FloatExpansion) {
+    /// Allocator used for the normalized components.
+    #[cfg(has_allocator_api)]
+    pub fn allocator(&self) -> &A {
+        self.parts.allocator()
+    }
+
+    /// Exact singleton in the specified allocator.
+    ///
+    /// # Errors
+    /// Rejects infinities and NaNs.
+    #[cfg(has_allocator_api)]
+    pub fn from_f64_in(x: f64, allocator: A) -> Result<Self, ConversionError> {
+        Self::normalize(&[x], allocator)
+    }
+
+    /// Sum components using stack space and allocate the final expansion in `allocator`.
+    ///
+    /// # Errors
+    /// Rejects nonfinite terms and intermediate overflow.
+    #[cfg(has_allocator_api)]
+    pub fn from_components_in(terms: &[f64], allocator: A) -> Result<Self, ConversionError> {
+        Self::normalize(terms, allocator)
+    }
+
     /// Copy a nonempty normalized expansion without its trailing zeros.
-    fn trimmed(mut parts: &[f64]) -> Self {
+    fn trimmed(mut parts: &[f64], #[cfg(has_allocator_api)] allocator: A) -> Self {
         while let [rest @ .., x] = parts
             && !rest.is_empty()
             && *x == 0.0
@@ -101,22 +155,25 @@ impl FloatExpansion {
             parts = rest;
         }
         Self {
+            #[cfg(not(has_allocator_api))]
             parts: Box::from(parts),
+            #[cfg(has_allocator_api)]
+            parts: {
+                let mut out = vec_in!(parts.len(), allocator);
+                out.extend_from_slice(parts);
+                out
+            },
         }
     }
-
+}
+impl FloatExpansion {
     /// Exact singleton, preserving signed zero.
     ///
     /// # Errors
     ///
     /// An infinity or NaN gives [`ConversionError::NonFinite`].
     pub fn from_f64(x: f64) -> Result<Self, ConversionError> {
-        if !x.is_finite() {
-            return Err(ConversionError::NonFinite);
-        }
-        Ok(Self {
-            parts: Box::from([x]),
-        })
+        Self::from_components(&[x])
     }
 
     /// Sum a slice of possibly overlapping terms. A singleton preserves
@@ -128,8 +185,28 @@ impl FloatExpansion {
     /// intermediate overflow gives [`ConversionError::Range`], even
     /// if later terms would cancel it.
     pub fn from_components(terms: &[f64]) -> Result<Self, ConversionError> {
-        if let [x] = terms {
-            return Self::from_f64(*x);
+        Self::normalize(
+            terms,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, FloatExpansion) {
+    /// Normalize with fixed stack storage before allocating.
+    fn normalize(
+        terms: &[f64],
+        #[cfg(has_allocator_api)] allocator: A,
+    ) -> Result<Self, ConversionError> {
+        if let [x] = terms
+            && x.is_finite()
+        {
+            return Ok(Self::trimmed(
+                terms,
+                #[cfg(has_allocator_api)]
+                allocator,
+            ));
         }
         if terms.iter().any(|x| !x.is_finite()) {
             return Err(ConversionError::NonFinite);
@@ -138,12 +215,22 @@ impl FloatExpansion {
         for &x in terms {
             buf.push(x)?;
         }
-        buf.finish()
+        buf.finish(
+            #[cfg(has_allocator_api)]
+            allocator,
+        )
     }
 
     /// Borrow the exact components, most significant first.
     pub const fn components(&self) -> &[f64] {
-        &self.parts
+        #[cfg(has_allocator_api)]
+        {
+            self.parts.as_slice()
+        }
+        #[cfg(not(has_allocator_api))]
+        {
+            &self.parts
+        }
     }
 
     /// Nearest binary64 value, breaking ties to even.
@@ -163,7 +250,10 @@ impl FloatExpansion {
         for &x in rhs.parts.iter().skip(1) {
             buf.push(sign(x))?;
         }
-        buf.finish()
+        buf.finish(
+            #[cfg(has_allocator_api)]
+            self.allocator().clone(),
+        )
     }
 
     /// Add exactly, returning positive zero on cancellation.
@@ -192,7 +282,11 @@ impl FloatExpansion {
     /// product with bits below 2⁻¹⁰⁷⁴ gives [`ConversionError::Inexact`].
     pub fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
         if self.hi() == 0.0 || rhs.hi() == 0.0 {
-            return Self::from_f64(self.hi() * rhs.hi());
+            return Ok(Self::trimmed(
+                &[self.hi() * rhs.hi()],
+                #[cfg(has_allocator_api)]
+                self.allocator().clone(),
+            ));
         }
         let mut buf = Buffer::new();
         for &x in &self.parts {
@@ -202,27 +296,40 @@ impl FloatExpansion {
                 buf.push(pair.lo())?;
             }
         }
-        buf.finish()
+        buf.finish(
+            #[cfg(has_allocator_api)]
+            self.allocator().clone(),
+        )
     }
 }
 
 impl From<DoubleDouble> for FloatExpansion {
     fn from(x: DoubleDouble) -> Self {
-        Self::trimmed(&[x.hi(), x.lo()])
+        Self::trimmed(
+            &[x.hi(), x.lo()],
+            #[cfg(has_allocator_api)]
+            Global,
+        )
     }
 }
 
 impl From<QuadDouble> for FloatExpansion {
     fn from(x: QuadDouble) -> Self {
-        Self::trimmed(&x.components())
+        Self::trimmed(
+            &x.components(),
+            #[cfg(has_allocator_api)]
+            Global,
+        )
     }
 }
 
-impl TryFrom<&FloatExpansion> for QuadDouble {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> TryFrom<&allocated!(A, FloatExpansion)>
+    for QuadDouble
+{
     type Error = ConversionError;
 
     /// Reject any expansion needing more than four components.
-    fn try_from(x: &FloatExpansion) -> Result<Self, ConversionError> {
+    fn try_from(x: &allocated!(A, FloatExpansion)) -> Result<Self, ConversionError> {
         let mut parts = [0.0; 4];
         parts
             .get_mut(..x.parts.len())
@@ -232,11 +339,13 @@ impl TryFrom<&FloatExpansion> for QuadDouble {
     }
 }
 
-impl TryFrom<&FloatExpansion> for DoubleDouble {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> TryFrom<&allocated!(A, FloatExpansion)>
+    for DoubleDouble
+{
     type Error = ConversionError;
 
     /// Reject any expansion needing more than two components.
-    fn try_from(x: &FloatExpansion) -> Result<Self, ConversionError> {
+    fn try_from(x: &allocated!(A, FloatExpansion)) -> Result<Self, ConversionError> {
         match x.components() {
             [hi] => Self::from_f64(*hi),
             [hi, lo] => Ok(Self { hi: *hi, lo: *lo }),

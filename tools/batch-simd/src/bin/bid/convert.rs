@@ -3,7 +3,7 @@
 
 use std::fmt::Debug;
 
-use numkit::{Bid32, Bid64, ConversionError, DecimalConvert, Fixed32, Fixed64, batch::BatchError};
+use numkit::{Bid32, Bid64, ConversionError, Convert, Fixed32, Fixed64, batch::BatchError};
 use wide::{i32x8, i64x4};
 
 type Outcome = Result<(), BatchError>;

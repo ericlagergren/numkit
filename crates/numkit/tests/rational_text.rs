@@ -90,12 +90,13 @@ fn limits() -> Result<(), ConversionError> {
         "1e+2147483648",
         "-1.2(3)E-123456789123456789123456789",
     ] {
-        assert_eq!(
-            R::parse_decimal_with_limit(s, usize::MAX),
-            Err(Range),
-            "{s}"
-        );
+        assert_eq!(R::parse_decimal(s), Err(Range), "{s}");
     }
+    assert_eq!(
+        R::parse_decimal_with_limit("0e10000000", MAX_PRECISION + 1)?,
+        R::ZERO
+    );
+    assert_eq!(R::parse_decimal_with_limit("1", usize::MAX)?, R::ONE);
     let too_long = "0".repeat(MAX_PRECISION + 7);
     assert_eq!(R::parse_decimal(&too_long), Err(Range));
     assert_eq!(R::parse_decimal_with_limit("0", 0), Err(Range));

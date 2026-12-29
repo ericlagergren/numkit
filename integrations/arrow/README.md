@@ -1,6 +1,6 @@
 # numkit-arrow
 
-This standalone workspace converts nullable decimals to and from Apache
+This crate converts nullable decimals to and from Apache
 Arrow arrays. It uses Arrow Rust 60.3.0 and the existing
 [`ArrowDecimal` codec](../../crates/numkit/src/fixed/arrow.rs). Adding
 `numkit-arrow` as a path dependency opts into Arrow and the standard library.
@@ -29,7 +29,7 @@ Maximum precisions are 9, 18, 38 and 76 decimal digits respectively. Arrow
 requires precision of at least one and accepts signed scales from −128
 through the declared precision. A coefficient of −3 at scale −2 means −300.
 
-`encode` takes a slice of `Option<T>` where `T` implements `DecimalOperand`.
+`encode` takes a slice of `Option<T>` where `T` implements `Operand`.
 It checks the metadata before allocating output and exactly rescales each
 present value. Nonfinite values, precision overflow and inexact rescaling
 are errors. Arrow stores both signs of zero as zero. `decode` returns

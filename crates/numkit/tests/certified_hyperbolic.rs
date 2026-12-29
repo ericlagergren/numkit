@@ -1,4 +1,4 @@
-//! Independent bounds, directed overflow and cancellation in sinh and cosh.
+//! Independent bounds, directed overflow, saturation and cancellation.
 #![cfg(feature = "alloc")]
 
 use numkit::{Context, Decimal, Rounding, Status};
@@ -7,6 +7,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 type Operation = fn(&mut Context, &Decimal, usize) -> Decimal;
 const SINH: Operation = Context::sinh_certified_with_limit;
 const COSH: Operation = Context::cosh_certified_with_limit;
+const TANH: Operation = Context::tanh_certified_with_limit;
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,
@@ -32,6 +33,7 @@ fn directed_mpfr() -> Test {
         let f = match name {
             "sinh" => Context::sinh_certified,
             "cosh" => Context::cosh_certified,
+            "tanh" => Context::tanh_certified,
             _ => return Err("unknown operation".into()),
         };
         let x: Decimal = fields.next().unwrap().parse()?;
@@ -62,18 +64,24 @@ fn directed_mpfr() -> Test {
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 1520);
+    assert_eq!(count, 2220);
     Ok(())
 }
 
 #[test]
 fn exact_specials_and_limits() -> Test {
-    for (f, zero, inf) in [(SINH, "-0.00", "-Infinity"), (COSH, "1.00", "Infinity")] {
+    for (f, zero, inf, positive, flags) in [
+        (SINH, "-0.00", "-Infinity", "Infinity", Status::EMPTY),
+        (COSH, "1.00", "Infinity", "Infinity", Status::EMPTY),
+        (TANH, "-0.00", "-1.00", "1.00", Status::CLAMPED),
+    ] {
         let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
         assert_eq!(f(&mut cx, &-Decimal::ZERO, 0).to_string(), zero);
         assert_eq!(cx.clear_status(), Status::CLAMPED);
         assert_eq!(f(&mut cx, &-Decimal::INFINITY, 0).to_string(), inf);
-        assert_eq!(f(&mut cx, &Decimal::INFINITY, 0), Decimal::INFINITY);
+        assert_eq!(cx.clear_status(), flags);
+        assert_eq!(f(&mut cx, &Decimal::INFINITY, 0).to_string(), positive);
+        assert_eq!(cx.clear_status(), flags);
         assert_eq!(f(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
         assert_eq!(cx.clear_status(), Status::EMPTY);
         assert_eq!(f(&mut cx, &"sNaN9".parse()?, 0).to_string(), "NaN9");
@@ -199,5 +207,75 @@ fn huge_exponent_gaps() -> Test {
         assert_eq!(COSH(&mut cx, &large, 3).to_string(), c);
         assert_eq!(cx.clear_status(), overflow);
     }
+    Ok(())
+}
+
+#[test]
+fn tangent_saturation_from_inside() -> Test {
+    // With emin=0, every nonzero finite tangent is tiny before rounding.
+    let tiny = Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED;
+    for (mode, pos, neg) in [
+        (Rounding::Floor, "0.99", "-1.00"),
+        (Rounding::Ceiling, "1.00", "-0.99"),
+        (Rounding::ZeroFiveUp, "0.99", "-0.99"),
+        (Rounding::HalfEven, "1.00", "-1.00"),
+    ] {
+        let mut cx = Context::new(3)?.with_exponents(0, 2)?.with_rounding(mode);
+        for magnitude in ["7.5", "1e999999999999999999"] {
+            let x: Decimal = magnitude.parse()?;
+            assert_eq!(TANH(&mut cx, &x, 3).to_string(), pos);
+            assert_eq!(cx.clear_status(), tiny);
+            assert_eq!(TANH(&mut cx, &-x, 3).to_string(), neg);
+            assert_eq!(cx.clear_status(), tiny);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tangent_tiny_arguments_and_cancellation() -> Test {
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    for (mode, pos, neg) in [
+        (Rounding::Floor, "9.99E-21", "-1.00E-20"),
+        (Rounding::Ceiling, "1.00E-20", "-9.99E-21"),
+        (Rounding::ZeroFiveUp, "9.99E-21", "-9.99E-21"),
+    ] {
+        let mut cx = Context::new(3)?.with_rounding(mode);
+        let x = Decimal::new(1, 20);
+        assert_eq!(TANH(&mut cx, &x, 3).to_string(), pos);
+        assert_eq!(cx.clear_status(), inexact);
+        assert_eq!(TANH(&mut cx, &-x, 3).to_string(), neg);
+        assert_eq!(cx.clear_status(), inexact);
+    }
+
+    // The cubic correction subtracts about 4.17 ulps here.
+    let mut cx = Context::new(50)?;
+    let x = Decimal::new(5, 25);
+    assert!(TANH(&mut cx, &x, 50).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let expected = format!("4.{}6E-25", "9".repeat(48));
+    assert_eq!(TANH(&mut cx, &x, 200).to_string(), expected);
+    assert_eq!(cx.clear_status(), inexact);
+    Ok(())
+}
+
+#[test]
+fn tangent_refinement_and_flags() -> Test {
+    let x = "0.125149309836731915984425448539871358887328365758866726463755779938253558587503790460149213".parse()?;
+    let mut cx = Context::new(3)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
+    cx.raise(Status::CLAMPED);
+    for _ in 0..2 {
+        assert_eq!(
+            cx.checked(|c| TANH(c, &x, 40)),
+            Err(Status::INSUFFICIENT_STORAGE)
+        );
+    }
+    assert_eq!(
+        cx.clear_status(),
+        Status::CLAMPED | Status::INSUFFICIENT_STORAGE
+    );
+    assert_eq!(TANH(&mut cx, &x, 150), Decimal::new(124, 3));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

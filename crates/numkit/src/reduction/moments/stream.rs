@@ -9,7 +9,7 @@ pub use sparse::{SparseDot, SparseSum};
 
 use super::{Moment, Population, REACH, term};
 use crate::{
-    ConversionError, DecimalMoments, Rounding, Status,
+    ConversionError, Moments, Rounding, Status,
     bounded::{Value, product_256},
     reduction::{Bins, Rounded, bins::Block},
 };
@@ -337,16 +337,16 @@ macro_rules! accumulator {
     ($(#[$doc:meta])* $t:ident,$k:literal,$default:literal) => {
         $(#[$doc])*
         #[derive(Clone,Debug)]
-        pub struct $t<T:DecimalMoments+Copy,const N:usize=$default> {
+        pub struct $t<T:Moments+Copy,const N:usize=$default> {
             /// Accumulated observations.
             state:State<N,$k>,
             /// The input format selects decoding and final rounding.
             format:PhantomData<T>,
         }
-        impl<T:DecimalMoments+Copy,const N:usize> Default for $t<T,N>{
+        impl<T:Moments+Copy,const N:usize> Default for $t<T,N>{
             fn default()->Self{Self::new()}
         }
-        impl<T:DecimalMoments+Copy,const N:usize> $t<T,N>{
+        impl<T:Moments+Copy,const N:usize> $t<T,N>{
             /// Empty, allocation-free state with N sparse positions per column.
             pub const fn new()->Self{Self{state:State::EMPTY,format:PhantomData}}
             /// Count of all accepted observations including zeros.

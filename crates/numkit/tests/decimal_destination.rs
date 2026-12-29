@@ -3,15 +3,38 @@
 
 use core::cmp::Ordering;
 
-use numkit::{Context, Decimal, DecimalBuffer, DecimalDestination, Rounding};
+use numkit::{BigUint, Context, Decimal, Rounding, Scratch, Status};
 
-fn check(out: &mut impl DecimalDestination, ctx: Context, x: &Decimal, y: &Decimal, z: &Decimal) {
+fn check(
+    out: &mut Decimal,
+    scratch: &mut Scratch,
+    ctx: Context,
+    x: &Decimal,
+    y: &Decimal,
+    z: &Decimal,
+) {
+    #[cfg(has_allocator_api)]
+    let allocator = std::alloc::System;
+    #[cfg(has_allocator_api)]
+    let mut custom = Decimal::zero_in(&allocator);
+    #[cfg(has_allocator_api)]
+    let mut work = Scratch::new_in(&allocator);
     macro_rules! compare {
-        ($method:ident, $into:ident, $($arg:expr),+) => {{
+        ($method:ident, $into:ident, $($arg:ident),+ $(; $extra:ident)?) => {{
             let mut a = ctx;
             let mut b = ctx;
             let expected = a.$method($($arg),+);
-            let result = b.$into(out, $($arg),+);
+            #[cfg(has_allocator_api)]
+            {
+                let mut c=ctx;
+                $(let $arg=&$arg.clone_in(&allocator);)+
+                $(let $extra=&mut work;)?
+                let result=c.$into(&mut custom,$($arg),+ $(,$extra)?);
+                assert_eq!(expected.total_cmp(result),Ordering::Equal,
+                    "{} {ctx:?} {x} {y} {z} custom {result} vs {expected}",stringify!($method));
+                assert_eq!(a.status(),c.status(),"{} {ctx:?} {x} {y} {z}",stringify!($method));
+            }
+            let result = b.$into(out, $($arg),+ $(, $extra)?);
             assert_eq!(
                 expected.total_cmp(result),
                 Ordering::Equal,
@@ -29,16 +52,20 @@ fn check(out: &mut impl DecimalDestination, ctx: Context, x: &Decimal, y: &Decim
     compare!(add, add_into, x, y);
     compare!(sub, sub_into, x, y);
     compare!(mul, mul_into, x, y);
+    compare!(mul, mul_into_with_scratch, x, y; scratch);
     compare!(div, div_into, x, y);
+    compare!(div, div_into_with_scratch, x, y; scratch);
     compare!(rem, rem_into, x, y);
+    compare!(rem, rem_into_with_scratch, x, y; scratch);
     compare!(round, round_into, x);
     compare!(fma, fma_into, x, y, z);
+    compare!(fma, fma_into_with_scratch, x, y, z; scratch);
 }
 
 #[test]
 fn reuse_with_changing_widths_and_rounding() {
     let mut dst = Decimal::ZERO;
-    let mut buf = DecimalBuffer::default();
+    let mut scratch = Scratch::new();
     let mut state = 526758u64;
     let mut next = || {
         state ^= state << 13;
@@ -75,8 +102,7 @@ fn reuse_with_changing_widths_and_rounding() {
                     let x = operand(m, gap);
                     let y = operand(n, 0);
                     let z = operand(n, -3);
-                    check(&mut dst, ctx, &x, &y, &z);
-                    check(&mut buf, ctx, &x, &y, &z);
+                    check(&mut dst, &mut scratch, ctx, &x, &y, &z);
                 }
             }
         }
@@ -85,7 +111,8 @@ fn reuse_with_changing_widths_and_rounding() {
 
 #[test]
 fn exact_specials_cancellation_and_tiny_results() {
-    let mut buf = DecimalBuffer::default();
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
     let big = "9".repeat(96);
     let values = [
         "-0.00",
@@ -114,21 +141,20 @@ fn exact_specials_cancellation_and_tiny_results() {
     ] {
         for x in &values {
             for y in &values {
-                check(&mut buf, ctx, x, y, &-x);
+                check(&mut out, &mut scratch, ctx, x, y, &-x);
             }
         }
     }
     let mut ctx = Context::new(100).unwrap();
     let x = big.parse::<Decimal>().unwrap();
-    ctx.add_into(&mut buf, &x, &Decimal::ONE);
-    assert_eq!(buf.value(), &ctx.add(&x, &Decimal::ONE));
-    assert_eq!(buf.into_inner(), ctx.add(&x, &Decimal::ONE));
+    ctx.add_into(&mut out, &x, &Decimal::ONE);
+    assert_eq!(out, ctx.add(&x, &Decimal::ONE));
 }
 
 #[test]
 fn transform_products_with_reused_destinations() {
-    let mut out = DecimalBuffer::default();
-    let mut plain = Decimal::ZERO;
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
     for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
@@ -150,30 +176,70 @@ fn transform_products_with_reused_destinations() {
             Rounding::Up,
         ] {
             let mut control = Context::new(43).unwrap().with_rounding(mode);
-            let mut buffered = control;
-            let mut ordinary = control;
+            let mut destination = control;
             let product = control.mul(&x, &y);
             assert_eq!(
-                buffered.mul_into(&mut out, &x, &y).total_cmp(&product),
+                destination
+                    .mul_into_with_scratch(&mut out, &x, &y, &mut scratch)
+                    .total_cmp(&product),
                 Ordering::Equal
             );
-            assert_eq!(
-                ordinary.mul_into(&mut plain, &x, &y).total_cmp(&product),
-                Ordering::Equal
-            );
-            assert_eq!(buffered.status(), control.status());
-            assert_eq!(ordinary.status(), control.status());
+            assert_eq!(destination.status(), control.status());
             let mut control = Context::UNLIMITED.with_rounding(mode);
-            let mut buffered = control;
+            let mut destination = control;
             let zero = control.fma(&x, &y, &cancel);
             assert!(zero.is_zero());
             assert_eq!(
-                buffered
-                    .fma_into(&mut out, &x, &y, &cancel)
+                destination
+                    .fma_into_with_scratch(&mut out, &x, &y, &cancel, &mut scratch)
                     .total_cmp(&zero),
                 Ordering::Equal
             );
-            assert_eq!(buffered.status(), control.status());
+            assert_eq!(destination.status(), control.status());
+        }
+    }
+}
+
+#[test]
+fn exact_remainder_keeps_the_quotient_budget() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::default();
+    for (x, y) in [("1", "2"), ("99", "2"), ("1e2", "1001")] {
+        let x: Decimal = x.parse().unwrap();
+        let y: Decimal = y.parse().unwrap();
+        for limit in 0..=2 {
+            let mut cx = Context::UNLIMITED.with_work_limit(limit);
+            let mut reference = cx;
+            let expected = reference.div_rem(&x, &y).1;
+            let actual = cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            assert_eq!(
+                expected.total_cmp(actual),
+                Ordering::Equal,
+                "{x} % {y}, {limit}"
+            );
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+}
+
+#[test]
+fn exact_division_needs_no_padding_budget() {
+    // Every decimal place comes from a factor already in the divisor.
+    let power = Decimal::from(BigUint::from(2u8).pow(200));
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::default();
+    for limit in 0..=2 {
+        let mut cx = Context::UNLIMITED.with_work_limit(limit);
+        for (x, y) in [
+            (Decimal::ONE, Decimal::from(8)),
+            (Decimal::from(3), power.clone()),
+            (power.clone(), Decimal::from(BigUint::from(5u8).pow(90))),
+        ] {
+            let q = cx.div(&x, &y);
+            let mut exact = Context::UNLIMITED;
+            assert_eq!(exact.mul(&q, &y), x, "limit {limit}");
+            assert_eq!(cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch), &q);
+            assert_eq!(cx.status(), Status::EMPTY);
         }
     }
 }

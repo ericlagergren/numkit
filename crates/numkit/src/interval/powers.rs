@@ -1,14 +1,13 @@
 //! Power images of finite intervals and balls.
 
 use super::{
-    Bid32, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExpRound, DecimalMean,
-    Interval, IntervalEndpoint,
+    Arithmetic, Bid32, ConversionError, Convert, DecimalExpRound, Interval, IntervalEndpoint, Mean,
 };
 #[cfg(feature = "alloc")]
-use super::{Context, Decimal};
+use super::{Context, Decimal, FloatContext};
 use crate::Ball;
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Positive integral exponent. Square before multiplying different powers,
     /// so even powers retain the interior minimum at zero. With an odd power
     /// across zero, evaluate the two endpoints separately: using the larger
@@ -85,7 +84,7 @@ impl<T: IntervalEndpoint + DecimalExpRound> Interval<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
+impl<T: IntervalEndpoint + Mean> Ball<T> {
     /// Enclose integer powers using the outward input interval and
     /// [`Interval::try_pown`], including for BID and DPD balls.
     ///
@@ -98,7 +97,7 @@ impl<T: IntervalEndpoint + DecimalMean> Ball<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
+impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
     /// Enclose powers of a strictly positive ball by an independent exponent ball.
     ///
     /// # Errors
@@ -111,14 +110,17 @@ impl<T: IntervalEndpoint + DecimalMean + DecimalExpRound> Ball<T> {
 }
 
 #[cfg(feature = "alloc")]
-impl Interval<Decimal> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Enclose reciprocals at the supplied precision.
     ///
     /// # Errors
     ///
     /// Rejects an interval containing zero or an unrepresentable bound.
-    pub fn recip_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::singleton(Decimal::ONE)?.div_with(self, cx)
+    pub fn recip_with<C: FloatContext<Value = T>>(
+        &self,
+        cx: &mut C,
+    ) -> Result<Self, ConversionError> {
+        Self::singleton(C::ONE)?.div_with(self, cx)
     }
 
     /// Enclose integer powers with outward rounding at every step.
@@ -128,9 +130,13 @@ impl Interval<Decimal> {
     ///
     /// A negative power rejects an interval containing zero. All intermediate
     /// bounds must fit the context.
-    pub fn powi_with(&self, n: i32, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn powi_with<C: FloatContext<Value = T>>(
+        &self,
+        n: i32,
+        cx: &mut C,
+    ) -> Result<Self, ConversionError> {
         match n {
-            0 => Self::singleton(Decimal::ONE)?.round_with(cx),
+            0 => Self::singleton(C::ONE)?.round_with(cx),
             1 => self.round_with(cx),
             _ => {
                 let base = if n < 0 {
@@ -145,7 +151,10 @@ impl Interval<Decimal> {
             }
         }
     }
+}
 
+#[cfg(feature = "alloc")]
+impl Interval<Decimal> {
     /// Enclose positive bases raised to independent real exponents using
     /// outward logarithms, products and exponentials at the supplied precision.
     ///
@@ -158,17 +167,24 @@ impl Interval<Decimal> {
 }
 
 #[cfg(feature = "alloc")]
-impl Ball<Decimal> {
+impl<T: Arithmetic + Convert> Ball<T> {
     /// Enclose integer powers and recenter the resulting interval.
     ///
     /// # Errors
     ///
     /// Propagates [`Interval::powi_with`] errors. The endpoints, center and
     /// radius must fit the context.
-    pub fn powi_with(&self, n: i32, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn powi_with(
+        &self,
+        n: i32,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Self::from_interval_with(self.interval_with(cx)?.powi_with(n, cx)?, cx)
     }
+}
 
+#[cfg(feature = "alloc")]
+impl Ball<Decimal> {
     /// Enclose powers of a strictly positive ball by an independent exponent ball.
     ///
     /// # Errors

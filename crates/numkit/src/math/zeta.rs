@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use crate::{BigUint, Context, Decimal, DecimalOperand, Rational, Rounding, Status, discrete};
+use crate::{BigUint, Context, Decimal, Operand, Rational, Rounding, Status, discrete};
 
 /// Limit for the positive real series.
 const PRECISION: usize = 128;
@@ -123,7 +123,7 @@ impl Context {
     /// assert_eq!(cx.zeta(&Decimal::from(-2)), Decimal::ZERO);
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn zeta(&mut self, s: &impl DecimalOperand) -> Decimal {
+    pub fn zeta(&mut self, s: &impl Operand) -> Decimal {
         let s = s.as_decimal();
         if let Some(n) = self.nan(&[&s]) {
             return n;

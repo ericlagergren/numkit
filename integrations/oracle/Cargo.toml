@@ -1,21 +1,15 @@
-[workspace]
-
 [package]
 name = "numkit-oracle"
 version = "0.1.0"
 description = "Exact Oracle NUMBER conversion and checked parameter text"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
+
+[lints]
+workspace = true
 
 [dependencies]
 numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
 oracle = { version = "0.6.3", default-features = false }
-
-[lints.rust]
-unsafe_code = "forbid"
-missing_docs = "deny"
-
-[lints.clippy]
-wildcard_imports = "deny"

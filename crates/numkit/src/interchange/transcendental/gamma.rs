@@ -1,15 +1,24 @@
 //! Signed log-gamma. Enclose positive terms separately so cancellation
 //! never wraps the unsigned workspace. See docs/math/log-gamma.md.
 
+mod beta;
+mod digamma;
+mod incomplete;
+
 use super::{
     Answer, Bounds, INVALID, Int, Kind, Layout, Math, ONE, PI, Rounding, Status, UNCERTAIN, UNIT,
-    Value, Word, div_rem, infinity, integer, logarithm, lt, narrow, order, product, quiet, same,
-    ten, word,
+    Value, Wide, Word, div_rem, infinity, integer, logarithm, lt, narrow, order, product, quiet,
+    same, ten, word,
 };
 use crate::elementary::{
     STIRLING,
     constants::{EULER, ZETA3},
 };
+
+/// Whole number in the fixed workspace.
+const fn natural(k: u64) -> Bounds {
+    Bounds::exact(product(ONE, word(k)))
+}
 
 /// One half at the working scale.
 const HALF: Bounds = Bounds::exact(ONE.wrapping_shr(1));
@@ -21,23 +30,29 @@ const CIRCLE: Bounds = Bounds::constant(PI);
 const BASE: Bounds = CIRCLE.plus(CIRCLE).ln().divide(word(2));
 
 /// The Stirling correction at z >= 256, given 1/z. The series alternates.
-/// Term 30 is negative and its magnitude is less than 10^-111.
-const fn correction(inverse: Bounds) -> Bounds {
+/// For the digamma series multiply coefficient k by 2k−1 and use
+/// the even powers. In both cases term 30 is in (−10^-111, 0).
+const fn correction(inverse: Bounds, derivative: bool) -> Bounds {
     let square = inverse.times(inverse);
     let mut c = ZERO;
     let mut terms = STIRLING;
     while let [rest @ .., (n, d)] = terms {
         let n = word(*n as u64).wrapping_add(word((*n >> 64) as u64).wrapping_shl(64));
+        let n = if derivative {
+            product(n, word(2 * terms.len() as u64 - 1))
+        } else {
+            n
+        };
         let coefficient = Bounds::exact(product(ONE, n)).divide(word(*d));
         c = coefficient.minus(c.times(square));
         terms = rest;
     }
-    let mut result = c.times(inverse);
+    let mut result = c.times(if derivative { square } else { inverse });
     result.lo = result.lo.saturating_sub(ten(17));
     result
 }
 
-/// Split ln Γ(1+a) as positive minus negative terms for 0 < a < 256.
+/// Split ln Γ(1+a) as positive minus negative terms for 0 < a ≤ 256.
 /// Keep the product of the recurrence factors in normalized decades.
 const fn shifted(a: Bounds) -> (Bounds, Bounds) {
     let mut z = UNIT.plus(a);
@@ -58,15 +73,15 @@ const fn shifted(a: Bounds) -> (Bounds, Bounds) {
     let l = logarithm(z.shift(-2), 2).1;
     let leading = z.minus(HALF).times(l);
     (
-        leading.plus(BASE).plus(correction(UNIT.ratio(z))),
+        leading.plus(BASE).plus(correction(UNIT.ratio(z), false)),
         z.plus(logarithm(p, e).1),
     )
 }
 
-/// Enclose -ln(sin(πf)/(πf)) at 0 < f <= 1/2. Sum the normalized
+/// Enclose sin(πf)/(πf) at 0 ≤ f ≤ 1/2. Sum the normalized
 /// series to avoid cancellation near integer poles. Successive ratios
 /// never exceed π²/24. The even partial sum ends above the exact value.
-const fn log_sinc(f: Bounds) -> Bounds {
+const fn sinc(f: Bounds) -> Bounds {
     let t = f.times(CIRCLE);
     let square = t.times(t);
     let (mut sum, mut term) = (UNIT, UNIT);
@@ -84,7 +99,25 @@ const fn log_sinc(f: Bounds) -> Bounds {
     if lt(ONE, sum.hi) {
         sum.hi = ONE;
     }
-    UNIT.ratio(sum).ln()
+    sum
+}
+
+/// Negative logarithm of the normalized sine for reflection.
+const fn log_sinc(f: Bounds) -> Bounds {
+    UNIT.ratio(sinc(f)).ln()
+}
+
+/// Exact reduction at a noninteger a ≥ 0.1 with negative exponent.
+/// Return the sign of Γ(−a), the sign bit of cot(πa) and the distance
+/// to the nearest integer. At a half integer the cotangent is zero.
+const fn reduce(a: Bounds) -> Option<(i8, bool, Int)> {
+    let (whole, rem) = div_rem(a.lo, ONE);
+    if rem.const_is_zero() {
+        return None;
+    }
+    let sign = if whole.as_limbs()[0] & 1 == 0 { -1 } else { 1 };
+    let neg = lt(HALF.lo, rem);
+    Some((sign, neg, if neg { ONE.wrapping_sub(rem) } else { rem }))
 }
 
 /// Return -ln(|sin πx|/π) and the sign of Γ(x) for a negative x.
@@ -97,15 +130,8 @@ const fn reflection(x: Word, e: i64, log: Bounds) -> Option<(Bounds, i8)> {
     if e < -1 {
         return Some((log.plus(log_sinc(a)), -1));
     }
-    let (whole, rem) = div_rem(a.lo, ONE);
-    if rem.const_is_zero() {
+    let Some((sign, _, f)) = reduce(a) else {
         return None;
-    }
-    let sign = if whole.as_limbs()[0] & 1 == 0 { -1 } else { 1 };
-    let f = if lt(HALF.lo, rem) {
-        ONE.wrapping_sub(rem)
-    } else {
-        rem
     };
     let (m, k) = normalize(f);
     Some((logarithm(m, k).1.plus(log_sinc(Bounds::exact(f))), sign))
@@ -123,6 +149,43 @@ const fn normalize(mut m: Int) -> (Bounds, i64) {
 }
 
 impl<T: Layout<N>, const N: usize> Math<T, N> {
+    /// A nonzero tail smaller than half the least positive subnormal
+    /// for every destination. Its complement is strictly below one.
+    const fn saturated_tail(self, direct: bool, r: Rounding) -> Answer {
+        if direct {
+            self.round(&Value::new(false, Wide::ONE, -2_000_000), r)
+        } else {
+            self.beside(Word::finite(false, 1, 0), false, r)
+        }
+    }
+
+    /// Common factor exp(−d) for the incomplete gamma and beta tails.
+    /// Each multiplier is positive and bounded by 2^64. The error
+    /// variant carries a final answer when the series can be skipped.
+    const fn decay(self, d: Bounds, direct: bool, r: Rounding) -> Result<(Bounds, i64), Answer> {
+        if !lt(d.lo, natural(4_200_000).lo) {
+            // The multiplier is at most 2^64.
+            return Err(self.saturated_tail(direct, r));
+        }
+        if lt(natural(6_000_000).lo, d.hi) || lt(ten(50), d.hi.wrapping_sub(d.lo)) {
+            return Err(UNCERTAIN);
+        }
+        let (m, k) = d.exp();
+        if !direct && k >= 100 {
+            return Err(self.beside(Word::finite(false, 1, 0), false, r));
+        }
+        Ok((m, k))
+    }
+
+    /// Round the direct probability v × 10^-k or its complement.
+    const fn probability(self, v: Bounds, k: i64, direct: bool, r: Rounding) -> Answer {
+        if direct {
+            self.gamma_project(false, v, -k, r)
+        } else {
+            self.gamma_project(false, UNIT.minus(v.shift(-k)), 0, r)
+        }
+    }
+
     /// Demand a strict open rounding cell before raising inexact. The
     /// logarithm can have either sign for either sign of gamma.
     const fn gamma_project(self, neg: bool, v: Bounds, e: i64, r: Rounding) -> Answer {
@@ -199,7 +262,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         let (pos, neg, scale) = if x.magnitude(Word::finite(false, 256, 0)).is_ge() {
             let t = UNIT.shift(-e);
             let half = t.divide(word(2));
-            let c = BASE.plus(correction(t.ratio(m))).times(t);
+            let c = BASE.plus(correction(t.ratio(m), false)).times(t);
             if x.neg {
                 (m.plus(extra.times(t)), m.plus(half).times(l).plus(c), e)
             } else {

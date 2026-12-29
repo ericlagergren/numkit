@@ -1,6 +1,7 @@
 //! Run with NUMKIT_BSON_CORPUS naming a directory that holds
 //! decimal128-1.json through decimal128-7.json from the MongoDB
 //! specifications. Their license differs from this repository's.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
 #![cfg(feature = "serde")]
 
 use std::{env, fs, path::Path};

@@ -1,12 +1,12 @@
-//! Decimal and rational arithmetic with explicit control over [rounding](Rounding).
+//! Decimal, binary and rational arithmetic with explicit control over [rounding](Rounding).
 //!
 //! numkit supports [fixed-point decimals](fixed), decimal floating point
 //! ([`d64`], [`d128`]), and exact fractions ([`Rational64`]). It also provides
 //! [interval arithmetic](Interval), [complex](Complex) and [dual](Dual) numbers,
-//! [elementary functions](DecimalMath), and [statistics](DecimalMoments).
+//! [elementary functions](Math), and [statistics](Moments).
 //!
 //! The default build uses only `core`. The `alloc` feature adds arbitrary-precision
-//! `Decimal` and `Rational`. The `std` feature includes `alloc`.
+//! `Decimal`, `binary::Float` and `Rational`. The `std` feature includes `alloc`.
 //!
 //! [Examples](https://github.com/ericlagergren/numkit/tree/main/crates/numkit/examples) ·
 //! [Reference](https://github.com/ericlagergren/numkit/blob/main/SUPPORT.md) ·
@@ -24,6 +24,12 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+#[macro_use]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
+mod allocator;
+#[cfg(has_allocator_api)]
+pub use allocator::DecimalAllocator;
+
 #[doc(hidden)]
 #[path = "dec.rs"]
 pub mod __dec;
@@ -31,7 +37,7 @@ pub mod __dec;
 mod adaptive;
 mod ball;
 pub mod batch;
-mod binary;
+pub mod binary;
 #[cfg(feature = "alloc")]
 mod binary128;
 pub mod binary_fixed;
@@ -51,6 +57,8 @@ mod fft;
 pub use fft::FftDirection;
 #[cfg(feature = "alloc")]
 pub mod fitting;
+#[cfg(feature = "alloc")]
+mod float_context;
 mod fraction;
 #[cfg(feature = "alloc")]
 mod gauss_kronrod;
@@ -61,6 +69,8 @@ mod integrations;
 mod interchange;
 mod interval;
 mod jet;
+#[cfg(feature = "alloc")]
+mod kalman;
 #[cfg(feature = "alloc")]
 pub mod lbfgs;
 mod limbs;
@@ -76,19 +86,24 @@ pub mod orthogonal;
 mod pairs;
 mod polynomial;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod quadrature;
 #[cfg(feature = "alloc")]
 pub mod rank;
 #[cfg(feature = "alloc")]
 mod rates;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 pub mod reverse;
 mod roots;
+pub mod sampling;
 
 pub mod bid;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod coeff;
 #[cfg(feature = "alloc")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod decimal;
 #[cfg(feature = "alloc")]
 pub mod discrete;
@@ -113,6 +128,8 @@ mod serialization;
 #[cfg(feature = "serde")]
 pub use serialization::deserialize_exact;
 mod rational;
+#[cfg(feature = "alloc")]
+pub mod real;
 mod reduction;
 #[cfg(target_arch = "x86_64")]
 mod simd;
@@ -146,13 +163,15 @@ pub use binary::{Conversion, HalfFormat};
 #[cfg(feature = "alloc")]
 pub use brent::{BrentRoot, BrentRoot as BracketedRoot, BrentStop, BrentStop as BracketStop};
 #[cfg(feature = "alloc")]
-pub use cash_flow::bond::{BondMeasures, BondSettlement, CouponEntitlement, FixedCouponBond};
+pub use cash_flow::bond::{
+    BondMeasures, BondSettlement, CouponEntitlement, FirstCouponPeriod, FixedCouponBond,
+};
 #[cfg(feature = "alloc")]
 use coeff::Coeff::{self, Small};
 #[cfg(feature = "alloc")]
-pub use coeff::uint::{CoefficientLimbs, DecimalUint};
+pub use coeff::Scratch;
 #[cfg(feature = "alloc")]
-pub use decimal::arithmetic::destination::{DecimalBuffer, DecimalDestination};
+pub use coeff::uint::{CoefficientLimbs, DecimalUint};
 #[cfg(feature = "alloc")]
 pub use decimal::convert::Parts;
 #[cfg(feature = "alloc")]
@@ -182,7 +201,9 @@ pub use fixed::{
     ParquetStorage, PostgresNumeric, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
     UFixed256, read_cbor_decimal, write_cbor_decimal,
 };
-pub use fraction::{ContinuedFraction, Convergents, DecimalFraction};
+#[cfg(feature = "alloc")]
+pub use float_context::FloatContext;
+pub use fraction::{ContinuedFraction, Convergents, Fraction};
 #[cfg(feature = "alloc")]
 pub use gauss_kronrod::{KronrodReport, KronrodStop};
 pub use grouping::{Grouped, Grouping};
@@ -192,6 +213,8 @@ pub use interchange::{
 };
 pub use interval::{Interval, IntervalEndpoint, IntervalTarget, Overlap};
 pub use jet::Jet;
+#[cfg(feature = "alloc")]
+pub use kalman::{KalmanInnovation, RationalKalman};
 pub use midpoint::Rounding;
 #[cfg(feature = "alloc")]
 pub use minimum::{BrentMinimum, MinimumStop, NelderMeadMinimum, SimplexStop};
@@ -212,53 +235,50 @@ pub use polynomial::{RectangleIsolation, RectangleRootCount, RootRectangle};
 #[cfg(feature = "alloc")]
 pub use quadrature::{GaussLegendre, GaussLegendreError};
 pub use rational::{
-    BoundedRationalSum, Rational32, Rational64, Rational128, Rational256, RationalContext,
-    RationalRounding,
+    BoundedRationalSum, Halton, HaltonPoint, Rational32, Rational64, Rational128, Rational256,
+    RationalContext, RationalRounding,
 };
 #[cfg(feature = "alloc")]
 pub use rational::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
 };
-#[cfg(feature = "alloc")]
-pub use reduction::CubicSpline;
 #[doc(inline)]
 pub use reduction::ExactHigherMoments;
 #[doc(inline)]
 pub use reduction::ExactRegression;
 #[doc(inline)]
+pub use reduction::Fir;
+#[doc(inline)]
+pub use reduction::Iir;
+#[doc(inline)]
 #[cfg(feature = "alloc")]
 pub use reduction::MultilinearTable;
 #[cfg(feature = "alloc")]
+pub use reduction::{BSpline, CubicSpline, TensorBSpline};
+#[cfg(feature = "alloc")]
 pub use reduction::{BarycentricTable, DecimalDot, DecimalSum, PchipTable};
 pub use reduction::{
-    DecimalInterpolate, DecimalMean, DecimalMoments, DecimalNorm, DecimalQuadrature,
-    DecimalQuantile, DecimalQuantileMethods, DecimalWeightedMean, DecimalWeightedQuantile,
-    ExactCovariance, ExactVariance, LinearTable, Population, Quadrature, QuantileMethod, SparseDot,
-    SparseSum,
+    ExactCovariance, ExactVariance, Integrate, Interpolate, LinearTable, Mean, Moments, Norm,
+    Population, Quadrature, Quantile, QuantileMethod, QuantileMethods, SparseDot, SparseSum,
+    WeightedMean, WeightedQuantile,
 };
-pub use roots::{DecimalPolynomialRoot, RootBracket, RootStop};
 #[cfg(feature = "alloc")]
 pub use roots::{IsolationStop, RealRootIsolation, RealRootRegion, RootIsolation};
+pub use roots::{PolynomialRoot, RootBracket, RootStop};
 pub use status::Status;
 #[cfg(feature = "alloc")]
 pub use surd::{Biquadratic, QuadraticSurd};
 pub use traits::{
-    capabilities::{
-        DecimalClassify, DecimalEncoding, DecimalFixed, DecimalFloat, DecimalInterchange,
-        DecimalRound,
-    },
+    capabilities::{Classify, DecimalEncoding, DecimalFixed, DecimalInterchange, Neighbors, Round},
     const_convert::ConstOperand,
-    decompose::DecimalDecompose,
-    fused::DecimalFused,
-    inspect::{DecimalInspect, Digits},
-    integer::DecimalDivRem,
-    number::{
-        DecimalArithmetic, DecimalConvert, DecimalExp, DecimalHyperbolic, DecimalMath,
-        DecimalOperand, DecimalRoots, DecimalSpecial, DecimalTrig,
-    },
-    polynomial::DecimalPolynomial,
-    spacing::{DecimalSpacing, Ulps},
+    decompose::Decompose,
+    fused::Fused,
+    inspect::{Digits, Inspect},
+    integer::DivRem,
+    number::{Arithmetic, Convert, Exp, Hyperbolic, Math, Operand, Roots, Special, Trig},
+    polynomial::PolynomialEval,
+    spacing::{Spacing, Ulps},
 };
 
 #[doc(inline)]
@@ -267,16 +287,16 @@ pub use crate::interchange::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, Exa
 #[doc(inline)]
 pub use crate::rational::RationalWeightedMoments;
 
-/// Decimal types, literals, rounding policies and the traits for method calls.
+/// Numeric types, literals, rounding policies and the traits for method calls.
 ///
 /// Import the trait that defines a method on a concrete type. For generic
 /// functions, put that trait in the bound. This example works for any
-/// decimal representation that implements [`DecimalArithmetic`].
+/// representation that implements [`Arithmetic`].
 ///
 /// ```
-/// use numkit::prelude::{ConversionError, DecimalArithmetic, Fixed64, d64, dec};
+/// use numkit::prelude::{ConversionError, Arithmetic, Fixed64, d64, dec};
 ///
-/// fn twice<T: DecimalArithmetic>(x: &T) -> Result<T, ConversionError> {
+/// fn twice<T: Arithmetic>(x: &T) -> Result<T, ConversionError> {
 ///     x.try_add(x)
 /// }
 ///
@@ -291,19 +311,17 @@ pub mod prelude {
     #[doc(inline)]
     pub use crate::rat;
     pub use crate::{
-        Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError,
-        DecimalArithmetic, DecimalClassify, DecimalConvert, DecimalDecompose, DecimalDivRem,
-        DecimalEncoding, DecimalExp, DecimalExpRound, DecimalFixed, DecimalFloat, DecimalFraction,
-        DecimalFused, DecimalGaussianRound, DecimalHyperbolic, DecimalHyperbolicRound,
-        DecimalInspect, DecimalInterchange, DecimalInterpolate, DecimalMath, DecimalMean,
-        DecimalMoments, DecimalNorm, DecimalOperand, DecimalPolynomial, DecimalPolynomialRoot,
-        DecimalQuadrature, DecimalQuantile, DecimalQuantileMethods, DecimalRoots, DecimalRound,
-        DecimalSpacing, DecimalSpecial, DecimalTrig, DecimalTrigRound, DecimalWeightedMean,
-        DecimalWeightedQuantile, Digits, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Interval,
-        IntervalEndpoint, IntervalTarget, Numeric, NumericPrecision, Population, QuantileMethod,
-        Rational32, Rational64, Rational128, Rational256, RationalContext, RationalRounding,
-        Rounding, Scaled96, Scaled128, Scaled256, Status, Ulps, d32, d64, d96, d128, d256, dec,
+        Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, Conversion,
+        ConversionError, Convert, DecimalEncoding, DecimalExpRound, DecimalFixed,
+        DecimalGaussianRound, DecimalHyperbolicRound, DecimalInterchange, DecimalTrigRound,
+        Decompose, Digits, DivRem, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Exp,
+        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Fraction, Fused, Hyperbolic, Inspect,
+        Integrate, InterchangeContext, Interpolate, Interval, IntervalEndpoint, IntervalTarget,
+        Math, Mean, Moments, Neighbors, Norm, Numeric, NumericPrecision, Operand, PolynomialEval,
+        PolynomialRoot, Population, Quantile, QuantileMethod, QuantileMethods, Rational32,
+        Rational64, Rational128, Rational256, RationalContext, RationalRounding, Roots, Round,
+        Rounding, Scaled96, Scaled128, Scaled256, Spacing, Special, Status, Trig, Ulps,
+        WeightedMean, WeightedQuantile, d32, d64, d96, d128, d256, dec,
     };
     #[cfg(feature = "alloc")]
     pub use crate::{BigFixed, Context, Decimal, Rational};

@@ -1,7 +1,7 @@
 # numkit
 
 numkit is a Rust library for fixed-point and floating-point decimal
-arithmetic. It also supports exact fractions, intervals, complex numbers,
+arithmetic. It also supports binary floats, exact fractions, intervals, complex numbers,
 dual numbers, elementary functions, and statistics.
 
 **In development.** There are no releases yet. The API may change.
@@ -10,7 +10,8 @@ numkit uses the Rust 2024 edition and requires Rust 1.94 or later.
 ## Installation
 
 Add the Git dependency to your `Cargo.toml`. Pin a revision if you need a
-particular API.
+particular API. Check [compiler requirements and migration](docs/compatibility.md)
+before changing revisions or exchanging stored data.
 
 ```toml
 [dependencies]
@@ -18,7 +19,7 @@ numkit = { git = "https://github.com/ericlagergren/numkit" }
 ```
 
 The default build uses only `core`. Enable `alloc` for arbitrary-precision
-`Decimal` and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
+`Decimal`, [`binary::Float`](SUPPORT.md#binary-floating-point) and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
 includes `alloc`.
 
 ## Guides
@@ -34,8 +35,10 @@ includes `alloc`.
   Treasury prices or estimate clock drift from the included data.
 - [Look up an operation](SUPPORT.md) or [choose Cargo features](SUPPORT.md#cargo-features)
   for Serde, JSON numbers, PostgreSQL and other integrations.
-- [Try experimental real expressions](crates/real/README.md) in the separate
-  `numkit-real` crate.
+- [Enclose real expressions](docs/real/README.md) and refine the bounds to a
+  requested accuracy.
+- [Check planar orientation and circle membership](crates/geometry/README.md)
+  exactly for binary64 points with `numkit-geometry`.
 - [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
   or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
   separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)

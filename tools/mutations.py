@@ -81,13 +81,17 @@ def check_workloads(root):
     path.write_text(before)
 
 
-def main(root):
-    for directory in ["crates", "docs"]:
+def copy_workspace(root):
+    for directory in ["crates", "integrations", "docs"]:
         shutil.copytree(directory, root / directory, ignore=shutil.ignore_patterns("target", ".git"))
     for filename in ["Cargo.lock", "Cargo.toml", "README.md", "SUPPORT.md"]:
         shutil.copy(filename, root)
     (root / "tools/kernels").mkdir(parents=True)
     shutil.copy("tools/kernels/workloads.rs", root / "tools/kernels")
+
+
+def main(root):
+    copy_workspace(root)
     (root / "words").mkdir()
     with (root / "words/generated.decTest").open("w") as f:
         subprocess.run([sys.executable, "tools/libmpdec.py", "7219", "200000", "words"],

@@ -3,9 +3,9 @@
 use num_integer::Integer;
 use num_traits::Signed;
 
-use super::{MATH_PLACES, Work};
+use super::Work;
 use crate::{
-    BigInt, BigUint, Context, Decimal, DecimalOperand, Small, Status,
+    BigInt, BigUint, Context, Decimal, Operand, Small, Status,
     coeff::ten,
     elementary::{
         Trig as Component,
@@ -57,7 +57,7 @@ impl Reduced {
     /// the first two terms each ratio is <1/10). Sine and cosine are
     /// 1-Lipschitz. Even at 100000 places this fits well inside 10^10.
     fn bounds(&self, op: Component) -> Option<(BigInt, BigInt)> {
-        let e = 10_000_000_000u64;
+        let e = 10_000_000_000u64.max(200 * (self.places as u64 + 2));
         match op {
             Component::Sin => Some((&self.sin - e, &self.sin + e)),
             Component::Cos => Some((&self.cos - e, &self.cos + e)),
@@ -165,24 +165,25 @@ impl Context {
 
     /// Sine of an angle in radians. See [`Self::sin_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn sin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Sin)
     }
 
     /// Cosine of an angle in radians. See [`Self::cos_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn cos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
 
-    /// Tangent of an angle in radians.
-    pub fn tan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// Tangent of an angle in radians. See [`Self::tan_certified`] for a
+    /// directed check in the destination rounding mode.
+    pub fn tan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Tan)
     }
 
     /// Sine and cosine in radians with the conditions of both calls.
     /// See [`Self::sin_cos_certified`] for joint certification.
-    pub fn sin_cos(&mut self, x: &impl DecimalOperand) -> (Decimal, Decimal) {
+    pub fn sin_cos(&mut self, x: &impl Operand) -> (Decimal, Decimal) {
         let x = x.as_decimal();
         if x.is_finite() && !x.is_zero() && x.adjusted() >= 1024 {
             let Some(pair) = self.reduce_large(&x) else {
@@ -215,7 +216,7 @@ impl Context {
             return None;
         }
         let places = Self::angle_places(x);
-        let w = self.math_work(places.first.min(100_001) as usize)?;
+        let w = self.math_work(usize::try_from(places.first).unwrap_or(usize::MAX))?;
         let (s, c) = w.sin_cos(&w.fixed(x));
         let (s, c) = (w.decimal(&s), w.decimal(&c));
         Some((
@@ -239,25 +240,42 @@ impl Context {
 
     /// Avoid carrying all the integer digits through Machin and Taylor.
     fn reduce_large(&self, x: &Decimal) -> Option<Reduced> {
-        if self.exact || x.exp < -100_000 || x.adjusted() > crate::Bid256::EMAX {
-            return None;
-        }
-        Reduced::new(x.neg, &x.coefficient(), x.exp, self.p)
+        self.reduce_at(x, self.p)
     }
 
-    /// Inverse sine in radians.
-    pub fn asin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// Check integer and fractional work before constructing the reciprocal.
+    pub(super) fn reduce_at(&self, x: &Decimal, precision: usize) -> Option<Reduced> {
+        let places = Reduced::places(precision)?;
+        if self.exact
+            || places > self.math_places()
+            || x.adjusted() > self.budget(crate::Bid256::EMAX as usize) as i64
+        {
+            return None;
+        }
+        // Truncation here contributes less than 10^-8 phase units.
+        let cut = (-x.exp - places as i64 - 8).max(0);
+        if cut >= x.precision() as i64 {
+            return None;
+        }
+        let coeff = x.coeff.discard(cut, false).0;
+        Reduced::new(x.neg, &coeff.big(), x.exp + cut, precision)
+    }
+
+    /// Inverse sine in radians. See [`Self::asin_certified`] for a
+    /// directed check in the destination rounding mode.
+    pub fn asin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Asin)
     }
 
-    /// Inverse cosine in radians.
-    pub fn acos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// Inverse cosine in radians. See [`Self::acos_certified`] for a
+    /// directed check in the destination rounding mode.
+    pub fn acos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }
 
     /// Inverse tangent in radians. See [`Self::atan_certified`] for a
     /// directed enclosure check in the destination rounding mode.
-    pub fn atan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Atan)
     }
 
@@ -412,7 +430,7 @@ impl Context {
     /// Evaluate with a number of extra places before rounding. Zero means that
     /// the workspace is too short to separate the result from zero or a pole.
     fn trig_value(&mut self, x: &Decimal, kind: Trig, extra: u64) -> Option<Decimal> {
-        let w = self.math_work(extra.min(100_001) as usize)?;
+        let w = self.math_work(usize::try_from(extra).unwrap_or(usize::MAX))?;
         let v = match kind {
             Trig::Sin | Trig::Cos | Trig::Tan => {
                 let (s, c) = w.sin_cos(&w.fixed(x));
@@ -436,8 +454,9 @@ impl Context {
     ///
     /// The arguments follow the `atan2(y, x)` convention. The sign
     /// of `y` distinguishes the two sides of the negative real
-    /// axis, even when `y` is zero.
-    pub fn atan2(&mut self, y: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    /// axis, even when `y` is zero. See [`Self::atan2_certified`] for
+    /// a directed check in the destination rounding mode.
+    pub fn atan2(&mut self, y: &impl Operand, x: &impl Operand) -> Decimal {
         self.polar_angle(&y.as_decimal(), &x.as_decimal())
     }
 
@@ -467,7 +486,7 @@ impl Context {
         // distance shrinks with the digits of the operands. Beyond the workspace
         // limit the quotient is still within one unit in the last place.
         let long = y.precision().max(self.p + 1 + x.precision()) as i64;
-        let room = MATH_PLACES.saturating_sub(self.p + 32) as i64;
+        let room = self.math_places().saturating_sub(self.p + 32) as i64;
         let decided = 2 * (gap - 2) >= long || gap > room;
         let mut extra = if gap > self.p as i64 + 33 && decided {
             0

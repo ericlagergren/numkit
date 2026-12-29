@@ -36,7 +36,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked --features alloc
       - run: cargo test --locked --all-features
-      - run: cargo test --locked -p numkit-real
+      - run: cargo test --locked -p numkit-geometry
   test:
     if: github.event_name != 'pull_request'
     # Each feature set builds separate test binaries on the same runner.
@@ -52,8 +52,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default "${{ matrix.rust }}"
-      - run: cargo test --locked -p numkit-real
-        if: matrix.tables == ''
       - name: Test every feature combination
         env:
           TABLES: ${{ matrix.tables }}
@@ -99,9 +97,9 @@ jobs:
           - {runner: macos-15, target: aarch64-apple-darwin}
           - {runner: ubuntu-24.04, target: i686-unknown-linux-gnu}
     runs-on: ${{ matrix.runner }}
-    # Installing multilib can take 15 minutes on a slow Ubuntu mirror.
-    # Keep the existing test budget available after the download.
-    timeout-minutes: ${{ matrix.target == 'i686-unknown-linux-gnu' && 35 || 20 }}
+    # Budget for both test suites, the allocation check and cache upload.
+    # On i686 the tests take longer and multilib setup can add 15 minutes.
+    timeout-minutes: ${{ matrix.target == 'i686-unknown-linux-gnu' && 75 || 30 }}
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
@@ -213,5 +211,5 @@ jobs:
       - run: python3 -B tools/kernels/test_run.py
       - run: tools/check.sh
       - run: cargo bench --locked --features alloc --bench workloads
-      - run: cargo bench --locked -p numkit-real --bench enclosures
+      - run: cargo bench --locked --features alloc --bench enclosures
       - run: tools/fuzz.sh 7219 24000

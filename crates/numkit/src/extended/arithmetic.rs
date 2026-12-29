@@ -7,7 +7,7 @@ use super::{
     Rounding,
 };
 use crate::{
-    DecimalMean,
+    Mean,
     interval::{max, min, reciprocal},
 };
 
@@ -47,7 +47,7 @@ fn product<T: IntervalEndpoint>(
 /// The upper bound for y is minus the lower bound for −y. Name the bounds
 /// of y so that both cases share one table, where `near` takes the place
 /// of the lower bound and `far` that of the upper bound.
-pub(super) fn product_extremum<T: Copy + PartialOrd, U: crate::DecimalArithmetic>(
+pub(super) fn product_extremum<T: Copy + PartialOrd, U: crate::Arithmetic>(
     (a, b): Bounds<T>,
     y: Bounds<T>,
     zero: T,
@@ -260,7 +260,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 }
 
-impl<T: crate::DecimalArithmetic + crate::DecimalConvert> ExtendedInterval<T> {
+impl<T: crate::Arithmetic + crate::Convert> ExtendedInterval<T> {
     /// Values common to both operands. Disjoint operands give the empty set.
     ///
     /// The decoration is the weaker one of the operands, as for
@@ -303,7 +303,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite outward bounds must fit.
     pub fn try_cancel_sub(self, b: Self) -> Result<Self, ConversionError>
     where
-        T: DecimalMean,
+        T: Mean,
     {
         self.cancel(b, Interval::cancel_sub)
     }
@@ -316,7 +316,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite outward bounds must fit.
     pub fn try_cancel_add(self, b: Self) -> Result<Self, ConversionError>
     where
-        T: DecimalMean,
+        T: Mean,
     {
         self.cancel(b, Interval::cancel_add)
     }

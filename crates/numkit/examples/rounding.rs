@@ -1,5 +1,5 @@
 //! Compare rounding rules for a half-cent tie in division and conversion.
-use numkit::{ConversionError, DecimalConvert, Fixed64, Rounding, d64, dec};
+use numkit::{ConversionError, Convert, Fixed64, Rounding, d64, dec};
 
 type Cents = Fixed64<2>;
 

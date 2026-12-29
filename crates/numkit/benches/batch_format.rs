@@ -5,12 +5,12 @@ use std::{
     hint::black_box,
 };
 
-use numkit::{DecimalClassify, Fixed64, Fixed128, Fixed256, Scaled128, batch};
+use numkit::{Classify, Fixed64, Fixed128, Fixed256, Scaled128, batch};
 
 #[path = "batch/measure.rs"]
 mod measure;
 
-fn compare<T: DecimalClassify + Copy + Display>(
+fn compare<T: Classify + Copy + Display>(
     input: &[T],
     [scalar, packed, short]: [&str; 3],
 ) -> Result<(), Box<dyn std::error::Error>> {

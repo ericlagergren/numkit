@@ -1,7 +1,7 @@
 //! Integer-order Bessel functions of the second kind on the positive real axis.
 
 use super::{certified_log, constants};
-use crate::{BigInt, Context, ConversionError, Decimal, DecimalOperand, Interval, Status};
+use crate::{BigInt, Context, ConversionError, Decimal, Interval, Operand, Status};
 
 /// Maximum absolute order evaluated by the recurrence.
 const ORDER: u32 = 64;
@@ -148,7 +148,7 @@ impl Context {
     /// assert_eq!(c.bessel_k(0, &Decimal::ONE).to_string(), "0.4210244382");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn bessel_y(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+    pub fn bessel_y(&mut self, n: i32, x: &impl Operand) -> Decimal {
         self.second_kind(n, &x.as_decimal(), false)
     }
 
@@ -156,7 +156,7 @@ impl Context {
     /// K₋ₙ(x) = Kₙ(x). Either zero gives +∞ with division by zero.
     /// Positive infinity gives +0. The domain and work limits otherwise
     /// match [`Self::bessel_y`].
-    pub fn bessel_k(&mut self, n: i32, x: &impl DecimalOperand) -> Decimal {
+    pub fn bessel_k(&mut self, n: i32, x: &impl Operand) -> Decimal {
         self.second_kind(n, &x.as_decimal(), true)
     }
 

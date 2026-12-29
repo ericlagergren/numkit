@@ -1,6 +1,6 @@
 //! BID-to-fixed columns agree with the public scalar conversion at every scale tested.
 
-use numkit::{Bid32, Bid64, ConversionError, DecimalConvert, Fixed32, Fixed64, batch::BatchError};
+use numkit::{Bid32, Bid64, ConversionError, Convert, Fixed32, Fixed64, batch::BatchError};
 
 #[test]
 fn constant_block_tail_and_failure() {

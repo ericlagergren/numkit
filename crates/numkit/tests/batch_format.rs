@@ -2,13 +2,13 @@
 use core::fmt::Display;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DecimalClassify, DotNetDecimal, Dpd32, Dpd64,
-    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
-    Scaled128, Scaled256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96,
+    Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96, Scaled128,
+    Scaled256,
     batch::{FormatError, format},
 };
 
-fn check<T: DecimalClassify + Copy + Display>(values: &[T]) {
+fn check<T: Classify + Copy + Display>(values: &[T]) {
     let strings: Vec<_> = values.iter().map(ToString::to_string).collect();
     let text = strings.concat();
     let mut expected = vec![0];
@@ -85,7 +85,7 @@ fn fixed_fields_preserve_the_whole_coefficient_at_every_capacity() {
 
 #[test]
 fn both_extreme_scales_check_the_complete_row_before_writing() {
-    fn check_pair<T: DecimalClassify + Copy + Display>(a: T, b: T, first: &str, second: &str) {
+    fn check_pair<T: Classify + Copy + Display>(a: T, b: T, first: &str, second: &str) {
         let n = first.len();
         let size = n + second.len();
         for cap in [0, n - 1, n, size - 1, size, size + 1] {

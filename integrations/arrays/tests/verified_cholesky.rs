@@ -1,4 +1,9 @@
 //! Exact checks for the Schur pivots and signed squares of Cholesky factors.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use numkit::{Decimal as D, Interval, MAX_EXPONENT, Rational as Q};

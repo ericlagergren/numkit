@@ -54,7 +54,7 @@ long output.
 ## Conversions and equality
 
 Convert from `UFixed64<S>` or `UFixed128<S>` with `From`. Convert back
-with `TryFrom` for exact results or `DecimalConvert::try_from_rounded`
+with `TryFrom` for exact results or `Convert::try_from_rounded`
 to allow rounding. Negative nonzero values and subtraction below zero
 return `Range`, even for rounding toward zero. A zero divisor returns
 `DivisionByZero`.

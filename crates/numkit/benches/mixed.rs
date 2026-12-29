@@ -1,9 +1,7 @@
 //! Same-width arithmetic across BID and DPD encodings.
 use std::{hint::black_box, time::Instant};
 
-use numkit::{
-    Bid32, Bid64, Bid128, DecimalConvert, DecimalOperand, Dpd32, Dpd64, Dpd128, Fixed64, Fixed256,
-};
+use numkit::{Bid32, Bid64, Bid128, Convert, Dpd32, Dpd64, Dpd128, Fixed64, Fixed256, Operand};
 
 /// Time a batch large enough to amortize the timer.
 fn sample<T>(label: &str, f: impl Fn() -> T) {
@@ -46,7 +44,7 @@ macro_rules! pair {
 }
 
 /// Exercise the public generic bound with inline and wide coefficients.
-fn cents<T: DecimalOperand>(label: &str, x: &T) {
+fn cents<T: Operand>(label: &str, x: &T) {
     let convert = || Fixed64::<2>::try_from_exact(black_box(x));
     assert_eq!(convert(), Ok(Fixed64::from_raw(12345)));
     sample(label, convert);

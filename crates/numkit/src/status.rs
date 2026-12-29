@@ -9,7 +9,7 @@ use core::{fmt, ops};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::verus_spec;
 
-/// A set of conditions raised during decimal arithmetic.
+/// A set of conditions raised during arithmetic.
 ///
 /// Combine conditions with `|`. [`Self::contains`] tests whether
 /// all requested conditions are set. [`Self::intersects`] tests

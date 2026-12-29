@@ -512,7 +512,8 @@ fn context_precision_bounds() {
 
     assert!(Context::new(0).is_err());
     assert_eq!(Context::new(1).unwrap().precision(), 1);
-    assert!(Context::new(MAX_PRECISION + 1).is_err());
+    assert!(Context::new(MAX_PRECISION + 1).is_ok());
+    assert!(Context::new(Context::MAX_PRECISION + 1).is_err());
     assert!(Context::new(usize::MAX).is_err());
     let mut c = Context::new(MAX_PRECISION).unwrap();
     assert_eq!(c.precision(), MAX_PRECISION);
