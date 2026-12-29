@@ -80,6 +80,7 @@ mod jacobi;
 mod krawczyk;
 mod kummer;
 mod lambert;
+mod log_sum;
 mod lognormal;
 mod lognormal_inverse;
 mod lognormal_pdf;
