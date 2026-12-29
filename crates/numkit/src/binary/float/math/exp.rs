@@ -43,6 +43,14 @@ impl Float {
 }
 
 impl Context {
+    /// e > 8/3 > 2^(4/3), so exp(|x|) > 2^(4|x|/3) for |x| > 0.
+    /// Allow for a loss of `loss` bits when scaling an overflowing result.
+    pub(super) fn exp_outside_range(&self, x: &Float, large: bool, loss: i64) -> bool {
+        let limit = self.log2_range_limit(large) + loss;
+        let threshold = Float::finite(false, BigUint::from(3 * limit as u64), -2);
+        !x.cmp_abs(&threshold).is_lt()
+    }
+
     /// Natural exponential.
     pub fn exp(&mut self, x: &Float) -> Float {
         self.exponential(x, false)
@@ -77,10 +85,13 @@ impl Context {
                 self.near(&Float::ONE, x.neg)
             };
         }
-        if minus_one && x.neg && x.abs() > Float::from(self.precision() + 8) {
-            return self.near(&-Float::ONE, false);
-        }
-        if x.adjusted() >= 60 {
+        // Negative expm1 approaches -1 from above. For positive expm1,
+        // subtracting one from an exponential above two loses less than one bit.
+        if minus_one && x.neg {
+            if x.cmp_abs(&Float::from(self.precision() + 8)).is_gt() {
+                return self.near(&-Float::ONE, false);
+            }
+        } else if self.exp_outside_range(x, !x.neg, i64::from(minus_one)) {
             return self.extreme(false, !x.neg);
         }
         if *x == Float::ONE {
@@ -261,6 +272,22 @@ impl Context {
         if *y == Float::ONE {
             return self.round(x);
         }
+        let loss = a.near_one();
+        let log_bound_exp = match a.adjusted() {
+            e if e >= 1 => i64::from(e.ilog2()),
+            e if e <= -2 => i64::from((-e - 1).ilog2()),
+            _ if a.sig == BigUint::ONE => 0, // a = 1/2
+            // Between 1/2 and 2, |log2(a)| >= |ln(a)| > |a - 1|/2.
+            _ => -loss - 1,
+        };
+        // |log2(a)| >= 2^log_bound_exp. Compare |y| with the range cutoff
+        // scaled by that power of two, without forming a product or power.
+        let limit = self.log2_range_limit(grows);
+        let threshold = Float::finite(false, BigUint::from(limit as u64), -log_bound_exp);
+        let order = y.cmp_abs(&threshold);
+        if order.is_gt() || (grows && order.is_eq()) {
+            return self.extreme(neg, grows);
+        }
         if y.is_integer() {
             if let Some(n) = y.integer() {
                 let exponent = (i128::from(x.exp) * i128::from(n))
@@ -291,10 +318,6 @@ impl Context {
             if let Some((n, delta)) = power.near_integer(self.precision()) {
                 return self.near(&Float::finite(false, BigUint::ONE, n), delta.neg);
             }
-        }
-        let loss = a.near_one();
-        if y.adjusted() - loss > 64 {
-            return self.extreme(neg, grows);
         }
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
             return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);

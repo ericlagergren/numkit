@@ -217,6 +217,76 @@ fn extreme_exponents_and_directions() {
 }
 
 #[test]
+fn exponential_ranges_use_the_destination() {
+    let x = Float::from(1_000_000_000_000_000_000i64);
+    let odd = &x + Float::ONE;
+    let max = Float::from(f64::MAX);
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    for (mode, positive_infinity, negative_infinity) in [
+        (Rounding::HalfEven, true, true),
+        (Rounding::Down, false, false),
+        (Rounding::Ceiling, true, false),
+        (Rounding::Floor, false, true),
+    ] {
+        let mut c = Context::BINARY64.with_rounding(mode);
+        let positive = if positive_infinity {
+            &Float::INFINITY
+        } else {
+            &max
+        };
+        let negative = if negative_infinity {
+            &Float::INFINITY
+        } else {
+            &max
+        };
+        assert_eq!(c.exp(&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.exp_m1(&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.cosh(&-&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.sinh(&-&x), -negative);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.pow(&Float::from(3), &x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.pow(&Float::from(-3), &odd), -negative);
+        assert_eq!(c.clear_status(), overflow);
+    }
+
+    let min = Float::from(f64::from_bits(1));
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED;
+    for (mode, positive_away, negative_away) in [
+        (Rounding::HalfUp, false, false),
+        (Rounding::Floor, false, true),
+        (Rounding::Ceiling, true, false),
+        (Rounding::ZeroFiveUp, true, true),
+    ] {
+        let mut c = Context::BINARY64.with_rounding(mode);
+        let positive = if positive_away { &min } else { &Float::ZERO };
+        let negative = if negative_away { &min } else { &Float::ZERO };
+        assert_eq!(c.exp(&-&x), *positive);
+        assert_eq!(c.clear_status(), underflow);
+        for (base, exponent) in [(Float::from(-3), -&odd), (Float::from(-0.75), odd.clone())] {
+            let z = c.pow(&base, &exponent);
+            assert_eq!(z.total_cmp(&-negative), core::cmp::Ordering::Equal);
+            assert_eq!(c.clear_status(), underflow);
+        }
+    }
+
+    let mut c = Context::BINARY64.with_rounding(Rounding::Ceiling);
+    assert_eq!(c.exp_m1(&-&x), Float::from((-1.0f64).next_up()));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+
+    let mut c = Context::BINARY64.with_rounding(Rounding::HalfUp);
+    // The exact power lies on the underflow midpoint and rounds away.
+    assert_eq!(c.powi(&Float::from(-2), -1075), -min);
+    assert_eq!(c.clear_status(), underflow);
+    // A large exponent by itself does not prove overflow near base one.
+    let base = Float::ONE + Float::from_parts(false, BigUint::ONE, -60).unwrap();
+    assert!(c.pow(&base, &x).is_finite());
+}
+
+#[test]
 fn shared_math() {
     fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
         let (a, b, c) = (T::from(3), T::from(4), T::from(5));

@@ -2,7 +2,7 @@
 use core::cmp::Ordering;
 
 use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
-use crate::{ConversionError, FloatContext, IntervalTarget, Rounding};
+use crate::{Bid256, ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
 
 impl<T: RealEndpoint> Evaluator<T> {
     /// Inspect the sign without advancing. Zero requires a proof of equality.
@@ -52,10 +52,34 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// # Errors
     /// Reports terminal evaluation or destination errors.
     pub fn try_round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<Option<D>, RealError> {
-        // Fixed scales fit i32 and every target coefficient fits 256 bits.
-        // Four binary places cover one decimal place.
-        self.project(4 * (i64::from(i32::MAX) + 2), 256, |b| {
-            b.clone().try_round_to(mode)
+        // Fixed scales fit i16. Decimal256 has the finest spacing of the
+        // interchange formats. One place beyond its smallest subnormal
+        // is below half the smallest increment in every target.
+        const PLACES: i32 = Bid256::DIGITS as i32 - Bid256::EMIN as i32;
+        // Four binary fractional places cover one decimal place.
+        let places = 4 * i64::from(PLACES);
+        let cutoff = T::unit(places)?;
+        let negative_cutoff = -cutoff.clone();
+        self.project(places, 256, |b| {
+            let (lo, hi) = b.as_bounds();
+            let is_tiny = |x: &T| !x.is_zero() && x >= &negative_cutoff && x <= &cutoff;
+            if !is_tiny(lo) && !is_tiny(hi) {
+                return b.clone().try_round_to(mode);
+            }
+            let decimal = |x: &T| -> Result<Decimal, ConversionError> {
+                if is_tiny(x) {
+                    // Each mode is constant on either open half-cell next
+                    // to zero. Replace a nonzero endpoint in that cell
+                    // before converting a potentially enormous dyadic.
+                    Ok(Decimal::new(
+                        if x.is_sign_negative() { -1 } else { 1 },
+                        PLACES,
+                    ))
+                } else {
+                    Ok(x.try_as_decimal()?.into_owned())
+                }
+            };
+            Bounds::new(decimal(lo)?, decimal(hi)?)?.try_round_to(mode)
         })
     }
 

@@ -28,13 +28,21 @@ impl Context {
         self.add(x, &Float::finite(negative, BigUint::ONE, e))
     }
 
-    /// A finite nonzero result beyond even the widest exponent range.
-    fn extreme(&mut self, neg: bool, large: bool) -> Float {
-        let e = if large {
-            2 * MAX_EXPONENT
+    /// Binary logarithm magnitude at the first overflowing power of two
+    /// or at the midpoint between zero and the smallest subnormal.
+    const fn log2_range_limit(&self, large: bool) -> i64 {
+        if large {
+            self.exponents().1 + 1
         } else {
-            -2 * MAX_EXPONENT
-        };
+            1 - self.etiny()
+        }
+    }
+
+    /// A finite result at or above the first overflowing power of two,
+    /// or with magnitude strictly between zero and half the least subnormal.
+    fn extreme(&mut self, neg: bool, large: bool) -> Float {
+        let limit = self.log2_range_limit(large);
+        let e = if large { limit } else { -limit - 1 };
         self.finish(neg, BigUint::ONE, e, false)
     }
 

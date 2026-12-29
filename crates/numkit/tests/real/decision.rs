@@ -130,6 +130,52 @@ fn signs_subnormals_and_carry() -> Test {
 }
 
 #[test]
+fn binary_tails_project_to_decimal_targets_in_one_pass() -> Test {
+    use numkit::{Bid256, BigUint, MAX_EXPONENT, binary::Float, real::BinaryReal};
+
+    let x = Float::from(-20_000_000_000_000_000_000i128);
+    let tail = BinaryReal::try_from(x)?.exp();
+    let exact = BinaryReal::try_from(Float::from_parts(false, BigUint::ONE, -MAX_EXPONENT)?)?;
+    for tail in [tail, exact] {
+        for negative in [false, true] {
+            let expr = if negative { -&tail } else { tail.clone() };
+            let sign = if negative { -1 } else { 1 };
+            let mut eval = expr.evaluator();
+            eval.step()?;
+            let bounds = eval.bounds().ok_or("no enclosure")?.clone();
+            for mode in MODES {
+                let away = matches!(mode, Rounding::Up | Rounding::ZeroFiveUp)
+                    || (mode == Rounding::Ceiling && !negative)
+                    || (mode == Rounding::Floor && negative);
+                let raw = if away { sign } else { 0 };
+                assert_eq!(
+                    eval.try_round_to::<Cents>(mode)?,
+                    Some(Cents::from_raw(raw))
+                );
+                assert_eq!(
+                    eval.try_round_to::<Fixed64<{ i16::MAX }>>(mode)?,
+                    Some(Fixed64::from_raw(raw))
+                );
+                let expected = if away {
+                    Bid256::MIN_POSITIVE_SUBNORMAL
+                } else {
+                    Bid256::ZERO
+                };
+                let rounded = eval.try_round_to::<Bid256>(mode)?.ok_or("undecided")?;
+                assert_eq!(rounded, expected.with_sign(negative));
+                assert_eq!(rounded.is_sign_negative(), negative);
+            }
+            assert_eq!(eval.bounds(), Some(&bounds));
+            assert_eq!(
+                expr.round_to::<Cents>(Rounding::Ceiling)?.raw(),
+                i64::from(!negative)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn context_flags_stay_local() -> Test {
     let mut cx = Context::new(3)?
         .with_exponents(-2, 3)?
