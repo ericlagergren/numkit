@@ -7,6 +7,20 @@ dual numbers, elementary functions, and statistics.
 **In development.** There are no releases yet. The API may change.
 numkit uses the Rust 2024 edition and requires Rust 1.94 or later.
 
+## Numerical guarantees
+
+The [evidence matrix](docs/roadmap/evidence.md) separates checked Rust
+kernels, mathematical models and tests by operation family. A model needs
+a separate argument connecting it to the implementation. Agreement with
+directed MPFR vectors establishes neither a worst-case error bound nor
+universal correct rounding. See the [decNumber case review](docs/roadmap/stress.md).
+
+`Context::exp` uses guarded half-even arithmetic. For a checked rounding
+decision in the selected mode, use [`exp_certified`](docs/math/certified-exp.md).
+The general π calculation starts with 32 guard places and refines within
+the context's precision and storage capacity. See [working storage](SUPPORT.md#working-storage)
+for resource limits and handling `INSUFFICIENT_STORAGE`.
+
 ## Installation
 
 Add the Git dependency to your `Cargo.toml`. Pin a revision if you need a
@@ -35,12 +49,16 @@ includes `alloc`.
   Treasury prices or estimate clock drift from the included data.
 - [Look up an operation](SUPPORT.md) or [choose Cargo features](SUPPORT.md#cargo-features)
   for Serde, JSON numbers, PostgreSQL and other integrations.
-- [Enclose real expressions](docs/real/README.md) and refine the bounds to a
-  requested accuracy.
+- [Enclose real expressions](docs/real/README.md) and refine bounds within a
+  [working budget](docs/real/README.md#handle-an-unsuccessful-evaluation).
 - [Check planar orientation and circle membership](crates/geometry/README.md)
   exactly for binary64 points with `numkit-geometry`.
-- [Run the checks](VERIFICATION.md), inspect the [proofs](proofs/README.md)
-  or [compare benchmarks](crates/comparison/README.md). The [roadmap](docs/roadmap/README.md)
+- [Compare benchmarks](crates/comparison/README.md) by workload and type.
+  In the mixed-scale sample, `rust_decimal` beat arbitrary-precision
+  `Decimal` on addition and division. The fixed-scale results use a
+  narrower contract.
+- [Run the checks](VERIFICATION.md) or inspect the [proofs](proofs/README.md).
+  The [roadmap](docs/roadmap/README.md)
   separates current capabilities from proposed work. The [testing plan](docs/roadmap/testing.md)
   tracks gaps in correctness checks and benchmarks.
 

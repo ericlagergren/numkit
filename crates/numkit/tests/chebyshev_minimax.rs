@@ -13,7 +13,7 @@ fn q(n: i128) -> Q {
 }
 
 #[test]
-fn zero_error_and_degree_cap() -> Test {
+fn zero_error_and_wide_degree_witnesses() -> Test {
     let padded = [Q::ZERO, Q::ZERO, q(3)];
     for coefficients in [&[][..], &padded[..], &[Q::ZERO][..]] {
         let series = ChebyshevSeries::new(coefficients)?;
@@ -24,21 +24,26 @@ fn zero_error_and_degree_cap() -> Test {
         assert!(cut.certifies_minimax());
         assert_eq!(cut.truncation(), &series.truncate(0));
     }
-    let mut terms = vec![Q::ZERO; MAX_DEGREE as usize + 1];
+    let degree = MAX_DEGREE + 2;
+    let mut terms = vec![Q::ZERO; degree as usize + 1];
     terms[0] = Q::ONE;
     terms[1] = q(-2);
     let series = ChebyshevSeries::new(&terms)?;
-    for m in [MAX_DEGREE, u32::MAX] {
+    for m in [degree, u32::MAX] {
         let full = series.minimax_bounds(m);
         assert_eq!(full.truncation().series, series);
         assert!(full.certifies_minimax());
         assert_eq!(full.upper_bound(), &Q::ZERO);
         assert_eq!(full.witness_degree(), None);
     }
+    let leading = series.minimax_bounds(degree - 1);
+    assert_eq!(leading.witness_degree(), Some(degree));
+    assert_eq!(leading.lower_bound(), &Q::ONE);
+    assert!(leading.certifies_minimax());
     let cut = series.minimax_bounds(0);
     assert_eq!(cut.lower_bound(), &q(2));
     assert_eq!(cut.upper_bound(), &q(3));
-    // T₉₉₉₉ contributes at j = 1, T₁₀₀₀₀ does not.
+    // Only the odd degree contributes at j = 1.
     assert_eq!(cut.witness_degree(), Some(1));
     Ok(())
 }

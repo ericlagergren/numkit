@@ -11,7 +11,11 @@ mod beta;
 mod bounded;
 mod elliptic;
 
-pub(crate) use self::{bounded::MATH_PLACES, gamma::factorial, work::Work};
+pub(crate) use self::{
+    bounded::MATH_PLACES,
+    gamma::factorial,
+    work::{Work, pi_bounds},
+};
 use crate::{
     BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
     coeff::fits,
@@ -63,6 +67,18 @@ mod certified_log;
 
 // Entire real solutions of the Airy equation.
 mod airy;
+
+/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
+/// also depend on the sign, including when the result is a signed zero.
+const fn reflected(mode: Rounding) -> Rounding {
+    match mode {
+        Rounding::Ceiling => Rounding::Floor,
+        Rounding::Floor => Rounding::Ceiling,
+        Rounding::HalfCeiling => Rounding::HalfFloor,
+        Rounding::HalfFloor => Rounding::HalfCeiling,
+        other => other,
+    }
+}
 
 impl Context {
     /// Computes the square root, rounded to nearest with ties
@@ -158,6 +174,7 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Double the working places after an undecided attempt. None means that
@@ -335,7 +352,10 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
+    /// Natural exponential using guarded half-even arithmetic.
+    ///
+    /// The general path refines using a guard-digit estimate. For a directed
+    /// enclosure check, use [`Self::exp_certified`] with the desired rounding mode.
     pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }

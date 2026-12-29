@@ -10,6 +10,8 @@ const PRECISION: usize = 128;
 const WORK: usize = 384;
 /// Bound the auxiliary log and exponential evaluations.
 const PLACES: usize = 1200;
+/// Largest magnitude supported by the exact negative odd integer path.
+const NEGATIVE_ODD: u32 = 1023;
 
 /// Opposite rounding directions, isolated from the destination context.
 const fn contexts(p: usize) -> (Context, Context) {
@@ -145,7 +147,7 @@ impl Context {
             }
             if s.is_odd()
                 && let Ok(m) = u32::try_from(&s.abs())
-                && m < discrete::MAX_EVEN_BERNOULLI
+                && m <= NEGATIVE_ODD
                 && let Ok(b) = discrete::bernoulli(m + 1)
                 && let Ok(factor) = Rational::new(-1, u128::from(m + 1))
             {

@@ -11,6 +11,9 @@ exponent is always −S. There are no infinities or NaNs, and zero has
 only one representation. Equality, ordering and hashing therefore agree
 for every way of constructing a value at the same scale.
 
+The separate [512-bit storage experiment](wide-storage.md) measures the
+cost of reserving space for eight words in every row.
+
 ## Conversion
 
 - `from_i128` and `from_raw` accept already scaled integers. The latter

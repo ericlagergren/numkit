@@ -45,9 +45,11 @@ def witnesses(log, root):
             prefix = f"{name}/" if path.stem == name else f"{name}/{path.stem}::"
             if not any(key.startswith(prefix) for key in passed | ignored):
                 raise ValueError(f"no tests ran from {path}")
-    # The optional x86 timing harness runs alone in release mode. It is
-    # neither a correctness witness nor an external reference suite.
+    # Optional SIMD timings run alone in release mode. They are
+    # neither correctness witnesses nor external reference suites.
     ignored.discard("lib/simd::timings::batch_parse")
+    ignored.discard("lib/interchange::products::paired")
+    ignored.discard("lib/interchange::neon::products::paired")
     return passed, ignored
 
 
@@ -56,7 +58,7 @@ def check(log):
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
                 "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_above_ten_million_digits",
                 "word_functions/mpfr_full", "real/evidence::cost_by_width",
-                "large_trig/runtime_scales_have_no_budget"}
+                "large_trig/runtime_scales_have_no_budget", "decimal_contracts/pi_above_default_budget"}
     # Slow without optimization. CI also runs them in release mode.
     external.update(f"wide_precision/{name}" for name in
                     ["coefficient_and_series_above_ten_million_digits",
@@ -75,7 +77,7 @@ def check(log):
     missing = set()
     with open("docs/roadmap/contracts.tsv") as f:
         for row in csv.DictReader(f, delimiter="\t"):
-            if not all(row.values()) or row['status'] not in ('partial', 'missing', 'verified'):
+            if not all(row.values()) or row['status'] not in ('partial', 'missing', 'tested'):
                 raise ValueError(row)
             modules.update(row['modules'].split())
             if row['build'] != 'all':
@@ -90,15 +92,18 @@ def check(log):
           f"{len(all_passed)} test names, {len(ignored)} external tests")
 
 
-def check_floors(totals):
+def check_floors(totals, *, branches=False):
     with open("crates/numkit/tests/support/coverage.tsv") as f:
         rules = list(csv.DictReader(f, delimiter="\t"))
     if not rules:
         raise ValueError("no module coverage baselines")
+    metrics = [(4, "branches")] if branches else [(0, "lines"), (2, "regions")]
     for rule in rules:
         name = rule["module"]
-        for i, metric in [(0, "lines"), (2, "regions")]:
+        for i, metric in metrics:
             required = int(rule[metric + "_percent"])
+            if not 0 < required <= 100:
+                raise ValueError(f"{name}: invalid {metric} floor")
             hit, total = totals[name][i], totals[name][i + 1]
             if not total or hit * 100 < required * total:
                 raise ValueError(f"{name}: {hit}/{total} {metric} covered, require {required}%")
@@ -107,6 +112,14 @@ def check_floors(totals):
 def summaries(report):
     data, = json.loads(Path(report).read_text())["data"]
     return {Path(f["filename"]).resolve(): f["summary"] for f in data["files"]}
+
+
+def counters(values):
+    # Distinguish "no instrumentation" from zero executed branches.
+    for hit, count in zip(values[::2], values[1::2], strict=True):
+        if not 0 <= hit <= count:
+            raise ValueError("invalid LLVM counters")
+        yield from (hit, count) if count else ("", "")
 
 
 def coverage(report, floors, branches):
@@ -125,16 +138,16 @@ def coverage(report, floors, branches):
         stats = files.get(path.resolve(), {})
         values = [stats.get(metric, {}).get(key, 0) for metric in ("lines", "regions", "branches")
                   for key in ("covered", "count")]
-        writer.writerow([module, path, *values])
+        writer.writerow([module, path, *counters(values)])
         totals[module].update(dict(enumerate(values)))
     if not any(c[0] for c in totals.values()):
         raise ValueError("no production coverage found")
     for module, stats in sorted(totals.items()):
-        writer.writerow([module, "TOTAL", *[stats[i] for i in range(6)]])
+        writer.writerow([module, "TOTAL", *counters([stats[i] for i in range(6)])])
     if floors:
         check_floors(totals)
-    if branches and not any(c[4] for c in totals.values()):
-        raise ValueError("no branch coverage recorded")
+    if branches:
+        check_floors(totals, branches=True)
 
 
 if __name__ == "__main__":

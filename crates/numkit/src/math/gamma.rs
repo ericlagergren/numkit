@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use num_traits::Signed;
 
-use super::Work;
+use super::{Arg, Op, Work};
 use crate::{BigInt, BigUint, Coeff, Context, Decimal, MAX_PRECISION, Operand, Small, Status};
 
 mod digamma;
@@ -162,6 +162,13 @@ impl Context {
             && let Some(z) = self.gamma_near_integer(&x)
         {
             return z;
+        }
+        if !x.neg
+            && self.p <= 70
+            && !x.is_integer()
+            && let Some(y) = self.quick(Arg::new(&x).map(Op::Gamma), false)
+        {
+            return y;
         }
         let Some(value) = self.gamma_value(&x, 16) else {
             return self.limit();

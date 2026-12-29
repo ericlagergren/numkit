@@ -123,6 +123,77 @@ class ScaledUfuncs(unittest.TestCase):
                             self.assertEqual(parts(arr[i, j]), parts(y))
                     self.assertEqual(flags(ctx), observed)
 
+    def test_masked_broadcasts_against_decimal(self):
+        amounts = [D("1.20"), D("1.25"), None, D("-1.05")]
+        values = np.empty((4, 1), dtype=object)[::-1]
+        values[:, 0] = [None if a is None else X.from_decimal(a) for a in amounts]
+        scales = np.array([2, 1, 0, -1], dtype=np.int32)[::-1]
+        factors = [3, 1, 9, -1]
+        divisors = [2, 0, 1, 4]
+        # Neither the invalid input row nor the zero divisor may be visited.
+        where = np.zeros((4, 8), dtype=bool)[:, 1::2]
+        where[:] = [[1, 0, 1, 0], [0, 0, 1, 1], [0, 0, 0, 0], [1, 0, 1, 1]]
+        kept = object()
+        for mode in sorted(s for s in dir(decimal) if s.startswith("ROUND_")):
+            ctx = nk.Context(decimal.Context(rounding=mode, traps=[]))
+            ops = nk.scaled_ufuncs(ctx)
+            for name, args in [
+                ("rescale", ()),
+                ("div_to", (divisors,)),
+                ("mul_div_to", (factors, divisors)),
+            ]:
+                with self.subTest(mode=mode, method=name):
+                    backing = np.full((4, 8), kept, dtype=object)
+                    out = backing[:, ::-2]
+                    ctx.clear_flags()
+                    operation = getattr(ops, name)
+                    result = operation(values, *args, scales, where=where, out=out)
+                    self.assertIs(result, out)
+                    self.assertTrue(all(x is kept for x in backing[:, ::2].flat))
+                    # These quotients terminate, so only quantize can round.
+                    ref = decimal.Context(rounding=mode, traps=[])
+                    for i, amount in enumerate(amounts):
+                        for j, scale in enumerate(map(int, scales)):
+                            if not where[i, j]:
+                                self.assertIs(out[i, j], kept)
+                                continue
+                            exact = amount
+                            if name == "mul_div_to":
+                                exact = ref.multiply(exact, factors[j])
+                            if name != "rescale":
+                                exact = ref.divide(exact, divisors[j])
+                            rounded = ref.quantize(exact, D((0, (1,), -scale)))
+                            coefficient = int(ref.scaleb(rounded, scale))
+                            self.assertEqual(parts(out[i, j]), (coefficient, scale))
+                    self.assertEqual(flags(ctx), flags(ref))
+
+    def test_masked_trap_and_sticky_flags(self):
+        current = nk.scaled_ufuncs()
+        values = np.array([None, X(120, 2), X(125, 2)], dtype=object)[:, None]
+        where = np.zeros((3, 4), dtype=bool)[:, ::2]
+        kept = object()
+        with nk.localcontext(traps=[decimal.Inexact, decimal.Rounded]) as ctx:
+            ctx.clear_flags()
+            for row, signal in [(1, decimal.Rounded), (2, decimal.Inexact)]:
+                # One selected element makes this independent of traversal order.
+                where[:] = False
+                where[row, 0] = True
+                backing = np.full((3, 4), kept, dtype=object)
+                out = backing[:, ::-2]
+                with self.assertRaises(signal):
+                    current.div_to(values, [1, 0], 1, where=where, out=out)
+                self.assertTrue(all(x is kept for x in backing.flat))
+                self.assertEqual(flags(ctx), {decimal.Rounded, signal})
+                # The explicit context can round while the current one traps.
+                self.ctx.clear_flags()
+                self.ops.div_to(values, [1, 0], 1, where=where, out=out)
+                self.assertEqual(parts(out[row, 0]), (12, 1))
+                self.assertEqual(flags(self.ctx), {decimal.Rounded, signal})
+                # An exact operation cannot retrigger a sticky trap.
+                current.div_to(values, [1, 0], 2, where=where, out=out)
+                self.assertEqual(parts(out[row, 0]), parts(values[row, 0]))
+                self.assertEqual(flags(ctx), {decimal.Rounded, signal})
+
     def test_strided_out_where_and_alias(self):
         x = np.array([X(1), None, X(2), X(3)], dtype=object)
         backing = np.full(8, "kept", dtype=object)

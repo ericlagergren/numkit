@@ -146,6 +146,10 @@ pub(super) enum Trig {
 
 impl Context {
     /// The circle constant at the configured precision.
+    ///
+    /// The general path starts with 32 guard places. An exact context or
+    /// unresolved rounding within working precision and storage capacity
+    /// signals [`crate::Status::INSUFFICIENT_STORAGE`].
     pub fn pi(&mut self) -> Decimal {
         if let Some(z) = self.quick(Some(Op::Pi), false) {
             return z;

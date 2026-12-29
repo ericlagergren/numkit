@@ -21,6 +21,8 @@ mod sealed {
 
     /// Keep the endpoint types to decimal and binary.
     pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
+        /// Round one endpoint with the root kernel for this radix.
+        fn root_in(&self, n: u32, cx: &mut C) -> Self;
         /// Clear the sign.
         fn abs(&self) -> Self;
         /// The exact value, within the size limit for affine forms.
@@ -48,6 +50,9 @@ mod sealed {
     }
 
     impl Sealed<Context> for Decimal {
+        fn root_in(&self, n: u32, cx: &mut Context) -> Self {
+            cx.nth_root(self, n)
+        }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.is_zero() {
                 return Ok(crate::Rational::ZERO);
@@ -98,6 +103,9 @@ mod sealed {
     }
 
     impl Sealed<binary::Context> for binary::Float {
+        fn root_in(&self, n: u32, cx: &mut binary::Context) -> Self {
+            cx.nth_root(self, n)
+        }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.adjusted().unsigned_abs() > 4096 || self.exponent() < -4096 {
                 return Err(RealError::Limit);

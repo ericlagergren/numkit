@@ -192,7 +192,7 @@ fn uncertainty_can_dominate_a_zero_truncation_goal() -> Test {
     assert_eq!(s.error[0], D::from(2));
     assert_eq!(s.enclose(&point(1)?, 16)?, [span(0, 4)?]);
     assert_eq!(s.enclose(&span(-1, 0)?, 16), Err(RealError::Domain));
-    assert_eq!(s.enclose(&point(0)?, 513), Err(RealError::Limit));
+    assert_eq!(s.enclose(&point(0)?, usize::MAX), Err(RealError::Limit));
     Ok(())
 }
 
@@ -320,7 +320,7 @@ fn empty_prefix_and_invalid_goals_require_no_callbacks() -> Test {
         for g in [-D::ONE, D::NAN] {
             assert_eq!(run(g, b.clone()), Err(RealError::Domain));
         }
-        assert_eq!(run("1".repeat(4097).parse()?, b), Err(RealError::Limit));
+        assert_eq!(run("1".repeat(4097).parse()?, b)?.progress.stop, stop);
     }
     Ok(())
 }

@@ -36,23 +36,24 @@ image partial even if zero is the only valid argument.
 
 ## Limits and verification
 
-Use 1 to 256 significant digits and |x| ≤ 128 on the valid part of
-the measurement. Exact interval endpoints and singleton balls retain
-their original decimal values. Project other balls outward with 16
-guard digits. For Eₙ, clip a discarded negative portion before
-projection to avoid overflow on that endpoint. Check exact membership
+Use 1 to 256 significant digits. Ei requires a finite upper result.
+Exact interval endpoints and singleton balls retain their original
+decimal values. Project other balls outward with 16 guard digits.
+The projected endpoints must fit the working context. For Eₙ, clip
+a discarded negative portion before projection to avoid overflow on that endpoint. Check exact membership
 of zero before reporting any pole. A pole introduced only by rounding
 gives `RealError::Unresolved`. Empty measurements give `Empty`.
 
 The [scalar kernels](../math/exp-integrals.md) use strict
-series tails for Ei, directed exponentials and interval recurrences
-for Eₙ. They allow up to 768 working digits or places and 2,048
-series terms per attempt. Exceeding a work bound or failing to
-resolve the directed scalar result gives `RealError::Limit`. Other
+Taylor and asymptotic bounds for positive Ei, directed exponentials
+and interval recurrences for Eₙ, and a continued fraction for
+negative Ei and Eₙ beyond magnitude 128. They allow up to 768 working
+digits or places. Exceeding a work bound or failing to resolve the
+directed scalar result gives `RealError::Limit`. Other
 arithmetic failures propagate.
 
 The [tests](../../crates/numkit/tests/real/exp_integrals.rs) check [independent Arb bounds](../../crates/numkit/tests/exp_integrals.txt)
-near the positive zero of Ei, at the argument limits and through
+near the positive zero of Ei, at large arguments and through
 order 64. They also check negative-side reflection, both possible
 maxima at a crossing, exact and near contacts, underflow and discarded
 endpoints beyond the exponent range. Run from the repository root

@@ -80,9 +80,17 @@ fn exact_low_degree_and_large_denominator() -> Test {
 }
 
 #[test]
-fn domain_and_budget() -> Test {
+fn domain_before_endpoint_shortcuts() -> Test {
     for a in [-R::ONE, R::new(-3, 2)?] {
-        for n in [0, 3] {
+        for n in [0, 3, u32::MAX] {
+            for x in [R::ONE, -R::ONE] {
+                assert_eq!(jacobi(n, &a, &R::ZERO, &x), Err(ConversionError::Invalid));
+                assert_eq!(jacobi(n, &R::ZERO, &a, &x), Err(ConversionError::Invalid));
+            }
+            assert_eq!(
+                generalized_laguerre(n, &a, &R::ZERO),
+                Err(ConversionError::Invalid)
+            );
             assert_eq!(
                 jacobi(n, &a, &R::ZERO, &R::ZERO),
                 Err(ConversionError::Invalid)
@@ -97,22 +105,127 @@ fn domain_and_budget() -> Test {
             );
         }
     }
-    assert_eq!(chebyshev_t(MAX_DEGREE, &R::ONE)?, R::ONE);
-    for n in [MAX_DEGREE + 1, u32::MAX] {
-        for f in [
-            chebyshev_t,
-            chebyshev_u,
-            legendre,
-            laguerre,
-            hermite_h,
-            hermite_he,
-        ] {
-            assert_eq!(f(n, &R::ZERO), Err(ConversionError::Range));
-        }
-        assert_eq!(
-            jacobi(n, &R::ZERO, &R::ONE, &R::ONE),
-            Err(ConversionError::Range)
-        );
+    Ok(())
+}
+
+#[test]
+fn chebyshev_max_index() -> Test {
+    let n = u32::MAX;
+    let end = R::from_integer(1_i128 << 32);
+    // n = 3 mod 6 and n = 3 mod 4. Use the trigonometric definitions
+    // at π/3, 2π/3 and π/2, then the two endpoint limits.
+    for (x, t, u) in [
+        (R::ZERO, R::ZERO, R::ZERO),
+        (R::new(1, 2)?, -R::ONE, -R::ONE),
+        (R::new(-1, 2)?, R::ONE, R::ONE),
+        (R::ONE, R::ONE, end.clone()),
+        (-R::ONE, -R::ONE, -end),
+    ] {
+        assert_eq!(chebyshev_t(n, &x)?, t);
+        assert_eq!(chebyshev_u(n, &x)?, u);
+    }
+    assert_eq!(chebyshev_t(n - 1, &R::ZERO)?, -R::ONE);
+    assert_eq!(chebyshev_u(n - 1, &R::ZERO)?, -R::ONE);
+    Ok(())
+}
+
+#[test]
+fn chebyshev_large_degree_closed_form() -> Test {
+    // x = (a + 1/a)/2 with a = 2.
+    let n = MAX_DEGREE + 1;
+    let x = R::new(5, 4)?;
+    let a = R::from_integer(2);
+    let p = a.checked_powi(i32::try_from(n)?)?;
+    let q = p.checked_recip()?;
+    assert_eq!(chebyshev_t(n, &x)?, (&p + &q) * R::new(1, 2)?);
+    assert_eq!(
+        chebyshev_u(n, &x)?,
+        (a * p - R::new(1, 2)? * q) * R::new(2, 3)?
+    );
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn chebyshev_storage_limit() -> Test {
+    for x in [R::new(1, 33)?, R::from_integer(-32)] {
+        assert_eq!(chebyshev_t(u32::MAX, &x), Err(ConversionError::Range));
+        assert_eq!(chebyshev_u(u32::MAX, &x), Err(ConversionError::Range));
     }
     Ok(())
+}
+
+#[test]
+fn chebyshev_sparse_basis_at_old_limit() -> Test {
+    let n = MAX_DEGREE;
+    let mut coefficients = vec![R::ZERO; n as usize + 1];
+    coefficients[0] = R::ONE;
+    let series = numkit::orthogonal::ChebyshevSeries::new(&coefficients)?;
+    let x = R::new(-1, 2)?;
+    let slope = R::from_integer(i128::from(n)) * chebyshev_u(n - 1, &x)?;
+    assert_eq!(
+        series.evaluate_with_derivative(&x),
+        (chebyshev_t(n, &x)?, slope)
+    );
+    Ok(())
+}
+
+#[test]
+fn parity_and_endpoints_at_maximum_degree() -> Test {
+    let n = u32::MAX;
+    let two = R::from_integer(2);
+    let a = R::new(-1, 3)?;
+    for f in [legendre, hermite_h, hermite_he] {
+        assert_eq!(f(n, &R::ZERO)?, R::ZERO);
+    }
+    assert_eq!(jacobi(n, &a, &a, &R::ZERO)?, R::ZERO);
+    assert_eq!(legendre(n, &R::ONE)?, R::ONE);
+    assert_eq!(legendre(n, &-R::ONE)?, -R::ONE);
+    assert_eq!(legendre(n - 1, &-R::ONE)?, R::ONE);
+    assert_eq!(laguerre(n, &R::ZERO)?, R::ONE);
+    // Binomial(n+2, 2) requires both n+1 and n+2 to exceed u32.
+    let k = i128::from(n);
+    let expected = R::from_integer((k + 1) * (k + 2) / 2);
+    assert_eq!(generalized_laguerre(n, &two, &R::ZERO)?, expected);
+    assert_eq!(jacobi(n, &two, &a, &R::ONE)?, expected);
+    assert_eq!(jacobi(n, &a, &two, &-R::ONE)?, -expected);
+    assert_eq!(jacobi(n - 1, &a, &R::ONE, &-R::ONE)?, R::from_integer(k));
+    Ok(())
+}
+
+#[test]
+fn endpoint_with_wide_parameter() -> Test {
+    let a = R::from_integer(i128::MAX);
+    let expected = &a + R::ONE;
+    assert_eq!(generalized_laguerre(1, &a, &R::ZERO)?, expected);
+    assert_eq!(jacobi(1, &R::ZERO, &a, &-R::ONE)?, -expected);
+    Ok(())
+}
+
+#[test]
+fn hermite_even_beyond_old_limit() -> Test {
+    // He₂ₘ(0) = (−1)ᵐ (2m−1)!! and H₂ₘ(0) = 2ᵐ He₂ₘ(0).
+    let n = MAX_DEGREE + 2;
+    let mut odds = numkit::BigUint::ONE;
+    for k in (1..n).step_by(2) {
+        odds *= k;
+    }
+    let signed = -numkit::BigInt::from(odds);
+    assert_eq!(
+        hermite_he(n, &R::ZERO)?.into_parts(),
+        (signed.clone(), numkit::BigUint::ONE)
+    );
+    assert_eq!(
+        hermite_h(n, &R::ZERO)?.into_parts(),
+        (signed << (n / 2), numkit::BigUint::ONE)
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "32")]
+fn hermite_even_storage_limit() {
+    for f in [hermite_h, hermite_he] {
+        assert_eq!(f(u32::MAX - 1, &R::ZERO), Err(ConversionError::Range));
+    }
 }

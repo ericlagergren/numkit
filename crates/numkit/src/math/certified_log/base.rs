@@ -79,6 +79,8 @@ fn magnitudes(x: &Decimal, places: usize) -> Option<(Decimal, Decimal)> {
     (lo > crate::BigInt::ZERO).then(|| (Decimal::from(lo), Decimal::from(hi)))
 }
 
+mod two;
+
 /// Request enclosing magnitudes for an ordinary logarithm ratio.
 fn attempt(cx: Context, x: &Decimal, b: &Decimal, places: usize) -> Option<(Decimal, Status)> {
     let neg = (*x < Decimal::ONE) != (*b < Decimal::ONE);
@@ -94,7 +96,16 @@ pub(super) fn ratio(
     places: usize,
     neg: bool,
 ) -> Option<(Decimal, Status)> {
-    let (bl, bh) = magnitudes(b, places)?;
+    quotient(cx, (xl, xh), magnitudes(b, places)?, neg)
+}
+
+/// Positive numerator and denominator intervals with a common scale.
+fn quotient(
+    cx: Context,
+    (xl, xh): (Decimal, Decimal),
+    (bl, bh): (Decimal, Decimal),
+    neg: bool,
+) -> Option<(Decimal, Status)> {
     let round = |n: Decimal, d: Decimal| {
         let mut out = cx;
         out.clear_status();
