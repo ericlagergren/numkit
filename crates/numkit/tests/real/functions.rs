@@ -9,6 +9,35 @@ use numkit::{
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn circular_reconstruction_respects_the_unit_range() -> Test {
+    use numkit::{
+        binary::Float,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        // At half a radian the series needs no doubling. At ±4096 the
+        // argument is exact in both radices and needs thirteen doublings.
+        for (angle, precision) in [(T::from(0.5), 1), (T::from(4096), 4), (T::from(-4096), 4)] {
+            let x = Real::from_exact(angle)?;
+            let sin = x.clone().sin();
+            let cos = x.cos();
+            let limits = Limits::new(precision);
+            for (expr, maximum) in [(&sin + &cos, 2), (sin, 1), (cos, 1)] {
+                let report = expr.evaluate(Accuracy::absolute(T::from(2 * maximum)), limits);
+                assert_eq!(report.stop, Stop::Satisfied);
+                assert_eq!(report.passes, 1);
+                let range = Bounds::new(-T::from(maximum), T::from(maximum))?;
+                assert!(range.encloses(report.result()?));
+            }
+        }
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
 fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
     let pole = half_pi.clone().tan().decide_sign(Limits::new(64));
