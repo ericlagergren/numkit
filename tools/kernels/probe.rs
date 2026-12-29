@@ -411,7 +411,7 @@ fn main() {
         #[cfg(destination_probe)]
         "destinations" => destinations::run(&mut s),
         #[cfg(workload_probe)]
-        "workloads" => workloads::run().unwrap(),
+        "workloads" => workloads::run(s & 1 == 0).unwrap(),
         _ => panic!("unknown suite"),
     }
 }

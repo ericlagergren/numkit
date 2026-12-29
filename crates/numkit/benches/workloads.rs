@@ -31,5 +31,5 @@ fn measure<X: Copy, Y>(name: &str, xs: &[X], cycles: usize, mut f: impl FnMut(X)
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("workload,operations,median_ns_per_operation");
-    workloads::run()
+    workloads::run(false)
 }
