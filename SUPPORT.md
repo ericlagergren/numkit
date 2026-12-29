@@ -1186,9 +1186,11 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   digits. Set a finite precision with `Context::new`. `DECIMAL32` through
   `DECIMAL256` apply the corresponding interchange limits and clamping.
 - For floating words, `InterchangeContext` gets precision from the type
-  and needs no allocator. Its [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags)
-  also records rounding conditions for all signed `DecimalFixed` types
-  while preserving checked errors. Both context types accumulate conditions until
+  and needs no allocator. For all signed `DecimalFixed` types use
+  [`fixed_mul` and `fixed_div`](docs/math/fixed-products.md) or
+  [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).
+  These methods record rounding conditions and preserve checked
+  errors. Both context types accumulate conditions until
   `clear_status`. `check` inspects all accumulated traps. `checked` and
   `eval` report only conditions from the current block that intersect the
   parent's trap mask, then retain the flags in the parent.
