@@ -129,13 +129,14 @@ In the hybrid run, 198 programs passed and 158 invoked at least one of
 addition, subtraction, multiplication and division. Direct Decimal tests
 separately covered 150 gamma and 210 zeta comparisons.
 
-### Standalone decimal output
+### Standalone numeric output
 
 The [private formatter](standalone-printf.inc) implements a C-locale
 subset of `mpfr_printf`, `mpfr_fprintf`, `mpfr_sprintf`, `mpfr_snprintf`,
 `mpfr_asprintf` and their `va_list` counterparts. All ten entries use
 one renderer. It accepts literal text, `%%`, fixed-point `%Rf`, scientific
-`%Re` and general `%Rg` fields, including their upper-case variants.
+`%Re`, general `%Rg` and hexadecimal `%Ra` fields, including their
+upper-case variants. Binary `%Rb` uses lower case only.
 Supported flags are `-`, `+`, space, `0` and `#`. Width and
 precision can be literal or supplied with `*`. Rounding defaults to
 nearest with ties to even. Use `N`, `Z`, `U`, `D`, `Y` after `R` or
@@ -157,13 +158,30 @@ or at least p. Thus `%.3Rg` rounds 999.5 to `1e+03` while `%.3RDg`
 prints `999`. Remove trailing fractional zeros for general notation
 unless `#` is present. Restore sticky flags after digit conversion.
 
+For `%Ra` and `%Rb`, factor out the displayed power of two before
+shifting the significand. This keeps storage independent of the input
+exponent. Binary has one leading bit. Hexadecimal aligns the exponent
+to a multiple of four except when the precision is explicitly zero,
+which uses four leading bits. Thus 1 prints as `0x1p+0` for `%Ra` and
+`0x8p-3` for `%.0Ra`. An omitted precision preserves every nonzero bit
+and omits trailing fractional zeros. Otherwise round the exact dyadic
+once to the requested number of fractional digits.
+
+At zero precision, a midpoint across exponents rounds away from zero
+because the previous digit is odd. Within one exponent ties round to
+even. The adapter follows the documented MPFR rule here. MPFR 4.2.1
+and 4.2.2 on x86-64 Linux both print `0x9p+0` for 8 with `%.0RUa` and
+8.5 with `%.0RNa`. The adapter preserves the exact 8 in the former case
+and rounds the latter tie to 8, printing `0x8p+0` for both.
+
 Fields and total output are capped at 1,000,000 bytes. Unsupported
 fields, malformed conversions and over-budget requests stop with
 status 86 before any output. The adapter never forwards the template
 to a native formatter. Ordinary stream errors return a negative value.
-The wider `tprintf` and `tfprintf` programs still stop at `%Ra`.
-With the MPFR 4.2.1 test objects on x86-64 Linux, `tsprintf` passes its
-first `%.20RNg` carry check, then stops at the native `%c` conversion.
+With the MPFR 4.2.1 test objects on x86-64 Linux, `tprintf` and
+`tfprintf` reach the first mixed field list and stop at the native
+`%u` conversion. `tsprintf` passes its first `%.20RNg` carry check,
+then stops at the native `%c` conversion.
 
 String lengths exclude the terminating null byte. Supply a separate
 destination with enough space for the full string when using

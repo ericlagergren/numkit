@@ -499,6 +499,47 @@ static void check_variadic_strings(const char *expected, const char *fmt, ...) {
     mpfr_free_str(s);
 }
 
+static void check_radix_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 53);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* Default hex aligns the exponent to a nibble. Precision zero
+     * instead uses all four high bits, even for a power of two. */
+    assert(mpfr_set_ui(x, 1, MPFR_RNDN) == 0);
+    check_variadic_strings("0x1p+0|0x8p-3|+0X0001.0P+0|1.p+0",
+                           "%Ra|%.0Ra|%+012.1RA|%#Rb", x, x, x, x);
+    assert(mpfr_set_d(x, -0.125, MPFR_RNDN) == 0);
+    check_variadic_strings("-0x2p-4|-0X8.P-6|-1.000p-3",
+                           "%.*Ra|%#.0RA|%.3Rb", -1, x, x, x);
+    /* Exactly representable values stay put even when rounding away.
+     * At a same-exponent tie choose even, including at precision zero.
+     * MPFR 4.2.1 and 4.2.2 instead print 0x9p+0 in these first two cases. */
+    assert(mpfr_set_ui(x, 8, MPFR_RNDN) == 0);
+    check_variadic_strings("0x8p+0", "%.0RUa", x);
+    assert(mpfr_set_d(x, 8.5, MPFR_RNDN) == 0);
+    check_variadic_strings("0x8p+0|0X9P+0|1.000p+3",
+                           "%.0RNa|%.0R*A|%.3Rb", x, MPFR_RNDA, x, x);
+    assert(mpfr_set_d(x, -15.5, MPFR_RNDN) == 0);
+    check_variadic_strings("-0x1p+4|-0xfp+0|-0x1p+4",
+                           "%.0Ra|%.0RUa|%.0RDa", x, x, x);
+    assert(mpfr_set_d(x, 15.96875, MPFR_RNDN) == 0);
+    check_variadic_strings("0X1.0P+4|0xf.fp+0|1.0p+4",
+                           "%.1RA|%.1RZa|%.1Rb", x, x, x);
+    assert(mpfr_set_d(x, -1.5, MPFR_RNDN) == 0);
+    check_variadic_strings("-1p+1|-1p+0|-1p+1|-1.1p+0",
+                           "%.0Rb|%.0RUb|%.0RDb|%Rb", x, x, x, x);
+    mpfr_set_zero(x, -1);
+    check_variadic_strings("-0x0p+0|-0X0.00P+0|-0.p+0", "%Ra|%.2RA|%#Rb", x, x, x);
+    mpfr_set_inf(x, 1);
+    check_variadic_strings(" +INF|inf", "%+05RA|%Rb", x, x);
+    assert(mpfr_set_ui_2exp(x, 7, -1000000000, MPFR_RNDN) == 0);
+    check_variadic_strings("0x7p-1000000000|1.11p-999999998", "%Ra|%Rb", x, x);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
 static void check_significant_strings(void) {
     mpfr_t x;
     mpfr_init2(x, 24);
@@ -662,6 +703,7 @@ int main(void) {
     check_rationals();
     check_tiny();
 #ifdef NUMKIT_MPFR_STANDALONE
+    check_radix_strings();
     check_significant_strings();
     check_fixed_strings();
     check_fixed_print();

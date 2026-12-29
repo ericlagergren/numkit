@@ -1,4 +1,4 @@
-/* C-locale decimal output. Buffer the complete result so an
+/* C-locale numeric output. Buffer the complete result so an
  * unsupported field never leaves a partially formatted line. No part of
  * the caller's format string is passed to a native printf function. */
 enum { PRINT_DEFAULT = -2, PRINT_STAR = -1, PRINT_LIMIT = 1000000 };
@@ -81,26 +81,78 @@ static char *significant_digits(mpfr_srcptr x, int *p, mpfr_rnd_t r, int general
     return digits;
 }
 
+/* Display |x| = m * 2^shift * 2^e. Binary puts one bit before
+ * the point. Hex aligns e to a nibble boundary except at explicit
+ * precision zero, where MPFR takes all four leading bits. */
+static char *radix_digits(mpfr_srcptr x, int *p, mpfr_rnd_t r, int hex,
+                          int upper, char *suffix) {
+    mpz_t m;
+    mpz_init(m);
+    long e = 0;
+    int bits = hex ? 4 : 1;
+    if (mpfr_zero_p(x)) {
+        if (*p < 0) *p = 0;
+    } else {
+        e = x->_mpfr_exp - 1;
+        if (hex) e -= *p == 0 ? 3 : (e % 4 + 4) % 4;
+        /* Subtract the output exponent before shifting, even at emin
+         * and emax. The difference depends only on significand size. */
+        long shift = unpack(m, x) - e;
+        if (*p < 0) {
+            long needed = -shift - (long)mpz_scan1(m, 0);
+            *p = needed > 0 ? (int)((needed + bits - 1) / bits) : 0;
+        }
+        shift += bits * *p;
+        if (shift >= 0) mpz_mul_2exp(m, m, shift);
+        else {
+            mpz_t d;
+            mpz_init_set_ui(d, 1);
+            mpz_mul_2exp(d, d, -shift);
+            quotient(m, d, mpfr_signbit(x), r, 0);
+            mpz_clear(d);
+            /* A carry across the radix point's leading digit starts
+             * a new exponent. The last retained digit was odd, so
+             * nearest also rounds a midpoint away at this boundary. */
+            if (mpz_sizeinbase(m, 2) > (size_t)bits * (*p + 1)) {
+                mpz_tdiv_q_2exp(m, m, bits);
+                e += bits;
+            }
+        }
+    }
+    snprintf(suffix, 32, "%c%+ld", upper ? 'P' : 'p', e);
+    int base = hex ? 16 : 2;
+    char *digits = malloc(mpz_sizeinbase(m, base) + 2);
+    if (!digits) abort();
+    mpz_get_str(digits, upper ? -base : base, m);
+    mpz_clear(m);
+    return digits;
+}
+
 struct print_flags { int left, plus, space, zero, alt; };
 
-static void print_decimal(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd_t r,
+static void print_number(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_rnd_t r,
                           int width, char conversion, struct print_flags f) {
     int upper = isupper((unsigned char)conversion);
     int kind = tolower((unsigned char)conversion);
-    if (p < 0) p = kind == 'e' ? (int)mpfr_get_str_ndigits(10, x->_mpfr_prec) - 1 : 6;
+    int hex = kind == 'a';
     char suffix[32] = "";
     char sign = mpfr_signbit(x) ? '-' : f.plus ? '+' : f.space ? ' ' : 0;
     char *digits = NULL;
     size_t n = 3;
     if (mpfr_number_p(x)) {
-        digits = kind == 'f' ? fixed_digits(x, p, r)
-                             : significant_digits(x, &p, r, kind == 'g', upper, f.alt, suffix);
+        if (hex || kind == 'b') digits = radix_digits(x, &p, r, hex, upper, suffix);
+        else {
+            if (p < 0) p = kind == 'e' ? (int)mpfr_get_str_ndigits(10, x->_mpfr_prec) - 1 : 6;
+            digits = kind == 'f' ? fixed_digits(x, p, r)
+                                 : significant_digits(x, &p, r, kind == 'g', upper, f.alt, suffix);
+        }
         n = strlen(digits);
     } else f.zero = 0;
     size_t count = digits && n <= (size_t)p ? (size_t)p + 1 : n;
     int point = digits && (p || f.alt);
     size_t tail = strlen(suffix);
-    size_t len = count + point + (sign != 0) + tail;
+    size_t prefix = digits && hex ? 2 : 0;
+    size_t len = count + point + (sign != 0) + prefix + tail;
     size_t gap = (size_t)width > len ? (size_t)width - len : 0;
     char *out = print_reserve(buf, len + gap);
     if (f.left) memset(out + len, ' ', gap);
@@ -109,6 +161,10 @@ static void print_decimal(struct print_buffer *buf, mpfr_srcptr x, int p, mpfr_r
         out += gap;
     }
     if (sign) *out++ = sign;
+    if (prefix) {
+        memcpy(out, upper ? "0X" : "0x", prefix);
+        out += prefix;
+    }
     if (f.zero && !f.left) {
         memset(out, '0', gap);
         out += gap;
@@ -186,7 +242,7 @@ static struct print_buffer print_render(const char *fmt, va_list args) {
             case 'D': r = MPFR_RNDD; fmt++; break;
             case 'Y': r = MPFR_RNDA; fmt++; break;
         }
-        if (!*fmt || !strchr("fFeEgG", *fmt)) unsupported("formatted output conversion");
+        if (!*fmt || !strchr("fFeEgGaAb", *fmt)) unsupported("formatted output conversion");
         char conversion = *fmt++;
         if (width == PRINT_STAR) width = va_arg(ap, int);
         if (width < -PRINT_LIMIT || width > PRINT_LIMIT) unsupported("formatted width");
@@ -201,7 +257,7 @@ static struct print_buffer print_render(const char *fmt, va_list args) {
             if ((unsigned)r > MPFR_RNDA) unsupported("formatted rounding mode");
         }
         mpfr_srcptr x = va_arg(ap, mpfr_ptr);
-        print_decimal(&buf, x, p, r, width, conversion, f);
+        print_number(&buf, x, p, r, width, conversion, f);
     }
     va_end(ap);
     return buf;
