@@ -2633,8 +2633,10 @@ Repeat the [extended comparison](#measured-odd-functions) at baseline
 15e6197f6 and with the tighter remainder. All 368 rows passed the
 same MPFR checks on the same Linux host and toolchain. All 96 tiny
 singleton set cases narrowed. Of the other 79 bounded set cases,
-12 narrowed and 67 were unchanged. Every new bounded result lay inside
-its old range. The domain outcomes, ray endpoints and interval results
+40 narrowed (24 crossing zero and 16 ordinary) and 39 were unchanged.
+These counts compare exact decimal widths before rounding ratios for
+display. Checking for strict movement of at least one endpoint gives
+the same counts. Every new bounded result lay inside its old range. The domain outcomes, ray endpoints and interval results
 were unchanged. The two unresolved tangents at p = 16 remained.
 
 For x = 10⁻⁽ᵖ⁄²⁾ the set widths for sine and hyperbolic sine now
