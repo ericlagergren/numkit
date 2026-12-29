@@ -2,7 +2,7 @@
 
 use core::ops::Range;
 
-use crate::{Context, Decimal, FloatContext, MAX_PRECISION, Small, Status, binary};
+use crate::{Context, Decimal, FloatContext, Small, Status, binary};
 
 /// Generalized continued fraction term. The first term supplies only b₀.
 #[derive(Clone, Debug)]
@@ -110,7 +110,7 @@ impl binary::Context {
         if self.exact {
             return Self::UNLIMITED;
         }
-        Self::new((self.precision() + 40).min(MAX_PRECISION)).unwrap_or_default()
+        Self::new((self.precision() + 40).min(Self::MAX_PRECISION)).unwrap_or(*self)
     }
 
     /// A small positive value in units of binary places.
@@ -283,3 +283,27 @@ macro_rules! series {
 }
 series!(Context, Decimal, 6);
 series!(binary::Context, binary::Float, 20);
+
+#[cfg(test)]
+mod tests {
+    use super::{FloatContext, binary::Context};
+
+    #[test]
+    fn binary_guards_keep_every_requested_bit() -> Result<(), crate::InvalidContext> {
+        for p in [
+            crate::MAX_PRECISION + 1,
+            Context::MAX_PRECISION - 2,
+            Context::MAX_PRECISION,
+        ] {
+            let cx = Context::new(p)?;
+            assert_eq!(cx.guard().precision(), (p + 40).min(Context::MAX_PRECISION));
+            assert_eq!(
+                cx.temporary().unwrap().precision(),
+                (p + 4).min(Context::MAX_PRECISION)
+            );
+        }
+        assert!(Context::UNLIMITED.guard().is_unlimited());
+        assert!(Context::UNLIMITED.temporary().unwrap().is_unlimited());
+        Ok(())
+    }
+}

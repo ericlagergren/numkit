@@ -24,7 +24,8 @@ context rejects a nondyadic answer as invalid.
 Compute me in i128 before division. In particular a power of two can
 produce another power of two without expanding either exponent. If
 S = yⁿ with y > 1, power y exactly when its lower bit-length bound
-1 + m·floor(log₂ y) fits the binary precision limit. Round this integer
+1 + m·floor(log₂ y) fits within four times the requested precision
+and within `binary::Context::MAX_PRECISION`. Round this integer
 with the remaining exponent, or divide one by the exact value for a
 reciprocal. A larger power can still be rounded using comparisons.
 
@@ -46,9 +47,12 @@ can round precision and exponent together, including subnormals.
 For integer roots whose degree exceeds the root bit count, compare
 successive trial bits to avoid a long initial Newton descent.
 
-Use this path when n ≤ p+1 and m·bits(S)+r+n(p+1) ≤ `MAX_PRECISION`.
-The latter bounds both scaled integers since nb ≤ bits(A)+n−1.
-Larger degrees or powers use the following comparisons.
+Use this path when n ≤ p+1 and m·bits(S)+r+n(p+1) fits within
+both 32(p+1) and `binary::Context::MAX_PRECISION`. This expression
+bounds both scaled integers since nb ≤ bits(A)+n−1. The multipliers
+4 and 32 select between algorithms to keep the integer workspace
+proportional to p. Larger degrees or powers use directed comparisons,
+which can continue refining up to the binary context capacity.
 
 ## Directed comparisons
 
