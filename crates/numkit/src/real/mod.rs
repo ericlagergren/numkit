@@ -210,6 +210,20 @@ type Binary<T> = fn(
     &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError>;
 
+/// Unary operations recognized by the expression builder or evaluator.
+enum UnaryOp<T: RealEndpoint> {
+    /// Nonnegative square root.
+    Sqrt,
+    /// Natural exponential.
+    Exp,
+    /// Natural logarithm.
+    Ln,
+    /// Identity on the strictly positive reals.
+    ExpLn,
+    /// A kernel without an identity rule.
+    Other(Unary<T>),
+}
+
 /// One step of an expression.
 enum Node<T: RealEndpoint> {
     /// An exact rational number.
@@ -220,12 +234,10 @@ enum Node<T: RealEndpoint> {
     Surd(QuadraticSurd),
     /// The constant π.
     Pi,
-    /// A nonnegative square root.
-    Sqrt(Real<T>),
     /// A product that can recognize a pair of square roots.
     Product(Real<T>, Real<T>),
     /// A function of one expression.
-    Apply(Unary<T>, Real<T>),
+    Apply(UnaryOp<T>, Real<T>),
     /// A function of two expressions.
     Combine(Binary<T>, Real<T>, Real<T>),
 }
@@ -280,7 +292,7 @@ impl<T: RealEndpoint> Drop for Real<T> {
             value.depth = 0;
             if let Some(node) = Rc::get_mut(&mut value.node) {
                 match core::mem::replace(node, Node::Pi) {
-                    Node::Apply(_, a) | Node::Sqrt(a) => pending.push(a),
+                    Node::Apply(_, a) => pending.push(a),
                     Node::Combine(_, a, b) | Node::Product(a, b) => {
                         pending.push(a);
                         pending.push(b);
@@ -336,6 +348,11 @@ impl<T: RealEndpoint> Real<T> {
 
     /// Apply `op` to this expression.
     fn unary(self, op: Unary<T>) -> Self {
+        self.apply(UnaryOp::Other(op))
+    }
+
+    /// Add one named operation to the expression.
+    fn apply(self, op: UnaryOp<T>) -> Self {
         let depth = self.depth + 1;
         Self::new(Node::Apply(op, self), depth)
     }
@@ -392,13 +409,16 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn sqrt(self) -> Self {
-        let depth = self.depth + 1;
-        Self::new(Node::Sqrt(self), depth)
+        self.apply(UnaryOp::Sqrt)
     }
 
     /// Build e raised to this expression. The input is evaluated and
     /// reduced when bounds are requested. Very large arguments can
     /// exceed the reduction limit and return [`RealError::Limit`].
+    ///
+    /// For `x.ln().exp()`, evaluation first proves that x is positive.
+    /// The identity adds one node above x and uses no series terms
+    /// or reduction steps of its own.
     ///
     /// ```
     /// use numkit::real::{DecimalReal, RealError};
@@ -408,7 +428,12 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn exp(self) -> Self {
-        self.unary(series::exp)
+        if let Node::Apply(UnaryOp::Ln, x) = &*self.node {
+            // Retain x and its domain check. Other uses of this logarithm
+            // keep the original node and compute its value independently.
+            return x.clone().apply(UnaryOp::ExpLn);
+        }
+        self.apply(UnaryOp::Exp)
     }
 
     /// Build the natural logarithm of a positive expression. Evaluation
@@ -424,7 +449,7 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn ln(self) -> Self {
-        self.unary(series::ln)
+        self.apply(UnaryOp::Ln)
     }
 
     /// Raise a strictly positive real to a real power by evaluating
@@ -680,6 +705,13 @@ fn subtract<T: RealEndpoint>(
     cx: &mut T::Context,
     _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // The evaluator borrows both operands from its live node cache after
+    // checking their domains. Distinct entries have distinct addresses
+    // because Bounds is nonzero-sized. Equal bounds alone prove nothing.
+    // Keep the usual quantum and zero signs for singleton operands.
+    if core::ptr::eq(a, b) && !a.is_singleton() {
+        return Ok(Bounds::new(-T::ZERO, T::ZERO)?);
+    }
     Ok(a.sub_with(b, cx)?)
 }
 
