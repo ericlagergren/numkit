@@ -176,6 +176,41 @@ fn binary_tails_project_to_decimal_targets_in_one_pass() -> Test {
 }
 
 #[test]
+fn tiny_projection_preserves_endpoint_order() -> Test {
+    use numkit::{
+        BigUint,
+        binary::Float,
+        real::{BinaryReal, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint>(point: numkit::real::Real<T>) -> Test {
+        for (point, mode, cents) in [
+            (point.clone(), Rounding::Ceiling, 1),
+            (-&point, Rounding::Floor, -1),
+        ] {
+            let mut eval = point.evaluator();
+            eval.step()?;
+            assert!(!eval.bounds().ok_or("no enclosure")?.is_singleton());
+            assert_eq!(
+                eval.try_round_to::<Cents>(mode)?,
+                Some(Cents::from_raw(cents))
+            );
+            assert_eq!(point.round_to::<Cents>(mode)?, Cents::from_raw(cents));
+        }
+        Ok(())
+    }
+
+    // The first pass straddles the cutoff for cents with both endpoint radices.
+    check(Real::try_from(Decimal::new(10_000_000_000_000_001, 28))?)?;
+    let x = Float::from_parts(false, (BigUint::ONE << 17usize) + 1u8, -12 - 17)?;
+    check(BinaryReal::try_from(x)?)?;
+    check(Real::try_from(Decimal::new(
+        10_000_000_000_000_001,
+        6_291_748,
+    ))?)
+}
+
+#[test]
 fn context_flags_stay_local() -> Test {
     let mut cx = Context::new(3)?
         .with_exponents(-2, 3)?

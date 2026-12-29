@@ -2,7 +2,7 @@
 use core::cmp::Ordering;
 
 use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
-use crate::{Bid256, ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
+use crate::{ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
 
 impl<T: RealEndpoint> Evaluator<T> {
     /// Inspect the sign without advancing. Zero requires a proof of equality.
@@ -52,12 +52,8 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// # Errors
     /// Reports terminal evaluation or destination errors.
     pub fn try_round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<Option<D>, RealError> {
-        // Fixed scales fit i16. Decimal256 has the finest spacing of the
-        // interchange formats. One place beyond its smallest subnormal
-        // is below half the smallest increment in every target.
-        const PLACES: i32 = Bid256::DIGITS as i32 - Bid256::EMIN as i32;
         // Four binary fractional places cover one decimal place.
-        let places = 4 * i64::from(PLACES);
+        let places = 4 * crate::interval::rounding_proxy_scale::<D>();
         let cutoff = T::unit(places)?;
         let negative_cutoff = -cutoff.clone();
         self.project(places, 256, |b| {
@@ -69,11 +65,11 @@ impl<T: RealEndpoint> Evaluator<T> {
             let decimal = |x: &T| -> Result<Decimal, ConversionError> {
                 if is_tiny(x) {
                     // Each mode is constant on either open half-cell next
-                    // to zero. Replace a nonzero endpoint in that cell
-                    // before converting a potentially enormous dyadic.
+                    // to zero. Keep the replacement at or below the cutoff
+                    // in magnitude so it stays ordered against a larger endpoint.
                     Ok(Decimal::new(
                         if x.is_sign_negative() { -1 } else { 1 },
-                        PLACES,
+                        places as i32,
                     ))
                 } else {
                     Ok(x.try_as_decimal()?.into_owned())
