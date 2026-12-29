@@ -49,6 +49,16 @@ All decimal floats admit signed zero, infinities and quiet or signaling
 NaNs. Numerical comparison ignores trailing zeros and leaves NaNs unordered.
 Use `total_cmp` to distinguish signs of zero, exponents and NaN diagnostics.
 
+With the `num-traits` feature, BID and DPD implement
+`num_traits::float::TotalOrder`. With `alloc`, this also covers `Decimal`,
+including custom allocators. For positive representations, equal finite
+values sort by increasing exponent, including zeros. Infinity precedes
+signaling NaNs, then quiet NaNs. Within each NaN kind the smaller payload
+comes first. Negative representations precede positive ones and reverse
+these comparisons. Redundant encodings tie with their canonical forms.
+Generic code that requires both `Classify` and `TotalOrder` can
+disambiguate the two methods with `TotalOrder::total_cmp(&x, &y)`.
+
 On BID and DPD words, `payload()` returns the NaN diagnostic as an unsigned
 integer in the format's native word type, including `Bits96` and `Bits256`.
 It returns `None` for finite values and infinities. Use `NAN.with_payload(n)`
@@ -145,7 +155,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD and `TotalOrder` for decimal floats |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
 | `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
@@ -1077,7 +1087,9 @@ the value. `precision()` counts the remaining bits.
   `HalfEven` is the default. `ZeroFiveUp` increments an inexact magnitude
   when its last retained bit is zero. `SUBNORMAL` tests tininess before
   rounding. Tiny inexact results also raise `UNDERFLOW`. `ROUNDED` and
-  `INEXACT` are raised together. Use `check()` for deferred traps.
+  `INEXACT` are raised together. Use `check()` for deferred traps. See
+  the [MPFR comparisons](docs/math/binary-mpfr.md) for exact subnormals
+  and tiny values that round to the smallest normal magnitude.
 - `UNLIMITED` returns NaN and signals `INVALID_OPERATION` for a repeating
   binary quotient or irrational square root. Exact results beyond resource
   limits signal `INSUFFICIENT_STORAGE`. Large gaps in exact sums can

@@ -1,6 +1,9 @@
 //! Native parameters, query results and appends against an in-memory engine.
 #![allow(clippy::panic, reason = "a failure here should fail the test")]
 
+#[path = "../../../crates/numkit/tests/support/database_cases.rs"]
+mod golden;
+
 use duckdb::{
     Connection, ToSql, params,
     types::{Decimal as Native, FromSql, ToSqlOutput, Value, ValueRef},
@@ -210,5 +213,38 @@ fn nullable_columns_through_parameters_and_appender() -> Test {
         .collect::<duckdb::Result<Vec<_>>>()?;
     amounts.extend_from_within(..);
     assert_eq!(actual, amounts);
+    Ok(())
+}
+
+#[test]
+fn golden_decimal_columns() -> Test {
+    type Amount = DuckDecimal<38, 2>;
+    let db = Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE samples (bound DECIMAL(38,2), parsed DECIMAL(38,2))")?;
+    let mut insert = db.prepare(
+        "INSERT INTO samples VALUES (?, CAST(? AS DECIMAL(38,2))) RETURNING bound, parsed",
+    )?;
+    for &(input, text, expected) in golden::CASES {
+        let result = Amount::new(&input.parse::<Decimal>()?);
+        let coefficient = match expected {
+            Err(error) => {
+                // Reject before binding. A SQL cast can round discarded digits.
+                assert_eq!(result, Err(error), "{input}");
+                continue;
+            }
+            Ok(n) => n,
+        };
+        // Compare the native bind with the engine's own decimal text parser.
+        let (bound, parsed): (Amount, Amount) =
+            insert.query_row(params![result?, text], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for amount in [bound, parsed] {
+            let native = amount.into_native();
+            assert_eq!((native.width(), native.scale()), (38, 2), "{input}");
+            assert_eq!(native.value(), coefficient, "{input}");
+            if coefficient == 0 {
+                assert_eq!(amount.to_string(), "0.00", "{input}");
+            }
+        }
+    }
     Ok(())
 }

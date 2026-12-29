@@ -3,8 +3,8 @@
 use binary_float_lab::MAX_WORK_BITS;
 
 use super::{
-    BigInt, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, MODES, Mag, Round, dyadic, input,
-    magnitude,
+    BigInt, Context, Error, MAX_EXPONENT, MAX_MAG_EXPONENT, MODES, Mag, Rational, Round, dyadic,
+    input, magnitude,
 };
 
 #[test]
@@ -170,6 +170,70 @@ fn directed_mpfr_endpoint_intervals() {
                 let out = if exp { x.exp(cx, 512) } else { x.ln(cx, 512) };
                 let [a, b] = exact(&out.unwrap().unwrap());
                 assert!(a <= lower && upper <= b, "{exp} {bits} {mode:?}");
+            }
+        }
+    }
+}
+
+// For |t| <= 1/2 the terms from degree three on in either Taylor
+// series have absolute sum <= |t|^3 / (1-|t|) <= 2 |t|^3.
+fn bracket(t: Rational, exp: bool) -> [Rational; 2] {
+    let half = dyadic(1, -1);
+    let a = if t < Rational::ZERO { -&t } else { t.clone() };
+    assert!(a <= half);
+    let square = &t * &t;
+    let tail = &square * &a;
+    let error = &tail + &tail;
+    let center = if exp {
+        Rational::ONE + t + square * half
+    } else {
+        t - square * half
+    };
+    [&center - &error, center + error]
+}
+
+#[test]
+fn endpoint_brackets_at_maximum_precision() {
+    use binary_float_lab::MAX_PRECISION;
+
+    use super::endpoints;
+    let k = MAX_PRECISION - 1;
+    let radius = Mag::from_parts(1, -(2 * k as i32 + 8)).unwrap();
+    for n in [-3, -1, 1, 3] {
+        // exp(t) and ln(1+t) with a narrow nonzero radius.
+        let exp_input = input(n, -(k as i32), radius);
+        let log_input = input((BigInt::from(1) << k) + n, -(k as i32), radius);
+        for (exp, x) in [(true, &exp_input), (false, &log_input)] {
+            let [lo, hi] = endpoints(x).map(|v| {
+                let t = if exp { v } else { v - Rational::ONE };
+                bracket(t, exp)
+            });
+            for mode in MODES {
+                let cx = Context::new(MAX_PRECISION, mode).unwrap();
+                let eval = |limit| {
+                    if exp {
+                        x.exp(cx, limit)
+                    } else {
+                        x.ln(cx, limit)
+                    }
+                };
+                assert_eq!(eval(MAX_PRECISION), Ok(None));
+                let full = eval(MAX_WORK_BITS).unwrap();
+                // The cubic term breaks a tie at n = -1 or moves
+                // just above a grid point at n = 1. These three log
+                // roundings remain unresolved at the maximum budget.
+                if !exp
+                    && matches!(
+                        (n, mode),
+                        (-1, Round::NearestEven) | (1, Round::Up | Round::Away)
+                    )
+                {
+                    assert_eq!(full, None);
+                    continue;
+                }
+                let y = full.unwrap();
+                let [a, b] = endpoints(&y);
+                assert!(a <= lo[0] && b >= hi[1], "{exp} {n} {mode:?}");
             }
         }
     }
