@@ -395,7 +395,7 @@ impl<T: RealEndpoint> Evaluator<T> {
 
 /// Prove an overflow from the smallest possible magnitude. A large
 /// outer endpoint alone can be an artifact of cancellation in a child.
-fn closest<T: RealEndpoint>(x: &Bounds<T>, far: bool) -> &T {
+pub(super) fn closest<T: RealEndpoint>(x: &Bounds<T>, far: bool) -> &T {
     let (a, b) = x.as_bounds();
     if a.is_sign_negative() != far { b } else { a }
 }
@@ -412,6 +412,24 @@ pub(super) fn check_overflow<T: RealEndpoint>(
         let _ = op(&mut test);
         if test.status().contains(Status::OVERFLOW) {
             cx.clear_status();
+        }
+    }
+}
+
+/// For addition and subtraction, the two extremal corners can only
+/// prove overflow on their respective sides of zero.
+fn check_sum_overflow<T: RealEndpoint>(
+    a: &Bounds<T>,
+    b: &Bounds<T>,
+    subtract: bool,
+    cx: &mut T::Context,
+) {
+    let (alo, ahi) = a.as_bounds();
+    let (blo, bhi) = b.as_bounds();
+    let (low, high) = if subtract { (bhi, blo) } else { (blo, bhi) };
+    for (x, y, negative) in [(alo, low, false), (ahi, high, true)] {
+        if x.is_sign_negative() == negative && y.is_sign_negative() == (negative ^ subtract) {
+            check_overflow::<T>(cx, |c| if subtract { c.sub(x, y) } else { c.add(x, y) });
         }
     }
 }
@@ -686,22 +704,31 @@ impl<T: RealEndpoint> Node<T> {
                             prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
                         )
                     } else {
-                        let bounds =
-                            op.evaluate(&y.bounds, &z.bounds, cx, meter)
-                                .inspect_err(|_| {
-                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() {
-                                        let a = closest(&y.bounds, false);
-                                        match op {
-                                            BinaryOp::Mul => check_overflow::<T>(cx, |c| {
-                                                c.mul(a, closest(&z.bounds, false))
-                                            }),
-                                            BinaryOp::Div => check_overflow::<T>(cx, |c| {
-                                                c.div(a, closest(&z.bounds, true))
-                                            }),
-                                            _ => {}
-                                        }
+                        let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter).inspect_err(
+                            |_| match op {
+                                BinaryOp::Add | BinaryOp::Sub => check_sum_overflow(
+                                    &y.bounds,
+                                    &z.bounds,
+                                    matches!(op, BinaryOp::Sub),
+                                    cx,
+                                ),
+                                BinaryOp::Mul | BinaryOp::Div
+                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
+                                {
+                                    let a = closest(&y.bounds, false);
+                                    if matches!(op, BinaryOp::Mul) {
+                                        check_overflow::<T>(cx, |c| {
+                                            c.mul(a, closest(&z.bounds, false))
+                                        });
+                                    } else {
+                                        check_overflow::<T>(cx, |c| {
+                                            c.div(a, closest(&z.bounds, true))
+                                        });
                                     }
-                                })?;
+                                }
+                                _ => {}
+                            },
+                        )?;
                         let height = prior.unwrap_or_else(|| {
                             y.height
                                 .as_deref()
