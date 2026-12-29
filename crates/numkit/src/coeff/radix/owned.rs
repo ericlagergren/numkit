@@ -100,6 +100,31 @@ fn combine<const SUB: bool>(
     update_in::<SUB>(&mut a[n..], &[high], carry)
 }
 
+/// Number of words occupied after a decimal shift, including a partial word.
+fn shifted_words(words: &[u64], places: usize) -> Option<usize> {
+    let extra = words
+        .last()
+        .is_some_and(|&top| top >= TEN[19 - places % 19]);
+    words
+        .len()
+        .checked_add(places / 19)?
+        .checked_add(usize::from(extra))
+}
+
+/// Allow a possible carry on growth, but accept just the aligned width if
+/// the allocator cannot supply the spare word.
+fn reserve_alignment<#[cfg(has_allocator_api)] A: Allocator>(
+    words: &mut allocated!(A, Vec, u64),
+    width: usize,
+    carry: bool,
+) -> Option<()> {
+    let additional = width - words.len();
+    if carry && words.try_reserve_exact(additional + 1).is_ok() {
+        return Some(());
+    }
+    words.try_reserve_exact(additional).ok()
+}
+
 /// Discard low digits in place, reading each neighbor before writing it.
 /// The caller retains at least one digit. Report a nonzero discarded tail.
 fn truncate<#[cfg(has_allocator_api)] A: Allocator + Clone>(
@@ -176,6 +201,55 @@ impl Coeff {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Reserve the alignment in the result's allocator before writing words.
+    pub(crate) fn try_combine_words(
+        a: &mut allocated!(A, Vec, u64),
+        b: &[u64],
+        gap: i64,
+        subtract: bool,
+    ) -> Option<(Self, bool)> {
+        let left_zero = a.as_slice() == [0];
+        let right_zero = b == [0];
+        let mut left = if gap > 0 && !left_zero {
+            usize::try_from(gap).ok()?
+        } else {
+            0
+        };
+        let right = if gap < 0 && !right_zero {
+            usize::try_from(gap.unsigned_abs()).ok()?
+        } else {
+            0
+        };
+        let width = shifted_words(a, left)?.max(shifted_words(b, right)?);
+        if width > a.capacity() {
+            let carry = !subtract
+                && !left_zero
+                && !right_zero
+                && left / 19 < b.len()
+                && right / 19 < a.len();
+            if left >= 19 {
+                // Copy the old magnitude directly to its shifted position.
+                let mut words = vec_in!(0, a.allocator().clone());
+                reserve_alignment(&mut words, width, carry)?;
+                words.resize(left / 19, 0);
+                words.extend_from_slice(a);
+                *a = words;
+                left %= 19;
+            } else {
+                reserve_alignment(a, width, carry)?;
+            }
+        }
+        if left != 0 {
+            scale(a, left);
+        }
+        let (reversed, carry) = Self::combine_aligned(a, b, right, subtract);
+        if carry {
+            a.try_reserve_exact(1).ok()?;
+            a.push(1);
+        }
+        Some((Self::pack_reusing(a), reversed))
+    }
+
     /// Combine borrowed digits with the output buffer and report a sign reversal.
     pub(crate) fn combine_words(
         a: &mut allocated!(A, Vec, u64),
@@ -186,11 +260,24 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
         if gap > 0 && a.as_slice() != [0] {
             scale(a, gap as usize);
         }
-        if b == [0] {
-            return (Self::pack_reusing(a), false);
+        let (reversed, carry) = Self::combine_aligned(a, b, (-gap).max(0) as usize, subtract);
+        if carry {
+            a.push(1);
         }
-        let places = (-gap).max(0) as usize;
-        let reversed = if subtract {
+        (Self::pack_reusing(a), reversed)
+    }
+
+    /// Combine magnitudes after alignment, returning reversal and carry.
+    fn combine_aligned(
+        a: &mut allocated!(A, Vec, u64),
+        b: &[u64],
+        places: usize,
+        subtract: bool,
+    ) -> (bool, bool) {
+        if b == [0] {
+            return (false, false);
+        }
+        if subtract {
             let borrow = combine::<true>(a, b, places);
             if borrow {
                 let mut c = false;
@@ -198,14 +285,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
                     (*digit, c) = sub(0, *digit, c);
                 }
             }
-            borrow
+            (borrow, false)
         } else {
-            if combine::<false>(a, b, places) {
-                a.push(1);
-            }
-            false
-        };
-        (Self::pack_reusing(a), reversed)
+            (false, combine::<false>(a, b, places))
+        }
     }
 }
 

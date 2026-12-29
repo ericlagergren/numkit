@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Operand, Status, coeff::fits, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
@@ -88,11 +88,6 @@ impl Context {
         };
         let ys = y.neg ^ subtract;
         if x.exp != y.exp {
-            // Leave oversized exact shifts to the shared expansion check,
-            // including its special handling of a zero coefficient.
-            if self.exact && !fits(x.exp.abs_diff(y.exp)) {
-                return None;
-            }
             // Next to a full significand only a guard digit and a sticky bit
             // of the other operand matter, unless cancellation exposes more.
             let full = if x.exp > y.exp { x } else { y };
@@ -308,29 +303,25 @@ impl Context {
             } {
             (Small(n), opposite && l < r)
         } else {
-            // Even after replacing a remote operand with a sticky digit,
-            // alignment can require as many places as the requested
-            // precision. Only the higher nonzero operand needs padding.
-            let digits = if gap > 0 && !matches!(a, Small(0)) {
-                a.digits() as u64
-            } else if gap < 0 && !y.zero() {
-                y.digits() as u64
-            } else {
-                0
+            let combine = || {
+                let mut words = match a {
+                    Large(w) => w,
+                    Small(_) => {
+                        let mut buffer = [0; 3];
+                        let seed = a.words(&mut buffer);
+                        let mut w = vec_in!(0, out.alloc.clone());
+                        w.try_reserve(seed.len()).ok()?;
+                        w.extend_from_slice(seed);
+                        w
+                    }
+                };
+                Coeff::try_combine_words(&mut words, b, gap, opposite)
             };
-            if digits != 0 && !fits(digits + gap.unsigned_abs() + 1) {
+            let Some(result) = combine() else {
                 self.flags |= Status::INSUFFICIENT_STORAGE;
                 return out.special(Kind::Quiet, false);
-            }
-            let mut words = match a {
-                Large(w) => w,
-                Small(_) => {
-                    let mut w = vec_in!(0, out.alloc.clone());
-                    w.extend_from_slice(a.words(&mut [0; 3]));
-                    w
-                }
             };
-            Coeff::combine_words(&mut words, b, gap, opposite)
+            result
         };
         let neg = if opposite && matches!(q, Small(0)) {
             self.rounding == Rounding::Floor

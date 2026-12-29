@@ -8,11 +8,13 @@ use std::{
     cell::Cell,
 };
 
-use numkit::{Context, Decimal};
+use numkit::{Context, Decimal, Status};
 
 thread_local! {
     /// Bytes in the largest allocation of this thread.
     static LARGEST: Cell<usize> = const { Cell::new(0) };
+    /// Limit each allocation for tests that exercise fallible growth.
+    static LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
 }
 
 /// Record the size of each request.
@@ -29,6 +31,9 @@ fn record(size: usize) {
 unsafe impl GlobalAlloc for Largest {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         record(layout.size());
+        if layout.size() > LIMIT.get() {
+            return std::ptr::null_mut();
+        }
         // SAFETY: The caller upholds the contract of this method.
         unsafe { System.alloc(layout) }
     }
@@ -40,9 +45,61 @@ unsafe impl GlobalAlloc for Largest {
 
     unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         record(size);
+        if size > LIMIT.get() {
+            return std::ptr::null_mut();
+        }
         // SAFETY: The caller upholds the contract of this method.
         unsafe { System.realloc(p, layout, size) }
     }
+}
+
+#[test]
+fn decimal_alignment_reuses_wide_storage_without_a_probe() -> Result<(), numkit::ConversionError> {
+    // One digit of padding preserves the existing limb count, even
+    // when the coefficient is wide enough to trigger a storage probe.
+    let width = (1 << 21) / 19 + 2;
+    let mut words = vec![0; width];
+    words[0] = 1;
+    words[width - 1] = 1;
+    let mut value = Decimal::from_decimal_limbs(false, &words, 0)?;
+    let precision = value.precision();
+    LARGEST.set(0);
+    value += Decimal::new(1, 1);
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(value.precision(), precision + 1);
+    assert_eq!(value.exponent(), -1);
+    assert_eq!(value.coefficient_limbs().as_slice().first(), Some(&11));
+    Ok(())
+}
+
+#[test]
+fn decimal_alignment_reserves_the_partial_word_before_growing() {
+    let words = 1024;
+    let shift = 19 * words as i32 + 18;
+    let high = Decimal::new(99, -shift);
+    let mut cx = Context::UNLIMITED;
+    for (x, y) in [(&Decimal::ONE, &high), (&high, &Decimal::ONE)] {
+        LARGEST.set(0);
+        let bytes = (words + 2) * size_of::<u64>();
+        LIMIT.set(bytes);
+        let sum = cx.add(x, y);
+        LIMIT.set(usize::MAX);
+        assert!(LARGEST.get() <= bytes);
+        assert_eq!(sum.precision(), shift as usize + 2);
+        assert_eq!(cx.sub(&sum, &high), Decimal::ONE);
+        assert!(cx.clear_status().is_empty());
+    }
+}
+
+#[test]
+fn decimal_alignment_reports_a_refused_initial_allocation() {
+    let mut cx = Context::UNLIMITED;
+    let high = Decimal::new(1, -80);
+    LIMIT.set(0);
+    let value = cx.add(&high, &Decimal::ONE);
+    LIMIT.set(usize::MAX);
+    assert!(value.is_nan());
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
 }
 
 /// Check each query separately so setup and sign changes stay outside
