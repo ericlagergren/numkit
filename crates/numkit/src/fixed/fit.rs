@@ -435,9 +435,11 @@ where
     let scale = if s >= t {
         if s > t {
             let y = match ten(s - t) {
-                Some(p) => mul_wide(b, p),
-                // The table covers every number of 2N limbs.
-                None => return Some((a, s)),
+                // A nonzero divisor times a power wider than N limbs
+                // already exceeds the dividend. Otherwise the product
+                // fits in 2N limbs and the high half tests its range.
+                Some(p) if is_zero(&p.1) => limbs::mul(b, p.0),
+                _ => return Some((a, s)),
             };
             if !is_zero(&y.1) {
                 // The divisor exceeds N limbs, and so the dividend.

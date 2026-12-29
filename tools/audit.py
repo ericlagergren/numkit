@@ -45,9 +45,11 @@ def witnesses(log, root):
             prefix = f"{name}/" if path.stem == name else f"{name}/{path.stem}::"
             if not any(key.startswith(prefix) for key in passed | ignored):
                 raise ValueError(f"no tests ran from {path}")
-    # The optional x86 timing harness runs alone in release mode. It is
-    # neither a correctness witness nor an external reference suite.
+    # Optional SIMD timings run alone in release mode. They are
+    # neither correctness witnesses nor external reference suites.
     ignored.discard("lib/simd::timings::batch_parse")
+    ignored.discard("lib/interchange::products::paired")
+    ignored.discard("lib/interchange::neon::products::paired")
     return passed, ignored
 
 

@@ -9,6 +9,7 @@ mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use logaddexp::fixed_logaddexp;
 pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 

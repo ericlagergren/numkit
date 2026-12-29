@@ -7,6 +7,32 @@ use super::{
     AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial, common_denominator,
 };
 
+/// Binary resultants and p(tⁿ) multiply degrees.
+pub(super) fn product_degree(m: usize, n: usize) -> Result<usize, ConversionError> {
+    m.checked_mul(n).ok_or(ConversionError::Range)
+}
+
+/// A polynomial of degree d, or its interpolation grid, requires d+1 slots.
+pub(super) fn buffer(degree: usize) -> Result<Vec<Rational>, ConversionError> {
+    let len = degree.checked_add(1).ok_or(ConversionError::Range)?;
+    let mut row = Vec::new();
+    row.try_reserve_exact(len)
+        .map_err(|_| ConversionError::Range)?;
+    Ok(row)
+}
+
+/// At 0 ≤ t ≤ d the absolute value is below (d+1) max(1,d)^d 2^B,
+/// where B bounds coefficient numerators. The denominator divides
+/// the common denominator. Round the two logarithms up separately.
+/// Saturation only weakens this early check, never the final limits.
+fn sample_bits(degree: usize) -> u64 {
+    let d = degree as u64;
+    let terms = u64::from(u64::BITS - d.leading_zeros());
+    let base = u64::from(u64::BITS - d.saturating_sub(1).leading_zeros());
+    (AlgebraicReal::MAX_COEFFICIENT_BITS + AlgebraicReal::MAX_DENOMINATOR_BITS + terms)
+        .saturating_add(d.saturating_mul(base))
+}
+
 /// Closed rational interval under refinement.
 pub(super) type Bounds = (Rational, Rational);
 
@@ -45,8 +71,8 @@ impl Operation {
 
     /// Enclose the image of the two current intervals by exact endpoint
     /// arithmetic. Only the retained bounds enter a Sturm query.
-    pub(super) fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Result<Bounds, ConversionError> {
-        let (lower, upper) = match self {
+    pub(super) fn image(self, (a, b): &Bounds, (c, d): &Bounds) -> Bounds {
+        match self {
             Self::Sum => (a + c, b + d),
             Self::Difference => (a - d, b - c),
             Self::Product => {
@@ -55,10 +81,7 @@ impl Operation {
                 let [lo, _, _, hi] = corners;
                 (lo, hi)
             }
-        };
-        lower.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-        upper.check_bits(AlgebraicReal::MAX_ENDPOINT_BITS)?;
-        Ok((lower, upper))
+        }
     }
 }
 
@@ -72,23 +95,14 @@ impl AlgebraicReal {
         degree: usize,
         substitute: impl Fn(&Rational) -> RationalPolynomial,
     ) -> Result<RationalPolynomial, ConversionError> {
-        if degree > AlgebraicReal::MAX_DEGREE {
-            return Err(ConversionError::Range);
-        }
+        let mut nodes = buffer(degree)?;
+        let mut values = buffer(degree)?;
         let p = self.polynomial.clone().monic();
-        let mut nodes = Vec::with_capacity(degree + 1);
-        let mut values = Vec::with_capacity(degree + 1);
+        let bits = sample_bits(degree);
         for i in 0..=degree {
             let t = Rational::from_integer(i as i128);
             let value = p.resultant(&substitute(&t));
-            // Up to a sign, each sample comes from a monic polynomial
-            // of degree d ≤ 32 at an integer t ≤ 32. Its magnitude is
-            // bounded by 33 * 32^32 * 2^512. The denominator divides
-            // the common coefficient denominator. Check the resulting
-            // numerator bound before interpolation.
-            value.check_bits(
-                AlgebraicReal::MAX_COEFFICIENT_BITS + AlgebraicReal::MAX_DENOMINATOR_BITS + 166,
-            )?;
+            value.check_bits(bits)?;
             nodes.push(t);
             values.push(value);
         }
@@ -166,10 +180,12 @@ impl AlgebraicReal {
         }
         let mut a = (self.lower.clone(), self.upper.clone());
         let mut b = (other.lower.clone(), other.upper.clone());
-        let bounds = op.image(&a, &b)?;
+        let bounds = op.image(&a, &b);
         let q = other.polynomial.clone().monic();
-        let degree = self.polynomial.degree().ok_or(ConversionError::Invalid)?
-            * q.degree().ok_or(ConversionError::Invalid)?;
+        let degree = product_degree(
+            self.polynomial.degree().ok_or(ConversionError::Invalid)?,
+            q.degree().ok_or(ConversionError::Invalid)?,
+        )?;
         let polynomial = self.resultant_image(degree, |t| op.substitute(&q, t))?;
         Self::isolate_image(polynomial, bounds, steps, |_, used| {
             if b.0 == b.1 || (a.0 != a.1 && used.is_multiple_of(2)) {
@@ -177,7 +193,7 @@ impl AlgebraicReal {
             } else {
                 other.bisect(&mut b)?;
             }
-            op.image(&a, &b)
+            Ok(op.image(&a, &b))
         })
     }
 
@@ -232,11 +248,10 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if image endpoints exceed
-    /// [`Self::MAX_ENDPOINT_BITS`] or the polynomial exceeds the limits
-    /// of [`Self::new`]. For two general operands the product
-    /// of the defining degrees must fit [`Self::MAX_DEGREE`]. Known
-    /// rational operands use [`Self::checked_affine`] or a rational point.
+    /// Returns [`ConversionError::Range`] for excessive sample or coefficient
+    /// sizes, an unrepresentable degree product or failure to reserve the
+    /// interpolation buffers. Known rational operands use
+    /// [`Self::checked_affine`] or a rational point.
     pub fn checked_add(&self, other: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
         self.combine(other, Operation::Sum, steps)
     }
@@ -278,5 +293,24 @@ impl AlgebraicReal {
             return Self::try_from(Rational::ZERO).map(Some);
         }
         self.checked_mul(&other.checked_recip()?, steps)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConversionError, buffer, product_degree, sample_bits};
+
+    #[test]
+    fn image_sizes_and_sample_bounds() {
+        assert_eq!(product_degree(usize::MAX, 0), Ok(0));
+        assert_eq!(product_degree(usize::MAX, 1), Ok(usize::MAX));
+        assert_eq!(product_degree(usize::MAX, 2), Err(ConversionError::Range));
+        assert_eq!(buffer(usize::MAX), Err(ConversionError::Range));
+        assert_eq!(buffer(isize::MAX as usize), Err(ConversionError::Range));
+        assert_eq!(sample_bits(0), 1536);
+        assert_eq!(sample_bits(1), 1537);
+        assert_eq!(sample_bits(32), 1702);
+        assert_eq!(sample_bits(33), 1740);
+        assert!(sample_bits(usize::MAX) >= sample_bits(33));
     }
 }

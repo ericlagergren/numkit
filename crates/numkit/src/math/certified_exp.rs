@@ -88,7 +88,7 @@ pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
 /// Apply the given sign to the input magnitude without copying it.
 /// Four halvings per integer digit suffice since 16 > 10. Extra
 /// halvings shorten the Taylor series.
-fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0

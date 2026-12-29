@@ -505,8 +505,18 @@ pub trait DecimalInterchange:
     fn round_to_int(self, mode: Rounding) -> (Self, Status);
 }
 
+/// Internal argument for the sealed destination kernel.
+#[derive(Debug)]
+pub struct FixedInput(pub(crate) Value);
+
+/// Keep the bounded intermediate private while dispatching on the result type.
+pub trait FixedDestination: Sized {
+    /// Apply the destination's scale and coefficient limits exactly once.
+    fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError>;
+}
+
 /// Operations for finite fixed-point numbers, including variable scale.
-pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy {
+pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy + FixedDestination {
     /// Number of fractional decimal places in this representation.
     fn scale(&self) -> i32;
 
@@ -974,6 +984,12 @@ macro_rules! fixed {
             }
         }
 
+        impl$(<const $s: i16>)? FixedDestination for $t$(<$s>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
+            }
+        }
+
         impl$(<const $s: i16>)? DecimalFixed for $t$(<$s>)? {
             fn scale(&self) -> i32 {
                 (-self.fields().exp) as i32
@@ -1197,6 +1213,12 @@ macro_rules! wide_fixed {
             /// Rejects negative values and unrepresentable results.
             pub const fn try_sqrt_round(&self, mode: Rounding) -> Result<Self, ConversionError> {
                 self.rounded_root(mode)
+            }
+        }
+
+        impl$(<$(const $s: i16),+>)? FixedDestination for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
             }
         }
 
