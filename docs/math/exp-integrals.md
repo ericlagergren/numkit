@@ -15,7 +15,7 @@ with `DIVISION_BY_ZERO`. For n ≥ 2, Eₙ(0) uses context division for
 `INVALID_OPERATION` and return quiet NaN. NaNs propagate and signaling
 NaNs raise `INVALID_OPERATION`.
 
-Nonzero finite evaluations require 1 to 256 significant digits. Values
+Nonzero finite evaluations require positive finite precision. Values
 beyond the argument, order or precision limits and unresolved rounding
 give quiet NaN with `INSUFFICIENT_STORAGE`. The implementation has no
 large-argument asymptotic expansion or formal proof of correct rounding.
@@ -55,8 +55,7 @@ Use interval arithmetic through the recurrence. Tight cancellation
 at large x or high order can cause the first attempt to lose many
 digits.
 
-Start w at the requested precision plus 32 and double as needed up
-to 768. Each series attempt allows 2,048 terms. When the bounds exclude
+Start w at the requested precision plus 32 and double as needed. When the bounds exclude
 zero, round from the interior at both endpoints. Require identical
 representations and flags and a rounded result outside the open bounds
 to establish inexactness. Only the agreed flags reach the caller.

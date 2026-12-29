@@ -40,10 +40,8 @@ bound is smaller than both the input's last place and the destination grid
 by several orders of magnitude, a perturbation below x gives the rounding
 direction directly, including at a midpoint.
 
-Nontrivial calls require a finite precision of at most 512 digits. Each
-attempt allows 48 Newton or bisection steps. The working precision starts
-48 digits above the request and doubles up to 2,048 digits. Each directed
-exponential has a 4,096-place budget. The algorithm may fail to resolve
+Nontrivial calls require positive finite precision. The working precision starts
+48 digits above the request and doubles on retry. The algorithm may fail to resolve
 inputs near a branch point or a rounding boundary within these limits.
 Such failures signal `INSUFFICIENT_STORAGE` with a quiet NaN. There is no
 universal guarantee of success or formal proof of the bounds.

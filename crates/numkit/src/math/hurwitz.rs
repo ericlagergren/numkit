@@ -3,13 +3,17 @@
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, discrete};
 
 /// Upper limit on requested significant digits.
-const PRECISION: usize = 96;
+const PRECISION: usize = WORK - 64;
 /// Cap on directed working precision and initial summands.
-const WORK: usize = 256;
+const WORK: usize = if Context::MAX_PRECISION < (u32::MAX / 2) as usize {
+    Context::MAX_PRECISION
+} else {
+    (u32::MAX / 2) as usize
+};
 /// Cap on the number of Bernoulli terms per attempt.
-const TERMS: u32 = 112;
+const TERMS: u32 = u32::MAX / 2;
 /// Limit on the certified transcendental kernels for fractional orders.
-const PLACES: usize = 1024;
+const PLACES: usize = Context::MAX_PRECISION;
 
 /// All arithmetic on intervals is private to the current attempt.
 type Bounds = Interval<Decimal>;
@@ -223,7 +227,7 @@ fn series(
         if j % 2 == 0 {
             continue;
         }
-        let coefficient = Bounds::from_rational(&discrete::bernoulli(j + 1)?, c)?;
+        let coefficient = Bounds::from_rational(&discrete::bernoulli_even(j + 1)?, c)?;
         let term = factor.mul_with(&coefficient, c)?;
         let (a, b) = term.as_bounds();
         if j == 2 * TERMS - 1 || a.adjusted().max(b.adjusted()) < cutoff {
@@ -243,7 +247,7 @@ impl Context {
     /// s = 1 returns +∞ with [`Status::DIVISION_BY_ZERO`]. At s = 0
     /// the value is 1/2 − a. Other domains signal invalid operation.
     ///
-    /// The series supports s ≤ 64, up to 96 requested digits and
+    /// The series supports s ≤ 64, finite precision and
     /// input adjusted exponents from −1000 to 1000. An exceeded limit
     /// or unresolved evaluation gives NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///

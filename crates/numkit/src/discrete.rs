@@ -136,6 +136,12 @@ pub fn bernoulli(n: u32) -> Result<Rational, ConversionError> {
         _ if n > MAX_EVEN_BERNOULLI => return Err(ConversionError::Range),
         _ => {}
     }
+    bernoulli_even(n)
+}
+
+/// Even positive coefficient for a directed Euler–Maclaurin expansion.
+/// The series chooses its own order from the required remainder.
+pub(crate) fn bernoulli_even(n: u32) -> Result<Rational, ConversionError> {
     // T_m = (−1)^(m−1) 2^n (2^n − 1) B_n / n, where n = 2m.
     let m = n / 2;
     let numerator = BigInt::from(tangent(m) * n);

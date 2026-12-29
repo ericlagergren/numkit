@@ -122,10 +122,12 @@ fn limits_of_the_chord_bound_and_split_at_zero() -> Result {
 }
 
 #[test]
-fn optional_envelope_and_required_rounding_failures() -> Result {
+fn near_root_enclosures() -> Result {
     let hard: D = include_str!("../airy_root.txt").trim().parse()?;
     let x = RealSet::from(Bounds::new(D::from(-4), hard)?);
-    assert_eq!(x.airy_ai_at(12), Err(RealError::Limit));
+    let ai = defined(x.airy_ai_at(12)?)?;
+    assert!(ai.contains("-3.895484365135843e-1101".parse::<D>()?));
+    assert!(ai.contains(D::new(-37, 2)));
     let y = defined(x.airy_bi_at(12)?)?;
     assert!(Bounds::new(-D::ONE, D::ONE)?.encloses(y.clone()));
     assert!(y.contains_zero());
@@ -138,7 +140,7 @@ fn work_window_is_closed_and_never_clipped() -> Result {
         assert_eq!(evaluate(&RealSet::Empty, 1)?, SetImage::Empty);
         let full = ball(D::ZERO, D::from(32))?;
         assert!(matches!(evaluate(&full, 1)?, SetImage::Defined(_)));
-        for p in [0, 513, usize::MAX] {
+        for p in [0, usize::MAX] {
             assert_eq!(evaluate(&full, p), Err(RealError::Limit));
         }
         for arg in [

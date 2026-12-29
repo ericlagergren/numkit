@@ -9,11 +9,11 @@ use crate::{
 };
 
 /// Upper bound on requested significant digits.
-const PRECISION: usize = 256;
+const PRECISION: usize = WORK - 64;
 /// Fractional places in the series and significant digits in the recurrence.
-const WORK: usize = 768;
+const WORK: usize = Context::MAX_PRECISION;
 /// Maximum number of Taylor terms per attempt.
-const TERMS: u32 = 2048;
+const TERMS: u32 = u32::MAX - 1;
 /// Largest index in the forward recurrence.
 const ORDER: u32 = 64;
 
@@ -82,10 +82,7 @@ fn en(x: &Decimal, n: u32, w: usize) -> Result<Interval<Decimal>, ConversionErro
         ..Context::DEFAULT
     };
     let exponent = -x;
-    let exponential = |mode| {
-        c.with_rounding(mode)
-            .exp_certified_with_limit(&exponent, 1200)
-    };
+    let exponential = |mode| c.with_rounding(mode).exp_certified(&exponent);
     let e = Interval::new(exponential(Rounding::Floor), exponential(Rounding::Ceiling))?;
     let argument = Interval::singleton(x.clone())?.round_with(&mut c)?;
     if n == 0 {
@@ -105,8 +102,7 @@ impl Context {
     /// the integral of exp(t)/t from −∞ to x. Returns −∞ at either
     /// zero with [`Status::DIVISION_BY_ZERO`], −0 at −∞ and +∞ at +∞.
     ///
-    /// Finite nonzero inputs require |x| ≤ 128 and 1 to 256 requested
-    /// digits. Exceeded work limits or unresolved rounding return quiet
+    /// Finite nonzero inputs require |x| ≤ 128 and finite precision. Exceeded work limits or unresolved rounding return quiet
     /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```

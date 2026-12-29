@@ -26,9 +26,12 @@ A successful scalar decision proves the value. It does not set arithmetic
 status flags on the caller's context. General equality may never settle.
 Use a resumable evaluator when the caller needs control between passes.
 
-These rules apply to the operations listed above. Binary floats, fixed
-formats and other special functions have separate contracts. In particular,
-incomplete gamma and beta still use guarded estimates. Higher-level
-algorithms such as regression, integration, optimization and statistical
-estimation keep their own residual, enclosure, convergence or estimation
-contracts. A stopping tolerance by itself gives no last-digit guarantee.
+Binary scalar elementary functions use directed bounds or analytic
+shortcuts. Regularized incomplete gamma and beta use bounded tails and
+verify inverse proposals. These conclusions do not automatically extend
+to callers that first round a transformed input. See the
+[rounding audit](rounding-audit.md) for coverage and remaining limits.
+
+Regression, integration, optimization and statistical estimation keep
+their own residual, enclosure, convergence or estimation contracts.
+A stopping tolerance by itself gives no last-digit guarantee.

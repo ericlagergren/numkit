@@ -7,7 +7,7 @@ For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 1.266065878 respectively.
 
 For nonzero finite x the supported range is |n| ≤ 256, |x| ≤ 64 and
-1 through 512 requested digits. Inputs beyond this range, unlimited precision
+positive finite precision. Inputs beyond this range, unlimited precision
 and unresolved rounding all return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are
 handled before the work limits.
@@ -40,8 +40,7 @@ least eight digits, rounding uses its sign directly.
 
 Both endpoints must agree on the result and inexact flags. Cancellation
 near a zero of J can erase many digits. Each retry doubles the working
-precision from an initial 48 guard digits up to 1,024 working digits.
-The term recurrence stops after at most 1,024 steps per attempt. These
+precision from an initial 48 guard digits. These
 bounds allow unresolved cases and have no formal proof of correct rounding.
 
 The [tests](../../crates/numkit/tests/bessel.rs) compare both functions

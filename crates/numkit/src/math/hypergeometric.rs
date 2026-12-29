@@ -3,11 +3,11 @@
 use crate::{Context, ConversionError, Decimal, Operand, Rational, Rounding, Status};
 
 /// Maximum requested precision for nonterminating series.
-const PRECISION: usize = 128;
+const PRECISION: usize = WORK - 64;
 /// Maximum precision after cancellation retries.
-const WORK: usize = 512;
+const WORK: usize = Context::MAX_PRECISION;
 /// Number of recurrence steps per attempt.
-const STEPS: u32 = 4096;
+const STEPS: u32 = u32::MAX;
 
 /// The nonpositive integer upper parameter closest to zero determines
 /// the first term omitted from a terminating polynomial.
@@ -140,8 +140,8 @@ impl Series<'_> {
 /// term. In that case the finite polynomial takes precedence over
 /// parameter cancellation. Infinite operands also signal invalid operation.
 ///
-/// Nonterminating series support parameters of magnitude at most 16,
-/// at most 128 requested digits, and the argument ranges below. Terminating
+/// Nonterminating series support parameters of magnitude at most 16
+/// and the argument ranges below. Terminating
 /// polynomials allow parameters and arguments of magnitude up to 64 and
 /// use exact rational arithmetic. Nontrivial inputs allow up to 64 digits
 /// per operand and a minimum nonzero magnitude of 10⁻⁶⁴. Unsupported

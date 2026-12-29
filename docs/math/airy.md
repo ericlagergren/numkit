@@ -5,7 +5,7 @@ evaluate the standard real solutions of y′′ = xy. At positive infinity Ai
 tends to zero and Bi tends to positive infinity. Both oscillate with
 vanishing amplitude toward negative infinity. NaNs follow context rules.
 
-Finite arguments require |x| ≤ 32 and up to 512 requested digits.
+Finite arguments require |x| ≤ 32 and positive finite precision.
 Exceeding these limits or failing to resolve a sign or rounding within
 the working budget returns a quiet NaN with `INSUFFICIENT_STORAGE`.
 
@@ -20,9 +20,8 @@ The value and derivative at the origin determine each solution.
 
 The [generator](../../tools/airy.py) uses Arb to bound all four magnitudes
 from these gamma formulas. Each [stored value](../../crates/numkit/src/math/airy_constants.txt)
-is the lower of two consecutive decimals at 1,040 fractional places. At
-any working precision the implementation rounds this lower bound down.
-Its next representable neighbor bounds the exact magnitude from above.
+is the lower of two consecutive decimals at 2,112 fractional places. For higher
+precision evaluate the gamma formulas with directed bounds.
 
 Write t₀ = y(0), t₁ = x y′(0), t₂ = 0. Comparing powers in the differential
 equation gives tⱼ = x³ tⱼ₋₃ / (j(j−1)) for j ≥ 3. The two nonzero series
@@ -37,8 +36,7 @@ the same geometric bound limits the entire displacement from y(0) to 4|x|.
 At x = 32, Ai is about 10⁻⁵⁴ while the individual series reach about
 10⁵¹. Near a zero, even the sign may be uncertain at first. Each attempt
 starts with a fresh enclosure at higher precision. The initial 48 guard
-digits are included in the working precision, which doubles up to 1,024
-digits. Each attempt allows 2,048 paired steps. Both endpoints must round
+digits are included in the working precision, which doubles on retry. Both endpoints must round
 to the same representation with the same flags, and the rounded value
 must lie strictly outside the interval. There is no formal proof of the
 implementation's bounds.

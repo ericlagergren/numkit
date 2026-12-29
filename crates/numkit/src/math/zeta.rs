@@ -5,11 +5,11 @@ use alloc::vec::Vec;
 use crate::{BigUint, Context, Decimal, Operand, Rational, Rounding, Status, discrete};
 
 /// Limit for the positive real series.
-const PRECISION: usize = 128;
+const PRECISION: usize = WORK - 64;
 /// Limit after retrying inconclusive endpoint rounding.
-const WORK: usize = 384;
+const WORK: usize = Context::MAX_PRECISION;
 /// Bound the auxiliary log and exponential evaluations.
-const PLACES: usize = 1200;
+const PLACES: usize = Context::MAX_PRECISION;
 
 /// Opposite rounding directions, isolated from the destination context.
 const fn contexts(p: usize) -> (Context, Context) {
@@ -72,8 +72,8 @@ fn bounds(s: &Decimal, p: usize, extra: usize) -> Option<(Decimal, Decimal)> {
             power(k, s, integer, if k == 2 { p + extra } else { p })?
         };
         weight -= &choose;
-        choose *= (n + 1 - k) as u32;
-        choose /= k as u32;
+        choose *= n + 1 - k;
+        choose /= k;
         let coefficient = Decimal::from(weight.clone()).with_sign(k % 2 == 0);
         if k % 2 == 0 {
             lo = down.fma(&coefficient, &b, &lo);
@@ -111,7 +111,7 @@ impl Context {
     /// Positive infinity gives 1. Negative infinity signals
     /// [`Status::INVALID_OPERATION`].
     ///
-    /// The series supports up to 128 requested digits. Negative even
+    /// The series requires a finite precision. Negative even
     /// integers give zero. Negative odd integers down to −1023 use an
     /// exact Bernoulli ratio. Unsupported finite inputs and unresolved
     /// rounding return quiet NaN with [`Status::INSUFFICIENT_STORAGE`].

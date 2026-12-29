@@ -89,8 +89,14 @@ fn special_cases_and_limits() -> Test {
     assert!(c.zeta(&Decimal::NEG_INFINITY).is_nan());
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     for mut c in [Context::UNLIMITED, Context::new(129)?] {
-        assert!(c.zeta(&Decimal::from(3)).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.zeta(&Decimal::from(3));
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 129);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     let mut c = Context::new(20)?;
     for s in [Decimal::from(-1025), Decimal::new(-15, 1)] {

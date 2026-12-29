@@ -86,8 +86,14 @@ fn special_values_and_limits() -> Test {
         assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     }
     for mut c in [Context::UNLIMITED, Context::new(97)?] {
-        assert!(c.hurwitz_zeta(&half, &one).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = c.hurwitz_zeta(&half, &one);
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 97);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     let mut c = Context::new(20)?;
     for (s, a) in [
@@ -160,14 +166,20 @@ fn pi_identity_and_shift_recurrence() -> Test {
 }
 
 #[test]
-fn unresolved_input_returns_only_the_limit_flag() -> Test {
+fn refines_past_256_places_for_a_near_power_of_ten() -> Test {
     // The first summand is just below 10^800. Its tiny displacement
     // cannot be resolved at 256 places, even though nearest is clear.
     let shift: Decimal = format!("1.{}1e-400", "0".repeat(299)).parse()?;
     for mode in [Rounding::HalfEven, Rounding::Floor] {
         let mut c = Context::new(34)?.with_rounding(mode);
-        assert!(c.hurwitz_zeta(&Decimal::from(2), &shift).is_nan());
-        assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+        let top = Decimal::new(1, -800);
+        let want = if mode == Rounding::Floor {
+            c.next_minus(&top)
+        } else {
+            top
+        };
+        assert_eq!(c.hurwitz_zeta(&Decimal::from(2), &shift), want);
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }

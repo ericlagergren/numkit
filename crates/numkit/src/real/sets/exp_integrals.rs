@@ -10,7 +10,7 @@ const LIMIT: Decimal = Decimal::new(128, 0);
 
 /// Destination and outward ball projection contexts.
 fn contexts(precision: usize) -> Result<(Context, Context), RealError> {
-    if !(1..=256).contains(&precision) {
+    if !(1..=Context::MAX_PRECISION).contains(&precision) {
         return Err(RealError::Limit);
     }
     let out = Context::new(precision).map_err(|_| RealError::Limit)?;
@@ -55,7 +55,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires |x| ≤ 128 and 1 through 256 output digits. Unsupported
+    /// Requires |x| ≤ 128 and a positive precision. Unsupported
     /// work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces zero, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
@@ -110,7 +110,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires n ≤ 64, x ≤ 128 and 1 through 256 output digits.
+    /// Requires n ≤ 64, x ≤ 128 and a positive precision.
     /// Unsupported work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces a pole, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.

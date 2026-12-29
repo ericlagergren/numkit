@@ -153,7 +153,13 @@ fn directed_underflow_and_explicit_limits() -> Result {
     let x = ball("2e-1000000000000000400".parse()?, lost)?;
     assert_eq!(x.trigamma_at(16), Err(RealError::Limit));
     assert_eq!(RealSet::Empty.polygamma_at(1, 5)?, SetImage::Empty);
-    for (n, p) in [(33, 1), (u32::MAX, 1), (1, 0), (32, 129), (0, usize::MAX)] {
+    for (n, p) in [
+        (33, 1),
+        (u32::MAX, 1),
+        (1, 0),
+        (32, usize::MAX),
+        (0, usize::MAX),
+    ] {
         assert_eq!(RealSet::Empty.polygamma_at(n, p), Err(RealError::Limit));
     }
     Ok(())

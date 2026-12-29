@@ -136,11 +136,16 @@ fn gaps_underflow_and_limits() -> Result {
     assert_eq!(edge.ei_at(1), Err(RealError::Limit));
     assert_eq!(edge.expint_at(2, 1), Err(RealError::Limit));
     let hard: D = format!("0.{}e-900", "9".repeat(800)).parse()?;
-    assert_eq!(ball(hard, D::ZERO)?.expint_at(0, 20), Err(RealError::Limit));
+    let lo = D::new(1, -900);
+    let hi = Context::new(20)?.next_plus(&lo);
+    assert_eq!(
+        defined(ball(hard, D::ZERO)?.expint_at(0, 20)?)?,
+        Bounds::new(lo, hi)?
+    );
     assert_eq!(RealSet::Empty.ei_at(8)?, SetImage::Empty);
     assert_eq!(RealSet::Empty.expint_at(64, 8)?, SetImage::Empty);
     assert_eq!(just.expint_at(65, 8), Err(RealError::Limit));
-    for p in [0, 257, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(just.ei_at(p), Err(RealError::Limit));
         assert_eq!(just.expint_at(2, p), Err(RealError::Limit));
     }

@@ -19,7 +19,7 @@ def initial():
     a = 1 / (c*c*(arb(2)/3).gamma())
     b = 1 / (c*(arb(1)/3).gamma())
     for factor in (arb(1), arb(3).sqrt()):
-        yield " ".join(f"{lower(factor*v, 1040)}e-1040" for v in (a, b))
+        yield " ".join(f"{lower(factor*v, 2112)}e-2112" for v in (a, b))
 
 
 def fixtures():
@@ -39,7 +39,7 @@ def fixtures():
 
 
 if __name__ == "__main__":
-    ctx.dps = 1150
+    ctx.dps = 2200
     root = Path("crates/numkit")
     (root / "src/math/airy_constants.txt").write_text("\n".join(initial()) + "\n")
     (root / "tests/airy.txt").write_text("\n".join(fixtures()) + "\n")

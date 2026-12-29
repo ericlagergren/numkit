@@ -7,11 +7,11 @@ const ORDER: u32 = 256;
 /// Bound cancellation and the initial growth of the power series.
 const ARGUMENT: i128 = 64;
 /// Maximum requested precision for nontrivial results.
-const PRECISION: usize = 512;
+const PRECISION: usize = WORK - 64;
 /// Maximum working precision, including cancellation near a zero of J.
-const WORK: usize = 1024;
+const WORK: usize = Context::MAX_PRECISION;
 /// Maximum number of term recurrences in one attempt.
-const TERMS: u32 = 1024;
+const TERMS: u32 = u32::MAX;
 
 /// Positive magnitudes are computed twice with directed rounding.
 struct Side {
@@ -77,7 +77,7 @@ fn series(x: &Decimal, m: u32, modified: bool, p: usize) -> Option<(Decimal, Dec
     let twice = hi.c.mul(&hi.ratio, &Decimal::from(2));
     let cutoff = hi.term.adjusted() - p as i64;
     for k in 1..=TERMS {
-        let divisor = Decimal::from(k * (k + m));
+        let divisor = Decimal::from(u128::from(k) * (u128::from(k) + u128::from(m)));
         lo.advance(&divisor);
         hi.advance(&divisor);
         let subtract = !modified && k % 2 == 1;
@@ -111,7 +111,7 @@ mod zeros;
 impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
     /// For finite nonzero arguments the series supports |n| ≤ 256, |x| ≤ 64
-    /// and at most 512 requested digits. Exceeding a limit or failing to
+    /// and requires a finite precision. Exceeding a limit or failing to
     /// resolve cancellation or rounding returns NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///

@@ -3,12 +3,11 @@
 use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Largest requested precision for the series.
-const PRECISION: usize = 512;
-/// All four initial values lie strictly between adjacent decimals
-/// with 1,040 places. Keep every working grid coarser than those.
-const WORK: usize = 1024;
+const PRECISION: usize = WORK - 64;
+/// Precision capacity of the outward recurrence.
+const WORK: usize = Context::MAX_PRECISION;
 /// Maximum number of paired recurrence steps in one attempt.
-const STEPS: u32 = 2048;
+const STEPS: u32 = u32::MAX / 3 - 1;
 
 /// One side of the positive term magnitudes. Signs are applied to the
 /// running sum after the interval for each term is known.
@@ -43,12 +42,16 @@ impl Side {
 
     /// Update a coefficient of degree j from degree j−3 using j(j−1).
     fn advance(&mut self, j: u32) {
-        self.a = self
-            .c
-            .mul_div(&self.a, &self.cube, &Decimal::from(j * (j - 1)));
-        self.b = self
-            .c
-            .mul_div(&self.b, &self.cube, &Decimal::from(j * (j + 1)));
+        self.a = self.c.mul_div(
+            &self.a,
+            &self.cube,
+            &Decimal::from(u64::from(j) * u64::from(j - 1)),
+        );
+        self.b = self.c.mul_div(
+            &self.b,
+            &self.cube,
+            &Decimal::from(u64::from(j) * u64::from(j + 1)),
+        );
     }
 
     /// Include both terms, using the opposite endpoint for subtraction.
@@ -90,10 +93,40 @@ fn bounds(
     };
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
-    let a = down.round(&initial.0);
-    let b = down.round(&initial.1);
-    let h = up.next_plus(&a);
-    let k = up.next_plus(&b);
+    let (a, b, h, k) = if p < initial.0.precision().min(initial.1.precision()) {
+        let a = down.round(&initial.0);
+        let b = down.round(&initial.1);
+        let h = up.next_plus(&a);
+        let k = up.next_plus(&b);
+        (a, b, h, k)
+    } else {
+        // Ai(0) = 3^(-2/3)/Γ(2/3), |Ai'(0)| = 3^(-1/3)/Γ(1/3).
+        // Both Bi magnitudes include a further factor sqrt(3).
+        // Gamma is decreasing throughout the two argument enclosures.
+        let three = Decimal::from(3);
+        let magnitude = |n: i32, mut lower: Context, mut upper: Context| {
+            let u = lower.div(&Decimal::from(n), &three);
+            let root = upper.nth_root(&three, 3);
+            let power = upper.powi(&root, n);
+            let gamma = upper.gamma(&u);
+            let den = upper.mul(&power, &gamma);
+            let num = if bi { lower.sqrt(&three) } else { Decimal::ONE };
+            lower.div(&num, &den)
+        };
+        let values = (
+            magnitude(2, down, up),
+            magnitude(1, down, up),
+            magnitude(2, up, down),
+            magnitude(1, up, down),
+        );
+        if ![&values.0, &values.1, &values.2, &values.3]
+            .iter()
+            .all(|x| x.is_finite())
+        {
+            return None;
+        }
+        values
+    };
     if x.is_zero() {
         return Some((a, h));
     }
@@ -117,7 +150,7 @@ fn bounds(
         lo.advance(degree);
         hi.advance(degree);
         if hi.a.adjusted().max(hi.b.adjusted()) < -(p as i64)
-            && Decimal::from(degree * (degree - 1)) >= twice_cube
+            && Decimal::from(u64::from(degree) * u64::from(degree - 1)) >= twice_cube
         {
             // Every later ratio is even smaller. Bound each remaining
             // tail by twice its first omitted magnitude.
@@ -135,7 +168,7 @@ impl Context {
     /// Real Airy function Ai(x), the solution of y′′=xy that decays
     /// at positive infinity. Both infinite limits are zero.
     ///
-    /// Finite arguments require |x| ≤ 32 and at most 512 requested digits.
+    /// Finite arguments require |x| ≤ 32 and a finite precision.
     /// Exceeding a work limit or failing to resolve cancellation or
     /// rounding returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///

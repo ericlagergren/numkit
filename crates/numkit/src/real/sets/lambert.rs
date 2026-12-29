@@ -7,7 +7,7 @@ use crate::{
 };
 
 /// Maximum working digits for domain comparisons and ball projection.
-const WORK: usize = 2048;
+const WORK: usize = Context::MAX_PRECISION;
 
 /// Location of the original measurement relative to −1/e.
 enum Domain {
@@ -57,7 +57,7 @@ fn domain(
     }
     let bound = |mode| {
         let mut cx = work.with_rounding(mode);
-        -cx.exp_certified_with_limit(&-Decimal::ONE, 4096)
+        -cx.exp_certified(&-Decimal::ONE)
     };
     let l = bound(Rounding::Ceiling);
     let h = bound(Rounding::Floor);
@@ -154,9 +154,9 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires 1 through 512 output digits. Unsupported work or scalar
+    /// Requires a positive precision. Unsupported work or scalar
     /// rounding failure gives [`RealError::Limit`]. A domain comparison
-    /// undecided at 2048 working digits gives [`RealError::Unresolved`].
+    /// undecided at maximum working precision gives [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
     pub fn lambert_w0_at(&self, precision: usize) -> Result<SetImage, RealError> {
         self.lambert(false, precision)
@@ -177,7 +177,7 @@ impl RealSet {
 
     /// Refine both the original ball and the irrational threshold.
     fn lambert(&self, lower: bool, precision: usize) -> Result<SetImage, RealError> {
-        if !(1..=512).contains(&precision) {
+        if !(1..=Context::MAX_PRECISION).contains(&precision) {
             return Err(RealError::Limit);
         }
         let out = Context::new(precision).map_err(|_| RealError::Limit)?;

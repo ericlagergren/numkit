@@ -6,7 +6,7 @@ accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 
 | Argument | Result |
 | --- | --- |
-| Positive finite s other than 1 | Series or a one-sided estimate, up to 128 requested digits |
+| Positive finite s other than 1 | Series or a one-sided estimate, positive finite precision |
 | 1 | Positive infinity with `DIVISION_BY_ZERO` |
 | Positive infinity | 1 |
 | Either zero | −1/2 |
@@ -45,9 +45,8 @@ it bounds k⁻ˢ by [directed logarithms](certified-log.md) and
 when s is integral. Composite powers use products of previous bounds.
 
 At working precision p, N = 4p. The solver starts with 28 guard digits
-and doubles p up to 384 digits, or 1,536 terms. The power of two used in
-the denominator gets up to 152 extra digits for cancellation near the
-pole. Auxiliary logarithms and exponentials have a 1,200-place limit.
+and doubles p as needed. The distance from the pole determines
+the extra digits needed in the denominator.
 Both endpoints must agree on the destination representation and inexact
 flags. There is no formal proof of the bounds or guarantee of success on
 every rounding boundary.
