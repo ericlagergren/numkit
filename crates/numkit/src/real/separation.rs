@@ -5,6 +5,9 @@ use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use super::{BinaryOp, Bounds, Node, RealEndpoint, UnaryOp};
 
+mod rounding;
+pub(super) use rounding::rounding_test;
+
 /// After ordinary evaluation has proved the domains, try to narrow only
 /// the requested result. Cache the exponent or its unavailability for the
 /// remaining passes of this evaluation.
@@ -65,6 +68,11 @@ impl Height {
         })
     }
 
+    /// The negative base-two exponent in the norm bound.
+    fn exponent(self, degree: u128) -> Option<u128> {
+        (degree - 1).checked_mul(self.top)?.checked_add(self.bottom)
+    }
+
     /// Write sqrt(a/b) as a suitable root of ab divided by b.
     fn sqrt(self) -> Option<Self> {
         Some(Self {
@@ -100,9 +108,14 @@ fn bits(mut words: impl DoubleEndedIterator<Item = u64> + ExactSizeIterator) -> 
 }
 
 /// A nonzero answer has magnitude at least 2^−((D−1)top + bottom).
+fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
+    let (degree, h) = estimate(root)?;
+    h.exponent(degree)
+}
+
 /// Each distinct square root at most doubles the field degree D. Visit
 /// shared nodes only once, including when both arguments are identical.
-fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
+fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
     let mut degree = 1_u128;
     let mut heights = BTreeMap::<*const Node<T>, Height>::new();
     let mut stack = vec![root];
@@ -147,8 +160,7 @@ fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
         };
         heights.insert(key, height);
     }
-    let h = heights.get(&core::ptr::from_ref(root))?;
-    (degree - 1).checked_mul(h.top)?.checked_add(h.bottom)
+    Some((degree, *heights.get(&core::ptr::from_ref(root))?))
 }
 
 #[cfg(test)]

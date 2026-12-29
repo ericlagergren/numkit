@@ -67,22 +67,50 @@ answer. No power or scaled rational needs to be constructed. Zero
 endpoints pass directly.
 
 A proof returns [−0, +0]. This certifies equality for `sign` and
-`compare`. Rounding can still require a sign of zero, and this test
-does not establish equality to a nonzero rounding boundary. Unsupported
+`compare`. Rounding can still require a sign of zero. Unsupported
 leaves or operations, overflow in the checked exponent or degree
 arithmetic, or failure of either endpoint test leave the ordinary
 enclosure in force.
 
+## Nonzero rounding boundaries
+
+When the two finite endpoints round differently in `round_with`, an
+exact value may lie on a grid point or halfway between points. The
+[boundary test](../../crates/numkit/src/real/separation/rounding.rs)
+tries the two rounded endpoints and their exact midpoint as candidates.
+The rounded values need not be adjacent. The test skips zero-containing
+enclosures, zero candidates and candidates outside the source interval.
+
+For a candidate t the rational field extension has degree one. Thus the
+same field degree bound N applies to x − t. Use the subtraction rule with
+the bounds for the full expression and the finite endpoint t. Since x
+and t are both in the source interval, |x − t| is at most its width.
+Compute a one-digit upper bound on the width with rounding toward positive
+infinity. If that bound passes the same strict exponent test as above,
+x = t. Run the ordinary target rounding operation on the singleton [t,t]
+and return this singleton as the certificate.
+
+Before subtraction the nonzero endpoints must have adjusted exponents
+at most one apart. The same guard applies before adding two nonzero
+rounded candidates. When one term is zero, discard it and its quantum.
+The midpoint uses a private context with the larger of the original
+endpoint precisions. Ignore the midpoint if its calculation is inexact
+or overflows. All speculative status flags stay local. Failed attempts
+leave the ordinary result and budget in force. This additional test
+applies only to rounding in the endpoint radix.
+
 ## Work and storage
 
 The first successful interval containing zero with positive width
-triggers at most one iterative traversal per evaluation. A map keyed
+triggers at most one traversal for the zero test. The boundary test
+can make one additional traversal on rounding disagreement, reusing
+its metadata for every candidate and later pass. A map keyed
 by node identity accounts for shared subexpressions. With v visited
 nodes, there are at most 2v child edges, O(v log(v+1)) map operations
 counted in comparisons, and O(v) temporary records. Component bit lengths
 use borrowed limbs. The map and stack hold integer bounds and references.
-They are discarded after computing the exponent. Later precision passes
-reuse that exponent or the recorded absence of a bound.
+They are discarded after computing the bounds. Later precision passes
+reuse the result or the recorded absence of a bound.
 
 The ordinary evaluator still charges each node evaluation and counts
 retained enclosures as scratch. The proof evaluates no extra nodes,
