@@ -116,7 +116,9 @@ four-pass ranges straddled one. At 16 passes the decoded path took
 less time by every process median. A private decoded scratch column
 is worth testing for repeated classification when twice the packed
 input size is available as workspace. A single scan that computes
-several answers at once would change the comparison.
+several answers at once would change the comparison. The
+[bounded scratch comparison](storage-blocks.md) tests whether the
+same passes can use a 16 KiB buffer.
 
 Keep the 256-bit fixed and runtime-scale layouts for columns that fit.
 The [large scans](wide-storage.md#scan-sizes-and-timing) took 2.81 times
