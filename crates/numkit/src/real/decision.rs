@@ -32,6 +32,8 @@ impl<T: RealEndpoint> Evaluator<T> {
     }
 
     /// Test a finite projection without mutating the destination context.
+    /// Algebraic separation can settle a nonzero grid point or midpoint
+    /// even when the current enclosure straddles it.
     ///
     /// # Errors
     /// Reports terminal evaluation or destination errors.
@@ -40,11 +42,22 @@ impl<T: RealEndpoint> Evaluator<T> {
         if cx.is_unlimited() {
             return Err(RealError::Limit);
         }
-        self.project(
+        let ordinary = self.project(
             cx.precision() as i64 - cx.exponents().0 + 2,
             cx.precision(),
             |b| b.try_round_in(cx),
-        )
+        )?;
+        if ordinary.is_some() {
+            return Ok(ordinary);
+        }
+        let Some(point) = self
+            .height()
+            .zip(self.bounds())
+            .and_then(|(height, bounds)| super::separation::rounding_test(height, bounds, cx))
+        else {
+            return Ok(None);
+        };
+        Ok(point.try_round_in(cx)?)
     }
 
     /// Test a direct projection into a fixed or interchange format.

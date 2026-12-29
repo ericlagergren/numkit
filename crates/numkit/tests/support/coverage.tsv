@@ -1,14 +1,14 @@
-module	lines_percent	regions_percent
-bounded	97	97
-coeff	95	95
-decimal	91	90
-elementary	90	90
-fixed	92	90
-interchange	93	92
-limbs	91	91
-literal	96	90
-math	92	92
-midpoint	95	95
-rational	95	95
-reduction	92	91
-serialization	93	90
+module	lines_percent	regions_percent	branches_percent
+bounded	97	97	90
+coeff	95	95	87
+decimal	91	90	86
+elementary	90	90	79
+fixed	92	90	87
+interchange	93	92	89
+limbs	91	91	89
+literal	96	90	96
+math	92	92	84
+midpoint	95	95	97
+rational	95	95	91
+reduction	92	91	87
+serialization	93	90	92

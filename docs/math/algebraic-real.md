@@ -52,22 +52,37 @@ radical coefficient. When q is zero, use the rational point a.
 Otherwise the roots of (t−a)²−q lie on opposite sides of a. The
 sign selects the interval between a and the corresponding signed
 [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-Check the linear coefficient before computing a².
 
 A biquadratic value has a minimal polynomial of degree one, two or
 four. The degree-one case gives a rational point directly. In a
 quadratic subfield, sign flips can yield repeated conjugates. Count
 distinct roots with Sturm's theorem so duplicates share one location.
 
-Start with the closed interval from the negative to the positive
-Cauchy bound. If multiple distinct roots remain, compare the value
-with the rational midpoint using exact signs in the biquadratic
-field. Equality collapses the interval to a point. Otherwise keep
+Start with the exact rational translation a. Add an interval for
+each nonzero radical term. For a magnitude x ≥ 1, set
+m = ⌊√⌊x²⌋⌋. Then m ≤ x < m+1, since squaring a nonnegative integer
+gives an integer. For x < 1, apply this construction to 1/x and use
+[1/(m+1), 1/m]. For a single radical, extend the lower magnitude
+bound to zero to retain the rational vertex as one endpoint.
+Reverse and negate the bounds for a negative term.
+This avoids an initial search across a large rational translation
+and keeps the width small even for tiny terms.
+
+If multiple distinct roots remain, compare the value with the rational
+midpoint using exact signs in the biquadratic field. Equality collapses the interval to a point. Otherwise keep
 the closed half containing the value. The selected root stays in
 every interval. Each split halves the width, and the finite set of
 other distinct roots has positive distance from the selected one.
 Thus a single distinct root remains after finitely many steps.
-Polynomial size limits still apply to both conversions.
+
+`Biquadratic::MAX_BITS` remains available for compatibility. There is
+no fixed bit limit on generators, terms, polynomial coefficients or
+rational cuts. `minimal_polynomial` reserves two, three or five
+coefficient slots and returns `Range` if the reservation fails.
+This does not bound the integer storage for each coefficient.
+Limit component sizes for untrusted inputs. Exact arithmetic can
+exhaust memory, and nearly coincident conjugates can require many
+bisections.
 
 ### Recognizing a quadratic expression
 
@@ -96,6 +111,10 @@ reversed intervals and intervals containing zero or several distinct
 roots give `ConversionError::Invalid`. An endpoint that is the unique
 root becomes both bounds. In particular, recheck any open region from
 a root isolation search before treating its endpoints as included.
+
+The constructor accepts arbitrary rational coefficients and common
+denominators. Their sizes can dominate the cost of Sturm factorization.
+Limit them separately for untrusted inputs.
 
 The count identifies the multiplicity of the selected root. Retain
 the corresponding square-free integer factor from the Sturm chain.
@@ -138,12 +157,13 @@ assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
 
 ### Decimal boundaries
 
-For a nonzero root α, the magnitude and its reciprocal are each at
-most 1 + (2⁵¹²−1)² by the [Cauchy bound](rational-isolation.md#searching-the-whole-real-line).
-For the reciprocal, remove zero roots before reversing the polynomial.
-Each nonzero coefficient magnitude lies between 1/(2⁵¹²−1) and 2⁵¹²−1.
-Hence 10⁻³⁰⁹ < |α| < 10³⁰⁹. At most ten exact comparisons with powers
-of ten determine the adjusted exponent e.
+Handle zero directly, including a zero of repeated multiplicity.
+For a nonzero root α, compare |α| with one. If smaller, compare it
+with 10⁻¹, 10⁻², 10⁻⁴ and so on until a lower bound is known. Otherwise
+use 10, 10², 10⁴ and so on until a strict upper bound is known. A finite
+positive magnitude eventually falls between consecutive probes.
+Bisect the exponent interval to find e with 10ᵉ ≤ |α| < 10ᵉ⁺¹.
+All comparisons are exact, including equality at a power of ten.
 
 For any finite context precision p, search the grid
 k·10^(e−p) for 0 ≤ k < 10^(p+1). On exact equality, convert the signed
@@ -171,23 +191,24 @@ test uses the unreduced grid fraction directly. Only an exact hit
 needs reduction to recover the preferred decimal exponent.
 
 The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons.
-Its largest denominator is 10^(p+309). A cut inside the isolator
+Its denominator before reduction is 10^max(0,p−e). Each interior cut
 can require an integer polynomial evaluation linear in the factor
 degree, with larger intermediate integers. The cost of each comparison
 can grow substantially with precision. Limit precision for untrusted
-requests. The context precision bound leaves room for p+1 and p+309
-in `usize` and for e−p in `i64` on both 32- and 64-bit targets.
+requests. Exponent doubling and e−p use checked `i64` arithmetic.
+The absolute power index must fit `usize`. A range failure signals
+`INSUFFICIENT_STORAGE`. Large integer operations can exhaust memory.
 
 ### Rational shortcuts and exact contexts
 
 Above the historical `MAX_DECIMAL_PRECISION` threshold (900), check
 for rational roots first. A short terminating result then needs no
-precision-sized grid. For this check and `Context::UNLIMITED`, clear the original
-polynomial's denominators. Its absolute integer leading coefficient D
-has at most 512 + 1,024 = 1,536 bits. By the rational root theorem,
-α is rational exactly when D·α is an integer. Search the grid k/D
-up to the strict upper index ⌈D·10^(e+1)⌉. This takes at most
-2,563 comparisons. A rational root delegates to `Rational::to_decimal`
+precision-sized grid. For this check and `Context::UNLIMITED`, use
+the square-free factor retained at construction. It has integer
+coefficients. Let D be the magnitude of its leading coefficient.
+By the rational root theorem, α is rational exactly when D·α is
+an integer. Search the grid k/D up to the strict upper index
+⌈D·10^(e+1)⌉. A rational root delegates to `Rational::to_decimal`
 with the caller's full settings and usual resource limits. In exact
 mode a nonterminating rational is invalid.
 
@@ -341,12 +362,14 @@ Thus the resultant in t has degree d and leading coefficient ±1.
 Use [exact interpolation](../../crates/numkit/src/polynomial/rational/basis.rs)
 and normalize the leading sign.
 
-Before interpolation, require d ≤ 32. A monic output meeting the
-coefficient limits has magnitude at each node bounded by
-33·32³²·2⁵¹². The common denominator of the samples divides the
-common denominator of the coefficients. This gives an early
-1,702-bit numerator bound and a 1,024-bit common denominator bound.
-Check the actual coefficients again before constructing Sturm chains.
+Check the degree product and d+1 for overflow and reserve d+1 nodes
+and values before sampling. Keep each sample as an exact rational.
+Its denominator divides the common denominator of the coefficients,
+but the numerator can grow substantially at larger nodes. For a
+degree-d output with coefficients of absolute value at most M,
+the value at each integer node from 0 through d is bounded in
+magnitude by (d+1)·max(1,d)ᵈ·M. Neither the samples nor the recovered
+coefficients have a fixed bit limit.
 
 ### Selecting the root
 
@@ -356,9 +379,8 @@ A single distinct root in that closed image certifies the result.
 Otherwise bisect one operand and recompute the image. Alternate
 between operands of positive width. Each bisection uses one step
 of the shared budget. Wide bounds can make image calculations and
-root counts expensive. A polynomial size limit can still give
-`ConversionError::Range` even when a smaller defining polynomial
-could describe the same value.
+root counts expensive. A degree product or interpolation buffer that
+does not fit can still cause `ConversionError::Range`.
 
 ## Complex algebraic numbers
 
@@ -402,7 +424,7 @@ even when both isolators contain zero. A zero divisor gives
 `DivisionByZero`, including for zero divided by zero.
 
 The first unresolved isolation gives `Ok(None)`. Neither input
-changes. The scalar size limits apply to every intermediate,
+changes. The scalar storage checks apply to every intermediate,
 so degree growth can cause `Range` even for a simple result.
 The representation requires two real algebraic inputs. It does
 not isolate complex roots from a polynomial and a region.
@@ -453,8 +475,9 @@ cmp crates/numkit/tests/algebraic_complex_cuts.txt /tmp/numkit-projections/cuts.
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
 use the same exact `Some` and unresolved `None` results as binary
 arithmetic. The budget counts input bisections for a power and
-output bisections for a root. Excessive exponent magnitudes
-return `ConversionError::Range` even for rational inputs.
+output bisections for a root. Exponents use the full `i32` range and
+root degrees are positive `u32` values. Bound them for untrusted
+inputs. A small step count does not limit polynomial or integer size.
 
 ```rust
 use numkit::{AlgebraicReal as A, Rational as Q, RationalPolynomial as P};
@@ -474,12 +497,23 @@ assert_eq!(reciprocal_square.checked_powi(3, 4)?, Some(half));
 ### Raising a root to a power
 
 Zero to zero is one. A negative exponent first takes the reciprocal,
-so a zero base gives `ConversionError::DivisionByZero`. For a positive
-power k of a general input, use the resultant of monic p(x) and
+so a zero base gives `ConversionError::DivisionByZero`. Keep its
+magnitude unsigned to include `i32::MIN`. Recognize zero and ±1 by
+exact comparison even if a higher-degree polynomial hides the value.
+
+For a positive power k of a general input, use the resultant of monic p(x) and
 t−xᵏ. The product of t−αᵏ over all roots α of p has the original
 degree. Different roots can produce the same power, which increases
 its multiplicity. For example, cubing a root of x³−2 gives a root
 of (t−2)³.
+
+If k is smaller than the degree d of p, construct the monomial directly.
+Otherwise use repeated squaring with exact polynomial remainders to
+compute r(x) = xᵏ mod p(x). Because p divides xᵏ−r(x), every root α
+of p satisfies r(α) = αᵏ. Replacing xᵏ by r in the resultant preserves
+every factor, including its multiplicity. This uses O(log k)
+polynomial products of degree at most 2d−2 before reduction.
+The coefficient bit lengths can still grow linearly in k.
 
 First clip the input interval to the sign of the selected root.
 The power is monotone on this interval. Compute the two endpoint
@@ -492,8 +526,9 @@ Zero degree and even roots of negative numbers give
 `ConversionError::Invalid`. An even root is nonnegative. An odd root
 has the sign of its input. Recognized rational points with an exact
 rational root can be returned directly. Otherwise substitute tⁿ
-into p. Check n times the original degree against the degree limit
-before constructing the polynomial.
+into p. For degree m check the product mn and length mn+1 before
+reserving the output buffer. Place successive input coefficients
+n slots apart and fill the gaps with zeros.
 
 On the chosen side of zero, map the endpoints to integer root
 bounds rounded outward. For a nonnegative rational a/b, the integer
@@ -506,14 +541,17 @@ The map t ↦ tⁿ increases strictly on the selected branch. Compare
 each midpoint's exact nth power with the original number to choose
 the next half interval. Compute powers of the rational numerator
 and denominator separately. A b-bit integer raised to the nth
-power can need up to nb bits.
+power can need up to nb bits. For nonzero components, reject powers
+whose lower bound (b−1)n+1 already exceeds the integer capacity.
+Neither this check nor the reservation for the dense substitution
+guarantees sufficient memory for the operation.
 
 ## Evaluating a rational polynomial
 
 Use [`RationalPolynomial::evaluate_algebraic`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/evaluate.rs)
 for a polynomial f at one root α. For example, if α⁶ = 2, the
-binary product α(α+1) uses two degree-six inputs and would exceed
-the degree limit of 32. Direct evaluation of α² + α + 1 uses the
+binary product α(α+1) uses two degree-six inputs and interpolates
+a degree-36 polynomial. Direct evaluation of α² + α + 1 uses the
 same α throughout and needs degree six.
 
 ```rust
@@ -523,11 +561,13 @@ let n = Q::from_integer;
 let p = P::new([1, 0, 0, 0, 0, 0, -2].map(n));
 let x = AlgebraicReal::new(p, n(1)..=n(2))?;
 let shifted = x.checked_affine(&n(1), &n(1))?;
-assert_eq!(x.checked_mul(&shifted, 16), Err(ConversionError::Range));
+let product = x.checked_mul(&shifted, 32)?.unwrap();
+assert_eq!(product.polynomial().degree(), Some(36));
 let f = P::new([1, 1, 1].map(n));
 let y = f.evaluate_algebraic(&x, 16)?.unwrap();
 let expected = P::new([1, -6, 15, -24, 9, 6, 1].map(n));
 assert_eq!(y, AlgebraicReal::new(expected, n(3)..=n(4))?);
+assert_eq!(y, product.checked_affine(&Q::ONE, &Q::ONE)?);
 # Ok::<(), ConversionError>(())
 ```
 
@@ -546,33 +586,29 @@ input isolator and recompute the enclosure. Each bisection costs
 one step. `Ok(None)` means the budget ran out before the candidate
 was unique.
 
-Check the map's degree and coefficients even for a zero argument.
-The same limits apply to the result polynomial. Horner products
-and sums can have much larger rational components. There are
-at most 32 Horner stages per enclosure and
+Exact Horner products and sums can have much larger rational
+components than the final value. There is
+one Horner stage per degree per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
 
-| Input or operation | Maximum |
-| --- | ---: |
-| Defining polynomial degree | 32 |
-| Absolute exponent or root degree | 32 |
-| Bits of a reduced coefficient numerator or denominator | 512 |
-| Bits of the common denominator of all coefficients | 1,024 |
-| Caller-requested bisections per scalar operation | `u32::MAX` |
+The historical constants `MAX_DEGREE`, `MAX_COEFFICIENT_BITS`,
+`MAX_DENOMINATOR_BITS`, `MAX_ENDPOINT_BITS`, `MAX_POWER` and `MAX_STEPS`
+remain available for compatibility. They impose no limits on algebraic
+arithmetic. A caller can request up to `u32::MAX` bisections per scalar
+operation.
 
-The historical `MAX_ENDPOINT_BITS` and `MAX_STEPS` values remain
-available for compatibility. Neither restricts caller requests.
-Limit endpoint sizes and work for untrusted inputs. Exact integer
-arithmetic can exhaust memory.
-
-The 512-bit limit applies to rational point conversions and both
-affine parameters. Limits on the transformed representation can reject
-a result even when another polynomial would fit. The limits bound
-inputs and stored results. Sturm chains, gcd calculations and changes
-of variable can use larger temporary integers.
+A degree product or coefficient count that overflows `usize` gives
+`Range`, as does failure to reserve the interpolation or expanded
+substitution buffers. Other polynomial and integer allocations can
+still exhaust memory. Limit degrees, component bit lengths and work
+for untrusted inputs. These bounds matter even with a short bisection
+budget. For example, a resultant uses all its interpolation samples
+before isolation begins. Sturm chains can use quadratically many
+coefficients, and clearing unrelated denominators can produce integers
+whose bit length approaches the sum of the input bit lengths.
 
 The [tests](../../crates/numkit/tests/algebraic_real.rs) cover repeated
 roots, shared factors outside the overlap, narrow separation, wide

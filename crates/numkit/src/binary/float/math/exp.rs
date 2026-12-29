@@ -129,11 +129,15 @@ impl Context {
         if self.exact {
             return self.storage();
         }
-        let mut bits = self.precision() + 8;
-        while bits <= Self::MAX_PRECISION {
+        let precision = self.precision();
+        for bits in self.refinement_bits().filter(|&bits| bits > precision) {
             let mut n = 4usize;
             while n / 2 <= bits / (n / 2).ilog2() as usize {
                 n *= 2;
+            }
+            // n! ≤ n^n, and the sum is less than twice n! before scaling.
+            if !Self::fits_bits(n * n.ilog2() as usize + bits + 2) {
+                break;
             }
             let (p, s) = crate::math::exp_sum(0, n);
             let mut lower = (s << bits) / p;
@@ -145,7 +149,6 @@ impl Context {
             if let Some(y) = self.agreed(&lo, &hi) {
                 return y;
             }
-            bits *= 2;
         }
         self.storage()
     }
@@ -171,6 +174,9 @@ impl Context {
     }
 
     /// Logarithm in a finite positive base other than one.
+    /// Rational results use a single context division, including
+    /// [`Status::INVALID_OPERATION`] for a repeating binary expansion
+    /// in an exact context. Irrational results use the logarithm series.
     pub fn log_base(&mut self, x: &Float, base: &Float) -> Float {
         self.logarithm(x, Some(base))
     }
@@ -212,8 +218,17 @@ impl Context {
             if x == b {
                 return Float::ONE;
             }
-            if x.sig == BigUint::ONE && b.sig == BigUint::ONE {
-                return self.div(&Float::from(x.exp), &Float::from(b.exp));
+            // log2 just above or below an exact power of two can round
+            // differently even when the mantissa rounds to the power.
+            if *b == Float::from(2) && x.precision() > self.precision() + 8 {
+                let mut m = x.clone();
+                m.exp -= x.adjusted();
+                if let Some((n, delta)) = m.near_integer(self.precision()) {
+                    let k = x.adjusted() + n - 1;
+                    if k != 0 {
+                        return self.near(&Float::from(k), delta.neg);
+                    }
+                }
             }
             if let Some(r) = BinaryReal::exact_log_ratio(x, b) {
                 return self.from_rational(&r);
@@ -322,10 +337,13 @@ impl Context {
                     return self.finish(neg, BigUint::ONE, exponent, false);
                 }
                 let limit = (self.precision() * 4).clamp(50_000, Self::MAX_PRECISION);
-                if u32::try_from(n.unsigned_abs()).is_ok()
-                    && n.unsigned_abs() <= (limit / x.precision()) as u64
+                if let Ok(count) = usize::try_from(n.unsigned_abs())
+                    && count <= limit / x.precision()
                 {
-                    let sig = x.sig.pow(n.unsigned_abs() as u32);
+                    if !Self::fits_bits(count * x.precision()) {
+                        return self.storage();
+                    }
+                    let sig = num_traits::Pow::pow(&x.sig, count);
                     return if n < 0 {
                         self.div(&Float::ONE, &Float::finite(neg, sig, -exponent))
                     } else {

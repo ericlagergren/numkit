@@ -1,6 +1,8 @@
 # numkit reference
 
 Start with the [guides](docs/guides/README.md) for worked examples.
+See the [evidence matrix](docs/roadmap/evidence.md) for the scope of proofs and tests.
+
 A *bounded* decimal uses a fixed amount of storage. This includes decimal
 floating-point words. *Scale* counts decimal places. *Precision* limits
 the number of coefficient digits. For example, 12.300 has scale 3,
@@ -1110,6 +1112,11 @@ Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
 for real roots and rational powers rounded directly to a binary context.
 The denominator is reduced before testing the sign domain.
 
+[Binary `log_base`](docs/math/binary-log-base.md) identifies rational
+answers by exact integer arithmetic and rounds the quotient once.
+For example, `cx.log_base(&Float::from(3), &Float::from(9))` returns
+one half without raising `INEXACT`.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
@@ -1123,6 +1130,12 @@ Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
 to round the logarithm of one plus a dyadic input directly. They
 preserve signed zeros and detect exact powers before refinement.
 
+Use [binary `exp2m1` and `exp10m1`](docs/math/binary-shifted-exps.md)
+to round a power of two or ten minus one in a single step. The methods
+preserve signed zeros and handle exact results and midpoints directly.
+Use [binary `exp10`](docs/math/binary-shifted-exps.md#direct-power-of-ten)
+to round 10^x directly, including tiny values below the normal range.
+
 Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
 ln(exp(x)+exp(y)) without forming the individual exponentials.
 It preserves the direction of a correction too small to represent.
@@ -1135,6 +1148,12 @@ independent verification, so a blanket correct-rounding guarantee
 remains open. Exhausted working storage or an unresolved series in
 `UNLIMITED` raises `INSUFFICIENT_STORAGE` and returns NaN.
 
+For [binary sine and cosine in half-turns](docs/math/binary-tan-pi.md#sine-and-cosine),
+use `cx.sin_pi(&x)`, `cx.cos_pi(&x)`, `x.sin_pi()` or `x.cos_pi()`.
+Both refine directed bounds after exact reduction. Sine at integers
+returns zero with the sign of x. Cosine at half-integers returns
+positive zero.
+
 For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
 `cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
 match the decimal convention. Other finite results use directed
@@ -1145,9 +1164,9 @@ For [binary normalized sinc](docs/math/binary-sinc.md), use
 and refines directed bounds until the rounded value and flags agree.
 Both signed zeros give one and nonzero integers give positive zero.
 
-Use [binary `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
-to round inverse tangents directly in half-turns. They preserve signed
-axes and resolve exact diagonals before refinement.
+Use [binary `asin_pi`, `acos_pi`, `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse circular functions directly in half-turns. They handle
+signed axes, exact diagonals and the rational cases before refinement.
 
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
@@ -1196,7 +1215,10 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   `DECIMAL256` apply the corresponding interchange limits and clamping.
 - For floating words, `InterchangeContext` gets precision from the type
   and needs no allocator. For all signed `DecimalFixed` types use
-  [`fixed_mul` and `fixed_div`](docs/math/fixed-products.md) or
+  [`fixed_add` and `fixed_sub`](docs/math/fixed-sums.md),
+  [`fixed_mul`, `fixed_div`, `fixed_mul_div` and `fixed_rem`](docs/math/fixed-products.md),
+  [`fixed_fma`, `fixed_mul_add_mul` and `fixed_mul_sub_mul`](docs/math/fixed-fma.md),
+  [`fixed_scaleb`, `fixed_quantize` and `fixed_round_to_int`](docs/math/fixed-rounding.md) or
   [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).
   These methods record rounding conditions and preserve checked
   errors. Both context types accumulate conditions until
@@ -1271,6 +1293,18 @@ conversion or reduction. The check asks the allocator for the space of the
 result, and an operating system that overcommits memory can grant more than
 the machine has. It does not measure elapsed time. Bound the precision, the
 exponents and the length of untrusted input before calculating with it.
+
+A quiet NaN alone cannot identify a storage failure. Use traps to distinguish
+exhaustion from a domain error. The resulting flags remain available on the
+parent context.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{Context, Status};
+let mut cx = Context::UNLIMITED.with_traps(Status::INSUFFICIENT_STORAGE);
+assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
+# }
+```
 
 See the [numerical guarantees](docs/math/guarantees.md) for rounding
 rules, unresolved decisions and approximations. Decimal gamma and
@@ -1948,6 +1982,16 @@ returns `DivisionByZero`. Large components and repeated products can
 exhaust memory. The [tests](crates/numkit/tests/quaternion.rs) compare
 products against exact complex matrices and check two-sided inverses.
 
+[`Octonion`](crates/numkit/src/octonion.rs) stores `a + bℓ` as two
+rational quaternions with `alloc`. It uses the Cayley–Dickson product
+`(a,b)(c,d) = (ac − conj(d)b, da + b conj(c))`. Parenthesize products
+explicitly. For example, `(I * J) * L = KL` and `I * (J * L) = −KL`.
+Only addition has an iterator reduction. The squared norm is the sum
+of both quaternion squared norms. Every nonzero value has a two-sided
+inverse and `checked_recip` returns `DivisionByZero` for zero.
+The [tests](crates/numkit/tests/octonion.rs) check the oriented Fano
+triples, alternativity, Moufang identities and cancellation.
+
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
 accepts a mutable `Context` as the final argument to `add_with`,
 `sub_with`, `mul_with`, `div_with`, `norm_sqr_with` and `abs_with`. Each
@@ -2039,7 +2083,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
-| Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
+| Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. The rational components have no fixed bit limit. Limit sizes for untrusted inputs. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
@@ -3355,6 +3399,19 @@ bytes and minimal unsigned magnitude bytes. Zero needs no bytes. For
 example, `Fixed64<2>` stores 123.45 as `01 fe 30 39`. Readers in this group
 can change scale or type if the destination fits exactly.
 
+The fixed-point readers accept up to 32 coefficient bytes before
+rescaling. For example, the value 1 with 78 decimal places has a
+coefficient of 10⁷⁸, which needs 33 bytes. Reading this `Decimal`
+payload directly as `Fixed64<2>` fails even though the value fits.
+Read it as `Decimal` and use `Fixed64::<2>::try_from_exact` instead.
+
+A nonzero coefficient can absorb a shift at either runtime scale
+limit if the result fits exactly. A `Decimal` encoding of
+`1e2147483649` decodes as a `Scaled128` with coefficient 10 at scale
+`i32::MIN`.
+A fractional remainder or overflow fails decoding. Zero payloads still
+require a stored exponent of magnitude at most 2³¹.
+
 `Decimal` reads and writes a coefficient or NaN payload of any length. For
 untrusted input, set a message size limit in the outer format.
 `Decimal::serialize_binary` and `Decimal::deserialize_binary` use this layout
@@ -3382,7 +3439,13 @@ and `JsonNumber<T>` for elements of a collection. Writing NaN or infinity
 fails. With `alloc` alone, `Decimal::from_json` reads a number, quoted
 decimal or null.
 
-Deserialize from the original JSON bytes. `serde_json::Value`, flattened
-fields and untagged enums can buffer fractions as binary floats. The
-adapter rejects buffered floats by default. `json_number::shortest` accepts
+Deserialize directly from the original JSON text or bytes to preserve
+the input digits. Going through `serde_json::Value` can round a fraction
+to a binary float and pass newly formatted text to the adapter.
+For example, `0.10000000000000000001` can arrive as `0.1`. Even the
+default adapter cannot detect a loss that occurred before it received
+the text.
+
+Flattened fields and untagged enums can pass binary floats directly.
+The adapter rejects those by default. `json_number::shortest` accepts
 their shortest round-trip decimal, which may lose digits or trailing zeros.

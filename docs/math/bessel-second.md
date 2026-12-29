@@ -16,11 +16,13 @@ At zero use the right-hand limit. Apply the order symmetry also at
 zero and infinity. NaNs propagate, quieting signaling inputs with
 `INVALID_OPERATION`.
 
-The finite positive domain is 10⁻¹⁰⁰⁰ ≤ x ≤ 672 for Y and
-10⁻¹⁰⁰⁰ ≤ x ≤ 336 for K. Both support |n| ≤ 64 and 1 through
-256 significant digits. Exceeded work limits and unresolved rounding
-return quiet NaN with `INSUFFICIENT_STORAGE`. There is no large-argument
-asymptotic expansion or formal proof of correct rounding.
+The logarithmic series applies for 10⁻¹⁰⁰⁰ ≤ x ≤ 672 for Y and
+10⁻¹⁰⁰⁰ ≤ x ≤ 336 for K. Above 672, Y uses a
+[Hankel expansion](bessel-wave.md) for adjusted exponents through
+1,572,864. K retains the series limit. Both support |n| ≤ 64 and
+1 through 256 significant digits. Exceeded work limits and unresolved
+rounding return quiet NaN with `INSUFFICIENT_STORAGE`. There is no
+formal proof of correct rounding.
 
 ## Starting orders and recurrence
 
@@ -49,7 +51,7 @@ for large x.
 ## Error bounds and work limits
 
 Stop before term m when x ≤ m+1 and aₘ < 10^(−p−8) for p working
-digits. Then a_(m+j) ≤ aₘ/4ʲ. Throughout the domain |L| < 2,305 and
+digits. Then a_(m+j) ≤ aₘ/4ʲ. Throughout the series domain |L| < 2,305 and
 m ≤ 2,016, so Hₘ ≤ 1 + ln(m) < 9 and |L−H_(m+j)| < 4,000+j. After extracting aₘ/4ʲ, both
 tails have term magnitudes bounded by
 `(1+2(m+1)·4001)(1+j)²`. Since the sum of (1+j)²/4ʲ for j ≥ 0
@@ -75,7 +77,7 @@ The unweighted sum of absolute magnitudes is I₀(x) ≤ exp(x)
 usual 48 guard digits. K decays on the exp(−x) scale, so reserve
 ceil(x) digits for cancellation. With 640 working digits and at most
 256 requested digits, 640 − 256 − 48 = 336 places remain. This gives
-the stated upper limits of 672 and 336. These initial precision choices
+the series limits of 672 and 336. These initial precision choices
 do not establish accuracy by themselves. The directed intervals
 include the harmonic weights and losses in the order recurrence.
 
@@ -103,7 +105,7 @@ unresolved rounding.
 The [large-argument tests](../../crates/numkit/tests/bessel_large.rs)
 check Y₀ and Y₁ at 96 in all modes with 39 digits, arguments on either
 side of the 31st positive zero of Y₁, and 256-digit results at both
-upper limits. See the [generation commands](bessel.md#guard-digits-and-tail-size).
+series limits. See the [generation commands](bessel.md#guard-digits-and-tail-size).
 
 ```sh
 python3 -B tools/bessel_second.py
