@@ -133,22 +133,76 @@ fn separation<T: RealEndpoint>(root: &Node<T>) -> Option<u128> {
 
 /// Count each distinct root once, including for shared operands.
 fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
-    let mut degree = 1_u128;
-    let mut heights = BTreeMap::<*const Node<T>, Height>::new();
+    visit(root, &mut BTreeMap::new())
+}
+
+/// A local field-degree bound remains usable when a later query reaches
+/// this subgraph through a different parent. Overflow of this bound does
+/// not invalidate a tighter count of distinct roots in a fresh traversal.
+#[derive(Clone, Copy)]
+struct Local {
+    /// Magnitude bounds for the two algebraic integers.
+    height: Height,
+    /// Upper bound on the degree, possibly counting shared roots twice.
+    degree: Option<u128>,
+}
+
+impl Local {
+    /// Embed a rational in the base field.
+    const fn rational(height: Height) -> Self {
+        Self {
+            height,
+            degree: Some(1),
+        }
+    }
+
+    /// Also update the product over the newly visited root nodes.
+    fn root(self, n: u32, distinct: &mut u128) -> Option<Self> {
+        Some(Self {
+            height: self.height.root(n, distinct)?,
+            degree: self.degree.and_then(|d| d.checked_mul(u128::from(n))),
+        })
+    }
+
+    /// The compositum has degree at most the product of both degrees.
+    /// Identical nodes require no field extension.
+    fn combine(self, op: BinaryOp, other: Self, shared: bool) -> Option<Self> {
+        let degree = if shared {
+            self.degree
+        } else {
+            self.degree
+                .zip(other.degree)
+                .and_then(|(a, b)| a.checked_mul(b))
+        };
+        Some(Self {
+            height: self.height.combine(op, other.height)?,
+            degree,
+        })
+    }
+}
+
+/// Cache supported and unsupported subgraphs by live node address.
+type Cache<T> = BTreeMap<*const Node<T>, Option<Local>>;
+
+/// Each child has already passed ordinary evaluation. Visit at most once
+/// per cache, even when many boundary queries share an unsupported leaf.
+fn visit<T: RealEndpoint>(root: &Node<T>, cache: &mut Cache<T>) -> Option<(u128, Height)> {
+    let fresh = cache.is_empty();
+    let mut distinct = 1_u128;
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         let key = core::ptr::from_ref(node);
-        if heights.contains_key(&key) {
+        if cache.contains_key(&key) {
             continue;
         }
-        let height = match node {
-            Node::Exact(x) => Height::exact(x)?,
-            Node::Number(q) => Height::rational(q),
+        let local = match node {
+            Node::Exact(x) => Height::exact(x).map(Local::rational),
+            Node::Number(q) => Some(Local::rational(Height::rational(q))),
             Node::Surd(s) => {
                 let (a, q, subtract) = s.parts();
-                let rational = Height::rational(a);
+                let rational = Local::rational(Height::rational(a));
                 if *q == Rational::ZERO {
-                    rational
+                    Some(rational)
                 } else {
                     // The stored magnitude squared already includes the
                     // coefficient. One root suffices for either sign.
@@ -157,40 +211,59 @@ fn estimate<T: RealEndpoint>(root: &Node<T>) -> Option<(u128, Height)> {
                     } else {
                         BinaryOp::Add
                     };
-                    rational.combine(op, Height::rational(q).root(2, &mut degree)?)?
+                    Local::rational(Height::rational(q))
+                        .root(2, &mut distinct)
+                        .and_then(|radical| rational.combine(op, radical, false))
                 }
             }
             Node::Apply(op @ (UnaryOp::Neg | UnaryOp::Sqrt | UnaryOp::NthRoot(_)), arg) => {
-                let Some(&h) = heights.get(&Rc::as_ptr(&arg.node)) else {
+                let Some(&h) = cache.get(&Rc::as_ptr(&arg.node)) else {
                     stack.extend([node, &arg.node]);
                     continue;
                 };
                 match *op {
-                    UnaryOp::Sqrt => h.root(2, &mut degree)?,
-                    UnaryOp::NthRoot(n) => h.root(n, &mut degree)?,
+                    UnaryOp::Sqrt => h.and_then(|x| x.root(2, &mut distinct)),
+                    UnaryOp::NthRoot(n) => h.and_then(|x| x.root(n, &mut distinct)),
                     _ => h,
                 }
             }
             Node::Combine(op, a, b) => {
-                let (Some(left), Some(right)) = (
-                    heights.get(&Rc::as_ptr(&a.node)),
-                    heights.get(&Rc::as_ptr(&b.node)),
+                let (Some(&left), Some(&right)) = (
+                    cache.get(&Rc::as_ptr(&a.node)),
+                    cache.get(&Rc::as_ptr(&b.node)),
                 ) else {
                     stack.extend([node, &b.node, &a.node]);
                     continue;
                 };
-                left.combine(*op, *right)?
+                left.zip(right)
+                    .and_then(|(x, y)| x.combine(*op, y, Rc::ptr_eq(&a.node, &b.node)))
             }
-            _ => return None,
+            _ => None,
         };
-        heights.insert(key, height);
+        cache.insert(key, local);
     }
-    Some((degree, *heights.get(&core::ptr::from_ref(root))?))
+    let h = (*cache.get(&core::ptr::from_ref(root))?)?;
+    Some((if fresh { distinct } else { h.degree? }, h.height))
+}
+
+/// Construct one lazy proof cache per pass. All queried nodes must stay
+/// alive throughout the pass. Do not replace a singleton, including its
+/// quantum and any sign already proved by evaluation.
+pub(super) fn domain_test<'a, T: RealEndpoint + 'a>() -> impl FnMut(&'a Node<T>, &Bounds<T>) -> bool
+{
+    let mut cache = Cache::new();
+    move |node, bounds| {
+        !bounds.is_singleton()
+            && bounds.contains_zero()
+            && visit(node, &mut cache)
+                .and_then(|(degree, height)| height.exponent(degree))
+                .is_some_and(|bits| inside(bounds, bits))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Height, inside, separation, zero_test};
+    use super::{Cache, Height, estimate, inside, separation, visit, zero_test};
     use crate::{
         Decimal,
         binary::Float,
@@ -233,6 +306,31 @@ mod tests {
         }
         check::<Float>(6)?;
         check::<Decimal>(2)
+    }
+
+    #[test]
+    fn overlapping_queries_share_metadata_and_bound_degree() -> Result<(), &'static str> {
+        let x = Real::<Decimal>::from(2).sqrt();
+        let mut cache = Cache::new();
+        assert_eq!(visit(&x.node, &mut cache).ok_or("first")?.0, 2);
+        let square = &x * &x;
+        assert_eq!(visit(&square.node, &mut cache).ok_or("shared")?.0, 2);
+        let mut overlap = &square - &x;
+        assert_eq!(visit(&overlap.node, &mut cache).ok_or("product")?.0, 4);
+        assert_eq!(estimate(&overlap.node).ok_or("distinct")?.0, 2);
+        // Local bounds can overflow on a small graph with shared paths.
+        // The final test still counts just one distinct square root.
+        for _ in 0..8 {
+            overlap = &overlap - (-&overlap);
+        }
+        assert!(visit(&overlap.node, &mut cache).is_none());
+        assert_eq!(estimate(&overlap.node).ok_or("distinct")?.0, 2);
+        assert_eq!(cache.len(), 4 + 2 * 8);
+        let unsupported = overlap + Real::pi();
+        assert!(visit(&unsupported.node, &mut cache).is_none());
+        assert!(visit(&unsupported.node, &mut cache).is_none());
+        assert_eq!(cache.len(), 4 + 2 * 8 + 2);
+        Ok(())
     }
 
     #[test]

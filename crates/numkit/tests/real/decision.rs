@@ -262,7 +262,12 @@ fn shared_square_roots_require_a_valid_domain() -> Test {
         let negative = Real::<T>::from(-1).sqrt();
         assert_eq!((&negative * &negative).sign(16), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = (third * Real::from(3) - Real::from(1)).sqrt();
+        let gap = third * Real::from(3) - Real::from(1);
+        let root = gap.clone().sqrt();
+        let product = &root * &root;
+        let value = product.round_with(&T::Context::new(8)?, 16)?.value;
+        assert!(value.is_zero() && !value.is_sign_negative());
+        let uncertain = (gap + Real::from(Rational::new(1, 10_u128.pow(25))?)).sqrt();
         assert_eq!(
             (&uncertain * &uncertain).sign(16),
             Err(RealError::Unresolved)
@@ -393,7 +398,9 @@ fn asymmetric_operations_keep_operand_order_and_domain_checks() -> Test {
         assert_eq!((&zero / &one).sign(32)?.value, Ordering::Equal);
         assert_eq!(zero.clone().atan2(zero).sign(32), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
-        let uncertain = third * Real::from(3) - &one;
+        let gap = third * Real::from(3) - &one;
+        assert_eq!((&one / &gap).sign(16), Err(RealError::Domain));
+        let uncertain = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
         assert_eq!((&one / &uncertain).sign(16), Err(RealError::Unresolved));
         assert_eq!(uncertain.atan2(-one).sign(16), Err(RealError::Unresolved));
         Ok(())

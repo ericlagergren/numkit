@@ -10,12 +10,10 @@ The [proof](../../crates/numkit/src/real/separation.rs) covers integer,
 `Rational`, `QuadraticSurd` and exact finite endpoint leaves in the
 evaluation radix.
 Supported operations include negation, addition, subtraction, multiplication,
-division and real roots of positive integer degree. The test runs only
-on the requested final result after ordinary interval evaluation succeeds.
-Each even root therefore has a nonnegative argument and each divisor
-excludes zero.
-A domain error, unresolved intermediate or exhausted work budget
-retains its ordinary behavior.
+division and real roots of positive integer degree. It runs only on
+already evaluated expressions. Each even root in the expression
+therefore has a nonnegative argument and each divisor excludes zero.
+A child evaluation error or exhausted work budget takes precedence.
 
 The [root tests](../../crates/numkit/tests/real/nth_root.rs) exercise
 `nth_root(n)` in both radices. Degree zero gives a domain error, degree
@@ -90,6 +88,32 @@ leaves or operations, overflow in the checked exponent or degree
 arithmetic, or failure of either endpoint test leave the ordinary
 enclosure in force.
 
+## Intermediate domains
+
+Before evaluating a root, a logarithm, `exp(ln(x))` or a quotient, the
+evaluator can use the strict zero test on the argument or denominator.
+For instance, two independent square roots in `sqrt(2) * sqrt(2) − 2`
+usually give an interval straddling zero. Proving zero permits an outer
+square root and makes division by that difference a domain error.
+Independent π terms and intervals too wide to prove zero still use
+the ordinary domain checks.
+
+The parent must first have obtained all child enclosures and passed
+its own work check. A singleton retains its quantum and zero signs.
+For a newly proved zero the cached argument becomes [−0, +0], so later
+users, including the shared-square shortcut, see both possible signs.
+An angle on a branch cut can remain unresolved. Division by a proved
+zero fails directly.
+
+The intermediate tests share one lazy map per precision pass. The first
+query can count all distinct roots. Further queries can encounter
+previously visited subgraphs, so each entry also stores a local degree
+bound. For two operands the compositum has degree at most the product
+of their degrees. When both are the same node, use its bound only
+once. Other overlapping paths may count a root repeatedly, weakening
+the bound. Overflow skips the optional proof. Fresh final tests still
+count each distinct root once even if the local bound overflowed.
+
 ## Nonzero rounding boundaries
 
 When the two finite endpoints round differently in `round_with`, an
@@ -123,7 +147,7 @@ applies only to rounding in the endpoint radix.
 
 ## Work and storage
 
-The first successful interval containing zero with positive width
+The first successful final interval containing zero with positive width
 triggers at most one traversal for the zero test. The boundary test
 can make one additional traversal on rounding disagreement, reusing
 its metadata for every candidate and later pass. A map keyed
@@ -134,16 +158,22 @@ use borrowed limbs. The map and stack hold integer bounds and references.
 They are discarded after computing the bounds. Later precision passes
 reuse the result or the recorded absence of a bound.
 
+The intermediate map stores one record per visited node, including
+failed estimates. It is discarded at the end of the pass. Because
+queries share that map, the same time and space bounds apply to all
+intermediate checks together in one pass.
+
 The ordinary evaluator still charges each node evaluation and counts
 retained enclosures as scratch. The proof evaluates no extra nodes,
 retains no extra enclosures and adds no series terms. It runs only on
 an already evaluated graph. As the number of unrelated roots increases,
 the required precision can grow exponentially.
 
-[Tests](../../crates/numkit/tests/real/separation.rs) exercise both radices,
+[Separation](../../crates/numkit/tests/real/separation.rs) and
+[domain tests](../../crates/numkit/tests/real/domains.rs) exercise both radices,
 nearby unequal expressions, signed zeros, invalid inputs and shared nodes.
 
 ```sh
-cargo test --locked --features alloc --test real -- separation:: nth_root::
+cargo test --locked --features alloc --test real -- separation:: nth_root:: domains::
 cargo test --locked --features alloc --lib real::separation
 ```

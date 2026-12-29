@@ -123,9 +123,10 @@ impl Default for ReductionLimits {
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
 /// the size of the inputs and the working precision. The algebraic
-/// zero and rounding boundary tests each use O(nodes) temporary records
-/// at most once per evaluation.
-/// They hold integer bounds, so they do not count as enclosures.
+/// zero and rounding boundary tests on the final result each use O(nodes)
+/// temporary records at most once per evaluation. Intermediate domain
+/// checks share O(nodes) such records per pass. They hold integer bounds,
+/// so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
     /// Node evaluations started, excluding cache hits.
@@ -314,7 +315,8 @@ impl<T: RealEndpoint> Real<T> {
     /// Evaluate the expression once at the supplied precision. Return
     /// directed bounds, including when they leave the sign undecided.
     /// No precision doubling or width target is used. Known identities and
-    /// the algebraic zero test still apply after the domain checks.
+    /// the algebraic zero test apply to the result. A proved zero can
+    /// also settle a root, logarithm or division domain check.
     ///
     /// Intermediate bounds use the full exponent range at this precision.
     /// The final projection uses the supplied exponent limits. Flags and
@@ -499,6 +501,7 @@ impl<T: RealEndpoint> Node<T> {
         cache: &mut BTreeMap<*const Node<T>, Bounds<T>>,
         previous: usize,
     ) -> Result<Bounds<T>, RealError> {
+        let mut domain_zero = super::separation::domain_test();
         let mut stack = vec![self];
         // Remember the cache key only for this precision pass.
         let mut pi = None;
@@ -507,8 +510,27 @@ impl<T: RealEndpoint> Node<T> {
             if cache.contains_key(&key) {
                 continue;
             }
-            let mut charge = || meter.node(cache.len() + previous);
+            let scratch = cache.len() + previous;
+            let mut charge = || meter.node(scratch);
             let result = match x {
+                // A domain check can tighten the cached operand. Other
+                // unary operations need only an immutable borrow.
+                Node::Apply(
+                    op @ (UnaryOp::Sqrt | UnaryOp::Ln | UnaryOp::ExpLn | UnaryOp::NthRoot(1..)),
+                    a,
+                ) => {
+                    let Some(y) = cache.get_mut(&Rc::as_ptr(&a.node)) else {
+                        stack.extend([x, &a.node]);
+                        continue;
+                    };
+                    charge()?;
+                    if domain_zero(&a.node, y) {
+                        // The shared-square shortcut consults the original
+                        // radicand too. Preserve both possible signs of zero.
+                        *y = Bounds::new(-T::ZERO, T::ZERO)?;
+                    }
+                    op.evaluate(y, cx, meter)?
+                }
                 Node::Number(r) => {
                     charge()?;
                     Bounds::from_rational(r, cx)?
@@ -572,6 +594,9 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    if matches!(op, BinaryOp::Div) && domain_zero(&b.node, z) {
+                        return Err(RealError::Domain);
+                    }
                     if matches!(op, BinaryOp::Mul)
                         && let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
                             (&*a.node, &*b.node)

@@ -67,7 +67,8 @@ fn domain_checks_and_work_limits_still_apply() -> Test {
         }
         let gap = r(2).sqrt() - r(2).sqrt();
         assert_eq!(gap.sign(1), Err(RealError::Unresolved));
-        assert_eq!((r(1) / &gap).sign(64), Err(RealError::Unresolved));
+        assert_eq!((r(1) / &gap).sign(1), Err(RealError::Unresolved));
+        assert_eq!((r(1) / &gap).sign(64), Err(RealError::Domain));
         let mut limits = Limits::new(64);
         limits.max_nodes = 4;
         assert_eq!(gap.decide_sign(limits).evaluation.stop, Stop::Work);

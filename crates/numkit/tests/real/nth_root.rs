@@ -23,7 +23,9 @@ fn exact_powers_and_domains() -> Test {
         assert_eq!(r(-1).sqrt().nth_root(1).sign(32), Err(RealError::Domain));
         let third = Real::<T>::from(Rational::new(1, 3)?);
         let gap = third * r(3) - r(1);
-        assert_eq!(gap.nth_root(4).sign(16), Err(RealError::Unresolved));
+        assert_eq!(gap.clone().nth_root(4).sign(16)?.value, Equal);
+        let near = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
+        assert_eq!(near.nth_root(4).sign(16), Err(RealError::Unresolved));
         let root = r(2).nth_root(2);
         assert_eq!((&root * &root).enclose(4)?, r(2).enclose(4)?);
         Ok(())
