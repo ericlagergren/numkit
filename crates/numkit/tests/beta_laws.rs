@@ -79,6 +79,40 @@ fn outside_support_and_density_limits() -> Test {
 }
 
 #[test]
+fn cancellation_in_terminating_densities() -> Test {
+    let (half, two, six) = (D::new(5, 1), D::from(2), D::from(6));
+    let (left, right) = (D::new(9, 2), D::new(91, 2));
+    for p in [3, 6] {
+        for mode in [
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::Down,
+            Rounding::Up,
+            Rounding::ZeroFiveUp,
+            Rounding::HalfEven,
+            Rounding::HalfDown,
+            Rounding::HalfUp,
+            Rounding::HalfFloor,
+            Rounding::HalfCeiling,
+        ] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            let mut reference = cx;
+            // B(1/2,2) = 4/3. The factor sqrt(.09) = .3 cancels in the quotient.
+            let beta = reference.round(&D::new(2275, 3));
+            assert_eq!(cx.beta_pdf(&left, &half, &two), beta, "{p} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.status());
+            assert_eq!(cx.beta_pdf(&right, &two, &half), beta, "{p} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.clear_status());
+            // With d=6 and x=1/2, sqrt(d+x²)=2.5 is exact.
+            let student = reference.round(&D::new(331776, 6));
+            assert_eq!(cx.student_t_pdf(&half, &six), student, "{p} {mode:?}");
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn direct_small_tails_and_near_median_inverse() -> Test {
     let mut c = Context::new(18)?;
     let t = D::from(2);

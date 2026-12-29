@@ -5,7 +5,7 @@
 use num_traits::ToPrimitive;
 
 use super::{Context, Float};
-use crate::{BigUint, ConversionError, MAX_EXPONENT, Neighbors, Rounding, Spacing, Ulps};
+use crate::{BigUint, ConversionError, MAX_EXPONENT, Neighbors, Rounding, Spacing, Status, Ulps};
 
 /// Stored fraction bits on the default grid.
 const WIDTH: i64 = Context::DEFAULT.precision() as i64 - 1;
@@ -94,11 +94,7 @@ impl Context {
             return if x.neg == down {
                 x.clone()
             } else {
-                Float::finite(
-                    x.neg,
-                    (BigUint::ONE << self.precision()) - 1u8,
-                    self.exponents().1 - self.precision() as i64 + 1,
-                )
+                self.max_finite(x.neg)
             };
         }
         let mut c = self.with_rounding(if down {
@@ -108,10 +104,13 @@ impl Context {
         });
         c.exact = false;
         let z = c.round(x);
-        if z != *x {
-            return z;
-        }
-        c.add(x, &Float::finite(down, BigUint::ONE, self.etiny() - 1))
+        let neighbor = if z == *x {
+            c.add(x, &Float::finite(down, BigUint::ONE, self.etiny() - 1))
+        } else {
+            z
+        };
+        self.flags |= c.status() & Status::INSUFFICIENT_STORAGE;
+        neighbor
     }
 }
 
