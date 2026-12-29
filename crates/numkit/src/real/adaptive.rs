@@ -508,9 +508,19 @@ impl<T: RealEndpoint> Node<T> {
             cache.insert(key, result);
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
-        cache
+        let ordinary = cache
             .remove(&core::ptr::from_ref(self))
-            .ok_or(RealError::Unresolved)
+            .ok_or(RealError::Unresolved)?;
+        // The symbolic test depends only on the original expression.
+        // Try it once at the root, after the first successful pass.
+        if previous == 0
+            && !ordinary.is_singleton()
+            && ordinary.contains_zero()
+            && super::log_sum::cancels(self)
+        {
+            return Ok(Bounds::new(-T::ZERO, T::ZERO).unwrap_or(ordinary));
+        }
+        Ok(ordinary)
     }
 }
 
