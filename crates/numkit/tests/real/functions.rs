@@ -9,12 +9,18 @@ use numkit::{
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn tangent_distinguishes_a_possible_pole_from_nearby_points() -> Test {
+fn tangent_distinguishes_a_proven_pole_from_nearby_points() -> Test {
     let half_pi = Real::pi() / Real::from(2);
     let pole = half_pi.clone().tan().decide_sign(Limits::new(64));
-    assert_eq!(pole.evaluation.stop, Stop::Precision);
+    assert_eq!(pole.evaluation.stop, Stop::Error(RealError::Domain));
     assert_eq!(pole.evaluation.bounds, None);
-    assert_eq!(pole.result(), Err(RealError::Unresolved));
+    assert_eq!(pole.result(), Err(RealError::Domain));
+    // This computed denominator is outside direct leaf recognition.
+    let two = Real::from(1) + Real::from(1);
+    assert_eq!(
+        (Real::pi() / two).tan().sign(64),
+        Err(RealError::Unresolved)
+    );
 
     // The exact binary64 value lies just below π/2. MPFR 4.2.2 at 512
     // bits with mpfr_tan and mpfr_get_str (56 digits), both rounded

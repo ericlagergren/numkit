@@ -1,7 +1,8 @@
 //! Named operations stored in lazy expressions. Dispatch stays independent of radix.
 
 use super::{
-    Bounds, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, series, shifted,
+    Bounds, Node, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, series,
+    shifted,
 };
 
 /// One operation on an enclosed operand.
@@ -27,6 +28,12 @@ pub(super) enum UnaryOp {
     Cos,
     /// Tangent in radians.
     Tan,
+    /// Sine at an explicit multiple of π/2, modulo four.
+    SinQuarter(u8),
+    /// Cosine at an explicit multiple of π/2, modulo four.
+    CosQuarter(u8),
+    /// Tangent at an explicit multiple of π/2, modulo four.
+    TanQuarter(u8),
     /// Principal arcsine.
     Asin,
     /// Principal arccosine.
@@ -97,6 +104,13 @@ impl UnaryOp {
             Self::Sin => series::sin(x, cx, meter),
             Self::Cos => series::cos(x, cx, meter),
             Self::Tan => series::tan(x, cx, meter),
+            Self::SinQuarter(1) | Self::CosQuarter(0) => Ok(Bounds::singleton(T::ONE)?),
+            Self::SinQuarter(3) | Self::CosQuarter(2) => Ok(Bounds::singleton(-T::ONE)?),
+            Self::TanQuarter(1 | 3) => Err(RealError::Domain),
+            // An exact cancellation establishes no sign of zero.
+            Self::SinQuarter(_) | Self::CosQuarter(_) | Self::TanQuarter(_) => {
+                Ok(Bounds::new(-T::ZERO, T::ZERO)?)
+            }
             Self::Sinh => series::sinh(x, cx, meter),
             Self::Cosh => series::cosh(x, cx, meter),
             Self::Tanh => series::tanh(x, cx, meter),
@@ -122,6 +136,45 @@ impl UnaryOp {
             }
         }
     }
+}
+
+/// Return the number of quarter turns modulo four for π, qπ, πq
+/// or π/q with a nonzero rational leaf q. The node still evaluates
+/// its entire argument before using this information.
+pub(super) fn quarter_turn<T: RealEndpoint>(angle: &Node<T>) -> Option<u8> {
+    // For a reduced positive n/d, 2n/d is integral iff d divides 2.
+    // Only the low two bits of n can affect the residue. An empty
+    // numerator means zero, whose ordinary signed-zero rules apply.
+    fn residue(
+        mut numerator: impl Iterator<Item = u64>,
+        mut denominator: impl ExactSizeIterator<Item = u64>,
+    ) -> Option<u8> {
+        if denominator.len() != 1 {
+            return None;
+        }
+        let low = (numerator.next()? & 3) as u8;
+        match denominator.next()? {
+            1 => Some((2 * low) % 4),
+            2 => Some(low),
+            _ => None,
+        }
+    }
+
+    let (op, a, b) = match angle {
+        Node::Pi => return Some(2),
+        Node::Combine(op, a, b) => (op, &*a.node, &*b.node),
+        _ => return None,
+    };
+    let (q, r) = match (op, a, b) {
+        (BinaryOp::Mul, Node::Pi, Node::Number(q)) | (BinaryOp::Mul, Node::Number(q), Node::Pi) => {
+            (q, residue(q.numerator_limbs(), q.denominator_limbs())?)
+        }
+        (BinaryOp::Div, Node::Pi, Node::Number(q)) => {
+            (q, residue(q.denominator_limbs(), q.numerator_limbs())?)
+        }
+        _ => return None,
+    };
+    Some(if q.is_sign_negative() { (4 - r) % 4 } else { r })
 }
 
 impl BinaryOp {
