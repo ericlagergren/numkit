@@ -205,6 +205,8 @@ jobs:
           python3 tools/gamma.py
           python3 tools/gaussian.py
           git diff --exit-code -- crates/numkit/src/elementary/stirling.rs crates/numkit/tests/{gaussian,gamma,gamma_near}.txt
+      - name: Verify binary arithmetic and flags against MPFR
+        run: python3 tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
       - run: python3 -B tools/test_paired.py
       - run: python3 -B tools/test_audit.py
       - run: cargo test --locked -p numkit-comparison --test cli

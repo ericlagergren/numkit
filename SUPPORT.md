@@ -1077,7 +1077,9 @@ the value. `precision()` counts the remaining bits.
   `HalfEven` is the default. `ZeroFiveUp` increments an inexact magnitude
   when its last retained bit is zero. `SUBNORMAL` tests tininess before
   rounding. Tiny inexact results also raise `UNDERFLOW`. `ROUNDED` and
-  `INEXACT` are raised together. Use `check()` for deferred traps.
+  `INEXACT` are raised together. Use `check()` for deferred traps. See
+  the [MPFR comparisons](docs/math/binary-mpfr.md) for exact subnormals
+  and tiny values that round to the smallest normal magnitude.
 - `UNLIMITED` returns NaN and signals `INVALID_OPERATION` for a repeating
   binary quotient or irrational square root. Exact results beyond resource
   limits signal `INSUFFICIENT_STORAGE`. Large gaps in exact sums can
