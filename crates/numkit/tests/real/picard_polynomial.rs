@@ -429,5 +429,118 @@ fn dimension_and_resource_limits() -> Test {
         run(core::slice::from_ref(&huge), 4097, 0)?.initial_error,
         huge
     );
+    assert_eq!(
+        validate_polynomial(
+            &[],
+            &[],
+            &D::ZERO,
+            &D::ZERO,
+            &[],
+            options(0),
+            |_, _, _| unreachable!(),
+        ),
+        Err(RealError::Limit)
+    );
+    Ok(())
+}
+
+#[test]
+fn nine_and_twelve_coordinate_polynomial_validation() -> Test {
+    // 9 coordinates: Pᵢ(s) = (i+1) s for y'ᵢ = i+1 on [0, 1].
+    let zero = point(0)?;
+    let initial9: [Bounds; 9] = core::array::from_fn(|_| zero.clone());
+    let tube9: [Bounds; 9] = core::array::from_fn(|i| span(0, (i + 1) as i32).expect("span"));
+    let coeffs9: [[D; 2]; 9] = core::array::from_fn(|i| [D::from((i + 1) as i32), D::ZERO]);
+    let coeff_refs9: [&[D]; 9] = core::array::from_fn(|i| coeffs9[i].as_slice());
+    let r9 = validate_polynomial(
+        &initial9,
+        &tube9,
+        &D::ZERO,
+        &D::ONE,
+        &coeff_refs9,
+        options(0),
+        |_, _, _| {
+            Ok(Field {
+                value: core::array::from_fn(|i| point((i + 1) as i32).expect("pt")),
+                time: core::array::from_fn(|_| zero.clone()),
+                jacobian: core::array::from_fn(|_| core::array::from_fn(|_| zero.clone())),
+            })
+        },
+    )?;
+    assert_eq!((r9.residual, r9.lipschitz, r9.radius), (D::ZERO, D::ZERO, D::ZERO));
+    for (i, end) in r9.endpoint.iter().enumerate() {
+        assert_eq!(*end, point((i + 1) as i32)?);
+    }
+
+    // 12 coordinates: zero stationary solution.
+    let initial12: [Bounds; 12] = core::array::from_fn(|_| zero.clone());
+    let r12 = validate_polynomial(
+        &initial12,
+        &initial12,
+        &D::ZERO,
+        &D::ONE,
+        &[&[]; 12],
+        options(1),
+        |_, _, _| {
+            Ok(Field {
+                value: initial12.clone(),
+                time: initial12.clone(),
+                jacobian: core::array::from_fn(|_| initial12.clone()),
+            })
+        },
+    )?;
+    assert_eq!(r12.path, initial12);
+    assert_eq!(r12.evaluations, 5);
+
+    // 9 coordinates with coupled nonzero superdiagonal Jacobian across all three blocks:
+    // for k in 0..3, y'_{3k} = y_{3k+1}, y'_{3k+1} = y_{3k+2}, y'_{3k+2} = 0 with
+    // y(0) = (0, 0, 2, 0, 0, 2, 0, 0, 2) and P = (s², 2s, 2, s², 2s, 2, s², 2s, 2).
+    // Because P'' is constant, R'(s) vanishes identically and transposition of J fails.
+    let one = point(1)?;
+    let two = point(2)?;
+    let initial_coupled: [Bounds; 9] =
+        core::array::from_fn(|i| if i % 3 == 2 { two.clone() } else { zero.clone() });
+    let tube_coupled: [Bounds; 9] = core::array::from_fn(|_| span(0, 2).expect("span"));
+    let p_quad = [D::ONE, D::ZERO, D::ZERO];
+    let p_lin = [D::from(2), D::ZERO];
+    let p_const = [D::from(2)];
+    let coeffs_coupled: [&[D]; 9] = [
+        &p_quad, &p_lin, &p_const, &p_quad, &p_lin, &p_const, &p_quad, &p_lin, &p_const,
+    ];
+    let r_coupled = validate_polynomial(
+        &initial_coupled,
+        &tube_coupled,
+        &D::ZERO,
+        &D::ONE,
+        &coeffs_coupled,
+        options(1),
+        |_, y, _| {
+            Ok(Field {
+                value: core::array::from_fn(|i| {
+                    if i % 3 < 2 {
+                        y[i + 1].clone()
+                    } else {
+                        zero.clone()
+                    }
+                }),
+                time: core::array::from_fn(|_| zero.clone()),
+                jacobian: core::array::from_fn(|i| {
+                    core::array::from_fn(|j| {
+                        if i % 3 < 2 && j == i + 1 {
+                            one.clone()
+                        } else {
+                            zero.clone()
+                        }
+                    })
+                }),
+            })
+        },
+    )?;
+    assert_eq!(r_coupled.lipschitz, D::ONE);
+    assert_eq!(r_coupled.residual, D::ZERO);
+    assert_eq!(r_coupled.radius, D::ZERO);
+    for (i, end) in r_coupled.endpoint.iter().enumerate() {
+        assert_eq!(*end, if i % 3 == 0 { one.clone() } else { two.clone() });
+    }
     Ok(())
 }

@@ -388,13 +388,6 @@ fn work_limits_precede_evaluation() -> Test {
     }
     let huge = "2".repeat(4097).parse::<D>()?;
     assert_eq!(run(1, 0, &huge), Err(RealError::Unresolved));
-    let too_many: [Bounds; 9] = core::array::from_fn(|_| zero[0].clone());
-    assert_eq!(
-        enclose_step(&too_many, &too_many, &D::ZERO, &D::ZERO, 1, 0, |_, _, _| {
-            Err(RealError::Unresolved)
-        }),
-        Err(RealError::Limit)
-    );
     assert_eq!(
         enclose_step(&[], &[], &D::ZERO, &D::ZERO, 1, 0, |_, _, _| Err(
             RealError::Unresolved
@@ -411,5 +404,75 @@ fn work_limits_precede_evaluation() -> Test {
         |_, _, _| constant(huge.clone()),
     )?;
     assert_eq!(r.endpoint, [point(huge)?]);
+    Ok(())
+}
+
+#[test]
+fn nine_and_twelve_coordinate_coupled_steps() -> Test {
+    // 9 coordinates: coupled chain y'ᵢ = yᵢ₊₁ for i < 8, y'₈ = 0, with
+    // initial y₈ = 1 and yᵢ = 0 otherwise. Over [0, 0.5], contraction is 0.5.
+    let zero = point(0)?;
+    let one = point(1)?;
+    let initial9: [Bounds; 9] = core::array::from_fn(|i| {
+        if i == 8 {
+            one.clone()
+        } else {
+            zero.clone()
+        }
+    });
+    let tube9: [Bounds; 9] = core::array::from_fn(|i| {
+        if i == 8 {
+            one.clone()
+        } else {
+            span(0, 1).expect("valid span")
+        }
+    });
+    let r9 = enclose_step(
+        &initial9,
+        &tube9,
+        &D::ZERO,
+        &D::new(5, 1),
+        20,
+        4,
+        |_, y, _| {
+            let value = core::array::from_fn(|i| if i < 8 { y[i + 1].clone() } else { zero.clone() });
+            let time = core::array::from_fn(|_| zero.clone());
+            let jacobian = core::array::from_fn(|i| {
+                core::array::from_fn(|j| if i < 8 && j == i + 1 { one.clone() } else { zero.clone() })
+            });
+            Ok(Field {
+                value,
+                time,
+                jacobian,
+            })
+        },
+    )?;
+    assert_eq!(r9.contraction, D::new(5, 1));
+    assert_eq!(r9.endpoint[8], one);
+    assert!(r9.endpoint[7].contains(D::new(5, 1)));
+    assert!(r9.path[7].encloses(span(0, D::new(5, 1))?));
+
+    // 12 coordinates: independent constant velocities vᵢ = i + 1, exact endpoint.
+    let initial12: [Bounds; 12] = core::array::from_fn(|_| zero.clone());
+    let tube12 = core::array::from_fn(|i| span(0, (i + 1) as i32).expect("valid span"));
+    let r12 = enclose_step(
+        &initial12,
+        &tube12,
+        &D::ZERO,
+        &D::ONE,
+        16,
+        2,
+        |_, _, _| {
+            Ok(Field {
+                value: core::array::from_fn(|i| point((i + 1) as i32).expect("valid point")),
+                time: core::array::from_fn(|_| zero.clone()),
+                jacobian: core::array::from_fn(|_| core::array::from_fn(|_| zero.clone())),
+            })
+        },
+    )?;
+    assert_eq!(r12.stop, Stop::Stable);
+    for (i, end) in r12.endpoint.iter().enumerate() {
+        assert_eq!(*end, point((i + 1) as i32)?);
+    }
     Ok(())
 }

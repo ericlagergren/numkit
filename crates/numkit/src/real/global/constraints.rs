@@ -1,12 +1,18 @@
 //! Simultaneous interval inequalities for the box minimizer.
 
+use alloc::vec::Vec;
+
 use crate::{
     Context, Decimal,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{max_elements, try_as_array, try_into_array, try_vec, try_vec_from_slice},
+    },
 };
 
 /// Maximum number of simultaneous inequalities.
-pub const MAX_CONSTRAINTS: usize = 8;
+pub const MAX_CONSTRAINTS: usize =
+    max_elements::<Bounds>(isize::MAX as usize).saturating_sub(1);
 
 /// Enclosures of f and each gᵢ in the restrictions gᵢ ≤ 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,16 +23,55 @@ pub struct Values<const M: usize> {
     pub constraints: [Bounds; M],
 }
 
-impl<const M: usize> Values<M> {
-    /// Check endpoint precision for the objective and all constraints.
-    pub(super) fn check(&self) -> Result<(), RealError> {
+/// Dynamic objective and constraint enclosures used inside the partition search.
+#[derive(Clone, Debug)]
+pub(super) struct RawValues {
+    /// Objective enclosure.
+    pub(super) objective: Bounds,
+    /// Constraint enclosures in callback order.
+    pub(super) constraints: Vec<Bounds>,
+}
+
+impl RawValues {
+    /// Convert fixed-array callback values into dynamic storage.
+    pub(super) fn from_values<const M: usize>(values: Values<M>) -> Result<Self, RealError> {
+        let mut constraints = try_vec(M)?;
+        constraints.extend(values.constraints);
+        Ok(Self {
+            objective: values.objective,
+            constraints,
+        })
+    }
+
+    /// Convert dynamic storage back into the public fixed-array report type.
+    pub(super) fn into_values<const M: usize>(self) -> Result<Values<M>, RealError> {
+        Ok(Values {
+            objective: self.objective,
+            constraints: try_into_array(self.constraints)?,
+        })
+    }
+
+    /// Clone using fallible constraint storage.
+    pub(super) fn try_clone(&self) -> Result<Self, RealError> {
+        Ok(Self {
+            objective: self.objective.clone(),
+            constraints: try_vec_from_slice(&self.constraints)?,
+        })
+    }
+
+    /// Check constraint count and endpoint precision for the objective and all constraints.
+    pub(super) fn check(&self, expected: usize) -> Result<(), RealError> {
+        if self.constraints.len() != expected {
+            return Err(RealError::Domain);
+        }
         super::check(&self.objective)?;
         self.constraints.iter().try_for_each(super::check)
     }
 
     /// Test whether corresponding ranges overlap.
     pub(super) fn compatible(&self, other: &Self) -> bool {
-        super::overlap(&self.objective, &other.objective)
+        self.constraints.len() == other.constraints.len()
+            && super::overlap(&self.objective, &other.objective)
             && self
                 .constraints
                 .iter()
@@ -36,6 +81,9 @@ impl<const M: usize> Values<M> {
 
     /// Intersect each enclosure with the corresponding range.
     pub(super) fn restrict(mut self, bound: &Self) -> Result<Self, RealError> {
+        if self.constraints.len() != bound.constraints.len() {
+            return Err(RealError::Domain);
+        }
         self.objective = self
             .objective
             .intersection(bound.objective.clone())
@@ -84,6 +132,32 @@ pub enum ConstrainedOutcome<const N: usize, const M: usize> {
     },
 }
 
+/// Dynamic counterpart of [`ConstrainedOutcome`] for internal workspace storage.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "transient internal report unpacked immediately at the public return boundary"
+)]
+pub(super) enum RawOutcome {
+    /// Each leaf has a constraint that is strictly positive throughout.
+    Infeasible,
+    /// Feasibility remains undecided. No upper bound has been established.
+    Unresolved {
+        /// Lower bound on the constrained infimum **if** a feasible point exists.
+        lower_bound: Decimal,
+    },
+    /// A point satisfies all inequalities, with a certified objective gap.
+    Feasible {
+        /// Certified feasible point with least upper value, first on ties.
+        point: Vec<Decimal>,
+        /// Enclosures at this point. Each constraint upper endpoint is ≤ 0.
+        values: RawValues,
+        /// Bounds on the constrained infimum, up to the point's upper objective.
+        minimum: Bounds,
+        /// Upper bound on f(point) minus the constrained infimum.
+        gap: Decimal,
+    },
+}
+
 /// Reason for terminating a constrained search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConstrainedStop {
@@ -117,7 +191,25 @@ pub struct ConstrainedReport<const N: usize, const M: usize> {
     pub stop: ConstrainedStop,
 }
 
-/// Bound the infimum of f under 1–8 simultaneous inequalities gᵢ ≤ 0.
+/// Dynamic counterpart of [`ConstrainedReport`] for internal workspace storage.
+pub(super) struct RawConstrainedReport {
+    /// Bounds or proof of infeasibility.
+    pub(super) outcome: RawOutcome,
+    /// Number of completed binary subdivisions.
+    pub(super) splits: usize,
+    /// Final boxes excluded by strict inequality violation.
+    pub(super) infeasible_boxes: usize,
+    /// Other final boxes strictly worse than the chosen feasible point.
+    pub(super) pruned: usize,
+    /// Calls returning all function ranges on a box.
+    pub(super) box_evaluations: usize,
+    /// Calls returning all values at a point, skipping duplicates.
+    pub(super) point_evaluations: usize,
+    /// Why the search ended.
+    pub(super) stop: ConstrainedStop,
+}
+
+/// Bound the infimum of f under 1–[`MAX_CONSTRAINTS`] simultaneous inequalities gᵢ ≤ 0.
 ///
 /// Each callback must enclose the same f and gᵢ on **all** supplied inputs,
 /// including infeasible points. The box callback must include every point
@@ -157,7 +249,7 @@ pub struct ConstrainedReport<const N: usize, const M: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 constraints or the work limits
+/// Returns [`RealError::Limit`] outside 1–[`MAX_CONSTRAINTS`] constraints or the work limits
 /// of [`super::minimize`]. Invalid targets and detected contradictions give
 /// [`RealError::Domain`]. Arithmetic and callback failures propagate.
 pub fn minimize_constrained<const N: usize, const M: usize>(
@@ -165,11 +257,43 @@ pub fn minimize_constrained<const N: usize, const M: usize>(
     precision: usize,
     target: &Decimal,
     max_splits: usize,
-    range: impl FnMut(&[Bounds; N], Context) -> Result<Values<M>, RealError>,
-    evaluate: impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
+    mut range: impl FnMut(&[Bounds; N], Context) -> Result<Values<M>, RealError>,
+    mut evaluate: impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
 ) -> Result<ConstrainedReport<N, M>, RealError> {
     if !(1..=MAX_CONSTRAINTS).contains(&M) {
         return Err(RealError::Limit);
     }
-    super::search(domain, precision, target, max_splits, range, evaluate)
+    let result = super::search_slices(
+        domain,
+        M,
+        precision,
+        target,
+        max_splits,
+        &mut |box_domain, cx| RawValues::from_values(range(try_as_array(box_domain)?, cx)?),
+        &mut |point, cx| RawValues::from_values(evaluate(try_as_array(point)?, cx)?),
+    )?;
+    let outcome = match result.outcome {
+        RawOutcome::Infeasible => ConstrainedOutcome::Infeasible,
+        RawOutcome::Unresolved { lower_bound } => ConstrainedOutcome::Unresolved { lower_bound },
+        RawOutcome::Feasible {
+            point,
+            values,
+            minimum,
+            gap,
+        } => ConstrainedOutcome::Feasible {
+            point: try_into_array(point)?,
+            values: values.into_values()?,
+            minimum,
+            gap,
+        },
+    };
+    Ok(ConstrainedReport {
+        outcome,
+        splits: result.splits,
+        infeasible_boxes: result.infeasible_boxes,
+        pruned: result.pruned,
+        box_evaluations: result.box_evaluations,
+        point_evaluations: result.point_evaluations,
+        stop: result.stop,
+    })
 }

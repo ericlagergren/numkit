@@ -1,11 +1,15 @@
 //! Monotone threshold contacts on validated trajectories.
 
 use super::{
-    Field, MAX_DIGITS, PolynomialOptions, PolynomialReport, point, restrict, validate_polynomial,
+    Field, FieldCallback, MAX_DIGITS, PolynomialOptions, PolynomialReport, RawField,
+    RawPolynomialReport, point, restrict, validate_polynomial_slices,
 };
 use crate::{
     Context, Decimal,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{checked_field_elements, try_as_array},
+    },
 };
 
 /// Validation and time localization controls for yᵢ(t) = level.
@@ -65,9 +69,19 @@ pub struct ThresholdReport<const N: usize> {
     pub evaluations: usize,
 }
 
+/// Dynamic counterpart of [`ThresholdReport`] for internal workspace storage.
+struct RawThresholdReport {
+    /// Full validated trajectory, independent of event localization.
+    validation: RawPolynomialReport,
+    /// Contact certificate or undecided result.
+    outcome: ThresholdOutcome,
+    /// Total field calls, including trajectory validation.
+    evaluations: usize,
+}
+
 /// Validate a polynomial trajectory and decide a coordinate threshold.
 ///
-/// Uses [`validate_polynomial`]'s inputs, callback contract and limits.
+/// Uses [`super::validate_polynomial`]'s inputs, callback contract and limits.
 /// Exclude a threshold outside the certified path. Otherwise, for a
 /// nonzero step evaluate the field once more on the product of the
 /// time interval and path enclosure. A strict velocity sign proves
@@ -107,10 +121,11 @@ pub struct ThresholdReport<const N: usize> {
 ///
 /// An invalid component, nonfinite level, negative or nonfinite
 /// target or detected contradiction gives [`RealError::Domain`].
-/// More than eight dimensions or [`MAX_DIGITS`] digits in a query decimal gives
-/// [`RealError::Limit`]. Validation, field and arithmetic errors
-/// propagate. A failed trajectory proof is an error. A valid trajectory
-/// with an undecided threshold gives [`ThresholdOutcome::Unresolved`].
+/// Dimensions outside 1–[`super::MAX_DIMENSION`] or more than [`MAX_DIGITS`] digits
+/// in a query decimal give [`RealError::Limit`]. Validation, field and
+/// arithmetic errors propagate. A failed trajectory proof is an error. A
+/// valid trajectory with an undecided threshold gives
+/// [`ThresholdOutcome::Unresolved`].
 pub fn locate_threshold<const N: usize>(
     initial: &[Bounds; N],
     tube: &[Bounds; N],
@@ -120,8 +135,42 @@ pub fn locate_threshold<const N: usize>(
     query: &Threshold,
     mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<ThresholdReport<N>, RealError> {
+    let report = locate_threshold_slices(
+        initial,
+        tube,
+        from,
+        to,
+        coefficients,
+        query,
+        &mut |time, state, cx| RawField::from_field(field(time, try_as_array(state)?, cx)?),
+    )?;
+    Ok(ThresholdReport {
+        validation: report.validation.into_report()?,
+        outcome: report.outcome,
+        evaluations: report.evaluations,
+    })
+}
+
+/// Validate query and dimension limits before allocating dynamic field workspaces.
+fn locate_threshold_slices(
+    initial: &[Bounds],
+    tube: &[Bounds],
+    from: &Decimal,
+    to: &Decimal,
+    coefficients: &[&[Decimal]],
+    query: &Threshold,
+    field: FieldCallback<'_>,
+) -> Result<RawThresholdReport, RealError> {
+    let dimension = initial.len();
+    if !(1..=super::MAX_DIMENSION).contains(&dimension) {
+        return Err(RealError::Limit);
+    }
+    checked_field_elements::<Bounds>(dimension, isize::MAX as usize)?;
+    if tube.len() != dimension || coefficients.len() != dimension {
+        return Err(RealError::Domain);
+    }
     let i = query.component;
-    if i >= N
+    if i >= dimension
         || !query.level.is_finite()
         || !query.target.is_finite()
         || query.target < Decimal::ZERO
@@ -131,47 +180,41 @@ pub fn locate_threshold<const N: usize>(
     if query.level.precision().max(query.target.precision()) > MAX_DIGITS {
         return Err(RealError::Limit);
     }
-    if N > super::MAX_DIMENSION {
-        return Err(RealError::Limit);
-    }
-    bounded(initial, tube, from, to, coefficients, query, &mut field)
+    bounded_slices(initial, tube, from, to, coefficients, query, field)
 }
 
 /// Validate the trajectory and decide the threshold for checked inputs.
-/// Keep the quadratic [`Field`] storage out of the dimension check's stack frame.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "the caller checks that the component is below N"
-)]
+/// Keep the quadratic [`RawField`] storage out of the dimension check's stack frame.
 #[inline(never)]
-fn bounded<const N: usize>(
-    initial: &[Bounds; N],
-    tube: &[Bounds; N],
+fn bounded_slices(
+    initial: &[Bounds],
+    tube: &[Bounds],
     from: &Decimal,
     to: &Decimal,
-    coefficients: &[&[Decimal]; N],
+    coefficients: &[&[Decimal]],
     query: &Threshold,
-    field: &mut impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
-) -> Result<ThresholdReport<N>, RealError> {
+    field: FieldCallback<'_>,
+) -> Result<RawThresholdReport, RealError> {
     let i = query.component;
-    let mut full = None;
-    let validation = validate_polynomial(
+    let dimension = initial.len();
+    let mut full: Option<RawField> = None;
+    let validation = validate_polynomial_slices(
         initial,
         tube,
         from,
         to,
         coefficients,
         query.options,
-        |t, y, cx| {
+        &mut |t, y, cx| {
             let f = field(t, y, cx)?;
             if full.is_none() {
-                full = Some(f.clone());
+                full = Some(f.try_clone()?);
             }
             Ok(f)
         },
     )?;
     let mut evaluations = validation.evaluations;
-    let path = &validation.path[i];
+    let path = validation.path.get(i).ok_or(RealError::Domain)?;
     let outcome = if !path.contains(query.level.clone()) {
         ThresholdOutcome::Absent
     } else if from == to {
@@ -184,24 +227,24 @@ fn bounded<const N: usize>(
         let mut cx = Context::new(query.options.precision + 24).map_err(|_| RealError::Limit)?;
         let domain = point(from.clone())?.hull(point(to.clone())?);
         let mut f = field(&domain, &validation.path, cx)?;
-        evaluations += 1;
-        f.check()?;
+        evaluations = evaluations.checked_add(1).ok_or(RealError::Limit)?;
+        f.check(dimension)?;
         f.restrict(full.as_ref().ok_or(RealError::Domain)?)?;
         let crossing = Crossing {
             query,
             from,
             to,
             domain,
-            velocity: &f.value[i],
-            start: &initial[i],
-            end: &validation.endpoint[i],
+            velocity: f.value.get(i).ok_or(RealError::Domain)?,
+            start: initial.get(i).ok_or(RealError::Domain)?,
+            end: validation.endpoint.get(i).ok_or(RealError::Domain)?,
             path,
-            coefficients: coefficients[i],
+            coefficients: coefficients.get(i).ok_or(RealError::Domain)?,
             radius: &validation.radius,
         };
         crossing.decide(&mut cx)?
     };
-    Ok(ThresholdReport {
+    Ok(RawThresholdReport {
         validation,
         outcome,
         evaluations,
@@ -353,5 +396,67 @@ impl Crossing<'_> {
                 stop,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dimension_and_query_guards_precede_field_storage() {
+        let zero = point(0).expect("zero");
+        let query = Threshold {
+            options: PolynomialOptions {
+                precision: 16,
+                depth: 0,
+            },
+            component: 0,
+            level: Decimal::ZERO,
+            target: Decimal::ZERO,
+            max_iterations: 1,
+        };
+        let empty: &[Bounds] = &[];
+        assert_eq!(
+            locate_threshold_slices(
+                empty,
+                empty,
+                &Decimal::ZERO,
+                &Decimal::ONE,
+                &[],
+                &query,
+                &mut |_, _, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            locate_threshold_slices(
+                core::slice::from_ref(&zero),
+                &[zero.clone(), zero.clone()],
+                &Decimal::ZERO,
+                &Decimal::ONE,
+                &[&[]],
+                &query,
+                &mut |_, _, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        let mut bad_component = query;
+        bad_component.component = 1;
+        assert_eq!(
+            locate_threshold_slices(
+                core::slice::from_ref(&zero),
+                core::slice::from_ref(&zero),
+                &Decimal::ZERO,
+                &Decimal::ONE,
+                &[&[]],
+                &bad_component,
+                &mut |_, _, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
     }
 }

@@ -87,9 +87,9 @@ a new self-map check.
 
 ## Work, rounding and stops
 
-Use 1–8 coordinates, a positive p with room for 16 guard digits in
-`Context::MAX_PRECISION` and a refinement budget r such that
-2 + r field evaluations fit in `usize`. External endpoints,
+Use a positive number of coordinates up to `picard::MAX_DIMENSION`, a
+positive p with room for 16 guard digits in `Context::MAX_PRECISION` and
+a refinement budget r such that 2 + r field evaluations fit in `usize`. External endpoints,
 including callback results, may use the full context limit for their
 coefficients. The callback receives
 a fresh decimal context with p + 16 digits. The contraction bound

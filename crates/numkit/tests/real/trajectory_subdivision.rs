@@ -267,3 +267,43 @@ fn checked_term_count_includes_optional_path() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn nine_and_ten_coordinate_subdivided_flows() -> Test {
+    // 9 coordinates: independent y'ᵢ = yᵢ, yᵢ(0) = 1 over [0, 12] in 12 degree-8 steps.
+    let zero = point(0)?;
+    let one = point(1)?;
+    let a9: [[Bounds; 9]; 9] = core::array::from_fn(|i| {
+        core::array::from_fn(|j| if i == j { one.clone() } else { zero.clone() })
+    });
+    let b9: [Bounds; 9] = core::array::from_fn(|_| zero.clone());
+    let x9: [Bounds; 9] = core::array::from_fn(|_| one.clone());
+    let r9 = enclose_subdivided(&a9, &b9, &x9, &point(12)?, &controls(12, 8))?;
+    let exact = arb("162754791419003920808005204898486783170209284478720770443556248138")?;
+    let path9 = r9.path.ok_or("missing path")?;
+    for (end, path) in r9.endpoint.state.iter().zip(&path9.state) {
+        assert!(end.encloses(exact.clone()));
+        assert!(path.encloses(exact.clone()));
+        assert!(path.contains(D::ONE));
+    }
+    assert!(path9.accumulated_remainder >= r9.endpoint.accumulated_remainder);
+
+    // 10 coordinates: constant forcing y'ᵢ = i + 1 over [0, 4] in 4 steps.
+    let a10: [[Bounds; 10]; 10] = core::array::from_fn(|_| core::array::from_fn(|_| zero.clone()));
+    let b10: [Bounds; 10] = core::array::from_fn(|i| point((i + 1) as i32).expect("pt"));
+    let x10: [Bounds; 10] = core::array::from_fn(|_| zero.clone());
+    let r10 = enclose_subdivided(&a10, &b10, &x10, &point(4)?, &controls(4, 1))?;
+    let path10 = r10.path.ok_or("missing path")?;
+    assert_eq!(r10.endpoint.accumulated_remainder, D::ZERO);
+    for (i, (end, path)) in r10
+        .endpoint
+        .state
+        .iter()
+        .zip(&path10.state)
+        .enumerate()
+    {
+        assert_eq!(*end, point(4 * (i + 1) as i32)?);
+        assert_eq!(*path, span(0, 4 * (i + 1) as i32)?);
+    }
+    Ok(())
+}

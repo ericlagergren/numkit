@@ -395,3 +395,51 @@ fn invalid_controls_precede_zero_duration_or_zero_budget() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn nine_coordinate_adaptive_bisection_and_enclosure() -> Test {
+    // 9 coordinates: y'ᵢ = yᵢ / 2 with loose Jᵢᵢ in [0, 1].
+    // Full step [0, 1] fails contraction (q=1); bisection into [0, 0.5] and [0.5, 1] succeeds.
+    let zero = point(0)?;
+    let one = point(1)?;
+    let initial: [Bounds; 9] = core::array::from_fn(|_| one.clone());
+    let r = integrate(
+        &initial,
+        &D::ZERO,
+        &D::ONE,
+        limits(3),
+        |_, _, _, _| Ok(core::array::from_fn(|_| span(0, 8).expect("valid span"))),
+        |_, y, mut cx| {
+            let two = point(2)?;
+            let mut value = Vec::with_capacity(9);
+            for yi in y {
+                value.push(yi.div_with(&two, &mut cx)?);
+            }
+            let value: [Bounds; 9] = value.try_into().map_err(|_| RealError::Domain)?;
+            let time = core::array::from_fn(|_| zero.clone());
+            let jacobian = core::array::from_fn(|i| {
+                core::array::from_fn(|j| {
+                    if i == j {
+                        span(0, 1).expect("valid span")
+                    } else {
+                        zero.clone()
+                    }
+                })
+            });
+            Ok(Field {
+                value,
+                time,
+                jacobian,
+            })
+        },
+    )?;
+    assert_eq!((r.stop, r.accepted, r.rejected), (Stop::Reached, 2, 1));
+    let mut cx = Context::new(45)?;
+    let expected = point(D::new(5, 1))?.exp_with(&mut cx)?;
+    for (end, path) in r.endpoint.iter().zip(&r.path) {
+        assert!(end.encloses(expected.clone()));
+        assert!(path.encloses(one.clone()));
+        assert!(path.encloses(end.clone()));
+    }
+    Ok(())
+}

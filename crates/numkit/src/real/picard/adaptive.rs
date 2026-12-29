@@ -1,11 +1,16 @@
 //! Bounded retries by bisection of unresolved time intervals.
 
-use alloc::vec;
+use alloc::vec::Vec;
 
-use super::{Derivatives, Field, checked_step, validate};
+use super::{
+    Field, FieldCallback, RawDerivatives, RawField, checked_step_slices, validate_slices,
+};
 use crate::{
     Context, ConversionError, Decimal, Status,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{try_as_array, try_into_array, try_vec, try_vec_from_slice},
+    },
 };
 
 mod control;
@@ -55,6 +60,39 @@ pub struct AdaptiveReport<const N: usize> {
     pub evaluations: usize,
     /// Whether the requested end time was reached.
     pub stop: AdaptiveStop,
+}
+
+/// Dynamic counterpart of [`AdaptiveReport`] for internal solver workspaces.
+pub(super) struct RawAdaptiveReport {
+    /// Exact time reached.
+    pub(super) time: Decimal,
+    /// State enclosure at the reported time.
+    pub(super) endpoint: Vec<Bounds>,
+    /// Coordinate hull from the initial time through the reported time.
+    pub(super) path: Vec<Bounds>,
+    /// Successful steps contributing to the result.
+    pub(super) accepted: usize,
+    /// Rejected trials.
+    pub(super) rejected: usize,
+    /// All field callback invocations.
+    pub(super) evaluations: usize,
+    /// Stop reason.
+    pub(super) stop: AdaptiveStop,
+}
+
+impl RawAdaptiveReport {
+    /// Convert dynamic storage back into the public fixed-array report type.
+    pub(super) fn into_report<const N: usize>(self) -> Result<AdaptiveReport<N>, RealError> {
+        Ok(AdaptiveReport {
+            time: self.time,
+            endpoint: try_into_array(self.endpoint)?,
+            path: try_into_array(self.path)?,
+            accepted: self.accepted,
+            rejected: self.rejected,
+            evaluations: self.evaluations,
+            stop: self.stop,
+        })
+    }
 }
 
 /// Advance through certified [`super::enclose_step`] calls, bisecting on uncertainty.
@@ -110,28 +148,50 @@ pub fn integrate<const N: usize>(
     from: &Decimal,
     to: &Decimal,
     limits: Adaptive,
-    tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
-    field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+    mut tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
+    mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<AdaptiveReport<N>, RealError> {
-    advance(initial, from, to, limits, tube, field, |_, _, _, _| Ok(()))
+    advance_slices(
+        initial,
+        from,
+        to,
+        limits,
+        &mut |a, b, state, cx| {
+            let candidate = tube(a, b, try_as_array(state)?, cx)?;
+            let mut vec = try_vec(N)?;
+            vec.extend(candidate);
+            Ok(vec)
+        },
+        &mut |time, state, cx| RawField::from_field(field(time, try_as_array(state)?, cx)?),
+        &mut |_, _, _, _| Ok(()),
+    )?
+    .into_report()
 }
 
+/// Callback supplying a candidate tube for a trial subinterval.
+type TubeCallback<'a> =
+    &'a mut dyn FnMut(&Decimal, &Decimal, &[Bounds], Context) -> Result<Vec<Bounds>, RealError>;
+
+/// Callback approving a certified step for local accuracy control.
+type AcceptCallback<'a> =
+    &'a mut dyn FnMut(&Decimal, &Decimal, RawDerivatives, Context) -> Result<(), RealError>;
+
 /// Bisect unresolved trials and retain only steps approved by `accept`.
-fn advance<const N: usize>(
-    initial: &[Bounds; N],
+fn advance_slices(
+    initial: &[Bounds],
     from: &Decimal,
     to: &Decimal,
     limits: Adaptive,
-    mut tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
-    mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
-    mut accept: impl FnMut(&Decimal, &Decimal, Derivatives<N>, Context) -> Result<(), RealError>,
-) -> Result<AdaptiveReport<N>, RealError> {
-    validate(initial, from, to, limits.precision, limits.refinements)?;
+    tube: TubeCallback<'_>,
+    field: FieldCallback<'_>,
+    accept: AcceptCallback<'_>,
+) -> Result<RawAdaptiveReport, RealError> {
+    validate_slices(initial, from, to, limits.precision, limits.refinements)?;
     let base = Context::new(limits.precision + 16).map_err(|_| RealError::Limit)?;
-    let mut report = AdaptiveReport {
+    let mut report = RawAdaptiveReport {
         time: from.clone(),
-        endpoint: initial.clone(),
-        path: initial.clone(),
+        endpoint: try_vec_from_slice(initial)?,
+        path: try_vec_from_slice(initial)?,
         accepted: 0,
         rejected: 0,
         evaluations: 0,
@@ -142,21 +202,22 @@ fn advance<const N: usize>(
     }
     // Only rejected trials grow the stack. Each new cut is the exact
     // end of the first substep and the exact start of the next one.
-    let mut pending = vec![to.clone()];
+    let mut pending = try_vec(1)?;
+    pending.push(to.clone());
     while let Some(end) = pending.pop() {
         if report.accepted + report.rejected == limits.max_trials {
             report.stop = AdaptiveStop::Budget;
             break;
         }
         let trial = tube(&report.time, &end, &report.endpoint, base).and_then(|candidate| {
-            let trial = checked_step(
+            let trial = checked_step_slices(
                 &report.endpoint,
                 &candidate,
                 &report.time,
                 &end,
                 limits.precision,
                 limits.refinements,
-                |time, state, cx| {
+                &mut |time, state, cx| {
                     // Count actual calls across trials. The product of both
                     // requested budgets can overflow even on short runs.
                     report.evaluations =
