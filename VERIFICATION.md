@@ -1,8 +1,8 @@
 # Checking numkit
 
 Use the local suite for a change to the library. Add external references
-when changing numerical behavior. [Formal proofs](proofs/README.md) cover
-specific kernels and models. [Timing comparisons](crates/comparison/README.md)
+when changing numerical behavior. The [evidence matrix](docs/roadmap/evidence.md) identifies tested outcomes
+and [proofs of specific kernels and models](proofs/README.md). [Timing comparisons](crates/comparison/README.md)
 measure selected workloads. Each answers a different question.
 
 ## Local checks
@@ -81,8 +81,11 @@ test names and benchmark or gap. `tools/check.sh` verifies these names
 against the all-features test log, checks the list of ignored
 external tests and verifies the number run by each external command.
 This includes the directed [native power vectors](tools/native_power.py)
-and the ten-million-digit serialization boundary. The
-`real/evidence::cost_by_width` test is an opt-in timing report. Run it with
+and serialization beyond ten million digits. The π check uses a standard
+context at 99,969 significant digits and compares every digit with [two directed MPFR bounds](tools/pi_budget.py) after half-even
+rounding.
+
+The `real/evidence::cost_by_width` test is an opt-in timing report. Run it with
 `cargo test --release --features alloc --test real evidence:: -- --ignored --nocapture`.
 The [archive](crates/numkit/tests/support/cases.txt),
 [varied](crates/numkit/tests/support/varied.txt) and
@@ -92,31 +95,48 @@ the source vectors before changing a baseline.
 
 Run `python3 tools/mutations.py` from the workspace root to verify that
 specific faults fail their named tests. The script runs each baseline first
-and uses a disposable copy. `tools/stress.sh` checks for changes in the
-known decNumber disagreements for seed 7219. Matching the fingerprint
-still leaves those differences unresolved. Run `PROFILE=stress tools/fuzz.sh`
-for the strict comparison.
+and uses a disposable copy. `tools/stress.sh` checks each pinned difference
+against a separate calculation and the [case register](docs/roadmap/stress.md).
+Run `PROFILE=stress STRICT=1 tools/fuzz.sh` for raw comparison.
+
+The `verify` job in [Proofs](.github/workflows/proofs.yml) reports a result
+on every pull request. A shared source or proof input change requires all
+model and Kani jobs to pass. The `stress` job runs on every pull request.
+To enforce these gates at merge time, require both jobs and `conformance`
+in repository rules.
 
 The [audit workflow](.github/workflows/audit.yml) collects per-module
-LLVM summaries, checks [line and region floors](crates/numkit/tests/support/coverage.tsv)
+LLVM summaries, checks [line, region and branch floors](crates/numkit/tests/support/coverage.tsv)
 and runs consumer checks with PostgreSQL, .NET and PyArrow. The
 [workload benchmarks](tools/kernels/README.md#application-workloads)
 validate their inputs and outputs before timing.
 
-To reproduce the [per-file report](docs/roadmap/coverage.csv) with
-`cargo-llvm-cov` and the Rust `llvm-tools-preview` component, start in a
-clean checkout. The report includes only current crate sources. Old
-builds from a different directory layout can affect LLVM's overall totals.
+The [per-file snapshot](docs/roadmap/coverage.csv) recorded 26,228 of
+29,607 instrumented branches (88.59%) in an all-features Linux x86-64
+run with cargo-llvm-cov 0.9.4 and nightly-2026-12-28. This local run
+started from `bbed84d9` with work in progress. It predates the overflow
+helper extraction and the last test additions. It supplies initial floors
+for subsequent revisions. Each of the 13 tracked modules
+starts three percentage points below its measured whole percentage.
+Check the workflow artifact for the exact revision, versions, counters
+and diagnostics of each subsequent run.
+
+Run from a clean checkout. Stable line and region floors use the first
+report. The separate nightly build supplies branch counters.
 
 ```sh
 cargo llvm-cov --locked -p numkit --all-features --json --summary-only --output-path target/all.json
 python3 tools/audit.py --coverage target/all.json --check-floors > target/coverage.csv
+rustup toolchain install nightly-2026-12-28 --profile minimal --component llvm-tools-preview
+cargo +nightly-2026-12-28 llvm-cov --locked -p numkit --all-features --branch --json --summary-only --output-path target/branches.json
+python3 tools/audit.py --coverage target/branches.json --require-branches > target/branches.csv
 ```
 
-Zero totals identify files without instrumented counters. Branch counts
-require the separate nightly run. Check LLVM mismatch warnings alongside
-the report. Coverage alone cannot establish that a particular digit,
-condition or failure path was tested.
+An empty pair of cells means LLVM reported no counters. A zero hit
+count with a positive denominator means an instrumented path went
+unexecuted. The workflow flags LLVM mismatch diagnostics as provisional.
+Coverage alone cannot establish that a particular digit, condition or
+failure path was tested.
 
 ## Reproduce the external checks
 
@@ -314,21 +334,21 @@ rounding modes. Direct transcendental and square root checks used half-even.
 Of 56 differences, 37 involved ln, nine exp, seven log10 and three power.
 The runner accepts a one-unit last-place difference only with exactly
 Inexact and Rounded and agreement from libmpdec both directly and after
-rounding from 100 extra digits.
+rounding from 100 extra digits. All 56 also passed a separate check
+using directed MPFR bounds for logarithms and exponentials or exact
+integer products and a single final rounding for powers. The bounded
+runner now requires this additional check.
 
-**The stress profile has known disagreements and can exit unsuccessfully.**
-It includes very long operands, signed zeros, special values, tight bounds,
-one-digit precision and cancellation. The recorded total fell from 828
-to 741. Python agreed with Rust on 674 and decNumber on 59. Eight differed
-three ways. These include representation and flag differences.
-
-[Further triage](tools/triage.py) confirmed the numerical values of all
-152 finite nonzero power cases using exact products, reciprocals or exact
-roots. Seven three-way cases agreed on a signed zero for next-toward but
-differed on conditions. The eighth was a directed half power. Regression
-tests also cover integral rounding outside word limits, NaN precedence
-in FMA, joint quotient/remainder conditions, tiny cubic corrections,
-small `atan2` ratios and intermediate clamps in half powers.
+The [stress review](docs/roadmap/stress.md) for seed 7219 records **751**
+differences over 24,000 cases. Python matched numkit in 684 cases, decNumber
+in 59 and neither in eight. The comparison counts include 243 value changes,
+124 value and flag changes, 205 representation changes, 157 representation
+and flag changes and 22 flag-only differences. All 751 numkit results,
+including the full conditions, passed the separate case rules. The seven
+three-way next-toward cases and the directed half-power disagreement
+have [offline regressions](crates/numkit/tests/dectest.rs). The raw
+comparison still fails on differences. Run `tools/stress.sh` for the
+adjudicated comparison, which also checks for missing or changed cases.
 
 ### DPD interchange
 

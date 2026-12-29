@@ -23,13 +23,8 @@ mod sealed {
     pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
         /// Highest supported pass precision.
         const MAX_WORK: usize;
-        /// Directed principal root after domain validation.
-        fn root_bounds(
-            x: &Bounds<Self>,
-            n: u32,
-            cx: &mut C,
-            meter: &mut Meter,
-        ) -> Result<Bounds<Self>, RealError>;
+        /// Round one root endpoint using the native context.
+        fn root_in(&self, n: u32, cx: &mut C) -> Self;
         /// Clear the sign.
         fn abs(&self) -> Self;
         /// Unsigned significand and radix for an exact logarithm argument.
@@ -62,13 +57,8 @@ mod sealed {
 
     impl Sealed<Context> for Decimal {
         const MAX_WORK: usize = Context::MAX_PRECISION;
-        fn root_bounds(
-            x: &Bounds<Self>,
-            n: u32,
-            cx: &mut Context,
-            _: &mut Meter,
-        ) -> Result<Bounds<Self>, RealError> {
-            Ok(x.nth_root_with(n, cx)?)
+        fn root_in(&self, n: u32, cx: &mut Context) -> Self {
+            cx.nth_root(self, n)
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.coefficient(), 10)
@@ -131,53 +121,8 @@ mod sealed {
 
     impl Sealed<binary::Context> for binary::Float {
         const MAX_WORK: usize = binary::Context::MAX_PRECISION;
-        fn root_bounds(
-            x: &Bounds<Self>,
-            n: u32,
-            cx: &mut binary::Context,
-            meter: &mut Meter,
-        ) -> Result<Bounds<Self>, RealError> {
-            // Monotonicity lets us treat each endpoint independently, including
-            // an odd root on an interval containing zero.
-            let mut root = |v: &Self| -> Result<Bounds<Self>, RealError> {
-                if v.is_zero() {
-                    return Ok(Bounds::singleton(Self::ZERO)?);
-                }
-                // The normalized odd significand and binary exponent
-                // must both be perfect nth powers in their own factors.
-                let degree = i64::from(n);
-                if v.exponent() % degree == 0 {
-                    let sig = v.significand();
-                    let root = sig.nth_root(n);
-                    if root == BigUint::ONE && sig == &BigUint::ONE
-                        || root != BigUint::ONE && root.pow(n) == *sig
-                    {
-                        return Ok(Bounds::singleton(Self::from_parts(
-                            v.is_sign_negative(),
-                            root,
-                            v.exponent() / degree,
-                        )?)?);
-                    }
-                }
-                let mag = Bounds::singleton(v.abs())?;
-                let log = crate::real::series::ln(&mag, cx, meter)?;
-                let div = log.div_with(&Bounds::singleton(Self::from(n))?, cx)?;
-                let y = crate::real::series::exp(&div, cx, meter)?;
-                if v.is_sign_negative() {
-                    Ok(y.try_neg()?)
-                } else {
-                    Ok(y)
-                }
-            };
-            let (lo, hi) = x.as_bounds();
-            let left = root(lo)?;
-            if x.is_singleton() {
-                return Ok(left);
-            }
-            Ok(Bounds::new(
-                left.into_bounds().0,
-                root(hi)?.into_bounds().1,
-            )?)
+        fn root_in(&self, n: u32, cx: &mut binary::Context) -> Self {
+            cx.nth_root(self, n)
         }
         fn log_parts(&self) -> (BigUint, u8) {
             (self.significand().clone(), 2)

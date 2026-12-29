@@ -1,4 +1,4 @@
-# Proving zero for expressions with square roots
+# Proving algebraic equality and rounding boundaries
 
 The [adaptive evaluator](../../crates/numkit/src/real/adaptive.rs) can prove
 that `sqrt(5 + 2 sqrt(6)) − (sqrt(2) + sqrt(3))` is zero even when
@@ -10,8 +10,9 @@ The [proof](../../crates/numkit/src/real/separation.rs) covers integers
 and `Rational` leaves, exact endpoints, quadratic surds, negation,
 addition, subtraction, multiplication, division, integer powers and
 principal roots. It runs after ordinary interval evaluation at each
-supported node. Domain checks come first. Proving zero inside a larger
-expression can expose a zero divisor.
+supported node. Each operand must pass its domain checks before the proof uses its bounds.
+An exact zero at an interior node can settle a subsequent domain check.
+A zero permits a root and rules out a logarithm argument or denominator.
 
 ## A bound for every conjugate
 
@@ -56,10 +57,23 @@ for negative powers.
 First require a non-singleton interval containing zero. For each nonzero
 endpoint x, an adjusted exponent strictly less than −E gives |x| < R⁻ᴱ.
 The strict test on both sides excludes every nonzero answer. Zero
-endpoints pass directly. The evaluator returns one canonical positive
-zero. It can also test a finite radix fraction inside an interval by
-applying the same proof to the difference and bounding that difference
-by the interval width.
+endpoints pass directly. The evaluator uses one canonical positive zero for lazy points, including
+products of a proved zero with itself or with its negation. Both operands
+must be defined. On the negative x axis, an exact zero ordinate in
+`atan2(0, x)` selects +π. Negative nonzero points can still underflow
+to −0.
+
+## Nonzero rounding boundaries
+
+To prove that a finite radix fraction inside the enclosure is exact,
+apply the same bound to the difference from the proposed value. An
+outward bound on the width controls that difference. When the ordinary
+endpoint projections disagree, `try_round_with` can test the rounded
+endpoints and an exactly representable midpoint between them. For
+`ZeroFiveUp`, it tries the ceiling of the lower endpoint and the floor
+of the upper endpoint, which include the grid value that this mode can
+skip on both sides. The ordinary destination rules apply after a proof.
+The evaluator retains its current enclosure for callers to inspect.
 
 ## Work and storage
 
