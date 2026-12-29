@@ -624,8 +624,10 @@ impl Context {
     ///
     /// Changing the value raises [`Status::ROUNDED`] and [`Status::INEXACT`].
     /// Discarding only zeros raises [`Status::ROUNDED`]. An infinite input,
-    /// invalid step or multiple that cannot be stored exactly returns a quiet
-    /// NaN with [`Status::INVALID_OPERATION`]. NaNs propagate as usual.
+    /// invalid step or multiple outside the context's precision or exponent
+    /// range returns a quiet NaN with [`Status::INVALID_OPERATION`]. If the
+    /// allocator refuses the alignment or padding, the condition is
+    /// [`Status::INSUFFICIENT_STORAGE`]. NaNs propagate as usual.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -657,6 +659,9 @@ impl Context {
             }
             let pad = self.p.saturating_sub(x.precision()) as i64;
             let pad = pad.min((x.exp - self.etiny()).max(0));
+            if pad > 0 && !fits(x.precision() as u64 + pad as u64) {
+                return self.limit();
+            }
             (
                 Decimal::raw(x.neg, x.coeff.scale(pad as usize), x.exp - pad),
                 false,
@@ -670,8 +675,9 @@ impl Context {
             };
             (Decimal::raw(x.neg, m, step.exp), true)
         } else {
-            // Alignment now grows only with input or destination precision.
-            let (count, changed) = self.round_ratio(&x.coeff, &step.coeff, gap, x.neg);
+            let Some((count, changed)) = self.round_ratio(&x.coeff, &step.coeff, gap, x.neg) else {
+                return self.limit();
+            };
             (
                 Decimal::raw(x.neg, count.mul(&step.coeff), step.exp),
                 changed,
