@@ -1,10 +1,11 @@
 //! Lazy and measured shifted functions, cancellation, poles and budgets.
 
-use super::Probe;
 use numkit::{
     Ball, Decimal as D, MAX_EXPONENT,
     real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
