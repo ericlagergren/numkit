@@ -108,6 +108,7 @@ mod quotient_remainder;
 mod rational_power;
 mod ray;
 mod reductions;
+mod resumption;
 mod review_regressions;
 mod root_series;
 mod separation;

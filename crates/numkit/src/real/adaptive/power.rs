@@ -42,11 +42,11 @@ pub(super) fn reduced_base(x: Rational, exponent: &Rational) -> Option<Rational>
 /// of expanding the exact numerator and denominator to O(|m|) bits.
 /// Both operands are nonnegative, so an overflowing lower product proves
 /// range failure (the root must exceed one and the prefix can only grow).
-pub(super) fn enclose<T: RealEndpoint>(
+pub(super) async fn enclose<T: RealEndpoint>(
     base: &Rational,
     exponent: &Rational,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<(Bounds<T>, Height), RealError> {
     let power = exponent.numerator().into_parts().1;
     if power == BigUint::ZERO || base == &Rational::ONE {
@@ -55,7 +55,7 @@ pub(super) fn enclose<T: RealEndpoint>(
     let factor = Bounds::from_rational(base, cx)?;
     let mut result = factor.clone();
     for bit in (0..power.bits() - 1).rev() {
-        meter.halving()?;
+        meter.halving().await?;
         let lower = result.as_bounds().0;
         result = result.square_with(cx).inspect_err(|_| {
             check_overflow::<T>(cx, |c| c.mul(lower, lower));

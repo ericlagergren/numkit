@@ -52,33 +52,33 @@ impl UnaryOp {
     }
 
     /// Apply a single circular operation or use its ordinary kernel.
-    pub(in crate::real) fn evaluate_at<T: RealEndpoint>(
+    pub(in crate::real) async fn evaluate_at<T: RealEndpoint>(
         self,
         x: &Bounds<T>,
         offset: Option<&Offset<'_, T>>,
         cx: &mut T::Context,
-        meter: &mut Meter,
+        meter: &Meter,
     ) -> Result<Bounds<T>, RealError> {
         match (self, offset) {
-            (Self::Sin, Some(arg)) => Ok(arg.pair(cx, meter)?.0),
-            (Self::Cos, Some(arg)) => Ok(arg.pair(cx, meter)?.1),
+            (Self::Sin, Some(arg)) => Ok(arg.pair(cx, meter).await?.0),
+            (Self::Cos, Some(arg)) => Ok(arg.pair(cx, meter).await?.1),
             (Self::Tan, Some(arg)) => {
-                let (s, c) = arg.pair(cx, meter)?;
-                crate::real::quotient(&s, &c, cx, meter)
+                let (s, c) = arg.pair(cx, meter).await?;
+                crate::real::quotient(&s, &c, cx)
             }
-            _ => self.evaluate(x, cx, meter),
+            _ => self.evaluate(x, cx, meter).await,
         }
     }
 }
 
 impl<T: RealEndpoint> Offset<'_, T> {
     /// Reflect the residual first, then rotate by the signed quarter turns.
-    pub(super) fn pair(
+    pub(super) async fn pair(
         &self,
         cx: &mut T::Context,
-        meter: &mut Meter,
+        meter: &Meter,
     ) -> Result<Pair<T>, RealError> {
-        let (s, c) = series::sin_cos(self.residual, cx, meter)?;
+        let (s, c) = series::sin_cos_kernel(self.residual, cx, meter).await?;
         let s = if self.reflect { s.try_neg()? } else { s };
         Ok(match self.quadrant {
             0 => (s, c),

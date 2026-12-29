@@ -33,14 +33,14 @@ impl<T: RealEndpoint> Real<T> {
 
 /// On [-1/2, 1], x/(2+x) lies in [-1/3, 1/3]. The metered series
 /// checks the rounded argument against its own wider domain.
-fn small_log<T: RealEndpoint>(
+async fn small_log<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let denominator = Bounds::singleton(T::from(2))?.add_with(x, cx)?;
     let t = x.div_with(&denominator, cx)?;
-    let y = series::odd_series(&t, false, cx, meter)?;
+    let y = series::odd_series_kernel(&t, false, cx, meter).await?;
     Ok(y.add_with(&y, cx)?)
 }
 
@@ -49,6 +49,15 @@ pub(in crate::real) fn exp_m1<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(exp_m1_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn exp_m1_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if x.is_singleton() && lo.is_zero() {
@@ -67,11 +76,11 @@ pub(in crate::real) fn exp_m1<T: RealEndpoint>(
         // The paired series retains the linear term even for
         // inputs below the evaluator's absolute tail threshold.
         let t = x.div_with(&Bounds::singleton(T::from(2))?, cx)?;
-        let (s, c) = series::pair(&t, false, cx, meter)?;
+        let (s, c) = series::pair_kernel(&t, false, cx, meter).await?;
         let y = s.mul_with(&c.add_with(&s, cx)?, cx)?;
         return Ok(y.add_with(&y, cx)?);
     }
-    Ok(series::exp(x, cx, meter)?.sub_with(&one, cx)?)
+    Ok(series::exp_kernel(x, cx, meter).await?.sub_with(&one, cx)?)
 }
 
 /// Logarithm of one plus x, keeping small arguments.
@@ -79,6 +88,15 @@ pub(in crate::real) fn ln_1p<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(ln_1p_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn ln_1p_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if *hi <= -T::ONE {
@@ -91,17 +109,19 @@ pub(in crate::real) fn ln_1p<T: RealEndpoint>(
         return Ok(x.clone());
     }
     if *lo >= T::from(-0.5) && *hi <= T::ONE {
-        return small_log(x, cx, meter);
+        return small_log(x, cx, meter).await;
     }
     let one = Bounds::singleton(T::ONE)?;
     if *lo >= T::ONE {
         // Avoid overflow from x + 1. Both terms enclose the
         // entire input, including the decreasing correction.
         let reciprocal = one.div_with(x, cx)?;
-        let correction = small_log(&reciprocal, cx, meter)?;
-        return Ok(series::ln(x, cx, meter)?.add_with(&correction, cx)?);
+        let correction = small_log(&reciprocal, cx, meter).await?;
+        return Ok(series::ln_kernel(x, cx, meter)
+            .await?
+            .add_with(&correction, cx)?);
     }
-    series::ln(&one.add_with(x, cx)?, cx, meter)
+    series::ln_kernel(&one.add_with(x, cx)?, cx, meter).await
 }
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose exp(x) − 1 for every value in the measurement.

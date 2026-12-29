@@ -7,7 +7,7 @@
 //! interval still encloses the exact value.
 
 mod inverse;
-pub(crate) use inverse::{Inverse, polar};
+pub(crate) use inverse::{Inverse, polar, polar_kernel};
 
 use crate::{
     FloatContext,
@@ -62,6 +62,16 @@ pub(crate) fn odd_series<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(odd_series_kernel(x, alternating, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn odd_series_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    alternating: bool,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     if !reduced(x) {
         return Err(RealError::Unresolved);
     }
@@ -69,11 +79,11 @@ pub(crate) fn odd_series<T: RealEndpoint>(
     if alternating {
         step = step.try_neg()?;
     }
-    meter.term()?;
+    meter.term().await?;
     let mut power = x.clone();
     let mut sum = x.clone();
     for j in 1..=terms(cx) {
-        meter.term()?;
+        meter.term().await?;
         power = power.mul_with(&step, cx)?;
         let term = power.div_with(&point(2 * j + 1)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
@@ -89,18 +99,28 @@ pub(crate) fn pi<C: FloatContext<Value: RealEndpoint<Context = C>>>(
     cx: &mut C,
     meter: &mut Meter,
 ) -> Result<Bounds<C::Value>, RealError> {
-    let a = odd_series(
+    crate::real::adaptive::run(pi_kernel(cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn pi_kernel<C: FloatContext<Value: RealEndpoint<Context = C>>>(
+    cx: &mut C,
+    meter: &Meter,
+) -> Result<Bounds<C::Value>, RealError> {
+    let a = odd_series_kernel(
         &point::<C::Value>(1)?.div_with(&point(5)?, cx)?,
         true,
         cx,
         meter,
-    )?;
-    let b = odd_series(
+    )
+    .await?;
+    let b = odd_series_kernel(
         &point::<C::Value>(1)?.div_with(&point(239)?, cx)?,
         true,
         cx,
         meter,
-    )?;
+    )
+    .await?;
     Ok(a.mul_with(&point(16)?, cx)?
         .sub_with(&b.mul_with(&point(4)?, cx)?, cx)?)
 }
@@ -123,6 +143,15 @@ pub(crate) fn ln<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(ln_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn ln_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     log_domain(x)?;
     let mut y = x.clone();
     let one = point(1)?;
@@ -131,14 +160,16 @@ pub(crate) fn ln<T: RealEndpoint>(
         let (a, b) = y.as_bounds();
         if *a >= T::from(0.5) && *b <= T::from(1.5) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
-            let mut result = odd_series(&z, false, cx, meter)?.mul_with(&two, cx)?;
+            let mut result = odd_series_kernel(&z, false, cx, meter)
+                .await?
+                .mul_with(&two, cx)?;
             for _ in 0..n {
                 result = result.mul_with(&two, cx)?;
             }
             return Ok(result);
         }
         {
-            meter.square_root()?;
+            meter.halving().await?;
             let next = y.sqrt_with(cx)?;
             // At one digit the upper bound of sqrt(2) is 2 again.
             // Repeating the same step cannot improve either endpoint.
@@ -152,10 +183,10 @@ pub(crate) fn ln<T: RealEndpoint>(
 }
 
 /// Reduce to [-1/2,1/2] without dividing by an approximate irrational.
-fn halve<T: RealEndpoint>(
+async fn halve<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<(Bounds<T>, usize), RealError> {
     // The callers already handle arguments proved to be outside
     // the exponential range. A single huge endpoint can instead be
@@ -170,7 +201,7 @@ fn halve<T: RealEndpoint>(
     let two = point(2)?;
     let mut n = 0usize;
     while !reduced(&y) {
-        meter.halving()?;
+        meter.halving().await?;
         let next = y.div_with(&two, cx)?;
         if next == y {
             return Err(RealError::Unresolved);
@@ -187,6 +218,15 @@ pub(crate) fn exp<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(exp_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn exp_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
     // Avoid an impractically long reduction on a provably huge argument.
     {
@@ -201,12 +241,12 @@ pub(crate) fn exp<T: RealEndpoint>(
             return Ok(Bounds::new(T::ZERO, T::unit(tiny)?)?);
         }
     }
-    let (y, halves) = halve(x, cx, meter)?;
-    meter.term()?;
+    let (y, halves) = halve(x, cx, meter).await?;
+    meter.term().await?;
     let mut term = point(1)?;
     let mut sum = term.clone();
     for n in 1..=terms(cx) {
-        meter.term()?;
+        meter.term().await?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
             sum = sum.add_with(&error, cx)?;
@@ -267,6 +307,16 @@ pub(crate) fn pair<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
+    crate::real::adaptive::run(pair_kernel(x, alternating, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn pair_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    alternating: bool,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<(Bounds<T>, Bounds<T>), RealError> {
     let (a, b) = x.as_bounds();
     let reduced;
     let mut argument = x;
@@ -281,7 +331,7 @@ pub(crate) fn pair<T: RealEndpoint>(
         if a.adjusted().max(b.adjusted()) >= cx.precision() as i64 {
             return full();
         }
-        let tau = pi(cx, meter)?.mul_with(&point(2)?, cx)?;
+        let tau = pi_kernel(cx, meter).await?.mul_with(&point(2)?, cx)?;
         if tau.contains_zero() {
             return full();
         }
@@ -302,19 +352,19 @@ pub(crate) fn pair<T: RealEndpoint>(
             return Err(RealError::Arithmetic(crate::ConversionError::Range));
         }
     }
-    let (y, halves) = halve(argument, cx, meter)?;
-    meter.term()?;
+    let (y, halves) = halve(argument, cx, meter).await?;
+    meter.term().await?;
     let mut c = point(1)?;
     // Include the linear term even when it is below the absolute tail
     // threshold. This preserves relative accuracy for tiny arguments.
-    meter.term()?;
+    meter.term().await?;
     if y.is_singleton() && y.contains_zero() {
         return Ok((y, c));
     }
     let mut s = y.clone();
     let mut term = y.clone();
     for n in 2..=terms(cx) {
-        meter.term()?;
+        meter.term().await?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
             // Only small arguments lose relative accuracy to a common
@@ -383,25 +433,34 @@ pub(crate) fn sin_cos<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    pair(x, true, cx, meter)
+    crate::real::adaptive::run(sin_cos_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn sin_cos_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<(Bounds<T>, Bounds<T>), RealError> {
+    pair_kernel(x, true, cx, meter).await
 }
 
 /// Sine of an argument in radians.
-pub(crate) fn sin<T: RealEndpoint>(
+pub(crate) async fn sin<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Ok(sin_cos(x, cx, meter)?.0)
+    Ok(sin_cos_kernel(x, cx, meter).await?.0)
 }
 
 /// Cosine of an argument in radians.
-pub(crate) fn cos<T: RealEndpoint>(
+pub(crate) async fn cos<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Ok(sin_cos(x, cx, meter)?.1)
+    Ok(sin_cos_kernel(x, cx, meter).await?.1)
 }
 
 /// Enclose the tangent.
@@ -410,8 +469,17 @@ pub(crate) fn tan<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    let (s, c) = sin_cos(x, cx, meter)?;
-    crate::real::quotient(&s, &c, cx, meter)
+    crate::real::adaptive::run(tan_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn tan_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (s, c) = sin_cos_kernel(x, cx, meter).await?;
+    crate::real::quotient(&s, &c, cx)
 }
 
 /// Enclose the hyperbolic sine and cosine.
@@ -420,7 +488,16 @@ pub(crate) fn sinh_cosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    pair(x, false, cx, meter)
+    crate::real::adaptive::run(sinh_cosh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn sinh_cosh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<(Bounds<T>, Bounds<T>), RealError> {
+    pair_kernel(x, false, cx, meter).await
 }
 
 /// Enclose the hyperbolic sine.
@@ -429,7 +506,16 @@ pub(crate) fn sinh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Ok(sinh_cosh(x, cx, meter)?.0)
+    crate::real::adaptive::run(sinh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn sinh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    Ok(sinh_cosh_kernel(x, cx, meter).await?.0)
 }
 
 /// Enclose the hyperbolic cosine.
@@ -438,7 +524,16 @@ pub(crate) fn cosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Ok(sinh_cosh(x, cx, meter)?.1)
+    crate::real::adaptive::run(cosh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn cosh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    Ok(sinh_cosh_kernel(x, cx, meter).await?.1)
 }
 
 /// Enclose the hyperbolic tangent, clipped to [−1, 1].
@@ -446,6 +541,15 @@ pub(crate) fn tanh<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run(tanh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn tanh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     // For x ≥ 2p and p ≥ 1, 0 < 1 − tanh(x) < 2 exp(−4p)
     // < 2 (2/5)^(4p) < 10^(−p), since e > 5/2. The gap below one
@@ -468,7 +572,7 @@ pub(crate) fn tanh<T: RealEndpoint>(
             });
         }
     }
-    let (s, c) = sinh_cosh(x, cx, meter)?;
+    let (s, c) = sinh_cosh_kernel(x, cx, meter).await?;
     let unit = Bounds::new(-T::ONE, T::ONE)?;
     s.div_with(&c, cx)?
         .intersection(unit)

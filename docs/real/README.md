@@ -1118,12 +1118,27 @@ can also use one paired series. Both operands must still need evaluation
 and share the same input node. The same rule applies to `sinh` and
 `cosh`. Independently constructed inputs use separate series.
 
-Each distinct result counts as a node evaluation. The series terms and
-reductions are counted as they are performed. If a budget interrupts the
-pass after a paired series or π has finished, the evaluator keeps its
-completed work. A new precision pass recomputes inexact bounds. The
-[tests](../../crates/numkit/tests/real/adaptive.rs) cover both radices,
-cached operands and interrupted retries.
+Each distinct result counts as a node evaluation. Reductions, series
+terms and directed power steps also consume work units. Call
+`step_with_budget(units)` to advance one pass. It returns `Ok(false)` when
+the next charged step would exceed the slice. A zero-unit call performs no
+charged work. A finite pass finishes even when each slice supplies only one
+unit. Unbounded `step()` can also finish a paused pass. A completed pass may
+still leave a domain or rounding decision open.
+
+A pause retains completed nodes, previously certified bounds and the private
+state of the traversal and active kernels. The extra storage holds pending
+node visits and live local values such as reduced arguments, term indices,
+outward sums and a power's accumulator. Large endpoint significands and
+exponents contribute their own storage. The evaluator releases this state on
+completion or drop. Requesting higher working precision discards the old
+incomplete operation while retaining certified nodes and bounds. Scratch
+arithmetic flags stay in the working context.
+
+Each charged operation may include indivisible integer arithmetic. The work
+budget gives no wall-clock guarantee. The
+[resumption tests](../../crates/numkit/tests/real/resumption.rs) compare
+sliced and uninterrupted passes in both radices.
 
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,

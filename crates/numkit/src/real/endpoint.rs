@@ -20,7 +20,7 @@ mod sealed {
     type DecimalKernel = fn(&Bounds, &mut Context) -> Result<Bounds, ConversionError>;
 
     /// Keep the endpoint types to decimal and binary.
-    pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
+    pub trait Sealed<C: FloatContext<Value = Self>>: Sized + 'static {
         /// Highest supported pass precision.
         const MAX_WORK: usize;
         /// Round one root endpoint using the native context.
@@ -219,7 +219,7 @@ pub trait RealEndpoint:
     + Neg<Output = Self>
 {
     /// Arithmetic used for directed rounding throughout a refinement pass.
-    type Context: FloatContext<Value = Self> + core::fmt::Debug;
+    type Context: FloatContext<Value = Self> + core::fmt::Debug + 'static;
     /// Exact zero.
     const ZERO: Self = Self::Context::ZERO;
     /// Exact one.

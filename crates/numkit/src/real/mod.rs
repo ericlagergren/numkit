@@ -493,8 +493,8 @@ impl<T: RealEndpoint> Real<T> {
     /// rational root. The evaluator then raises that root (or its reciprocal)
     /// by directed squaring, one reduction per remaining numerator bit.
     /// If [`Evaluator::step_with_budget`] interrupts this operation, the
-    /// completed operands stay cached but the power restarts at its first
-    /// bit. A later call must have enough budget for the whole power.
+    /// next exponent bit, projected factor and outward accumulator stay
+    /// available for the next slice at the same precision.
     ///
     /// A pass can decline the proof when recovering an operand would expand
     /// a large radix shift or product, or a root index exceeds the integer
@@ -769,7 +769,6 @@ fn quotient<T: RealEndpoint>(
     a: &Bounds<T>,
     b: &Bounds<T>,
     cx: &mut T::Context,
-    _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {
