@@ -165,7 +165,8 @@ fn shared_differences_prove_zero_after_evaluating_the_input() -> Test {
         assert_eq!((Real::from(1) / zero).sign(16), Err(RealError::Domain));
 
         let independent = &root - Real::from(2).sqrt();
-        assert_eq!(independent.sign(8), Err(RealError::Unresolved));
+        assert_eq!(independent.sign(1), Err(RealError::Unresolved));
+        assert_eq!(independent.sign(16)?.value, Ordering::Equal);
         let near = Real::from(Rational::new(10_001, 10_000)?);
         let below = Real::from(Rational::new(10_002, 10_000)?);
         let gap: Real<T> = near - below;

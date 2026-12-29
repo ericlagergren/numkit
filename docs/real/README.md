@@ -443,13 +443,27 @@ the magnitude to at most 1/2. Twice the magnitude bound of the first
 omitted exponential term encloses each tail, since successive magnitudes
 decrease by a factor of at least two. Restore the argument by doubling
 after adding the tails. The cosine component is at least one, so division
-for tanh is defined. The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
+for tanh is defined.
+
+At finite precision p, the evaluator uses a direct tanh bound if
+the entire input lies in [2p, ∞) or (−∞, −2p]. For x ≥ 2p, since
+e > 5/2 and p ≥ 1,
+
+    0 < 1 − tanh(x) = 2 / (exp(2x) + 1) < 2 (2/5)^(4p) < 10^(−p).
+
+Thus [1 − R^(−p), 1] encloses the positive tail for radix R = 2 or 10.
+Odd symmetry gives the negative tail. The bound needs no halvings or
+series terms. It includes the limiting endpoint, so it cannot establish
+equality with that endpoint and some directed roundings remain unresolved.
+
+The [decimal interval and ball methods](../math/certified-exp.md#hyperbolic-sine-and-cosine-on-finite-intervals)
 use a separate directed exponential reduction.
 
 The [cross-checks](../../crates/numkit/tests/real/hyperbolic.rs) use
 1024-bit MPFR bounds on exact dyadics. These include neighbors on both
 sides of 1/2 and 36, where the 16-digit decimal interval implementation
-switches to the large-argument tanh bound. Regenerate with libmpfr6.
+switches to the large-argument tanh bound and the real evaluator at
+18 digits or bits starts its tail bound. Regenerate with libmpfr6.
 
 ```sh
 python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
@@ -832,9 +846,45 @@ with matching bounds retain the ordinary interval difference.
 
 `sign` can stop as soon as the interval excludes zero. `compare` returns
 bounds on the difference and can prove equality of a shared expression
-once its domain is established. General equality can remain undecided.
+once its domain is established. For arithmetic and square roots over
+rational leaves, a [separation bound](SEPARATION.md) can also prove
+equality of independently built expressions. General equality can
+remain undecided.
 [Tests](../../crates/numkit/tests/real/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
+
+### Exact cancellation of logarithms
+
+For example, `ln(2) + ln(3) − ln(6)` is zero because 2 × 3 = 6. The
+[zero test](../../crates/numkit/src/real/log_sum.rs) handles sums,
+differences and negations of natural logarithms of positive integer
+or `Rational` leaves. A term or group can be multiplied on either side
+by a rational leaf or divided by a nonzero rational leaf. Floating
+inputs and general arithmetic inside a logarithm use ordinary refinement.
+
+The evaluator first encloses the full expression. Domain checks,
+series and reductions still count toward the usual limits. If the
+first successful enclosure contains zero and has positive width,
+the evaluator tries the identity once at the root, including the
+temporary difference used for comparison. It does not simplify every
+intermediate sum. A successful proof gives [−0, +0], which establishes
+equality but leaves `round_with` undecided. If no proof is available,
+the ordinary bounds remain in force.
+
+The test visits nodes in descending depth so shared terms accumulate
+all their weights before expansion. A logarithm of a ratio contributes
+opposite weights for its numerator and denominator. Given integer bases
+u and v with common divisor g > 1 and rational weights a and b, replace
+them by u/g, v/g and g with weights a, b and a+b. Discard units and
+zero weights. Each split decreases the product of the unweighted bases.
+When all bases are pairwise coprime, unique factorization implies that
+a zero sum requires every remaining weight to vanish. The algorithm
+never computes the powers. Its rational weights and integer factors
+are arithmetic temporaries. It adds no node evaluations, series terms
+or cached enclosures to the work report.
+
+[Tests](../../crates/numkit/tests/real/log_sum.rs) cover both radices,
+shared sums, domain errors, work limits and nearby nonzero differences.
 
 ## Count complex roots in a rectangle
 
@@ -965,6 +1015,20 @@ A comparison charges its subtraction to the work budget and shares the
 operand cache. By default, exponential and forward trigonometric reduction
 must reach magnitude at most 1/2 in 32 halvings. Logarithm reduction
 permits 64 square roots.
+
+Within one precision pass, the [evaluator](../../crates/numkit/src/real/adaptive.rs)
+computes π once for all explicit `Real::pi()` nodes. A binary operation
+such as `x.clone().sin() - x.cos()` can also use one paired series.
+The two operands must be sine and cosine of the same expression node,
+in either order, and both must still need evaluation. The same rule
+applies to `sinh` and `cosh`. Equal values constructed independently
+still require separate reductions.
+
+Each distinct result retains its own node and scratch charges. Only
+the series terms and reduction steps performed count against their
+respective limits. A new precision pass recomputes inexact bounds.
+The [budget tests](../../crates/numkit/tests/real/adaptive.rs) cover
+both radices, signed zeros, cached operands and interrupted retries.
 
 [Boundary tests](../../crates/numkit/tests/real/review_regressions.rs) cover two reasons to retry
 at higher precision. A coarse outward bound can overflow even though the
