@@ -37,11 +37,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked --no-default-features
+      - name: Check i686 layouts without a target runtime
+        run: |
+          cc -m32 -ffreestanding -std=c11 -x c -Iinclude -fsyntax-only tests/c/layout.h
+          c++ -m32 -ffreestanding -std=c++17 -x c++ -Iinclude -fsyntax-only tests/c/layout.h
+      - name: Exercise explicit target and output paths
+        run: >-
+          cargo test --locked --no-default-features
+          --target "$(rustc --print host-tuple)" --target-dir "$RUNNER_TEMP/C API,target"
       - run: cargo test --locked
+      - name: Find the libraries with current Cargo and no rustc cache
+        env:
+          CARGO_CACHE_RUSTC_INFO: "0"
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable test --locked --test c --target-dir "$RUNNER_TEMP/stable C API,target"
       - run: rustup component add clippy
       # numkit shares the workspace. tools/lint.sh lints it with its own toolchain.
       - run: cargo clippy --locked --all-targets --no-deps -- -D warnings
+      - run: cargo build --locked
       - run: python3 tests/bindings.py ../../target/debug/libnumkit_capi.so
       - run: cargo test --locked --release
         env:
@@ -72,6 +86,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --no-default-features
       - run: cargo test --locked --release
+      - run: cargo build --locked --release
       - run: python3 tests/bindings.py ../../target/release/libnumkit_capi.so
       - run: cargo install cbindgen --version 0.29.4 --locked
       - name: Compare the header with the source

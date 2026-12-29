@@ -102,12 +102,8 @@ pub(crate) fn pi<C: FloatContext<Value: RealEndpoint<Context = C>>>(
         .sub_with(&b.mul_with(&point(4)?, cx)?, cx)?)
 }
 
-/// Apply log(y) = 2 atanh((y-1)/(y+1)) after repeated square roots.
-pub(crate) fn ln<T: RealEndpoint>(
-    x: &Bounds<T>,
-    cx: &mut T::Context,
-    meter: &mut Meter,
-) -> Result<Bounds<T>, RealError> {
+/// Prove strict positivity before evaluating a logarithm or its composition with exp.
+pub(super) fn log_domain<T: RealEndpoint>(x: &Bounds<T>) -> Result<(), RealError> {
     let (lo, hi) = x.as_bounds();
     if *hi <= T::ZERO {
         return Err(RealError::Domain);
@@ -115,6 +111,16 @@ pub(crate) fn ln<T: RealEndpoint>(
     if *lo <= T::ZERO {
         return Err(RealError::Unresolved);
     }
+    Ok(())
+}
+
+/// Apply log(y) = 2 atanh((y-1)/(y+1)) after repeated square roots.
+pub(crate) fn ln<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    log_domain(x)?;
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
@@ -148,6 +154,15 @@ fn halve<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, usize), RealError> {
+    // The callers already handle arguments proved to be outside
+    // the exponential range. A single huge endpoint can instead be
+    // an artifact of cancellation. Refine the input before attempting
+    // a number of halvings proportional to its exponent.
+    let (lo, hi) = x.as_bounds();
+    let huge = T::from(10_000_000_000_000_000_000u64);
+    if hi > &huge || lo < &-huge {
+        return Err(RealError::Unresolved);
+    }
     let mut y = x.clone();
     let two = point(2)?;
     let mut n = 0usize;

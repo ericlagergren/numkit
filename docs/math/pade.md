@@ -44,12 +44,21 @@ both outputs by Q(0). Any common factor would divide the determinant
 
 ## Limits and checks
 
-The limit is 256 matched coefficients. The algorithm retains a linear
-number of rational values whose bit sizes depend on the input and on
-intermediate cancellations. Higher input terms are skipped before copying.
+The matched length N must fit in `usize`. Higher input terms are skipped
+before copying. If the retained polynomial has degree at most m, it is
+already a solution with Q = 1. Otherwise the first Euclidean row needs
+N + 1 coefficients for xᴺ. An unrepresentable length or failure to reserve
+this buffer gives `Range`. The remaining numerators only decrease in
+degree and every denominator product has degree at most n.
+
+The algorithm retains a linear number of rational values whose bit sizes
+depend on the input and intermediate cancellations. Polynomial and integer
+arithmetic can still exhaust memory. Limit orders and coefficient sizes
+when processing untrusted inputs.
 
 The [tests](../../crates/numkit/tests/pade.rs) check reduced forms, degree
-drops, no-solution cases, order overflow and all 729 systems formed by
+drops, no-solution cases, geometric sums through 513 coefficients,
+order overflow and all 729 systems formed by
 taking five coefficients from {−1, 0, 1}, n = 2 and m in {0, 1, 2}.
 The independent consistency check compares the ranks of the two equations
 for the denominator with and without their right hand side.

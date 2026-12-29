@@ -10,9 +10,12 @@ use core::arch::aarch64::{
 
 use crate::literal::parse::{load, sign, sixteen};
 
+mod products;
+
 #[path = "../simd/blocks.rs"]
 mod blocks;
 mod comparison;
+mod prefix;
 
 /// Preserve leading signs, even on zero, for the usual rounding step.
 fn short(text: &str) -> Option<(bool, u128, i64)> {

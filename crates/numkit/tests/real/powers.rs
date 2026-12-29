@@ -1,9 +1,10 @@
 //! Independent Arb references and exact witnesses through partial domains.
-use super::Probe;
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational,
     real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

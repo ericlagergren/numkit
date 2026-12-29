@@ -54,6 +54,7 @@ fn provisional_intermediate_overflow_can_cancel() -> Test {
         digits.into(),
         MAX_EXPONENT - 16,
     )?)?;
+    assert_eq!(((&a - &a) * &a).sign()?, Ordering::Equal);
     // At 16 digits the subtraction straddles zero and the product
     // overflows. One more digit makes the cancellation exact.
     // Keep the two operands structurally distinct to exercise the retry.
@@ -142,5 +143,91 @@ fn comparison_shares_nodes_and_charges_the_difference() -> Test {
     e.step()?;
     assert_eq!(e.try_sign()?, Some(Ordering::Less));
     assert_eq!(e.progress().nodes_evaluated, 5);
+    Ok(())
+}
+
+#[test]
+fn shared_differences_prove_zero_after_domain_checks() -> Test {
+    use numkit::{
+        FloatContext, Rational,
+        real::{Real, RealEndpoint},
+    };
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let root = Real::<T>::from(2).sqrt();
+        let zero = &root - &root;
+        assert_eq!(zero.sign()?, Ordering::Equal);
+        let rounded = zero.round_with(&T::Context::new(4)?)?;
+        assert!(rounded.is_zero() && !rounded.is_sign_negative());
+        assert_eq!((Real::from(1) / zero).sign(), Err(RealError::Domain));
+        let independent = &root - Real::from(2).sqrt();
+        assert_eq!(independent.sign()?, Ordering::Equal);
+        let near = Real::from(Rational::new(10_001, 10_000)?);
+        let below = Real::from(Rational::new(10_002, 10_000)?);
+        let gap: Real<T> = near - below;
+        assert!(gap.bounds_with(&T::Context::new(3)?)?.contains_zero());
+        assert_eq!(gap.sign()?, Ordering::Less);
+
+        let invalid = Real::<T>::from(-1).sqrt();
+        assert_eq!((&invalid - &invalid).sign(), Err(RealError::Domain));
+        let mut deep = root;
+        for _ in 0..1024 {
+            deep = -deep;
+        }
+        assert_eq!((&deep - &deep).sign()?, Ordering::Equal);
+        Ok(())
+    }
+    check::<Decimal>()?;
+    check::<numkit::binary::Float>()
+}
+
+#[test]
+fn exact_decimal_cancellation_has_one_canonical_zero() -> Test {
+    let x = Real::try_from(Decimal::new(12345, 3))?;
+    let (lo, hi) = (&x - &x).enclose(8)?.into_bounds();
+    assert!(lo.is_zero() && !lo.is_sign_negative());
+    assert!(hi.is_zero() && !hi.is_sign_negative());
+    Ok(())
+}
+
+#[test]
+fn shared_fraction_growth_does_not_expand_an_exact_power() -> Test {
+    // Each squaring doubles the denominator's decimal scale. The
+    // expanded denominator would have over 32 trillion digits.
+    let d = 10_i128.pow(30);
+    let mut y = Real::from(numkit::Rational::new(d + 1, d as u128)?);
+    for _ in 0..40 {
+        y = &y * &y;
+    }
+    // Cross-checked using 100-digit decimal arithmetic.
+    let cx = Context::new(24)?;
+    assert_eq!(
+        Real::from(2).pow(y.clone()).round_with(&cx)?,
+        "2.00000000000000000152425".parse::<Decimal>()?
+    );
+    assert_eq!(
+        y.log(Real::from(2)).round_with(&cx)?,
+        "1.58625997279218703409961e-18".parse::<Decimal>()?
+    );
+    Ok(())
+}
+
+#[test]
+fn cancellation_before_exponential_reduction_retries_at_higher_precision() -> Test {
+    let a = Real::try_from("1.2345678901234567e5000".parse::<Decimal>()?)?;
+    let b = Real::from(2);
+    let gap = &a - (&a / &b) * b;
+    for (expr, exact) in [
+        (gap.clone().exp(), Decimal::ONE),
+        (gap.clone().sinh(), Decimal::ZERO),
+        (gap.cosh(), Decimal::ONE),
+    ] {
+        let mut e = expr.evaluator();
+        assert!(e.step_with_budget(64)?);
+        assert!(e.bounds().is_none());
+        assert_eq!(e.progress().reductions, 0);
+        e.step()?;
+        assert_eq!(e.try_round_with(&Context::new(8)?)?, Some(exact));
+    }
     Ok(())
 }

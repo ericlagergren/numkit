@@ -80,7 +80,9 @@ impl<'a> ChebyshevSeries<'a> {
     pub fn minimax_bounds(&self, degree: u32) -> ChebyshevMinimaxBounds<'a> {
         let truncation = self.truncate(degree);
         // Retaining the constant ensures j >= 1. An empty series
-        // produces an empty range. The degree cap bounds 2*j.
+        // produces an empty range. A slice of nonzero-sized elements
+        // fits isize::MAX bytes, so doubling j fits usize. The series
+        // constructor checks that every index fits u32.
         let retained = truncation.series.coefficients().len();
         let coefficients = self.coefficients();
         let mut lower_bound = Rational::ZERO;

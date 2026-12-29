@@ -1,8 +1,8 @@
 //! Multivariate Gaussian density and exact mixed moments.
 
-use super::{circle, point};
 use alloc::vec::Vec;
 
+use super::{circle, point};
 use crate::{BigInt, Context, Decimal};
 
 mod wishart;

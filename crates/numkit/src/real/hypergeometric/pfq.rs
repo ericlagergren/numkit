@@ -46,14 +46,14 @@ impl<'a> Series<'a> {
     /// Finite polynomials need no restriction from the ratio test.
     fn limit(&self) -> Decimal {
         if self.degree.is_none() && self.top.len() > self.bottom.len() {
-            Decimal::new(25, 2)
+            super::THREE_QUARTERS
         } else {
             Decimal::from(16)
         }
     }
 
     /// Exact factors from term j−1 to term j, excluding the argument.
-    /// At j ≤ 1536 there are at most five factors of magnitude ≤ 1551,
+    /// At j ≤ 4122 there are at most five factors of magnitude ≤ 4137,
     /// including the factorial step, so both products fit in i64.
     fn factors(&self, j: i64) -> (Decimal, Decimal) {
         let step = |product: i64, &a: &i32| product * (i64::from(a) + j - 1);
@@ -66,23 +66,30 @@ impl<'a> Series<'a> {
     /// For k ≥ 96 pair each upper factor with one lower factor or k+1.
     /// Each pair costs ≤ 112/97. At p ≤ q one denominator remains,
     /// so both (16/97)(112/97)^4 and (1/4)(112/97)^4 bound their
-    /// respective successive ratios strictly below one half.
+    /// respective successive ratios strictly below one half. For larger
+    /// p = q+1 arguments use (3/4)(400/385)^4 < 7/8 after k ≥ 384.
     fn truncate(&self, r: &Decimal, work: &Context) -> Result<(i64, Decimal), RealError> {
         if let Some(degree) = self.degree {
             return Ok((degree, Decimal::ZERO));
         }
         let mut up = work.with_rounding(Rounding::Ceiling);
-        let target = Decimal::new(1, work.precision() as i32 - 96);
+        let places = work.precision() - 96;
+        let target = Decimal::new(1, places as i32);
+        let (start, factor) = if self.top.len() > self.bottom.len() && *r > Decimal::new(25, 2) {
+            (384, 8)
+        } else {
+            (96, 2)
+        };
         let mut term = Decimal::ONE;
-        for j in 1..=1536 {
+        for j in 1..=i64::from(super::series_steps(places)) {
             let (n, d) = self.factors(j);
             let product = up.mul(&term, r);
             term = up.mul_div(&product, &n, &d);
             if !term.is_finite() || term.is_zero() {
                 return Err(RealError::Limit);
             }
-            if j >= 96 && term <= target {
-                return Ok((j - 1, up.add(&term, &term)));
+            if j >= start && term <= target {
+                return Ok((j - 1, up.mul(&term, &Decimal::from(factor))));
             }
         }
         Err(RealError::Limit)
@@ -146,8 +153,8 @@ impl RealSet {
     /// a polynomial. Each list may contain up to four integers, upper
     /// in −64..=16 and lower in 1..=16. Terminating series and p ≤ q
     /// require |x| ≤ 16. Other nonterminating series require p = q+1
-    /// and |x| ≤ 1/4. Uses 1 through 256 output digits, 128 guard digits
-    /// and at most 1536 terms per side of zero. Unsupported work gives
+    /// and |x| ≤ 3/4. Uses 1 through 256 output digits, 128 guard digits
+    /// and at most 9 × (digits + 202) steps per side. Unsupported work gives
     /// [`RealError::Limit`]. Decimal arithmetic failures propagate.
     pub fn hyp_pfq_at(
         &self,

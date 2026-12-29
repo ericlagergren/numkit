@@ -117,13 +117,9 @@ impl Complex<AlgebraicReal> {
     ///
     /// # Errors
     ///
-    /// [`ConversionError::Range`] reports a step limit above
-    /// [`AlgebraicReal::MAX_STEPS`] or an excessive intermediate
-    /// degree, coefficient, sample or endpoint size.
+    /// [`ConversionError::Range`] reports an excessive intermediate
+    /// degree, coefficient or sample size.
     pub fn try_mul(&self, rhs: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
-        if steps > AlgebraicReal::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         let (a, b) = (&self.re, &self.im);
         let (c, d) = (&rhs.re, &rhs.im);
         let real = || products((a, c), (b, d), AlgebraicReal::checked_sub, steps);
@@ -157,14 +153,10 @@ impl Complex<AlgebraicReal> {
     ///
     /// # Errors
     ///
-    /// Rejects `steps` above [`AlgebraicReal::MAX_STEPS`] with
-    /// [`ConversionError::Range`]. A zero divisor gives
+    /// A zero divisor gives
     /// [`ConversionError::DivisionByZero`], including for zero over
     /// zero. The scalar size limits apply to all intermediate results.
     pub fn try_div(&self, rhs: &Self, steps: u32) -> Result<Option<Self>, ConversionError> {
-        if steps > AlgebraicReal::MAX_STEPS {
-            return Err(ConversionError::Range);
-        }
         let (a, b) = (&self.re, &self.im);
         let (c, d) = (&rhs.re, &rhs.im);
         let real_zero = c.try_cmp_rational(&Rational::ZERO)?.is_eq();
