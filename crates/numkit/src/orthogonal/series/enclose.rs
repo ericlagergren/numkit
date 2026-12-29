@@ -2,8 +2,8 @@
 
 use super::ChebyshevSeries;
 use crate::{
-    Ball, Context, ConversionError, Decimal, Interval, MAX_EXPONENT, MAX_PRECISION, Rational,
-    Rounding::Ceiling, interval::directed,
+    Ball, Context, ConversionError, Decimal, Interval, MAX_EXPONENT, Rational, Rounding::Ceiling,
+    interval::directed,
 };
 
 /// Closed decimal argument or result.
@@ -161,7 +161,7 @@ impl ChebyshevSeries<'_> {
         let degree = self.coefficients().len().saturating_sub(1);
         let guard = 8 + degree.div_ceil(2).min(64);
         let mut work = Context {
-            p: cx.p + guard.min(MAX_PRECISION.saturating_sub(cx.p)),
+            p: cx.p + guard.min(Context::MAX_PRECISION.saturating_sub(cx.p)),
             emin: -MAX_EXPONENT,
             emax: MAX_EXPONENT,
             clamp: false,
@@ -187,7 +187,7 @@ impl ChebyshevSeries<'_> {
     /// bounds and a mean-value estimate for short intervals reduce
     /// the effect of repeated occurrences of the input.
     ///
-    /// Uses up to 72 extra digits, capped by [`MAX_PRECISION`], and the
+    /// Uses up to 72 extra digits, capped by [`Context::MAX_PRECISION`], and the
     /// library exponent range internally. The caller's limits apply to
     /// the returned bounds. Conditions accumulate in the caller without
     /// changing its rounding mode or traps.
@@ -296,4 +296,21 @@ fn full_degree_second_derivative() {
         second_derivative_bound(u32::MAX),
         113_427_455_534_675_271_166_183_659_139_183_411_200
     );
+}
+
+#[cfg(test)]
+#[test]
+fn chebyshev_guards_above_the_legacy_precision() -> Result<(), ConversionError> {
+    let series = ChebyshevSeries::new(&[Rational::ONE, Rational::ZERO])?;
+    let p = crate::MAX_PRECISION + 1;
+    let mut cx = Context::new(p).map_err(|_| ConversionError::Invalid)?;
+    let (value, _) = series.evaluate_bounds::<false>(
+        |work| {
+            assert_eq!(work.precision(), p + 9);
+            Bounds::singleton(Decimal::ONE)
+        },
+        &mut cx,
+    )?;
+    assert_eq!(value, Bounds::singleton(Decimal::ONE)?);
+    Ok(())
 }
