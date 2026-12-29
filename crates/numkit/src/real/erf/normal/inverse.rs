@@ -100,7 +100,16 @@ pub(in crate::real) fn inv<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    let x = isf(p, cx, meter)?;
+    crate::real::adaptive::run!(inv_kernel(p, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn inv_kernel<T: RealEndpoint>(
+    p: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    let x = isf_kernel(p, cx, meter).await?;
     if x.is_singleton() && x.contains_zero() {
         Ok(x)
     } else {
@@ -127,6 +136,15 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run!(isf_kernel(p, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn isf_kernel<T: RealEndpoint>(
+    p: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = p.as_bounds();
     if *hi <= T::ZERO || *lo >= T::ONE {
         return Err(RealError::Domain);
@@ -139,19 +157,19 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     }
     let a = small(lo, cx)?;
     let b = small(hi, cx)?;
-    let mut solve = |q: &T, reflect: bool| {
-        let x = positive(q, cx, meter)?;
+    let mut solve = async |q: &T, reflect: bool| {
+        let x = positive(q, cx, meter).await?;
         if reflect {
             Ok::<_, RealError>(x.try_neg()?)
         } else {
             Ok(x)
         }
     };
-    let upper = solve(&a, *lo > T::from(0.5))?;
+    let upper = solve(&a, *lo > T::from(0.5)).await?;
     if lo == hi {
         return Ok(upper);
     }
-    let lower = solve(&b, *hi > T::from(0.5))?;
+    let lower = solve(&b, *hi > T::from(0.5)).await?;
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
@@ -164,10 +182,10 @@ fn intersect<T: RealEndpoint>(a: Bounds<T>, b: Bounds<T>) -> Result<Bounds<T>, R
 /// Invert Q on a certified positive bracket. Every accepted
 /// contraction either uses a separated probability or encloses the
 /// inverse displacement by the mean value theorem.
-fn positive<T: RealEndpoint>(
+async fn positive<T: RealEndpoint>(
     q: &T,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     if *q == T::from(0.5) {
         return Ok(Bounds::singleton(T::ZERO)?);
@@ -186,13 +204,13 @@ fn positive<T: RealEndpoint>(
     let two = Bounds::singleton(T::from(2))?;
     let tolerance = T::unit(cx.precision().saturating_sub(6) as i64)?;
     loop {
-        meter.term()?;
+        meter.term().await?;
         let (lo, hi) = bracket.as_bounds();
         let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;
         if mid <= *lo || mid >= *hi {
             break;
         }
-        let tail = endpoint(&mid, cx, meter)?;
+        let tail = endpoint(&mid, cx, meter).await?;
         let delta = tail.sub_with(&target, cx)?;
         let center = Bounds::singleton(mid.clone())?;
         let (a, b) = tail.as_bounds();
@@ -219,11 +237,15 @@ fn positive<T: RealEndpoint>(
         // slowly. The width heuristic affects speed only.
         if cx.mul(&width, bracket.as_bounds().1) <= T::ONE {
             let power = bracket.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
-            let normalizer = two.mul_with(&series::pi(cx, meter)?, cx)?.sqrt_with(cx)?;
+            let normalizer = two
+                .mul_with(&series::pi_kernel(cx, meter).await?, cx)?
+                .sqrt_with(cx)?;
             if normalizer.contains_zero() {
                 break;
             }
-            let density = series::exp(&power, cx, meter)?.div_with(&normalizer, cx)?;
+            let density = series::exp_kernel(&power, cx, meter)
+                .await?
+                .div_with(&normalizer, cx)?;
             if density.as_bounds().0 > &T::ZERO {
                 let image = center.add_with(&delta.div_with(&density, cx)?, cx)?;
                 bracket = intersect(bracket, image)?;

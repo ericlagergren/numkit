@@ -39,7 +39,9 @@ impl<T: RealEndpoint> RealSet<T> {
     /// Requires a positive output precision with room for working digits.
     /// Arithmetic and series limits also propagate.
     pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, |x, c, m| point(x, false, c, m))
+        self.gaussian(precision, |x, c, m| {
+            crate::real::adaptive::run!(point(x, false, c, m))
+        })
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -49,7 +51,9 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
     pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, |x, c, m| point(x, true, c, m))
+        self.gaussian(precision, |x, c, m| {
+            crate::real::adaptive::run!(point(x, true, c, m))
+        })
     }
 
     /// Apply a monotone Gaussian kernel.
@@ -77,23 +81,25 @@ impl<T: RealEndpoint> RealSet<T> {
 
 /// For a lazy point outside the central series, use erfc(x) = 2 Q(√2 x).
 /// Keep this dispatch separate from the central series used by Q itself.
-pub(super) fn point<T: RealEndpoint>(
+pub(super) async fn point<T: RealEndpoint>(
     x: &Bounds<T>,
     complement: bool,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo >= &T::from(-8) && hi <= &T::from(8) {
         return if complement {
-            erfc(x, cx, meter)
+            erfc(x, cx, meter).await
         } else {
-            erf(x, cx, meter)
+            erf(x, cx, meter).await
         };
     }
     let two = Bounds::singleton(T::from(2))?;
     let arg = x.mul_with(&two.sqrt_with(cx)?, cx)?;
-    let tail = normal::sf(&arg, cx, meter)?.mul_with(&two, cx)?;
+    let tail = normal::sf_kernel(&arg, cx, meter)
+        .await?
+        .mul_with(&two, cx)?;
     if complement {
         Ok(tail)
     } else {
@@ -102,19 +108,19 @@ pub(super) fn point<T: RealEndpoint>(
 }
 
 /// Enclose 1 − erf(x).
-pub(in crate::real) fn erfc<T: RealEndpoint>(
+pub(in crate::real) async fn erfc<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Ok(Bounds::singleton(T::ONE)?.sub_with(&erf(x, cx, meter)?, cx)?)
+    Ok(Bounds::singleton(T::ONE)?.sub_with(&erf(x, cx, meter).await?, cx)?)
 }
 
 /// Enclose erf(x).
-pub(in crate::real) fn erf<T: RealEndpoint>(
+pub(in crate::real) async fn erf<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo > &T::from(8) || hi < &T::from(-8) {
@@ -129,25 +135,25 @@ pub(in crate::real) fn erf<T: RealEndpoint>(
 
     // The derivative is always positive. Evaluate each distinct endpoint
     // with the same outward enclosure of the normalizing constant.
-    let pi = series::pi(cx, meter)?;
+    let pi = series::pi_kernel(cx, meter).await?;
     if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
     let factor = Bounds::singleton(T::from(2))?.div_with(&pi.sqrt_with(cx)?, cx)?;
-    let left = endpoint(lo, &factor, cx, meter)?;
+    let left = endpoint(lo, &factor, cx, meter).await?;
     if lo == hi {
         return Ok(left);
     }
-    let right = endpoint(hi, &factor, cx, meter)?;
+    let right = endpoint(hi, &factor, cx, meter).await?;
     Ok(Bounds::new(left.into_bounds().0, right.into_bounds().1)?)
 }
 
 /// erf at one point. `factor` encloses the normalizing constant.
-fn endpoint<T: RealEndpoint>(
+async fn endpoint<T: RealEndpoint>(
     t: &T,
     factor: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     if t.is_zero() {
         return Ok(Bounds::singleton(t.clone())?);
@@ -155,13 +161,13 @@ fn endpoint<T: RealEndpoint>(
     let x = Bounds::singleton(t.try_abs()?)?;
     let square = x.square_with(cx)?;
     let unit = Bounds::new(T::ZERO, T::ONE)?;
-    meter.term()?;
+    meter.term().await?;
     let mut power = Bounds::singleton(T::ONE)?;
     let mut sum = power.clone();
     // Context::MAX_PRECISION leaves room for 2*n+1 in u64.
     // The extra terms cover initial growth up to x² = 64.
     for n in 1..=4 * cx.precision() as u64 + 512 {
-        meter.term()?;
+        meter.term().await?;
         power = power
             .mul_with(&square, cx)?
             .div_with(&Bounds::singleton(T::from(n))?, cx)?;

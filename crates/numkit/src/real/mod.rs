@@ -493,9 +493,10 @@ impl<T: RealEndpoint> Real<T> {
     /// rational root. The evaluator cancels exponents of nested positive
     /// powers and checks the stored integer factors and symbolic radix
     /// scales for perfect roots. Numerator powering uses directed squaring,
-    /// one reduction per remaining bit, with no native integer-power index.
-    /// If [`Evaluator::step_with_budget`] interrupts the loop, the operands
-    /// stay cached and the loop restarts at its first bit.
+    /// one reduction per remaining bit.
+    /// If [`Evaluator::step_with_budget`] interrupts the loop, the evaluator
+    /// saves the next exponent bit, projected factor and outward accumulator
+    /// for the next slice at the same precision.
     ///
     /// Exact probes can decline to expand a radix shift or product that
     /// would exceed the operand sizes and working precision. When no exact
@@ -771,7 +772,6 @@ fn quotient<T: RealEndpoint>(
     a: &Bounds<T>,
     b: &Bounds<T>,
     cx: &mut T::Context,
-    _: &mut adaptive::Meter,
 ) -> Result<Bounds<T>, RealError> {
     if b.contains_zero() {
         return Err(if b.is_singleton() {

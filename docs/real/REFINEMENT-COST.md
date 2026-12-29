@@ -202,3 +202,58 @@ process contributes only one observation per case.
 | binary | 16 | Divide | 7 | 1344 | 0.66 ± 0.05 | 99 | 1240 | 21.60 ± 1.80 |
 | binary | 4096 | Subtract | 6 | 1152 | 1.33 ± 0.09 | 4861 | 33040 | 3666.37 ± 120.46 |
 | binary | 4096 | Divide | 7 | 1344 | 1.01 ± 0.13 | 6266 | 40016 | 12235.41 ± 8578.46 |
+
+## Cooperative passes
+
+The [resumption probe](../../tools/noalloc/examples/resumption_cost.rs)
+compares one uninterrupted pass with one-unit slices at 16 working digits
+or bits. It uses the number of charges from the uninterrupted pass as the
+number of one-unit calls allowed. The four inputs are √2 − 1, a shared
+argument in sin(100) + cos(100), erfc(−7) with a nested π series, and
+3 raised to −2¹⁰⁰ with 100 directed power steps.
+
+```sh
+cargo +1.94.0 build --release --locked --manifest-path tools/noalloc/Cargo.toml \
+    --features count --example resumption_cost
+taskset -c 4 tools/noalloc/target/release/examples/resumption_cost
+```
+
+The comparison uses the starting evaluator at `92ee946d` and the
+checkpoint implementation before the separate wide-power and local
+precision changes. Both builds use Rust 1.94.0 on the same x86-64
+AMD EPYC 9V74 Linux guest. For each uninterrupted time, the probe
+creates a fresh evaluator for each pass and takes the median of seven
+100 ms samples. The table reports the medians from three processes per
+build, run in alternating order. Timing includes allocator instrumentation
+and result destruction.
+
+Paused heap bytes are the maximum live requested bytes retained at the end
+of a paused call, after subtracting the live bytes before the evaluator was
+created. Input expression storage is already in the baseline. Completed
+heap bytes are measured after the last slice in the checkpoint build. The
+probe also drops an evaluator halfway through a pass and checks that it
+releases all of its retained heap bytes.
+
+| Radix | Input | Before µs | After µs | Change | Before paused bytes | After paused bytes | After completed bytes | Units to finish |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| decimal | arithmetic | 3.03 | 3.13 | +3.1% | 1824 | 6840 | 2080 | 4 |
+| decimal | paired | 71.56 | 68.18 | -4.7% | 1456 | 6472 | 1456 | 34 |
+| decimal | nested | 730.33 | 760.68 | +4.2% | 1456 | 6472 | 1456 | 177 |
+| decimal | power | 25.40 | 26.56 | +4.6% | 1568 | 6600 | 1712 | 103 |
+| binary | arithmetic | 3.07 | 3.15 | +2.4% | 1640 | 6016 | 1896 | 4 |
+| binary | paired | 43.27 | 31.91 | -26.2% | 1272 | 5648 | 1272 | 17 |
+| binary | nested | 668.63 | 453.51 | -32.2% | 1272 | 5648 | 1272 | 145 |
+| binary | power | 28.61 | 24.55 | -14.2% | 1384 | 5776 | 1528 | 103 |
+
+Before resumption, the three metered kernels spent each one-unit slice
+readmitting the active node. They reached zero series terms and zero
+reductions. With the continuation, all eight cases completed and matched
+the uninterrupted bounds. The additional retained heap while paused was
+5,016 bytes for decimal and 4,376 bytes for binary in these fixtures.
+After completing or dropping a pass, the evaluator released its suspended
+arithmetic state. The inline evaluator occupied 240 decimal or 224 binary
+bytes, compared with 368 or 328 bytes at the starting revision.
+
+The median unrestricted times increased by up to 4.6% on this fixture set.
+The binary kernel times were lower in this run. Timing depends on the
+workload, binary layout and host scheduling.

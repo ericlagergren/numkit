@@ -10,7 +10,7 @@ use crate::{
     BigInt, BigUint, ConversionError, FloatContext, MAX_EXPONENT, Rational, Rounding,
     coeff::{fives, perfect_root},
     interval::directed,
-    real::{BinaryOp, Node, Real, UnaryOp},
+    real::{BinaryOp, Node, Real, UnaryOp, operation::nth_root, series},
 };
 
 /// A rational coefficient times an unevaluated power of the endpoint radix.
@@ -279,11 +279,11 @@ fn project<T: RealEndpoint>(
 }
 
 /// Handle exact rational roots before any endpoint approximations.
-fn enclose_rational<T: RealEndpoint>(
+async fn enclose_rational<T: RealEndpoint>(
     base: Scaled,
     power: &BigUint,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<(Bounds<T>, Height), RealError> {
     let Scaled {
         coefficient, scale, ..
@@ -304,21 +304,21 @@ fn enclose_rational<T: RealEndpoint>(
         return Ok((bounds, height));
     }
     let factor = project::<T>(&coefficient, scale, cx)?;
-    Ok((enclose(factor, power, cx, meter)?, height))
+    Ok((enclose(factor, power, cx, meter).await?, height))
 }
 
 /// Raise the positive factor to the nonzero integer power. Each bit extends
 /// the prefix k to 2k or 2k+1. The outward endpoint operations do not
 /// expand an exact numerator or denominator to O(power) bits.
-fn enclose<T: RealEndpoint>(
+async fn enclose<T: RealEndpoint>(
     factor: Bounds<T>,
     power: &BigUint,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let mut result = factor.clone();
     for bit in (0..power.bits() - 1).rev() {
-        meter.halving()?;
+        meter.halving().await?;
         let lower = result.as_bounds().0;
         result = result.square_with(cx).inspect_err(|_| {
             check_overflow::<T>(cx, |c| c.mul(lower, lower));
@@ -338,11 +338,11 @@ type Proof<T> = (Bounds<T>, Option<Rc<Height>>);
 /// Use the logarithmic enclosure on the reassociated operands after a
 /// rational proof declines. Returning no result selects the original
 /// operands in the caller when nothing was reassociated.
-fn fallback<T: RealEndpoint>(
+async fn fallback<T: RealEndpoint>(
     base: &Bounds<T>,
     combined: Option<&Scaled>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Option<Proof<T>>, RealError> {
     if cx.is_unlimited() {
         return Err(RealError::Arithmetic(ConversionError::Invalid));
@@ -355,18 +355,18 @@ fn fallback<T: RealEndpoint>(
     } else {
         project::<T>(&exponent.coefficient, exponent.scale, cx)?
     };
-    let bounds = BinaryOp::Pow.evaluate(base, &range, cx, meter)?;
+    let bounds = BinaryOp::Pow.evaluate(base, &range, cx, meter).await?;
     Ok(Some((bounds, None)))
 }
 
 /// Try the rational specialization after both original operands are ready.
-pub(super) fn evaluate<T: RealEndpoint>(
+pub(super) async fn evaluate<T: RealEndpoint>(
     a: &Real<T>,
     b: &Real<T>,
     cache: &BTreeMap<*const Node<T>, Enclosed<T>>,
     key: usize,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Option<Proof<T>>, RealError> {
     let radix = T::ONE.log_parts().1;
     // An exact context uses a sentinel precision. Permit a native scale's
@@ -404,7 +404,7 @@ pub(super) fn evaluate<T: RealEndpoint>(
         }
     }
     let Some(mut exponent) = b.node.power_operand(cache, p, radix) else {
-        return fallback(&base.bounds, None, cx, meter);
+        return fallback(&base.bounds, None, cx, meter).await;
     };
     if exponent.coefficient == Rational::ZERO {
         return if lo > &T::ZERO || exact.is_some() {
@@ -436,7 +436,7 @@ pub(super) fn evaluate<T: RealEndpoint>(
     let combined = (!Rc::ptr_eq(&a.node, &original.node)).then_some(&exponent);
     let Some(ratio) = Scaled::shift(&exponent.coefficient, exponent.scale, radix, exponent.bits)
     else {
-        return fallback(&base.bounds, combined, cx, meter);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
     let (n, q) = ratio.into_parts();
     let (sign, power) = n.into_parts();
@@ -450,24 +450,26 @@ pub(super) fn evaluate<T: RealEndpoint>(
         } else {
             root
         };
-        let (bounds, height) = enclose_rational::<T>(root, &power, cx, meter)?;
+        let (bounds, height) = enclose_rational::<T>(root, &power, cx, meter).await?;
         return Ok(Some((bounds, Some(Rc::new(height)))));
     }
 
     // The endpoint root is an optimization for small degrees. The
     // numerator stays arbitrary precision even when this path is taken.
     let Ok(degree) = u32::try_from(q) else {
-        return fallback(&base.bounds, combined, cx, meter);
+        return fallback(&base.bounds, combined, cx, meter).await;
     };
-    let mut factor = UnaryOp::RequirePositive.evaluate(&base.bounds, cx, meter)?;
+    series::log_domain(&base.bounds)?;
+    let mut factor = base.bounds.clone();
     let mut height = base.height.as_deref().cloned();
     if degree > 1 {
         let root = if degree == 2 {
+            factor = factor.sqrt_with(cx)?;
             UnaryOp::Sqrt
         } else {
+            factor = nth_root(&factor, degree, cx)?;
             UnaryOp::Root(degree)
         };
-        factor = root.evaluate(&factor, cx, meter)?;
         height = height.and_then(|h| h.apply(root, key));
     }
     if inverse {
@@ -478,7 +480,7 @@ pub(super) fn evaluate<T: RealEndpoint>(
         })?;
         height = height.map(Height::reciprocal);
     }
-    let bounds = enclose(factor, &power, cx, meter)?;
+    let bounds = enclose(factor, &power, cx, meter).await?;
     let height = height.map(|h| Rc::new(h.positive_power(&power)));
     Ok(Some((bounds, height)))
 }

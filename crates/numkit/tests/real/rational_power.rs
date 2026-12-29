@@ -326,15 +326,14 @@ fn interrupt<T: RealEndpoint + core::fmt::Debug>(cx: T::Context) -> Test {
     assert!(!e.step_with_budget(5)?);
     assert!(e.bounds().is_none());
     assert_eq!(e.progress().reductions, 2);
-    // Retain the operands and retry the entire power. The two failed
-    // attempts spend 2 and 4 reductions without shortening the final 100.
+    // Continue directly with the next exponent bit.
     assert!(!e.step_with_budget(5)?);
-    assert_eq!(e.progress().reductions, 6);
+    assert_eq!(e.progress().reductions, 7);
     assert!(e.step_with_budget(110)?);
-    assert_eq!(e.progress().reductions, 106);
+    assert_eq!(e.progress().reductions, 100);
     assert_eq!(e.progress().passes, 1);
     assert_eq!(e.progress().series_terms, 0);
-    assert_eq!(e.progress().nodes_evaluated, 5);
+    assert_eq!(e.progress().nodes_evaluated, 3);
     let (lo, hi) = e.bounds().ok_or("underflow")?.as_bounds();
     assert_eq!(lo, &T::ZERO);
     assert!(hi > &T::ZERO);
