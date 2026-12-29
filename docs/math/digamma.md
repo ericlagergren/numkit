@@ -14,6 +14,78 @@ For higher derivatives at positive arguments, see
 See [directed Stirling bounds](gamma.md) for the shared coefficient
 recurrence, reflection, pole treatment and final rounding test.
 
+### Decimal context near a pole
+
+Write x = −k + d, where k is a nonnegative integer and d is exact
+and nonzero. The shortcut requires e = floor(log₁₀ |d|) < −p−48,
+where p is the destination precision. Recurrence gives
+
+    ψ(x) = −1/d + B,
+    B = ψ(1+d) + Σ 1/(j−d),   1 ≤ j ≤ k.
+
+Here −0.61 < ψ(1+d) < −0.49. Indeed, 0.5 < γ < 0.6 follows by
+bounding γ between H₂₅−ln 26 and H₂₅−ln 25. The derivative of ψ
+is less than 3 on [0.99, 1.01] by the integral test below, and
+|d| < 10⁻⁴⁹. Thus B is strictly negative at k = 0. For k ≥ 1 the
+first summand exceeds 0.99, so 0 < B < 2Hₖ ≤ 2(1+ln k). A nonzero
+pole index extracted by quantization must be finite in the default
+exponent range, hence k < 10^(10¹⁸). In all cases |B| < 10¹⁹.
+
+Write |d| = C × 10^(e−n+1) with n coefficient digits. Scale the result
+by 10^e so that the leading magnitude r = 10^(n−1)/C lies in (0.1, 1]
+and the correction has magnitude below 10^(e+19). The normalized
+magnitude stays within (0.01, 10). In this range all p-digit values,
+decade transitions and midpoints are on the grid of step 10^(−p−2).
+This includes the last finite value and the boundary for rounding
+into the next decade. Divide toward zero at w = p+24 digits.
+
+- **Exact division.** The scaled reciprocal and every destination
+  boundary are on the grid of step 10^(−w). The correction is strictly
+  smaller than that step since e ≤ −p−49. To preserve its side,
+  `near` substitutes a nonzero displacement of the same sign. If the
+  scaled reciprocal's stored exponent is q, the substitute is smaller
+  than 10^min(q,−p−2). Both the reciprocal and every relevant boundary
+  are multiples of this last unit. Neither displacement can cross a
+  distinct boundary.
+- **Inexact division.** The distance from r to either endpoint of its
+  open w-place cell is at least 1/(C × 10^w), by clearing denominators.
+  If −e ≥ w+n+19 the correction is strictly smaller than that distance.
+  Keep the truncated significand with a sticky bit for the remaining
+  nonzero fraction of a unit. If this test fails, use directed
+  refinement. For example at d = (1+10⁻⁶⁰) × 10⁻⁵¹ and k = 0 the
+  correction actually moves the magnitude across 10⁵¹.
+
+If the displacement cannot be extracted exactly, the workspace is too
+wide or division fails to produce the required digits, the shortcut
+also defers to directed refinement. That path can return
+`INSUFFICIENT_STORAGE` if it cannot resolve the rounding.
+
+For e < −MAX_EXPONENT−1, r−0.1 ≥ 1/(10C) > 10^(−n−1).
+The shortcut requires n ≤ Context::MAX_PRECISION < 10¹⁷, so even
+after the correction the magnitude exceeds 10^(MAX_EXPONENT+1).
+Signal overflow directly. The adjacent decade still needs the grid
+test because a carry can depend on the rounding mode and sign.
+
+In either grid case the strict displacement rules out an exact p-digit
+result. Normal precision rounding therefore raises `ROUNDED` and
+`INEXACT`. An overflow also raises `OVERFLOW` even if the chosen mode
+returns the largest finite value. A finite inexact result already
+has p digits, so clamping does not require extra zeros. A near-pole
+result cannot be subnormal since its magnitude exceeds one and
+the minimum normal adjusted exponent is nonpositive.
+
+The [decimal tests](../../crates/numkit/tests/digamma.rs) use exact
+inequalities at the extreme exponent. For ordinary exponents the
+[generator](../../tools/digamma_poles.py) checks directed MPFR bounds
+on both sides of poles, at both cutovers and near a zero of ψ where
+subnormal or signed-zero results are possible. Each bound must give
+the same libmpdec result and flags in all ten modes.
+
+```sh
+python3 -B tools/digamma_poles.py | diff - crates/numkit/tests/digamma_poles.txt
+cargo test --locked -p numkit --no-default-features --features alloc --test digamma
+```
+
 ## BID and DPD words
 
 All ten word formats expose const `digamma()` (ties to even) and

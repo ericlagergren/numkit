@@ -42,7 +42,16 @@ pub(in crate::real) fn asinh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    Odd::Asinh.enclose(x, cx, meter)
+    crate::real::adaptive::run!(asinh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn asinh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    Odd::Asinh.enclose(x, cx, meter).await
 }
 
 /// Increasing odd functions. Every series uses the point evaluator's meter.
@@ -55,29 +64,29 @@ enum Odd {
 
 impl Odd {
     /// Evaluate each distinct endpoint once. Preserve both signs of zero.
-    fn enclose<T: RealEndpoint>(
+    async fn enclose<T: RealEndpoint>(
         &self,
         x: &Bounds<T>,
         cx: &mut T::Context,
-        meter: &mut Meter,
+        meter: &Meter,
     ) -> Result<Bounds<T>, RealError> {
         let (lo, hi) = x.as_bounds();
         if x.is_singleton() && lo.is_zero() {
             return Ok(x.clone());
         }
-        let left = self.endpoint(lo, cx, meter)?;
+        let left = self.endpoint(lo, cx, meter).await?;
         if x.is_singleton() {
             return Ok(left);
         }
-        Ok(left.hull(self.endpoint(hi, cx, meter)?))
+        Ok(left.hull(self.endpoint(hi, cx, meter).await?))
     }
 
     /// Reduce the magnitude to a small atanh series or metered logarithms.
-    fn endpoint<T: RealEndpoint>(
+    async fn endpoint<T: RealEndpoint>(
         &self,
         x: &T,
         cx: &mut T::Context,
-        meter: &mut Meter,
+        meter: &Meter,
     ) -> Result<Bounds<T>, RealError> {
         if x.is_zero() {
             return Ok(Bounds::singleton(x.clone())?);
@@ -89,22 +98,24 @@ impl Odd {
                 // tanh(asinh(t)/2) = t/(1 + sqrt(1+t²)) <= 1/2.
                 let root = one.add_with(&t.square_with(cx)?, cx)?.sqrt_with(cx)?;
                 let z = t.div_with(&one.add_with(&root, cx)?, cx)?;
-                let half = series::odd_series(&z, false, cx, meter)?;
+                let half = series::odd_series_kernel(&z, false, cx, meter).await?;
                 half.add_with(&half, cx)?
             }
             Self::Asinh => {
                 let r = one.div_with(&t, cx)?;
                 let root = one.add_with(&r.square_with(cx)?, cx)?.sqrt_with(cx)?;
-                let correction = series::ln(&one.add_with(&root, cx)?, cx, meter)?;
-                series::ln(&t, cx, meter)?.add_with(&correction, cx)?
+                let correction = series::ln_kernel(&one.add_with(&root, cx)?, cx, meter).await?;
+                series::ln_kernel(&t, cx, meter)
+                    .await?
+                    .add_with(&correction, cx)?
             }
             Self::Atanh if *t.as_bounds().0 <= T::from(0.5) => {
-                series::odd_series(&t, false, cx, meter)?
+                series::odd_series_kernel(&t, false, cx, meter).await?
             }
             Self::Atanh => {
                 let numerator = one.add_with(&t, cx)?;
                 let ratio = numerator.div_with(&one.sub_with(&t, cx)?, cx)?;
-                let log = series::ln(&ratio, cx, meter)?;
+                let log = series::ln_kernel(&ratio, cx, meter).await?;
                 log.div_with(&Bounds::singleton(T::from(2))?, cx)?
             }
         };
@@ -122,6 +133,15 @@ pub(in crate::real) fn acosh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run!(acosh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn acosh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if *hi < T::ONE {
         return Err(RealError::Domain);
@@ -135,7 +155,7 @@ pub(in crate::real) fn acosh<T: RealEndpoint>(
     // acosh(x) = 2 asinh(sqrt((x - 1)/2)).
     let gap = x.sub_with(&Bounds::singleton(T::ONE)?, cx)?;
     let half = gap.div_with(&Bounds::singleton(T::from(2))?, cx)?;
-    let y = asinh(&half.sqrt_with(cx)?, cx, meter)?;
+    let y = asinh_kernel(&half.sqrt_with(cx)?, cx, meter).await?;
     Ok(y.add_with(&y, cx)?)
 }
 
@@ -145,6 +165,15 @@ pub(in crate::real) fn atanh<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run!(atanh_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn atanh_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if *hi <= -T::ONE || *lo >= T::ONE {
         return Err(RealError::Domain);
@@ -152,7 +181,7 @@ pub(in crate::real) fn atanh<T: RealEndpoint>(
     if *lo <= -T::ONE || *hi >= T::ONE {
         return Err(RealError::Unresolved);
     }
-    Odd::Atanh.enclose(x, cx, meter)
+    Odd::Atanh.enclose(x, cx, meter).await
 }
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the inverse hyperbolic sine of a measurement.

@@ -329,24 +329,26 @@ fn limits_are_checked_before_search() -> Test {
             |_, _| point(0),
         )
     };
-    for (p, max) in [(0, 0), (513, 0), (1, 257)] {
+    for (p, max) in [
+        (0, 0),
+        (Context::MAX_PRECISION + 1, 0),
+        (1, numkit::real::global::MAX_SPLITS + 1),
+    ] {
         assert_eq!(run(p, D::ZERO, max), Err(RealError::Limit));
     }
     for value in [-D::ONE, D::INFINITY, D::NAN] {
         assert_eq!(run(1, value, 0), Err(RealError::Domain));
     }
     let giant = point("1".repeat(4097).parse::<D>()?)?;
-    assert_eq!(
-        minimize(
-            core::array::from_ref(&giant),
-            16,
-            &D::ZERO,
-            0,
-            |_, _| point(0),
-            |_, _| point(0)
-        ),
-        Err(RealError::Limit)
-    );
+    let r = minimize(
+        core::array::from_ref(&giant),
+        4097,
+        giant.as_bounds().0,
+        0,
+        |_, _| Ok(giant.clone()),
+        |_, _| Ok(giant.clone()),
+    )?;
+    assert_eq!(r.minimum, giant);
     assert_eq!(
         minimize(
             &[span(0, 1)?],
@@ -356,7 +358,7 @@ fn limits_are_checked_before_search() -> Test {
             |_, _| point(0),
             |_, _| Ok(giant.clone())
         ),
-        Err(RealError::Limit)
+        Err(RealError::Domain)
     );
     assert_eq!(
         minimize(&[], 16, &D::ZERO, 0, |_, _| point(0), |_, _| point(0)),
@@ -388,12 +390,12 @@ fn full_split_budget_and_eight_axes() -> Test {
         &domain,
         512,
         &D::ZERO,
-        256,
+        257,
         |_, _| span(0, 2),
         |_, _| point(1),
     )?;
-    assert_eq!((r.stop, r.splits, r.pruned), (Stop::Budget, 256, 0));
-    assert_eq!((r.box_evaluations, r.point_evaluations), (513, 515));
+    assert_eq!((r.stop, r.splits, r.pruned), (Stop::Budget, 257, 0));
+    assert_eq!((r.box_evaluations, r.point_evaluations), (515, 517));
     assert_eq!(r.minimum, span(0, 1)?);
     Ok(())
 }

@@ -71,7 +71,16 @@ pub(in crate::real) fn cdf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    sf(&x.clone().try_neg()?, cx, meter)
+    crate::real::adaptive::run!(cdf_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn cdf_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    sf_kernel(&x.clone().try_neg()?, cx, meter).await
 }
 
 /// Enclose the standard normal upper tail probability.
@@ -80,39 +89,48 @@ pub(in crate::real) fn sf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run!(sf_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(in crate::real) async fn sf_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo >= &-T::from(10) && hi <= &T::from(10) {
-        return central(x, cx, meter);
+        return central(x, cx, meter).await;
     }
     // The upper argument gives the lower tail probability.
-    let lower = endpoint(hi, cx, meter)?;
+    let lower = endpoint(hi, cx, meter).await?;
     if lo == hi {
         return Ok(lower);
     }
-    let upper = endpoint(lo, cx, meter)?;
+    let upper = endpoint(lo, cx, meter).await?;
     Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
 }
 
 /// Upper tail probability near the center, from erfc(x/√2)/2.
-fn central<T: RealEndpoint>(
+async fn central<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let two = Bounds::singleton(T::from(2))?;
     let t = x.div_with(&two.sqrt_with(cx)?, cx)?;
-    Ok(super::erfc(&t, cx, meter)?.div_with(&two, cx)?)
+    Ok(super::erfc(&t, cx, meter).await?.div_with(&two, cx)?)
 }
 
 /// Upper tail probability at one point.
-fn endpoint<T: RealEndpoint>(
+async fn endpoint<T: RealEndpoint>(
     t: &T,
     cx: &mut T::Context,
-    meter: &mut Meter,
+    meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let magnitude = t.try_abs()?;
     if magnitude <= T::from(10) {
-        return central(&Bounds::singleton(t.clone())?, cx, meter);
+        return central(&Bounds::singleton(t.clone())?, cx, meter).await;
     }
     // Q(t) < exp(-t²/2) < 10^-p for t² > 6p. At enormous
     // arguments a width of one working unit avoids squaring overflow.
@@ -130,13 +148,14 @@ fn endpoint<T: RealEndpoint>(
     let x = Bounds::singleton(magnitude)?;
     let two = Bounds::singleton(T::from(2))?;
     let power = x.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
-    let ratio = mills_ratio(&x, cx, meter)?;
-    let pi = series::pi(cx, meter)?;
+    let ratio = mills_ratio_kernel(&x, cx, meter).await?;
+    let pi = series::pi_kernel(cx, meter).await?;
     if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
     let divisor = two.mul_with(&pi, cx)?.sqrt_with(cx)?;
-    let probability = series::exp(&power, cx, meter)?
+    let probability = series::exp_kernel(&power, cx, meter)
+        .await?
         .mul_with(&ratio, cx)?
         .div_with(&divisor, cx)?
         .intersection(Bounds::new(T::ZERO, T::from(0.5))?)
@@ -157,18 +176,27 @@ pub(crate) fn mills_ratio<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    crate::real::adaptive::run!(mills_ratio_kernel(x, cx, meter))
+}
+
+/// Point-pass continuation for the same kernel.
+pub(crate) async fn mills_ratio_kernel<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let one = Bounds::singleton(T::ONE)?;
     let target = cx.precision().saturating_sub(8).max(1);
     let cap = 4 * cx.precision() as u64 + 512;
     let mut depth = 8;
     loop {
-        meter.term()?;
+        meter.term().await?;
         let mut r = Bounds::new(T::ZERO, T::from(depth))?.div_with(x, cx)?;
         for n in (1..depth).rev() {
-            meter.term()?;
+            meter.term().await?;
             r = Bounds::singleton(T::from(n))?.div_with(&x.add_with(&r, cx)?, cx)?;
         }
-        meter.term()?;
+        meter.term().await?;
         let ratio = one.div_with(&x.add_with(&r, cx)?, cx)?;
         let width = ratio.width_with(cx)?;
         // Each depth encloses the exact ratio. The width threshold only

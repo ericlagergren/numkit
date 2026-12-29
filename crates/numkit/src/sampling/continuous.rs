@@ -120,7 +120,8 @@ impl Pcg32 {
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`]. A
     /// nonpositive deviation gives [`ConversionError::Invalid`].
-    /// Use 1–96 significant digits. Nonzero parameters have at most
+    /// Use positive precision. The normal inverse must support at
+    /// least 24 extra guard digits. Nonzero parameters have at most
     /// 128 digits and absolute adjusted exponent at most 128. Exceeding
     /// a limit or unresolved cancellation gives [`ConversionError::Range`].
     pub fn normal(
@@ -142,10 +143,10 @@ impl Pcg32 {
     /// # Errors
     ///
     /// A nonfinite rate gives [`ConversionError::NonFinite`]. A
-    /// nonpositive rate gives [`ConversionError::Invalid`]. Use 1–96
-    /// significant digits and a rate with at most 128 digits and absolute
-    /// adjusted exponent at most 128. Size or arithmetic limits give
-    /// [`ConversionError::Range`].
+    /// nonpositive rate gives [`ConversionError::Invalid`]. Use positive
+    /// precision with room for 24 guard digits and a rate with at most
+    /// 128 digits and absolute adjusted exponent at most 128.
+    /// Size or arithmetic limits give [`ConversionError::Range`].
     pub fn exponential(
         &mut self,
         rate: &Decimal,
@@ -155,15 +156,13 @@ impl Pcg32 {
         self.draw(precision, |word, out| exponential(word, rate, out))
     }
 
-    /// Commit the advanced state only after the transform succeeds.
+    /// Commit only after the transform succeeds. Inverse distributions
+    /// check the working precision in their respective solvers.
     fn draw(
         &mut self,
         precision: usize,
         transform: impl FnOnce(u64, &mut Context) -> Result<Decimal, ConversionError>,
     ) -> Result<Decimal, ConversionError> {
-        if !(1..=96).contains(&precision) {
-            return Err(ConversionError::Range);
-        }
         let mut out = context(precision)?;
         let mut trial = self.clone();
         let result = transform(trial.next_u64(), &mut out)?;

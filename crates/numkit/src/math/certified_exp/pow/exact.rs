@@ -5,7 +5,7 @@ use num_traits::{Pow, ToPrimitive};
 
 use crate::{
     BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Small, Status,
-    coeff::{fits, fives},
+    coeff::{fits, fives, perfect_root},
     math::certified_log::factors,
 };
 
@@ -97,35 +97,6 @@ pub(in crate::math) enum Rational {
     Long,
     /// A repeating or irrational value.
     Endless,
-}
-
-/// Integer n-th root of a > 1, if a is a perfect power.
-fn perfect_root(a: &BigUint, n: u64) -> Option<BigUint> {
-    // Any other root is at least two.
-    if n >= a.bits() {
-        return None;
-    }
-    let bits = a.bits().div_ceil(n);
-    if n <= bits.max(32)
-        && let Ok(degree) = u32::try_from(n)
-    {
-        let root = a.nth_root(degree);
-        return (Pow::pow(&root, degree) == *a).then_some(root);
-    }
-    // For large degrees Newton iteration can take more steps than
-    // there are bits in the root. Search the integer interval directly,
-    // keeping lo^n <= a < hi^n. This also covers degrees beyond u32.
-    let mut lo = BigUint::ONE << (bits - 1);
-    let mut hi = BigUint::ONE << bits;
-    while &hi - &lo > BigUint::ONE {
-        let mid = (&lo + &hi) >> 1usize;
-        match Pow::pow(&mid, n).cmp(a) {
-            core::cmp::Ordering::Equal => return Some(mid),
-            core::cmp::Ordering::Less => lo = mid,
-            core::cmp::Ordering::Greater => hi = mid,
-        }
-    }
-    (Pow::pow(&lo, n) == *a).then_some(lo)
 }
 
 /// Classify |x|^(m/n), or its reciprocal, for |x| other than zero and

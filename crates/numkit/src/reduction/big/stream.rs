@@ -12,12 +12,7 @@ impl Total {
     }
 
     /// Check the union of occupied positions before combining coefficients.
-    fn merge(
-        &mut self,
-        other: &Self,
-        digits: usize,
-        capacity: usize,
-    ) -> Result<(), ConversionError> {
+    fn merge(&mut self, other: &Self, digits: u64, capacity: usize) -> Result<(), ConversionError> {
         if other.count == 0 {
             return Ok(());
         }
@@ -61,8 +56,8 @@ macro_rules! accumulator {
         pub struct $name {
             /// Partial coefficients and rounding metadata.
             total: Total,
-            /// Maximum input place span.
-            digits: usize,
+            /// Maximum input place span. Sparse positions need not fit usize.
+            digits: u64,
             /// Maximum occupied bins.
             capacity: usize,
         }
@@ -75,7 +70,7 @@ macro_rules! accumulator {
             /// Start empty without limits. See [`Self::with_limits`] for
             /// untrusted inputs.
             pub const fn new() -> Self {
-                Self { total: Total::new(), digits: usize::MAX, capacity: usize::MAX }
+                Self { total: Total::new(), digits: u64::MAX, capacity: usize::MAX }
             }
 
             /// Bound the input span and the number of nonzero bins. The span
@@ -91,7 +86,7 @@ macro_rules! accumulator {
                 if max_digits == 0 || max_bins == 0 {
                     return Err(ConversionError::Range);
                 }
-                Ok(Self { total: Total::new(), digits: max_digits, capacity: max_bins })
+                Ok(Self { total: Total::new(), digits: max_digits as u64, capacity: max_bins })
             }
 
             /// Accepted terms or pairs, including zeros.
@@ -174,7 +169,10 @@ impl DecimalDot {
         }
         // A nonzero product has at least m+n-1 digits. Check before
         // multiplying coefficients that exceed the caller's work limit.
-        if !a.is_zero() && !b.is_zero() && a.precision() + b.precision() - 1 > self.digits {
+        if !a.is_zero()
+            && !b.is_zero()
+            && (a.precision() as u64).saturating_add((b.precision() - 1) as u64) > self.digits
+        {
             return Err(ConversionError::Range);
         }
         let term = Decimal::raw(a.neg ^ b.neg, a.coeff.mul(&b.coeff), a.exp + b.exp);
