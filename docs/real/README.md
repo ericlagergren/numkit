@@ -418,6 +418,13 @@ For the [normalized Fresnel integrals](FRESNEL.md), call
 `x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
 [−16, 16]. The result includes stationary values between endpoints.
 
+The [circular series](../../crates/numkit/src/real/series.rs) encloses
+sin and cos after reduction to [−1/2, 1/2]. After adding the tail
+and after each doubling, intersect both components with [−1, 1].
+The exact values stay in this range at every stage, even for an
+interval of angles. This limits the growth of interval widths under
+repeated squaring without changing the reduction or term counts.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
