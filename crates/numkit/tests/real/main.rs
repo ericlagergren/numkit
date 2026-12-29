@@ -103,6 +103,7 @@ mod ray;
 mod reductions;
 mod review_regressions;
 mod root_series;
+mod separation;
 mod series;
 mod sets;
 mod shifted;

@@ -798,7 +798,10 @@ stops with `Stop::Precision` and [104, 107]. The returned value is
 
 `sign` can stop as soon as the interval excludes zero. `compare` returns
 bounds on the difference and can prove equality of a shared expression
-once its domain is established. General equality can remain undecided.
+once its domain is established. For arithmetic and square roots over
+rational leaves, a [separation bound](SEPARATION.md) can also prove
+equality of independently built expressions. General equality can
+remain undecided.
 [Tests](../../crates/numkit/tests/real/decision.rs) exercise exact ties, cancellation, direct
 rounding and the sign and decimal128 value of e^π − π^e.
 

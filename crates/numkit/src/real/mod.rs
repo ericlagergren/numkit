@@ -56,6 +56,7 @@ mod newton;
 mod operations;
 use operations::{BinaryOp, UnaryOp};
 pub mod picard;
+mod separation;
 mod series;
 mod shifted;
 mod taylor;
