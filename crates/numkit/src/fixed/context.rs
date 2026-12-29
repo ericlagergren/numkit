@@ -289,6 +289,102 @@ impl InterchangeContext {
         result
     }
 
+    /// Multiply by `10^power`, rounding only at the destination. A runtime
+    /// scale prefers the input scale minus `power`. Removing only zeros
+    /// from a nonzero coefficient raises [`Status::ROUNDED`]. A numerical
+    /// change also raises [`Status::INEXACT`].
+    ///
+    /// # Errors
+    ///
+    /// A result outside the format gives [`ConversionError::Range`] and
+    /// [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<2>::from_raw(125);
+    /// assert_eq!(c.fixed_scaleb(x, -1)?.raw(), 12);
+    /// assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_scaleb<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        power: i32,
+    ) -> Result<T, ConversionError> {
+        self.fixed_result(x.try_scaleb(power, self.rounding), |z| {
+            let mut exact = fields(&x)?;
+            exact.e += i64::from(power);
+            Some(flags(exact, z))
+        })
+    }
+
+    /// Round to `scale` decimal places following [`crate::Round::try_quantize`].
+    /// A declared-scale type retains its storage scale. Discarding places
+    /// from a nonzero input raises [`Status::ROUNDED`] even if storage
+    /// restores the zeros. A numerical change also raises [`Status::INEXACT`].
+    ///
+    /// # Errors
+    ///
+    /// A rejected scale gives [`ConversionError::Range`] and
+    /// [`Status::INVALID_OPERATION`]. An unrepresentable coefficient
+    /// gives [`ConversionError::Range`] and [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<2>::from_raw(120);
+    /// assert_eq!(c.fixed_quantize(x, 1)?, x);
+    /// assert_eq!(c.status(), Status::ROUNDED);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_quantize<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        scale: i64,
+    ) -> Result<T, ConversionError> {
+        let result = x.try_quantize(scale, self.rounding);
+        // On a range error, zero distinguishes a rejected scale from an
+        // oversized coefficient without replicating each format's limits.
+        if matches!(result, Err(ConversionError::Range))
+            && x.try_sub(&x)
+                .is_ok_and(|zero| zero.try_quantize(scale, self.rounding).is_err())
+        {
+            self.raise(Status::INVALID_OPERATION);
+            return result;
+        }
+        self.fixed_result(result, |z| {
+            let mut status = flags(fields(&x)?, z);
+            if !x.is_zero() && scale < i64::from(x.scale()) {
+                status |= Status::ROUNDED;
+            }
+            Some(status)
+        })
+    }
+
+    /// Round to a whole number. Preserve an already nonpositive scale.
+    /// Conditions follow [`Self::fixed_quantize`].
+    ///
+    /// # Errors
+    ///
+    /// An unrepresentable integer gives [`ConversionError::Range`] and
+    /// [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{InterchangeContext, Scaled128, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let z = c.fixed_round_to_int(Scaled128::new(-25, 1))?;
+    /// assert_eq!((z.coefficient(), z.scale()), (-2, 0));
+    /// assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_round_to_int<T: DecimalFixed>(&mut self, x: T) -> Result<T, ConversionError> {
+        if x.scale() <= 0 {
+            return Ok(x);
+        }
+        self.fixed_quantize(x, 0)
+    }
+
     /// Add signed fixed-point values, rounding once in the context's
     /// direction. Runtime formats prefer the finer of the input scales.
     /// A nonzero exact value at a coarser scale raises [`Status::ROUNDED`].
