@@ -106,8 +106,15 @@ fn bad_inputs_and_work_limits() -> Test {
     assert!(c.student_t_cdf(&D::NAN, &D::ONE).is_nan());
     assert!(c.status().is_empty());
     let mut wide = Context::new(97)?;
-    assert!(wide.f_pdf(&D::ONE, &D::ONE, &D::ONE).is_nan());
-    assert_eq!(wide.status(), Status::INSUFFICIENT_STORAGE);
+    // At one the F(1,1) density is 1/(2π).
+    let mut reference = Context::new(120)?;
+    let pi = reference.pi();
+    let value = reference.div(&D::new(5, 1), &pi);
+    assert_eq!(
+        wide.f_pdf(&D::ONE, &D::ONE, &D::ONE),
+        Context::new(97)?.round(&value)
+    );
+    assert_eq!(wide.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -188,12 +195,12 @@ fn beta_integer_shape_boundary() -> Test {
     assert_eq!(exact.beta_sf(&half, &b, &a), p);
     assert!(exact.status().is_empty());
 
-    // The exact binomial path ends at a+b-1 = 64.
+    // Degree 65 gives (65+1)/2^65 on both reflected tails.
     let next = D::from(64);
-    assert!(exact.beta_cdf(&half, &next, &b).is_nan());
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(exact.beta_sf(&half, &b, &next).is_nan());
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let expected = exact.div(&D::from(66), &D::from(1u128 << 65));
+    assert_eq!(exact.beta_cdf(&half, &next, &b), expected);
+    assert_eq!(exact.beta_sf(&half, &b, &next), expected);
+    assert!(exact.status().is_empty());
 
     let mut cx = Context::new(16)?;
     assert_eq!(cx.beta_inv(&p, &a, &b), half);

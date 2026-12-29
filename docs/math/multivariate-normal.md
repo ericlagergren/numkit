@@ -45,11 +45,9 @@ rounded factor is needed.
 
 The density calculation takes logarithms before applying the user's
 exponent range. A very small probability density can therefore underflow
-while its log remains representable. Guarded results carry `INEXACT`
-and `ROUNDED`. They are approximations without a correct-rounding
-guarantee. To handle cancellation near unit density, retry with 48, 128
-and 320 extra digits. If the computed log is still zero or too small to
-retain the guard margin, return NaN with `INSUFFICIENT_STORAGE`.
+while its log remains representable. Evaluate the log on outward
+bounds and refine until the destination value and flags are decided.
+For density, include exponentiation in the same enclosure.
 
 ## Raw moments
 
@@ -76,7 +74,7 @@ common decimal scale at the end and rounds the result once.
   The bordered matrix has order at most 17 and entries of magnitude
   below 2 × 10³⁸⁴. The determinant expansion bounds every intermediate
   minor by 17! × (2 × 10³⁸⁴)¹⁷. Elimination takes cubic arithmetic work.
-- Both density methods allow up to 96 requested digits. Moments allow
+- Moments allow
   total order 12 and therefore at most 4,096 stored integers since the
   product of (kᵢ+1) is at most 2 to the total order.
 - Malformed dimensions, infinities, asymmetry or failed positive

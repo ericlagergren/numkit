@@ -60,7 +60,7 @@ p u′ = a′ b + a b′ − v′ w − v w′ − p′ u.
 Both divisions by the previous pivot p are exact because each minor is
 a polynomial in t with integer coefficients. Positive pivots establish
 positive definiteness for S, and a separate elimination checks X. The
-two determinants and the trace ratio are exact before guarded evaluation.
+two determinants and the trace ratio are exact before interval evaluation.
 This takes cubic arithmetic work and quadratic matrix storage.
 
 ## Limits
@@ -70,8 +70,6 @@ This takes cubic arithmetic work and quadratic matrix storage.
   must match exactly. Malformed inputs and singular or indefinite
   matrices give NaN with `INVALID_OPERATION`. There is no extension to
   a singular boundary here.
-- Density methods support up to 96 requested digits. Work uses 48,
-  128 or 320 guard digits, retrying cancellation near unit density.
-  Approximate results raise `ROUNDED` and `INEXACT`. They have no
-  universal correct-rounding guarantee. Size limits, excessive precision
-  and unresolved cancellation give NaN with `INSUFFICIENT_STORAGE`.
+- Density methods refine outward bounds on the log and, when requested,
+  its exponential. Size limits and arithmetic exhaustion give NaN with
+  `INSUFFICIENT_STORAGE`.

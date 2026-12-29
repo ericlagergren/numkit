@@ -139,13 +139,14 @@ fn domains_precision_and_exponents() -> Test {
         "NaN3"
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.cauchy_pdf(&o, &z, &o).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.cauchy_pdf(&o, &z, &o).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(513)?;
+    assert_eq!(wide.cauchy_pdf(&o, &z, &o).precision(), 513);
     let tiny: Decimal = "1e-16385".parse()?;
-    assert!(c.cauchy_isf(&tiny, &z, &o).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.cauchy_isf(&tiny, &z, &o).adjusted(), 16384);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     let mut narrow = Context::new(4)?.with_exponents(-2, 2)?;
     let x: Decimal = "1e-100".parse()?;
     assert_eq!(narrow.cauchy_inv(&x, &z, &o), Decimal::NEG_INFINITY);

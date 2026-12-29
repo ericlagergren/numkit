@@ -248,10 +248,25 @@ fn domain_and_work_limits() -> Test {
             Decimal::from(9_000_000),
         ),
     ] {
-        assert!(cx.regularized_beta_inv(&p, &a, &b).is_nan(), "{p} {a} {b}");
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let value = cx.regularized_beta_inv(&p, &a, &b);
+        assert!(
+            value.is_finite() && value >= Decimal::ZERO && value <= Decimal::ONE,
+            "{p} {a} {b}"
+        );
+        if b == Decimal::ONE {
+            assert_eq!(
+                value,
+                Decimal::from_parts(false, 1u8.into(), -10_000_000_000_000_000)?
+            );
+            assert_eq!(cx.clear_status(), Status::EMPTY);
+        } else {
+            assert!(cx.clear_status().contains(Status::INEXACT));
+        }
     }
-    for mut unsupported in [Context::UNLIMITED, Context::new(129)?] {
+    let mut wide = Context::new(129)?;
+    let y = wide.regularized_beta_complement_inv(&p, &HALF, &HALF);
+    assert!(y > Decimal::new(97, 2) && y < Decimal::new(98, 2));
+    for mut unsupported in [Context::UNLIMITED] {
         unsupported.traps = Status::INSUFFICIENT_STORAGE;
         unsupported.raise(Status::OVERFLOW);
         assert_eq!(

@@ -184,38 +184,35 @@ fn domain_and_exhaustion() -> Test {
     let mut large = Context::new(129)?;
     large.traps = Status::INSUFFICIENT_STORAGE;
     large.raise(Status::OVERFLOW);
-    for _ in 0..2 {
-        assert_eq!(
-            large.checked(|c| c.regularized_beta(&HALF, &HALF, &Decimal::ONE)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-    }
+    let y = large
+        .checked(|c| c.regularized_beta(&HALF, &HALF, &Decimal::ONE))
+        .map_err(|_| "wide beta")?;
+    assert_eq!(y, large.sqrt(&HALF));
     assert_eq!(
         large.status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
     let mut exact = Context::UNLIMITED;
     assert!(exact.regularized_beta(&HALF, &HALF, &Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     for shape in [Decimal::new(1, -7), Decimal::new(1, 17)] {
-        assert!(cx.regularized_beta(&HALF, &shape, &HALF).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = cx.regularized_beta(&HALF, &shape, &HALF);
+        assert!(y > Decimal::ZERO && y <= Decimal::ONE);
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
-    assert!(
-        cx.regularized_beta(&Decimal::new(1, 1_000_001), &HALF, &HALF)
-            .is_nan()
-    );
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    let tiny = cx.regularized_beta(&Decimal::new(1, 1_000_001), &HALF, &HALF);
+    assert_eq!(tiny.adjusted(), -500001);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
 #[test]
-fn continued_fraction_limit() -> Test {
-    // Very large, nearly central shapes need more than 1024 pairs.
+fn large_central_shapes() -> Test {
     let shape = Decimal::from(9_000_000);
     let x = Decimal::new(4_999_999_999, 10);
     let mut cx = Context::new(16)?;
-    assert!(cx.regularized_beta(&x, &shape, &shape).is_nan());
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    let lower = cx.regularized_beta(&x, &shape, &shape);
+    assert!(lower > Decimal::new(49999, 5) && lower < HALF);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

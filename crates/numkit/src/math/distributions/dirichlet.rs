@@ -1,5 +1,6 @@
 //! Dirichlet law on the simplex, distinct from the Dirichlet beta function.
 
+use super::{Pass, log_gamma, point};
 use alloc::vec::Vec;
 
 use crate::{BigInt, BigUint, Coeff, Context, Decimal, Status, math::gamma::factorial};
@@ -8,8 +9,6 @@ use crate::{BigInt, BigUint, Coeff, Context, Decimal, Status, math::gamma::facto
 const DIM: usize = 64;
 /// Maximum total degree of a raw moment.
 const ORDER: u64 = 64;
-/// Maximum requested precision for a nontrivial log density or gamma path.
-const PRECISION: usize = 96;
 
 /// Shared validation. Preserve the usual left-to-right NaN priority
 /// across variates and parameters before any endpoint shortcut.
@@ -114,19 +113,17 @@ fn vertex(shape: &Decimal, dimension: usize) -> Decimal {
 
 /// Sum logs on a wide internal grid. Gamma factors have positive sign.
 /// Recompute the whole expression if the residual loses the guard digits.
-fn log_density(w: &mut Context, x: &[Decimal], alpha: &[Decimal], sum: &Decimal) -> Decimal {
-    let mut log = w.log_gamma(sum).0;
+fn log_density(c: &mut Context, x: &[Decimal], alpha: &[Decimal], sum: &Decimal) -> Pass {
+    let mut log = log_gamma(*c, sum)?;
     for (v, a) in x.iter().zip(alpha) {
         if a == &Decimal::ONE {
             continue;
         }
-        let normalizer = w.log_gamma(a).0;
-        log = w.sub(&log, &normalizer);
-        let exponent = w.sub(a, &Decimal::ONE);
-        let base = w.ln(v);
-        log = w.fma(&exponent, &base, &log);
+        let exponent = point(a)?.sub_with(&point(&Decimal::ONE)?, c)?;
+        log = log.sub_with(&log_gamma(*c, a)?, c)?;
+        log = exponent.mul_add_with(&point(v)?.ln_with(c)?, &log, c)?;
     }
-    log
+    Ok(log)
 }
 
 /// The Dirichlet law has 2–64 positive finite concentrations. Input
@@ -160,7 +157,7 @@ impl Context {
     ///
     /// Finite vertex values and integer shapes of total at most 128
     /// use exact products before rounding. Other finite positive values
-    /// use a guarded approximation at up to 96 requested digits.
+    /// use directed log-density bounds.
     pub fn dirichlet_pdf(&mut self, x: &[Decimal], alpha: &[Decimal]) -> Decimal {
         self.dirichlet_density(x, alpha, false)
     }
@@ -170,7 +167,7 @@ impl Context {
     /// without a flag, as in [`Self::ln`]. A pole gives positive infinity
     /// with [`Status::DIVISION_BY_ZERO`]. Compute directly in the log
     /// domain, even if the density would overflow or underflow. Nontrivial
-    /// values use guard digits and at most 96 requested digits.
+    /// values use directed enclosures.
     pub fn dirichlet_log_pdf(&mut self, x: &[Decimal], alpha: &[Decimal]) -> Decimal {
         self.dirichlet_density(x, alpha, true)
     }
@@ -281,31 +278,26 @@ impl Context {
                 return self.round(&Decimal::ZERO);
             }
         }
-        if self.exact || self.p > PRECISION {
-            return self.limit();
+        if let Some(value) = exact {
+            return self.ln_certified(&value);
         }
-        for guard in [48, 128, 320] {
-            let mut work = Self {
-                p: self.p + guard,
-                ..Self::DEFAULT
-            };
-            let log = match &exact {
-                Some(value) => work.ln(value),
-                None => log_density(&mut work, x, alpha, &sum),
-            };
-            // The largest log terms are below 10^11. Keep another
-            // margin after cancellation, including near unit density.
-            if log.is_finite()
-                && !log.is_zero()
-                && (exact.is_some() || log.adjusted() >= 20 - guard as i64)
-            {
-                return if logarithm {
-                    self.approximate(log, false)
-                } else {
-                    self.distribution_exp(&mut work, &log)
-                };
+        // With one nonunit concentration a the beta density is
+        // a*x^(a-1). Resolve exact square roots before taking logs.
+        if let ([a, b], [u, v]) = (alpha, x) {
+            for (shape, other, coord) in [(a, b, u), (b, a, v)] {
+                if *other == Decimal::ONE && *shape == Decimal::new(5, 1) {
+                    let root = Self::UNLIMITED.clone().sqrt(coord);
+                    if root.is_finite() {
+                        if !logarithm {
+                            return self.div(shape, &root);
+                        }
+                        if root == *shape {
+                            return self.round(&Decimal::ZERO);
+                        }
+                    }
+                }
             }
         }
-        self.limit()
+        self.refine_density(logarithm, |c| log_density(c, x, alpha, &sum))
     }
 }

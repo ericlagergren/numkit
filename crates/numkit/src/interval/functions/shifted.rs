@@ -5,7 +5,6 @@ use crate::{
     Rounding::{Ceiling, Floor},
     Small,
     interval::directed,
-    math::MATH_PLACES,
 };
 
 /// Both functions are increasing and have derivative one at zero.
@@ -47,7 +46,7 @@ impl Shifted {
 
         // After the tiny case, the cancellation allowance is at most p+1.
         let places = p + 24 + x.adjusted().min(0).unsigned_abs() as usize;
-        if places > MATH_PLACES {
+        if places > Context::MAX_PRECISION {
             return cx.limit();
         }
         let mut work = Context {

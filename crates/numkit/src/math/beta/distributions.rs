@@ -1,6 +1,17 @@
 //! Continuous laws reducible to the regularized incomplete beta integral.
 
-use super::{Context, Decimal, Operand, Status, normalization};
+use super::{Context, Decimal, Operand, Status};
+use crate::{ConversionError, Interval, Rounding};
+
+/// Directed evaluation of a transformed beta law.
+type Bounds = Interval<Decimal>;
+/// One precision pass.
+type Pass = Result<Bounds, ConversionError>;
+
+/// Lift an exact input into the directed calculation.
+fn point(x: &Decimal) -> Pass {
+    Bounds::singleton(x.clone())
+}
 
 /// Half, including the symmetry point of Student's t.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -57,7 +68,7 @@ macro_rules! methods{
 ///
 /// Beta probabilities and quantiles inherit the limits of
 /// [`Self::regularized_beta`] and [`Self::regularized_beta_inv`].
-/// Other nontrivial results are guarded approximations up to 96 digits.
+/// Transformations and scale factors are enclosed through final rounding.
 /// A parameter or work limit signals [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
@@ -193,74 +204,67 @@ impl Context {
                 return self.round(&Decimal::ONE);
             }
         }
-        if self.exact
-            || self.p > 96
-            || [d, e]
-                .iter()
-                .any(|v| !(-12..=5).contains(&v.adjusted()) || v.precision() > 128)
-            || x.precision() > 256
-            || (!x.is_zero() && x.adjusted().unsigned_abs() > 400_000)
-        {
+        if !self.refinable() {
             return self.limit();
         }
         if law == Law::Fisher && *d == Decimal::from(2) && d == e {
             return self.fisher_two(op, x);
         }
-        let mut work = Self {
-            p: self.p + 32,
-            ..Self::DEFAULT
-        };
+        if law == Law::Student && *d == Decimal::ONE {
+            let (zero, one) = (Decimal::ZERO, Decimal::ONE);
+            return match op {
+                Op::Cdf => self.cauchy_cdf(x, &zero, &one),
+                Op::Sf => self.cauchy_sf(x, &zero, &one),
+                Op::Pdf => self.cauchy_pdf(x, &zero, &one),
+                Op::Inv => self.cauchy_inv(x, &zero, &one),
+                Op::Isf => self.cauchy_isf(x, &zero, &one),
+            };
+        }
         let mut exact = Self::UNLIMITED;
         let (a, b) = if law == Law::Beta {
             (d.clone(), e.clone())
         } else {
             (exact.mul(d, &HALF), exact.mul(e, &HALF))
         };
-        let value = if inverse {
-            quantile(&mut work, law, x, [&a, &b], [d, e], upper)
-        } else if op == Op::Pdf {
-            density(&mut work, law, x, &a, &b, d, e)
-        } else {
-            probability(&mut work, law, x, [&a, &b], [d, e], upper)
-        };
-        if !value.is_finite()
-            || work
-                .status()
-                .intersects(Status::INVALID_OPERATION | Status::INSUFFICIENT_STORAGE)
-        {
+        if !a.is_finite() || !b.is_finite() || a.is_zero() || b.is_zero() {
             return self.limit();
         }
-        if matches!(op, Op::Cdf | Op::Sf) {
-            if value == Decimal::ONE {
-                return self.near(&Decimal::ONE, true);
-            }
-            if value == HALF && law == Law::Student {
-                return self.near(&HALF, x.is_sign_negative() != upper);
-            }
-        }
-        if value.is_zero() {
-            return self.limit();
-        }
-        self.approximate(value, false)
+        self.project_bounds(
+            !inverse || law != Law::Student,
+            matches!(op, Op::Cdf | Op::Sf),
+            |c| {
+                if inverse {
+                    quantile(c, law, x, [&a, &b], [d, e], upper)
+                } else if op == Op::Pdf {
+                    density(c, law, x, [&a, &b], [d, e])
+                } else {
+                    probability(c, law, x, [&a, &b], [d, e], upper)
+                }
+            },
+        )
     }
 
     /// For F(2,2) the beta coordinate is uniform. Keep the one-sided
     /// corrections in x/(1+x) and its inverses through the final division.
     fn fisher_two(&mut self, op: Op, x: &Decimal) -> Decimal {
         let one = Decimal::ONE;
-        // An adjusted exponent of magnitude ≤1024 needs ≤1281 digits for
-        // 1±x and 2562 for its square. For larger gaps, round the sum
-        // away from its leading term so a tiny correction cannot vanish.
-        // The leading terms are 1, x, 1/x or 1/x². With at most 256
-        // input digits their reduced denominators (apart from powers of
-        // ten) have at most 512 digits. A correction below 10^-1023
-        // relative cannot cross any distinct 96-digit grid point or tie.
+        // For a large gap the leading term is 1, x, 1/x or 1/x².
+        // After removing powers of ten the denominator has at most
+        // twice the input digits. A distinct p-place boundary is at
+        // least one half-grid unit divided by this denominator away.
+        // Retain more than that span and preserve the correction side.
+        let Some(p) = (x.precision() + self.p + 4)
+            .checked_mul(4)
+            .filter(|&n| n <= Self::MAX_PRECISION)
+        else {
+            return self.limit();
+        };
         let mut up = Self {
-            p: 1282,
-            rounding: crate::Rounding::Ceiling,
+            p,
+            rounding: Rounding::Ceiling,
             ..Self::DEFAULT
         };
-        let mut down = up.with_rounding(crate::Rounding::Floor);
+        let mut down = up.with_rounding(Rounding::Floor);
         match op {
             Op::Inv => self.div(x, &down.sub(&one, x)),
             Op::Isf => self.div(&down.sub(&one, x), x),
@@ -275,57 +279,67 @@ impl Context {
     }
 }
 
-/// The beta argument and its complement as unnormalized positive weights.
-fn weights(w: &mut Context, law: Law, x: &Decimal, d: &Decimal, e: &Decimal) -> (Decimal, Decimal) {
-    match law {
-        Law::Student => (d.clone(), w.mul(x, x)),
-        Law::Fisher => (w.mul(d, x), e.clone()),
-        Law::Beta => (x.clone(), w.sub(&Decimal::ONE, x)),
-    }
-}
-
-/// Evaluate only the smaller argument. Symmetry then chooses the direct
-/// beta tail, avoiding a subtraction of a rounded probability from one.
-fn probability(
-    w: &mut Context,
+/// Positive beta coordinate and its complement from the same exact inputs.
+fn coordinates(
+    c: &mut Context,
     law: Law,
     x: &Decimal,
-    [a, b]: [&Decimal; 2],
-    [d, e]: [&Decimal; 2],
-    upper: bool,
-) -> Decimal {
-    let (u, v) = weights(w, law, x, d, e);
-    let sum = w.add(&u, &v);
-    let tail = law == Law::Fisher && upper;
-    let p = if u <= v {
-        let z = w.div(&u, &sum);
-        w.beta_probability(&z, a, b, tail)
-    } else {
-        let z = w.div(&v, &sum);
-        w.beta_probability(&z, b, a, !tail)
+    d: &Decimal,
+    e: &Decimal,
+) -> Result<(Bounds, Bounds), ConversionError> {
+    let (u, v) = match law {
+        Law::Student => (point(d)?, point(x)?.square_with(c)?),
+        Law::Fisher => (point(d)?.mul_with(&point(x)?, c)?, point(e)?),
+        Law::Beta => return Ok((point(x)?, point(&Decimal::ONE)?.sub_with(&point(x)?, c)?)),
     };
-    if law == Law::Fisher {
-        return p;
-    }
-    let small = w.mul(&p, &HALF);
-    if x.is_sign_negative() != upper {
-        small
-    } else {
-        w.sub(&Decimal::ONE, &small)
-    }
+    let sum = u.add_with(&v, c)?;
+    Ok((u.div_with(&sum, c)?, v.div_with(&sum, c)?))
 }
 
-/// Invert in the original probability tail. If the beta root is closer
-/// to one, solve again for its complementary coordinate before forming
-/// the odds. Both approaches keep the small coordinate significant.
-fn quantile(
-    w: &mut Context,
+/// Use the smaller coordinate to retain the direct tail.
+fn probability(
+    c: &mut Context,
     law: Law,
     x: &Decimal,
     [a, b]: [&Decimal; 2],
     [d, e]: [&Decimal; 2],
     upper: bool,
-) -> Decimal {
+) -> Pass {
+    let (u, v) = coordinates(c, law, x, d, e)?;
+    let tail = law == Law::Fisher && upper;
+    let (z, a, b, tail) = if u.as_bounds().1 <= v.as_bounds().1 {
+        (u, a, b, tail)
+    } else {
+        (v, b, a, !tail)
+    };
+    let (l, h) = z.as_bounds();
+    let (left, right) = if tail { (h, l) } else { (l, h) };
+    let p = Bounds::new(
+        c.with_rounding(Rounding::Floor)
+            .beta_probability(left, a, b, tail),
+        c.with_rounding(Rounding::Ceiling)
+            .beta_probability(right, a, b, tail),
+    )?;
+    if law == Law::Fisher {
+        return Ok(p);
+    }
+    let small = p.mul_with(&point(&HALF)?, c)?;
+    if x.is_sign_negative() != upper {
+        Ok(small)
+    } else {
+        point(&Decimal::ONE)?.sub_with(&small, c)
+    }
+}
+
+/// Enclose the beta root and complementary coordinate before forming odds.
+fn quantile(
+    c: &mut Context,
+    law: Law,
+    x: &Decimal,
+    [a, b]: [&Decimal; 2],
+    [d, e]: [&Decimal; 2],
+    upper: bool,
+) -> Pass {
     let mut exact = Context::UNLIMITED;
     let (p, tail) = if law == Law::Student {
         let small = if x > &HALF {
@@ -337,76 +351,97 @@ fn quantile(
     } else {
         (x.clone(), upper)
     };
-    let u = w.inverse_beta(&p, a, b, tail);
-    if !u.is_finite() {
-        return Decimal::NAN;
-    }
-    let v = if u > HALF {
-        w.inverse_beta(&p, b, a, !tail)
-    } else {
-        w.sub(&Decimal::ONE, &u)
+    let mut root = |a: &Decimal, b: &Decimal, tail| {
+        if *a == Decimal::ONE || *b == Decimal::ONE || (a == b && p == HALF) {
+            return Bounds::new(
+                c.with_rounding(Rounding::Floor)
+                    .inverse_beta(&p, a, b, tail),
+                c.with_rounding(Rounding::Ceiling)
+                    .inverse_beta(&p, a, b, tail),
+            );
+        }
+        c.beta_bracket(&p, a, b, tail, c.p / 2)
     };
-    if !v.is_finite() || u.is_zero() || v.is_zero() {
-        return Decimal::NAN;
-    }
+    let u = root(a, b, tail)?;
+    let v = if u.as_bounds().1 > &HALF {
+        root(b, a, !tail)?
+    } else {
+        point(&Decimal::ONE)?.sub_with(&u, c)?
+    };
     if law == Law::Student {
-        let num = w.mul(&v, d);
-        let square = w.div(&num, &u);
-        let magnitude = w.sqrt(&square);
+        let magnitude = v.mul_with(&point(d)?, c)?.div_with(&u, c)?.sqrt_with(c)?;
         if (x < &HALF) != upper {
-            -magnitude
+            magnitude.try_neg()
         } else {
-            magnitude
+            Ok(magnitude)
         }
     } else {
-        let num = w.mul(&u, e);
-        let den = w.mul(&v, d);
-        w.div(&num, &den)
+        u.mul_with(&point(e)?, c)?
+            .div_with(&v.mul_with(&point(d)?, c)?, c)
     }
 }
 
-/// Log densities share log(1/B(a,b)) and use the original variate
-/// to compute the log of a small beta coordinate.
+/// Use B(n,b)^(-1) = b (b+1) ... (b+n-1)/(n-1)! when affordable.
+/// This settles exact polynomial densities without taking logarithms.
+fn normalization(c: &mut Context, a: &Decimal, b: &Decimal) -> Pass {
+    let (a, b) = if a.is_integer() { (a, b) } else { (b, a) };
+    if a.is_integer()
+        && let Ok(n) = usize::try_from(a)
+        && n <= c.p
+    {
+        let mut value = point(b)?;
+        for j in 1..n {
+            let k = point(&Decimal::from(j))?;
+            value = value
+                .mul_with(&point(b)?.add_with(&k, c)?, c)?
+                .div_with(&k, c)?;
+        }
+        Ok(value)
+    } else {
+        super::super::probability::beta_normalization(c, a, b)?.exp_with(c)
+    }
+}
+
+/// Powers are monotone in a positive base for each fixed exponent.
+fn power(c: &Context, base: &Bounds, exponent: &Decimal) -> Pass {
+    if exponent.is_zero() {
+        return point(&Decimal::ONE);
+    }
+    let (l, h) = base.as_bounds();
+    let (left, right) = if exponent.neg { (h, l) } else { (l, h) };
+    Bounds::new(
+        c.with_rounding(Rounding::Floor).pow(left, exponent),
+        c.with_rounding(Rounding::Ceiling).pow(right, exponent),
+    )
+}
+
+/// Keep the Jacobian in the same enclosure as the density.
 fn density(
-    w: &mut Context,
+    c: &mut Context,
     law: Law,
     x: &Decimal,
-    a: &Decimal,
-    b: &Decimal,
-    d: &Decimal,
-    e: &Decimal,
-) -> Decimal {
-    let sum = w.add(a, b);
-    let norm = normalization(w, &sum, a, b);
-    let log = match law {
-        Law::Beta => {
-            let l = w.ln(x);
-            let r = w.ln_1p(&-x);
-            let left = w.sub(a, &Decimal::ONE);
-            let right = w.sub(b, &Decimal::ONE);
-            let t = w.fma(&left, &l, &norm);
-            w.fma(&right, &r, &t)
-        }
+    [a, b]: [&Decimal; 2],
+    [d, e]: [&Decimal; 2],
+) -> Pass {
+    let norm = normalization(c, a, b)?;
+    let (u, v) = coordinates(c, law, x, d, e)?;
+    let mut exact = Context::UNLIMITED;
+    let (left, right) = match law {
+        Law::Beta => (exact.sub(a, &Decimal::ONE), exact.sub(b, &Decimal::ONE)),
         Law::Student => {
-            let l = w.ln(d);
-            let base = w.fma(&-HALF, &l, &norm);
-            let square = w.mul(x, x);
-            let ratio = w.div(&square, d);
-            let t = w.ln_1p(&ratio);
-            w.fma(&-sum, &t, &base)
+            let sum = exact.add(a, b);
+            return norm
+                .mul_with(&power(c, &u, &sum)?, c)?
+                .div_with(&point(d)?.sqrt_with(c)?, c);
         }
-        Law::Fisher => {
-            let (u, v) = weights(w, law, x, d, e);
-            let total = w.add(&u, &v);
-            let l = w.div(&u, &total);
-            let r = w.div(&v, &total);
-            let ln_l = w.ln(&l);
-            let ln_r = w.ln(&r);
-            let ln_x = w.ln(x);
-            let base = w.sub(&norm, &ln_x);
-            let t = w.fma(a, &ln_l, &base);
-            w.fma(b, &ln_r, &t)
-        }
+        Law::Fisher => (a.clone(), b.clone()),
     };
-    w.exp(&log)
+    let product = norm
+        .mul_with(&power(c, &u, &left)?, c)?
+        .mul_with(&power(c, &v, &right)?, c)?;
+    if law == Law::Fisher {
+        product.div_with(&point(x)?, c)
+    } else {
+        Ok(product)
+    }
 }

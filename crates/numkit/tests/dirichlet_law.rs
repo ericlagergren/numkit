@@ -211,8 +211,8 @@ fn invalid_parameters_and_budgets() -> Test {
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut high = Context::new(97)?;
     assert_eq!(high.dirichlet_pdf(&x, &a), D::ONE);
-    assert!(high.dirichlet_pdf(&x, &x).is_nan());
-    assert_eq!(high.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(high.dirichlet_pdf(&x, &x).is_finite());
+    assert_eq!(high.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -230,13 +230,12 @@ fn tiny_log_density_and_work_refusal() -> Test {
     c.rounding = Rounding::Ceiling;
     assert_eq!(c.dirichlet_pdf(&x, &a), "1.000000000000001".parse::<D>()?);
     assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-    // f = (1/2) / sqrt(1/4) = 1. The guarded log path does not
-    // recognize this particular exact cancellation.
+    // f = (1/2) / sqrt(1/4) = 1.
     let quarter = [D::new(25, 2), D::new(75, 2)];
-    assert!(
-        c.dirichlet_log_pdf(&quarter, &[D::new(5, 1), D::ONE])
-            .is_nan()
+    assert_eq!(
+        c.dirichlet_log_pdf(&quarter, &[D::new(5, 1), D::ONE]),
+        D::ZERO
     );
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.status(), Status::EMPTY);
     Ok(())
 }

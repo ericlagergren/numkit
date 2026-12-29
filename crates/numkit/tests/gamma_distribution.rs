@@ -90,8 +90,8 @@ fn limits_and_invalid_parameters() -> Test {
     assert!(cx.chi_square_isf(&-&o, &o).is_nan());
     assert!(cx.clear_status().contains(Status::INVALID_OPERATION));
     let mut large = Context::new(465)?;
-    assert!(large.gamma_pdf(&o, &t, &o).is_nan());
-    assert!(large.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(large.gamma_pdf(&o, &t, &o), large.exp(&-&o));
+    assert_eq!(large.clear_status(), Status::INEXACT | Status::ROUNDED);
     assert_eq!(large.chi_square_inv(&Decimal::ZERO, &t), Decimal::ZERO);
     let mut exact = Context::UNLIMITED;
     assert!(exact.chi_square_sf(&o, &t).is_nan());

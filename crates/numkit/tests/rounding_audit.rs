@@ -1,4 +1,5 @@
 //! Adversarial cases at exact boundaries, near ties and beyond former cutoffs.
+//! tools/rounding_audit.py verifies the three midpoint grids with integer fractions.
 #![cfg(feature = "alloc")]
 
 use core::cmp::Ordering;
@@ -106,6 +107,54 @@ fn binary_exp_straddles_five_quarters() -> Test {
         let want = if i == 0 { F::ONE } else { F::from(1.5) };
         assert_eq!(t.exp(&f), want);
         assert_eq!(BinaryReal::from_exact(f)?.exp().round_with(&t)?, want);
+    }
+    Ok(())
+}
+
+type Grid = [(D, D, D); 2];
+
+fn grids() -> Result<Grid, Box<dyn std::error::Error>> {
+    let p="11750309741540459713510785677094926377799517500934925822969068079189070478869126990064485267005656135467648498".parse::<BigUint>().map_err(|_|"bad grid")?;
+    let x="13353139262452262314634362093134997458941567349890457390264987854260100315701487902993148240138453563294274885".parse::<BigUint>().map_err(|_|"bad grid")?;
+    Ok([
+        (
+            D::from_parts(false, p.clone(), -110)?,
+            D::from_parts(false, x.clone(), -110)?,
+            D::new(12, 2),
+        ),
+        (
+            D::from_parts(false, p + 1u8, -110)?,
+            D::from_parts(false, x + 1u8, -110)?,
+            D::new(13, 2),
+        ),
+    ])
+}
+
+#[test]
+fn weibull_forward_and_inverse_straddle_one_eighth() -> Test {
+    let one = D::ONE;
+    for (p, x, want) in grids()? {
+        let mut c = Context::new(2)?;
+        let both = (c.weibull_inv(&p, &one, &one), c.weibull_cdf(&x, &one, &one));
+        assert_eq!(both, (want.clone(), want.clone()));
+        let ten = D::from(10);
+        let mut exact = Context::UNLIMITED;
+        let scaled_x = exact.mul(&x, &ten);
+        let scaled_want = exact.mul(&want, &ten);
+        assert_eq!(c.weibull_cdf(&scaled_x, &one, &ten), want);
+        assert_eq!(c.weibull_inv(&p, &one, &ten), scaled_want);
+        assert_eq!(c.gamma_cdf(&scaled_x, &one, &ten), want);
+        assert_eq!(c.gamma_inv(&p, &one, &ten), scaled_want);
+    }
+    Ok(())
+}
+
+#[test]
+fn gamma_probabilities_straddle_one_eighth() -> Test {
+    for (p, x, want) in grids()? {
+        let mut c = Context::new(2)?;
+        assert_eq!(c.gamma_p(&D::ONE, &x), want);
+        assert_eq!(c.gamma_p_inv(&D::ONE, &p), want);
     }
     Ok(())
 }
@@ -232,6 +281,19 @@ fn interruption_preserves_nodes_and_large_angles_return_promptly() -> Test {
 }
 
 #[test]
+fn packed_constants_work_in_non_test_library_builds() -> Test {
+    let mut c = Context::new(7)?;
+    let p = D::new(46, 2);
+    let a = D::new(125, 3);
+    let x = c.gamma_p_inv(&a, &p);
+    assert!(x > D::ZERO && x < D::new(1, 2));
+    let mut high = Context::new(16)?;
+    assert!(high.gamma_p(&a, &x) > D::new(45999, 5));
+    assert!(high.gamma_p(&a, &x) < D::new(46001, 5));
+    Ok(())
+}
+
+#[test]
 fn exponential_overflow_after_reduction() -> Test {
     let x = BinaryReal::try_from(F::from(1_000_000_000_000_000_000u64))?;
     let mut e = x.exp().evaluator();
@@ -241,6 +303,19 @@ fn exponential_overflow_after_reduction() -> Test {
         }
     }
     Err("no range proof".into())
+}
+
+#[test]
+fn exact_beta_beyond_the_small_binomial_table() -> Test {
+    // I_(1/2)(65, 2) = (66 + 1) / 2^66.
+    let mut c = Context::new(80)?.with_rounding(R::Floor);
+    let want = c.div(&D::from(67), &D::from(1u128 << 66));
+    assert_eq!(
+        c.regularized_beta(&D::new(5, 1), &D::from(65), &D::from(2)),
+        want
+    );
+    assert!(c.status().is_empty());
+    Ok(())
 }
 
 #[test]
@@ -288,6 +363,21 @@ fn binary_gamma_extreme_odd_significand() -> Test {
             assert_eq!(c.gamma(&x), reference.div(&F::ONE, &x));
             assert_eq!(c.status(), reference.status());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_transformed_densities_and_tails_do_not_raise_inexact() -> Test {
+    let two = D::from(2);
+    let four = D::from(4);
+    for mode in [R::Floor, R::Ceiling, R::HalfEven] {
+        let mut c = Context::new(8)?.with_rounding(mode);
+        assert_eq!(c.beta_pdf(&D::new(5, 1), &two, &two), D::new(15, 1));
+        assert_eq!(c.student_t_pdf(&D::ZERO, &four), D::new(375, 3));
+        assert_eq!(c.student_t_sf(&D::new(15, 1), &four), D::new(104, 3));
+        assert_eq!(c.f_pdf(&D::ONE, &four, &four), D::new(375, 3));
+        assert!(c.status().is_empty());
     }
     Ok(())
 }

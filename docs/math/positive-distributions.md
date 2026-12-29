@@ -48,15 +48,12 @@ even when the corresponding CDF rounds to one.
 
 ## Accuracy and limits
 
-Nontrivial evaluations allow at most 960 requested digits. A separate
-context uses 64 guard digits. Cancellation in the standardized logarithm,
-log-normal inverse or Weibull inverse near a hazard of one can trigger
-a retry with up to 1,024 working digits. Nontrivial results are approximations
-and signal `INEXACT` and `ROUNDED`. The destination applies its rounding
-mode and exponent limits. Correct rounding at every boundary is unproven.
-The underlying Gaussian and elementary work limits still apply. A failed
-evaluation, exhaustion of the guard budget or an exact context for a
-nontrivial result yields a quiet NaN with `INSUFFICIENT_STORAGE`.
+All transformations, including the standardized logarithm, the hazard
+and its inverse, use outward bounds. The two ends must establish the
+same destination value and flags. An interior probability is strictly
+between zero and one. This can decide directed rounding even when
+the working interval touches a support endpoint. Failed enclosure or
+insufficient working storage returns NaN with `INSUFFICIENT_STORAGE`.
 
 The [tests](../../crates/numkit/tests/closed_distributions.rs) include
 independent [mpmath references](../../tools/closed_distributions.py)

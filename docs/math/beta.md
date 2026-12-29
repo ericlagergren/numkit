@@ -21,77 +21,26 @@ At either sign of zero the lower tail is positive zero and the upper
 tail is one. At one the results reverse. For a = b = 1 the probabilities
 are x and 1 − x. At x = 1/2 with a = b both are 1/2.
 
-Two further paths take operands with at most 256 coefficient digits.
+Integer shapes give binomial tails. A half-integer first shape and an
+integer second shape allow a terminating polynomial times a square root.
+Reflect the arguments to handle the opposite orientation. The budget for
+these exact tests grows with working precision.
 
-- For positive integer shapes let n = a+b−1. Write x = m / 10^s using
-  its stored exponent. For n ≤ 64 and ns ≤ 4096, use the binomial
-  identity. Sum choose(n,j) m^j (10^s−m)^(n−j) for j ≥ a in the lower
-  tail or j < a in the upper tail. The common denominator is 10^(ns).
-- For shapes (1/2,1) the lower tail is √x. For (1,1/2) the upper tail
-  is √(1−x). With s ≤ 4096 test the square root in an independent exact
-  context. When it terminates, form the opposite probability exactly too.
+## Enclosing the probability
 
-These paths use ordinary context rounding and flags. Intermediate
-conditions from a failed square test do not reach the caller.
-
-## Guarded evaluation
-
-The remaining cases are approximations. Each pass uses an independent
-nearest-even context with wide exponent limits. If x > (a+1)/(a+b+2)
-use I_(1−x)(b,a) and reverse the requested tail. Denote the resulting
-arguments by t, u and v. This selects the favorable side for the
-[incomplete beta continued fraction](https://dlmf.nist.gov/8.17#E22).
-
-The fraction F is the reciprocal of 1 + d₁/(1 + d₂/(1 + …)). With
-integer j ≥ 1 the coefficients after d₁ = −(u+v)t/(u+1) are
-
-```text
-d_(2j)   =   j(v−j)t / ((u+2j−1)(u+2j))
-d_(2j+1) = −(u+j)(u+v+j)t / ((u+2j)(u+2j+1)).
-```
-
-Modified Lentz updates multiply the running value by successive
-corrections. Stop at an exact terminating coefficient, or after two
-consecutive pairs with both corrections closer to one than 10^(12−w),
-where w is the working precision. Reject zero divisors and nonfinite
-intermediates. Each pass may use up to 1024 pairs.
-
-Compute the direct tail logarithm from
-[log-gamma](log-gamma.md) and the positive continued fraction.
-
-```text
-L = log Γ(u+v) − log Γ(u) − log Γ(v)
-    + u ln(t) + v ln_1p(−t) + ln(F/u)
-```
-
-Use exp(L) for the direct probability and −exp_m1(L) for the other.
-This retains the small difference when L is near zero. Inside the
-domain both probabilities are strictly below one. For an estimate
-that rounded to one or whose exact distance below one is less than
-10^(−p−3), round a nearby value just below one to preserve direction.
-
-## Accuracy and limits
-
-The guarded path accepts a finite precision p up to 128 digits, at most
-256 input digits each, x ≥ 10^(−1000000) and shapes in [10^(−16), 10^7).
-It repeats the calculation at p+48 and p+72 digits. Both estimates must
-round to the same destination representation with the same conditions.
-The second pass also checks for proximity to a grid point or midpoint
-when at least 14 digits are discarded and the near-one rule does not
-apply. These checks detect some numerical failures. They provide no
-proof of correct rounding or uniform error bound. Successful guarded
-answers raise `INEXACT` and `ROUNDED`, including for exact values outside
-the recognized cases. Underflow and clamping use the caller's range.
-
-An exact context outside the exact paths, failed convergence, excessive
-work, or unresolved rounding returns a quiet NaN with
-`INSUFFICIENT_STORAGE`. Internal flags do not leak to the caller.
+Use the positive series with prefactor `x^a (1−x)^b / (a B(a,b))`.
+The first term is one. The ratio at index n is
+`x(a+b+n)/(a+1+n)`. Its distance from x decreases monotonically.
+When the larger of the ratio and x is below one, it supplies a geometric
+bound on all omitted terms. Evaluate the prefactor, series and optional
+complement using outward arithmetic. Increase precision until both ends
+prove the destination value and flags. See [probability.rs](../../crates/numkit/src/math/probability.rs).
 
 [The reference generator](../../tools/decimal_beta.py) computes both
 tails with mpmath 1.3.0 at 220 and 300 decimal digits and requires
 agreement after nearest-even decimal rounding. [Tests](../../crates/numkit/tests/decimal_beta.rs)
 also exercise symmetry, exact ties, directed tails, underflow, invalid
-inputs, the iteration limit and repeated traps.
+inputs, former precision boundaries and repeated traps.
 
 ```sh
 python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
@@ -114,8 +63,7 @@ methods. The lower quantile maps zero to zero and one to one. The
 upper quantile reverses these endpoints. The uniform distribution and
 symmetry center have direct paths. For the two square-root identities,
 the corresponding squared probabilities are evaluated exactly before
-rounding when inputs fit 256 digits and the probability exponent is
-at least −4096.
+rounding or enclosed with outward arithmetic.
 
 ### Numerical search
 
@@ -127,10 +75,10 @@ always the distance to an endpoint. This preserves relative precision
 when t is very small.
 
 Search in z = ln(t). Start at ln(1/2), doubling the magnitude of z
-until the two values bracket the target or 22 probes have been tried.
+until the two values bracket the target or reach the representable endpoint.
 For a lower tail P use the increasing residual ln(P) − ln(target).
 For an upper tail reverse its sign. Cache the log-gamma normalization
-and reuse the continued fraction from the forward calculation. If H is
+and evaluate a continued fraction for the proposal. If H is
 the direct probability and f is the beta density at t, the reciprocal
 slope of this residual for P = H is
 
@@ -141,23 +89,17 @@ H / (t f(t)) = (1 − t) F/u.
 For P = 1 − H, multiply this by P/H. When H < exp(−1), P exceeds
 every smaller target. The sign alone suffices here and the next trial
 bisects the bracket. Also bisect if the Newton proposal is outside
-the open bracket. A pass permits 80 refinement trials. For working
+the open bracket. The trial budget grows with precision. For working
 precision w, stop at zero correction or a logarithmic correction of
 magnitude less than 10^(34−w). Apply this last small correction to t
 to first order, reflecting the answer only at the end.
 
-### Limits and checks
+### Verification
 
-The search takes up to 128 destination digits and 256 digits in each
-input, shapes in [10^(−16), 10^7), and smaller target probabilities and
-endpoint distances of at least 10^(−1000000). Each trial has the
-forward limit of 1024 continued-fraction pairs. The two passes at
-p+56 and p+80 digits must agree after rounding in the caller's context.
-An exact forward binomial check can recognize a grid point or midpoint
-before the second pass. Nontrivial approximations raise `INEXACT` and
-`ROUNDED`. Failure to bracket, exhaustion or unresolved rounding
-signals `INSUFFICIENT_STORAGE` and returns a quiet NaN. The bracket
-uses numerical signs. It does not certify containment or correct rounding.
+The root search proposes a value. A terminating expression can prove
+an exact root. Otherwise evaluate the forward probability on both sides
+of the proposal and require strict inequalities enclosing the target.
+Increase precision if the bracket or destination rounding is unresolved.
 
 The [reference generator](../../tools/inverse_beta.py) bisects directly
 in x using mpmath 1.3.0 at 155 and 210 digits. The two runs must agree
@@ -198,14 +140,13 @@ for the small complementary coordinate independently. For example,
 `f_isf(1e−80, 2, 2)` remains finite at 18 digits even though the matching
 CDF rounds to one.
 
-The beta tails and their inverses use the limits above. Other nontrivial
-evaluations use 32 guard digits, up to 96 output digits. Parameters are
-limited to 128 digits and adjusted exponents −12 through 5. The first
-argument allows 256 digits and adjusted exponent magnitude up to 400,000.
-The inner beta evaluations can exhaust their own budgets. These are
-approximations. An unresolved evaluation gives `INSUFFICIENT_STORAGE`.
-Near a representable probability or inverse, nearest modes test the distance to a
-midpoint. Directed modes also test the distance to a grid point.
+The coordinates, probabilities, inverse roots, complementary coordinates
+and Jacobians are enclosed throughout. Use a finite product for the
+normalization when one shape is an affordable integer. For other shapes
+use directed log gamma. Refine until the outer result and flags agree,
+or report insufficient storage if intermediate values cannot be represented.
+A plain Student t with one degree of freedom uses the Cauchy formulas.
+For F(2,2) the coordinate is uniform and direct division suffices.
 
 [Distribution tests](../../crates/numkit/tests/beta_laws.rs) compare both
 tails and densities to [mpmath at 160 digits](../../tools/beta_laws.py),

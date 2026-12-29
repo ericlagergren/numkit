@@ -1,6 +1,5 @@
 //! Nested double-exponential quadrature on a finite interval.
 
-use super::MATH_PLACES;
 use crate::{Context, ConversionError, Decimal, DecimalDot, Status};
 
 /// Why [`Decimal::tanh_sinh`] stopped.
@@ -210,7 +209,7 @@ impl Decimal {
     /// # Errors
     ///
     /// Rejects nonfinite bounds, tolerances or samples, nonpositive
-    /// tolerances, precision outside 1..=99,956 and arithmetic limits.
+    /// tolerances, zero precision and requests exceeding arithmetic limits.
     /// Propagates callback errors. Budget exhaustion returns a report.
     pub fn tanh_sinh(
         lower: Self,
@@ -227,7 +226,7 @@ impl Decimal {
         if *tolerance <= Self::ZERO {
             return Err(ConversionError::Invalid);
         }
-        if precision == 0 || precision > MATH_PLACES - GUARD - 32 {
+        if precision == 0 || precision > Context::MAX_PRECISION - GUARD - 32 {
             return Err(ConversionError::Range);
         }
         let mut report = TanhSinhReport {

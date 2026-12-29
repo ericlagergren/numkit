@@ -130,17 +130,18 @@ fn endpoints_nan_and_invalid_domains() -> Test {
 #[test]
 fn budgets_range_and_traps() -> Test {
     let half = Decimal::new(5, 1);
-    for (mut cx, a) in [
-        (Context::UNLIMITED, Decimal::ONE),
-        (Context::new(513)?, Decimal::ONE),
-        (Context::DEFAULT, Decimal::from(1_000_001)),
-        (Context::DEFAULT, Decimal::new(1, 513)),
-    ] {
-        assert!(cx.gamma_p_inv(&a, &half).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(cx.gamma_q_inv(&a, &half).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.gamma_p_inv(&Decimal::ONE, &half).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(513)?;
+    assert_eq!(wide.gamma_p_inv(&Decimal::ONE, &half), wide.ln_2());
+    assert_eq!(wide.gamma_q_inv(&Decimal::ONE, &half), wide.ln_2());
+    let mut c = Context::DEFAULT;
+    let median = c.gamma_p_inv(&Decimal::from(1_000_001), &half);
+    assert!(median > Decimal::from(1_000_000) && median < Decimal::from(1_000_001));
+    c.clear_status();
+    assert_eq!(c.gamma_q_inv(&Decimal::new(1, 513), &half), Decimal::ZERO);
+    assert!(c.status().contains(Status::UNDERFLOW));
     let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
     let z = cx.gamma_p_inv(&half, &-Decimal::ZERO);
     assert!(z.is_zero() && !z.is_sign_negative());

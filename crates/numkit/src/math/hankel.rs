@@ -4,7 +4,7 @@ use crate::{Complex, Context, Decimal, Operand, Rounding};
 
 /// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
 /// also depend on the sign, including when the result is a signed zero.
-const fn reflected(mode: Rounding) -> Rounding {
+pub(super) const fn reflected(mode: Rounding) -> Rounding {
     match mode {
         Rounding::Ceiling => Rounding::Floor,
         Rounding::Floor => Rounding::Ceiling,

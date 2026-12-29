@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use super::{Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, Rounding};
 use crate::{Arithmetic, Convert};
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal, MAX_PRECISION, Status, interval::directed};
+use crate::{Context, Decimal, Status, interval::directed};
 
 mod bounded;
 
@@ -86,7 +86,7 @@ impl Work<Decimal> for Context {
         if t.adjusted() > e + 1 {
             return Ok(Ordering::Less);
         }
-        if x.precision() > MAX_PRECISION / 2 {
+        if x.precision() > Context::MAX_PRECISION / 2 {
             return Err(unavailable(self));
         }
         let product: &Decimal = cache.get_or_insert_with(|| {
@@ -279,7 +279,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// The boundary restrictions of [`Self::square_rev_with`] apply.
     /// An exact comparison requiring a domain coefficient longer than
-    /// half [`MAX_PRECISION`] returns [`ConversionError::Range`] and raises
+    /// half [`Context::MAX_PRECISION`] returns [`ConversionError::Range`] and raises
     /// [`Status::INSUFFICIENT_STORAGE`] if exponents alone do not suffice.
     pub fn square_rev_in_with(
         &self,

@@ -6,7 +6,6 @@ use crate::{
     Ball, Context, ConversionError, Decimal, Decoration, ExtendedInterval, Interval, Rounding,
     Rounding::{Ceiling, Floor},
     interval::directed,
-    math::MATH_PLACES,
 };
 
 /// Only the two outward directions enter this module.
@@ -18,7 +17,7 @@ fn opposite(mode: Rounding) -> Rounding {
 /// still receives all conditions, including on a failed certification.
 fn guarded(cx: &mut Context, extra: usize, f: impl FnOnce(&mut Context) -> Decimal) -> Decimal {
     let p = cx.precision() + extra;
-    if cx.exact || p > MATH_PLACES {
+    if cx.exact || p > Context::MAX_PRECISION {
         return cx.limit();
     }
     let mut work = Context {

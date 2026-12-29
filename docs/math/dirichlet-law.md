@@ -56,23 +56,21 @@ density the sole positive coordinate i also gives the exact product
 (αᵢ)_(d−1). Log density uses these values before any destination
 exponent restriction. A unit density on these paths gives exact log zero.
 
-## Approximate values and limits
+## Directed evaluation and limits
 
 Other positive densities use log gamma and natural logarithms. The log
 density remains available even if the density overflows or underflows.
 The [tests](../../crates/numkit/tests/dirichlet_law.rs) include direct
 [gamma product references](../../crates/numkit/tests/dirichlet_law.txt)
-at 200 and 275 decimal digits. Guarded results raise `INEXACT` and
-`ROUNDED` and have no guarantee of correct rounding.
+at 200 and 275 decimal digits. The log and its exponential use outward
+bounds until both endpoints establish rounding and flags.
 
 - Nonzero inputs have at most 256 coefficient digits and absolute
   adjusted exponent at most 256. Shapes are at most 10⁶. These limits
   bound the common decimal scale by 511 and the largest lifted sum by
   519 digits. The largest moment uses at most 64 such factors.
-- Guarded evaluation allows 96 requested digits, with 48, 128 or 320
-  extra digits to mitigate cancellation near unit density. An exact
-  context accepts the integer ratios when they terminate and the exact
+- An exact context accepts terminating integer ratios and the exact
   density cases described above.
 - Size or work exhaustion returns NaN with `INSUFFICIENT_STORAGE`.
   This can happen even for mathematically exact answers, for example
-  if the guarded log path cannot resolve a cancellation to zero.
+  if intermediate quantities cannot be represented.

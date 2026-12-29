@@ -264,7 +264,7 @@ correction on the correct side of a.
 
 The acosh transformation uses 12 extra digits before calling the
 asinh formula at that precision. Work uses the full exponent range.
-A nontrivial exact-context request or more than 100,000 working places
+A nontrivial exact-context request or a request beyond working capacity
 gives `Range` with `INSUFFICIENT_STORAGE`. The odd functions at zero and
 acosh(1) are exact. Working or final overflow gives `Range` with
 `OVERFLOW`. Working and final conditions accumulate.

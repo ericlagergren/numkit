@@ -173,10 +173,9 @@ fn selected_bounds_and_underflow() -> Test {
 fn degree_and_comparison_budgets() -> Test {
     let mut cx = Context::new(12)?;
     let c = point(D::from(2));
-    let range = Err(ConversionError::Range);
     for n in [i32::MIN, -1025, 1025, i32::MAX] {
-        assert_eq!(c.pown_rev_with(n, &mut cx), range);
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(!c.pown_rev_with(n, &mut cx)?.is_empty());
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
     }
     let x = point(format!("1.{}1", "0".repeat(98)).parse()?);
     let huge = point(D::from_parts(false, 1u8.into(), MAX_EXPONENT)?);
@@ -189,8 +188,8 @@ fn degree_and_comparison_budgets() -> Test {
         } else {
             c.clone()
         };
-        assert_eq!(t.pown_rev_in_with(n, &x, &mut cx), range);
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(t.pown_rev_in_with(n, &x, &mut cx)?.is_empty());
+        assert_eq!(cx.clear_status(), Status::EMPTY);
     }
     let mut cx = Context::new(100)?;
     let hi: D = "1.000677130693066356678172784874647194837821984248737693869604067954757995800310399720395432556967528".parse()?;

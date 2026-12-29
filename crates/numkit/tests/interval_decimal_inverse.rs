@@ -65,7 +65,7 @@ fn domains_and_exact_cases() -> Test {
 
     let two = I::singleton(D::from(2))?;
     let small = I::singleton(D::new(5, 1))?;
-    for mut limited in [cx, Context::new(99_990)?] {
+    for mut limited in [cx, Context::new(Context::MAX_PRECISION)?] {
         assert_eq!(one.asinh_with(&mut limited), Err(ConversionError::Range));
         assert_eq!(limited.clear_status(), Status::INSUFFICIENT_STORAGE);
         assert_eq!(two.acosh_with(&mut limited), Err(ConversionError::Range));

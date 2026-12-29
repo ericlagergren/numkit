@@ -1,14 +1,27 @@
 //! Log-normal, Weibull and Dirichlet distributions at the caller's precision.
 
-use crate::{Context, Decimal, Operand, Status};
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 mod dirichlet;
 
-/// The standard normal kernels accept at most 1,024 working digits.
-/// Two exponential steps can each amplify error by up to 19 decimal places.
-const GUARD: usize = 64;
-/// Maximum requested precision for a composed distribution.
-const PRECISION: usize = 1024 - GUARD;
+/// Directed bounds in the working context.
+type Bounds = Interval<Decimal>;
+/// A single outward evaluation.
+type Pass = Result<Bounds, ConversionError>;
+
+/// Exact input.
+fn point(x: &Decimal) -> Pass {
+    Bounds::singleton(x.clone())
+}
+
+/// Enclose an increasing function with correctly rounded endpoints.
+fn increasing(c: Context, x: &Bounds, f: fn(&mut Context, &Decimal) -> Decimal) -> Pass {
+    let (lo, hi) = x.as_bounds();
+    Bounds::new(
+        f(&mut c.with_rounding(Rounding::Floor), lo),
+        f(&mut c.with_rounding(Rounding::Ceiling), hi),
+    )
+}
 
 /// Which probability or inverse to evaluate.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,9 +78,9 @@ macro_rules! distribution {
 /// Negative arguments have density and CDF zero and survival one. Inverse
 /// methods accept probabilities in [0, 1]. The infinite endpoint raises
 /// [`Status::DIVISION_BY_ZERO`]. Invalid parameters or probabilities return
-/// NaN with [`Status::INVALID_OPERATION`]. Nontrivial evaluations use guard
-/// digits and support at most 960 requested digits. Exceeding the budget
-/// returns NaN with [`Status::INSUFFICIENT_STORAGE`]. Results are approximate.
+/// NaN with [`Status::INVALID_OPERATION`]. Interior results use directed enclosures
+/// and refine until both endpoints prove rounding and flags. Unrepresentable
+/// intermediate values can signal [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
 /// use numkit::{Context, Decimal};
@@ -128,7 +141,7 @@ impl Context {
         weibull_isf(q, shape, scale), Weibull, Isf
     );
 
-    /// Classify arguments before applying the guard digit budget.
+    /// Classify arguments before evaluating directed bounds.
     fn distribution(
         &mut self,
         law: Law,
@@ -180,295 +193,187 @@ impl Context {
         } else if law == Law::Lognormal && a.is_zero() && x == &Decimal::ONE && op != Request::Pdf {
             return self.round(&Decimal::new(5, 1));
         }
-        if self.exact || self.p > PRECISION {
-            return self.limit();
-        }
-        let mut w = Self {
-            p: self.p + GUARD,
-            ..Self::DEFAULT
-        };
-        match law {
-            Law::Lognormal => self.lognormal(&mut w, op, x, a, b),
-            Law::Weibull => self.weibull(&mut w, op, x, a, b),
-        }
-    }
-
-    /// Each interior result is strictly positive. A zero or infinity in
-    /// the wide work context still has to follow the destination direction.
-    fn distribution_finish(&mut self, y: Decimal) -> Decimal {
-        if y.is_nan() {
-            self.limit()
-        } else if y.is_zero() || y.is_infinite() {
-            self.extreme(false, y.is_infinite())
-        } else {
-            self.approximate(y, false)
-        }
-    }
-
-    /// Preserve the side of one when the exponential rounds to one
-    /// even at working precision.
-    fn distribution_exp(&mut self, w: &mut Self, log: &Decimal) -> Decimal {
-        if log.is_finite() && !log.is_zero() && log.adjusted() < -(self.p as i64 + 5) {
-            return self.near(&Decimal::ONE, log.neg);
-        }
-        self.distribution_finish(w.exp(log))
-    }
-
-    /// Retry a difference known to be nonzero. The callback returns
-    /// the exponent before cancellation and the computed residual. Keep
-    /// at least 40 guard digits for the subsequent exponentials.
-    fn distribution_difference(
-        &self,
-        w: &mut Self,
-        f: impl Fn(&mut Self) -> (i64, Decimal),
-    ) -> Option<Decimal> {
-        loop {
-            let (magnitude, residual) = f(w);
-            if residual.is_nan() {
-                return None;
-            }
-            if residual.is_infinite()
-                || (!residual.is_zero()
-                    && magnitude - residual.adjusted() <= (w.p - self.p - 40) as i64)
-            {
-                return Some(residual);
-            }
-            if w.p == 1024 {
-                return None;
-            }
-            w.p = (w.p * 2).min(1024);
-        }
-    }
-
-    /// Use normal tail kernels on the standardized log. Retry the
-    /// subtraction if cancellation would consume the guard digits.
-    fn lognormal(
-        &mut self,
-        w: &mut Self,
-        op: Request,
-        x: &Decimal,
-        mu: &Decimal,
-        sigma: &Decimal,
-    ) -> Decimal {
-        if op.inverse() {
-            if x == &Decimal::new(5, 1) {
-                return self.distribution_exp(w, mu);
-            }
-            let Some(log) = self.distribution_difference(w, |c| {
-                let mut z = c.normal_inv(x);
-                if op == Request::Isf {
-                    z = -z;
-                }
-                (sigma.adjusted() + z.adjusted() + 1, c.fma(sigma, &z, mu))
-            }) else {
-                return self.limit();
-            };
-            return self.distribution_exp(w, &log);
-        }
-        let log = if x == &Decimal::ONE {
-            -mu
-        } else if let Some(diff) = self.distribution_difference(w, |c| {
-            let lx = c.ln(x);
-            if !lx.is_finite() || lx.is_zero() {
-                return (0, Decimal::NAN);
-            }
-            (lx.adjusted(), c.sub(&lx, mu))
-        }) {
-            diff
-        } else {
-            return self.limit();
-        };
-        let z = w.div(&log, sigma);
-        if z.is_nan() {
-            return self.limit();
-        }
-        if op != Request::Pdf {
-            let small = z.neg ^ (op == Request::Sf);
-            if z.is_infinite() {
-                return if small {
-                    self.extreme(false, false)
-                } else {
-                    self.near(&Decimal::ONE, true)
-                };
-            }
-            if z.is_zero() {
-                return self.near(&Decimal::new(5, 1), small);
-            }
-            return if op == Request::Cdf {
-                self.normal_cdf(&z)
-            } else {
-                self.normal_sf(&z)
+        if law == Law::Weibull && *a == Decimal::ONE && *b == Decimal::ONE {
+            return match op {
+                Request::Cdf => self.gamma_p(a, x),
+                Request::Pdf | Request::Sf => self.gamma_q(a, x),
+                Request::Inv => self.gamma_p_inv(a, x),
+                Request::Isf => self.gamma_q_inv(a, x),
             };
         }
-        if z.is_infinite() || (!z.is_zero() && z.adjusted() >= 10) {
-            return self.extreme(false, false);
-        }
-        let density = w.normal_pdf(&z);
-        if density.is_zero() {
-            // Dividing a vanishing density by a tiny x can bring it back
-            // into range. Combine the exponents before the final exp.
-            let at_zero = w.normal_pdf(&Decimal::ZERO);
-            let constant = w.ln(&at_zero);
-            let square = w.mul(&z, &z);
-            let half = w.mul(&square, &Decimal::new(5, 1));
-            let mut log_pdf = w.sub(&constant, &half);
-            for v in [x, sigma] {
-                let lv = w.ln(v);
-                log_pdf = w.sub(&log_pdf, &lv);
-            }
-            return self.distribution_exp(w, &log_pdf);
-        }
-        let denominator = w.product(x, sigma);
-        self.distribution_finish(w.div(&density, &denominator))
+        self.refine_positive(matches!(op, Request::Cdf | Request::Sf), |c| match law {
+            Law::Lognormal => lognormal(c, op, x, a, b),
+            Law::Weibull => weibull(c, op, x, a, b),
+        })
     }
 
-    /// Recover an exact small integer power when the logarithmic estimate
-    /// alone cannot tell which side of a rounding boundary contains a tail.
-    fn weibull_power(mut w: Self, x: &Decimal, k: &Decimal, scale: &Decimal) -> Option<Decimal> {
-        if !k.is_integer() || *k > Decimal::from(64) {
-            return None;
-        }
-        w.clear_status();
-        let ratio = w.div(x, scale);
-        let t = w.pow(&ratio, k);
-        (t.is_finite() && !t.is_zero() && !w.status().contains(Status::INEXACT)).then_some(t)
-    }
-
-    /// Evaluate the cumulative hazard and its logarithm. Near x = scale
-    /// the relative difference retains digits that x / scale would lose.
-    fn weibull(
+    /// For a strictly positive result, optionally known to be below
+    /// one, project both ends with fresh flags. Agreement on an inexact
+    /// result must also rule out the exact rounded value.
+    pub(super) fn refine_positive(
         &mut self,
-        w: &mut Self,
-        op: Request,
-        x: &Decimal,
-        k: &Decimal,
-        scale: &Decimal,
+        probability: bool,
+        pass: impl FnMut(&mut Context) -> Pass,
     ) -> Decimal {
-        if op.inverse() {
-            let hazard = |c: &mut Self| {
-                if op == Request::Inv && x <= &Decimal::new(5, 1) {
-                    -c.ln_1p(&(-x))
-                } else {
-                    let q = if op == Request::Inv {
-                        c.sub(&Decimal::ONE, x)
-                    } else {
-                        x.clone()
+        self.project_bounds(true, probability, pass)
+    }
+
+    /// Verify a density through its log, retaining the sign for log output.
+    fn refine_density(
+        &mut self,
+        logarithm: bool,
+        mut f: impl FnMut(&mut Context) -> Pass,
+    ) -> Decimal {
+        self.project_bounds(!logarithm, false, |c| {
+            let log = f(c)?;
+            if logarithm { Ok(log) } else { log.exp_with(c) }
+        })
+    }
+
+    /// All exact shortcuts precede this adaptive calculation.
+    pub(super) fn project_bounds(
+        &mut self,
+        positive: bool,
+        probability: bool,
+        mut pass: impl FnMut(&mut Context) -> Pass,
+    ) -> Decimal {
+        if !self.refinable() {
+            return self.limit();
+        }
+        let mut p = self.p + 24;
+        while let Ok(mut c) = Self::new(p) {
+            let bounds = match pass(&mut c) {
+                Ok(b) => b,
+                Err(ConversionError::Inexact) => {
+                    let Some(next) = super::finer(p) else {
+                        break;
                     };
-                    -c.ln(&q)
+                    p = next;
+                    continue;
                 }
+                Err(_) => break,
             };
-            // Reflect only the upper half, so a tiny survival probability
-            // never requires expanding the whole difference from one.
-            let reflected;
-            let lower = if op == Request::Inv {
-                x
-            } else if x > &Decimal::new(5, 1) {
-                reflected = { Self::UNLIMITED }.sub(&Decimal::ONE, x);
-                &reflected
-            } else {
-                &Decimal::ONE
-            };
-            let tiny = lower.adjusted() < -(w.p as i64);
-            if k == &Decimal::ONE {
-                if tiny {
-                    // −ln(1−p) is just above p even when it rounds to p.
-                    return self.near(&w.product(scale, lower), false);
-                }
-                let t = hazard(w);
-                return self.distribution_finish(w.mul(scale, &t));
+            let (lo, hi) = bounds.as_bounds();
+            // Internal working precision can pad exact products with
+            // zeros. Discard that internal scale before setting flags.
+            if bounds.is_singleton() {
+                return self.round(&lo.trim());
             }
-            // When the survival probability is close to 1/e, the hazard
-            // is close to one. A tiny shape can amplify the lost places.
-            let Some(log) = self.distribution_difference(w, |c| {
-                let t = hazard(c);
-                (0, c.ln(&t))
-            }) else {
-                return self.limit();
-            };
-            let power = w.div(&log, k);
-            let base = w.ln(scale);
-            let result = w.add(&base, &power);
-            // For tiny p, p < -ln(1-p) < p+p². At integer k ≥ 1
-            // the relative correction after taking the root is below p.
-            // Test the closest short candidate, including midpoints.
-            if tiny && k.is_integer() && *k <= Decimal::from(64) {
-                let mut short = Self {
-                    p: self.p + 1,
-                    ..Self::DEFAULT
-                };
-                let lead = short.round(&w.exp(&result));
-                if Self::weibull_power(*w, &lead, k, scale).as_ref() == Some(lower) {
-                    return self.near(&lead, false);
+            if positive && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
+                return self.extreme(false, false);
+            }
+            if probability && lo > &Decimal::new(9, 1) {
+                let gap = c.with_rounding(Rounding::Ceiling).sub(&Decimal::ONE, lo);
+                if gap.is_finite() && !gap.is_zero() && gap.adjusted() < -(self.p as i64) - 1 {
+                    return self.near(&Decimal::ONE, true);
                 }
             }
-            return self.distribution_exp(w, &result);
+            let mut left = *self;
+            left.clear_status();
+            let mut right = left;
+            let y = left.round(lo);
+            let z = right.round(hi);
+            if y.total_cmp(&z).is_eq()
+                && left.status() == right.status()
+                && (&y < lo || &y > hi)
+                && left.status().contains(Status::INEXACT)
+            {
+                self.raise(left.status());
+                return y;
+            }
+            let Some(next) = super::finer(p) else {
+                break;
+            };
+            p = next;
         }
-        let ratio = if (x.adjusted() - scale.adjusted()).abs() <= 1 {
-            let delta = w.sub(x, scale);
-            let relative = w.div(&delta, scale);
-            w.ln_1p(&relative)
+        self.limit()
+    }
+}
+
+/// Directed log gamma at an exact argument.
+fn log_gamma(c: Context, x: &Decimal) -> Pass {
+    Bounds::new(
+        c.with_rounding(Rounding::Floor).log_gamma(x).0,
+        c.with_rounding(Rounding::Ceiling).log_gamma(x).0,
+    )
+}
+/// Directed circle constant.
+fn circle(c: Context) -> Pass {
+    Bounds::new(
+        c.with_rounding(Rounding::Floor).pi(),
+        c.with_rounding(Rounding::Ceiling).pi(),
+    )
+}
+
+/// Standardize in log space. Both quantiles use the original probability.
+fn lognormal(c: &mut Context, op: Request, x: &Decimal, mu: &Decimal, sigma: &Decimal) -> Pass {
+    let scale = point(sigma)?;
+    let location = point(mu)?;
+    let arg = point(x)?;
+    if op.inverse() {
+        let z = increasing(*c, &arg, Context::normal_inv_certified)?;
+        let z = if op == Request::Isf { z.try_neg()? } else { z };
+        let log = z.mul_add_with(&scale, &location, c)?;
+        if log.contains_zero() && !log.is_singleton() {
+            return Err(ConversionError::Inexact);
+        }
+        return log.exp_with(c);
+    }
+    let lx = arg.ln_with(c)?;
+    let z = lx.sub_with(&location, c)?.div_with(&scale, c)?;
+    if op == Request::Pdf {
+        // ln f = -z²/2 - ln(x) - ln(sigma) - ln(2*pi)/2.
+        let two = point(&Decimal::from(2))?;
+        let pi = circle(*c)?;
+        let normalization = pi.mul_with(&two, c)?.ln_with(c)?;
+        return z
+            .square_with(c)?
+            .add_with(&normalization, c)?
+            .div_with(&two, c)?
+            .try_neg()?
+            .sub_with(&lx, c)?
+            .sub_with(&scale.ln_with(c)?, c)?
+            .exp_with(c);
+    }
+    let z = if op == Request::Sf { z.try_neg()? } else { z };
+    increasing(*c, &z, Context::normal_cdf_certified)
+}
+
+/// Evaluate the hazard and density in log space, preserving the original
+/// operands through cancellation. The shifted exponential handles small CDFs.
+fn weibull(c: &mut Context, op: Request, x: &Decimal, k: &Decimal, scale: &Decimal) -> Pass {
+    let shape = point(k)?;
+    let ls = point(scale)?.ln_with(c)?;
+    let arg = point(x)?;
+    if op.inverse() {
+        let hazard = if op == Request::Inv {
+            increasing(*c, &arg.try_neg()?, Context::ln_1p_certified)?
         } else {
-            let a = w.ln(x);
-            let b = w.ln(scale);
-            w.sub(&a, &b)
-        };
-        let log_t = w.mul(k, &ratio);
-        let t = if k == &Decimal::ONE {
-            w.div(x, scale)
-        } else {
-            w.exp(&log_t)
-        };
-        if t.is_nan() {
-            return self.limit();
+            arg.ln_with(c)?
         }
-        // Both 1-exp(-t) and t exp(-t) are just below t. Recover
-        // the exact leading term before applying the tiny correction.
-        if op != Request::Sf
-            && t.is_finite()
-            && !t.is_zero()
-            && t.adjusted() < -(w.p as i64)
-            && let Some(lead) = Self::weibull_power(*w, x, k, scale)
-        {
-            if op == Request::Cdf {
-                return self.near(&lead, true);
-            }
-            if op == Request::Pdf {
-                w.clear_status();
-                let density = w.mul_div(k, &lead, x);
-                if density.is_finite()
-                    && !density.is_zero()
-                    && !w.status().contains(Status::INEXACT)
-                {
-                    return self.near(&density, true);
-                }
-            }
+        .try_neg()?;
+        let log = hazard.ln_with(c)?.div_with(&shape, c)?.add_with(&ls, c)?;
+        if log.contains_zero() && !log.is_singleton() {
+            return Err(ConversionError::Inexact);
         }
-        if op == Request::Cdf {
-            if t.is_infinite() || t > Decimal::from(3 * (self.p + 8)) {
-                return self.near(&Decimal::ONE, true);
-            }
-            if !t.is_zero() && t.adjusted() < -(w.p as i64) {
-                return self.near(&t, true);
-            }
-            return self.distribution_finish(-w.exp_m1(&(-t)));
-        }
-        if op == Request::Sf {
-            if t.is_zero() {
-                return self.near(&Decimal::ONE, true);
-            }
-            return self.distribution_exp(w, &(-t));
-        }
-        if t.is_infinite() {
-            return self.extreme(false, false);
-        }
-        // log f(x) = log(k) - log(x) + log(t) - t avoids forming k/x
-        // when a large prefactor would offset a small survival probability.
-        let lk = w.ln(k);
-        let lx = w.ln(x);
-        let prefactor = w.sub(&lk, &lx);
-        let log_density = w.add(&prefactor, &log_t);
-        let result = w.sub(&log_density, &t);
-        self.distribution_exp(w, &result)
+        return log.exp_with(c);
+    }
+    let lx = arg.ln_with(c)?;
+    let log_t = if x == scale {
+        point(&Decimal::ZERO)?
+    } else {
+        lx.sub_with(&ls, c)?.mul_with(&shape, c)?
+    };
+    let hazard = log_t.exp_with(c)?;
+    match op {
+        Request::Cdf => increasing(*c, &hazard.try_neg()?, Context::exp_m1_certified)?.try_neg(),
+        Request::Sf => hazard.try_neg()?.exp_with(c),
+        _ => shape
+            .ln_with(c)?
+            .sub_with(&lx, c)?
+            .add_with(&log_t, c)?
+            .sub_with(&hazard, c)?
+            .exp_with(c),
     }
 }
 

@@ -79,14 +79,13 @@ fn domains_and_work_limits() {
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     assert_eq!(cx.gamma_p(&decimal("NaN12"), &zero).to_string(), "NaN12");
     assert_eq!(cx.clear_status(), Status::EMPTY);
-    for (mut cx, a) in [
-        (cx, &one),
-        (Context::new(513).unwrap(), &one),
-        (Context::DEFAULT, &large),
-    ] {
-        assert!(cx.gamma_p(a, &one).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    assert!(cx.gamma_p(&one, &one).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(513).unwrap();
+    assert!(wide.gamma_p(&one, &one) > Decimal::new(63, 2));
+    let mut c = Context::DEFAULT;
+    assert!(c.gamma_p(&large, &one) > Decimal::ZERO);
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
 }
 
 #[test]
