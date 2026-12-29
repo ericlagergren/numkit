@@ -42,7 +42,7 @@ pub(super) fn central(cx: &mut Context, op: Op, x: &Decimal) -> Option<Decimal> 
 /// next term with adjusted exponent e, the unvisited tail is less
 /// than 131·10^(e+1) in magnitude. Stop if it cannot reverse the sign.
 /// Otherwise the partial sum has adjusted exponent ≤ e+3. Its lowest
-/// place comes from a term at least as high as e, with <18,000 digits.
+/// place comes from a term at least as high as e, with a width bounded by the input and cut coefficients.
 /// Each dense addition is therefore bounded independently of the
 /// exponent gap, including after exact cancellation.
 fn sign(mut terms: Vec<Decimal>) -> Option<Ordering> {
@@ -89,10 +89,8 @@ fn compare(op: Op, arg: &Decimal, a: u32, b: u32, cut: &Decimal) -> Option<Order
     let mut power = BigUint::from(1u8);
     let mut choose = 1u128;
     for j in 0..=n {
-        // U and V have at most 258 coefficient digits. Even 65
-        // factors, a 20-digit binomial and a 512-digit multiplier
-        // need fewer than 18,000 digits. The caller's range guard
-        // keeps raw exponent products below 2e9 in magnitude.
+        // The caller checks coefficient widths, including the binomial
+        // and multiplier, and bounds exponent products before this loop.
         let coefficient = &power * BigUint::from(b).pow(n - j);
         let exp = x.exp * i64::from(j);
         let base = Decimal::raw(false, (&coefficient * choose).into(), exp);
@@ -120,8 +118,7 @@ fn compare(op: Op, arg: &Decimal, a: u32, b: u32, cut: &Decimal) -> Option<Order
     })
 }
 
-/// For
-/// integer beta shapes with a+b ≤ 65 check any possible grid point
+/// For integer beta shapes with a+b ≤ 65 check any possible grid point
 /// or midpoint approached to eight extra digits.
 pub(super) fn resolve(
     cx: &mut Context,
@@ -146,12 +143,19 @@ pub(super) fn resolve(
     if cut.precision() > cx.p + 1 {
         return None;
     }
-    // Restrict the polynomial shortcut to its proved coefficient
-    // and exponent sizes. Larger inputs use the general enclosure.
-    if arg.precision() > 256
-        || arg.adjusted().unsigned_abs() > 400_000
-        || cx.p > 96
-        || cut.adjusted().unsigned_abs() > 30_000_000
+    // There are at most 65 factors with at most two extra digits
+    // each from the degrees, plus a binomial weight and x*y. Reserve
+    // room for the neighboring cut as well. Keep exponent products
+    // within the exact context, even when x is the cut (inverse).
+    let span = (arg.precision() as u64).max(cx.p as u64).checked_add(8)?;
+    let digits = span.checked_mul(67)?.checked_add(32)?;
+    let magnitude = arg
+        .adjusted()
+        .unsigned_abs()
+        .max(cut.adjusted().unsigned_abs());
+    if magnitude.checked_mul(67)?.checked_add(digits)? > crate::MAX_EXPONENT as u64
+        || digits > Context::MAX_PRECISION as u64
+        || !crate::coeff::fits(digits)
     {
         return None;
     }
@@ -183,6 +187,22 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::{Context, Decimal, HALF, Op, Status, resolve};
+
+    #[test]
+    fn wide_cut_and_large_even_degrees() {
+        let mut cx = Context::new(97).unwrap();
+        let d = Decimal::from(4);
+        let e = Decimal::from(2);
+        // F(4,2) at 1/2 equals 1/4, independently of the requested width.
+        let quarter = Decimal::new(25, 2);
+        assert_eq!(
+            resolve(&mut cx, Op::Cdf, &HALF, &d, &e, &quarter),
+            Some(quarter)
+        );
+        assert_eq!(cx.status(), Status::EMPTY);
+        let large = Decimal::from(u32::MAX - 1);
+        assert!(resolve(&mut cx, Op::Cdf, &HALF, &large, &d, &HALF).is_none());
+    }
 
     #[test]
     fn an_unbracketed_cut_is_not_projected() {
