@@ -1128,6 +1128,8 @@ preserve signed zeros and detect exact powers before refinement.
 Use [binary `exp2m1` and `exp10m1`](docs/math/binary-shifted-exps.md)
 to round a power of two or ten minus one in a single step. The methods
 preserve signed zeros and handle exact results and midpoints directly.
+Use [binary `exp10`](docs/math/binary-shifted-exps.md#direct-power-of-ten)
+to round 10^x directly, including tiny values below the normal range.
 
 Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
 ln(exp(x)+exp(y)) without forming the individual exponentials.

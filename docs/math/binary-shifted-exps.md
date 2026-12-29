@@ -1,4 +1,4 @@
-# Shifted binary exponentials
+# Binary exponentials with and without a shift
 
 [`binary::Context::exp2m1` and `exp10m1`](../../crates/numkit/src/binary/float/math/shifted/exponential.rs)
 round 2^x − 1 and 10^x − 1. The `Float` methods use the default context.
@@ -69,6 +69,35 @@ the representation and flags, including `INEXACT`. A series requested
 in an exact context, lack of guard bits or exhaustion of the work
 budget gives NaN with `INSUFFICIENT_STORAGE`.
 
+## Direct power of ten
+
+`binary::Context::exp10` and `binary::Float::exp10` round 10^x directly.
+Both signed zeros give one. The positive and negative infinities give
+positive infinity and positive zero respectively. NaNs propagate and
+signaling NaNs raise `INVALID_OPERATION`.
+
+The same rationality test applies. For an integer n > 0, the normalized
+significand 5^n is odd and has more than 2n bits. If n ≤ p/2, compute
+it exactly using fewer than 3n+1 bits and supply n as the exponent.
+This includes all exact and midpoint cases. Otherwise the required
+significand has more than p+1 bits. A negative integer gives a repeating
+binary quotient, invalid in an exact context.
+
+Let M be `MAX_EXPONENT`. For x ≥ M, 10^x exceeds 2^(3M), above every
+overflow threshold. For x ≤ −M, 10^x is below 2^(−3M), less than half
+the smallest subnormal even at `MAX_PRECISION`, since p < M. Either
+case can use the corresponding extreme result before reducing x.
+
+If |x| < 2^(−p−5), put u = |x| ln(10). Since u < 1/2, the series gives
+|10^x − 1| ≤ exp(u) − 1 < 2u < 2^(−p−2). Round immediately above or
+below one according to the sign of x. This also preserves tininess
+before rounding when the minimum normal exponent is zero.
+
+For other inputs use the same directed power bounds with s = max(1, k+5).
+The extra squaring when k ≤ −5 keeps v below 1/4. The endpoints now
+enclose the unshifted power at every refinement, so round them directly
+without subtracting one. The same agreement and exhaustion rules apply.
+
 ## Verification
 
 The [generator](../../tools/binary_shifted_exps.py) uses Arb to place
@@ -78,7 +107,16 @@ project both bounds in ten modes at five precisions. Further cases
 cover exact powers through exponent 4096, midpoints, sparse extremes,
 underflow traps and both sides of the cutoff near −1.
 
+The [direct generator](../../tools/binary_exp10.py) adds
+[78 power-of-ten intervals](../../crates/numkit/tests/binary_exp10.txt).
+It brackets each with Arb and checks the bracket with MPFR. For outputs
+outside the default MPFR exponent range, evaluate the scaled value
+exp(x ln(10) − step ln(2)) in MPFR instead. The inputs include pairs
+straddling powers of two at the normal, subnormal and overflow limits
+and pairs on either side of grid points and midpoints near one.
+
 ```sh
+python3 -B tools/binary_exp10.py | diff -u crates/numkit/tests/binary_exp10.txt -
 python3 tools/binary_shifted_exps.py | diff -u crates/numkit/tests/binary_shifted_exps.txt -
 cargo test --locked -p numkit --features alloc --test binary_shifted_exps --test binary_shifted_logs
 ```
