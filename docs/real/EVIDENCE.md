@@ -2496,5 +2496,6 @@ the exact singleton −2. U means `Unresolved` and includes time to failure.
 
 Peak resident memory for the whole test process reached 2,468 KiB
 (Linux `VmHWM`). The harness also measures two deliberately insufficient
-budgets. This baseline records ceilings and outcomes. Per-operation
-allocations, actual precision and pass counts still need instrumentation.
+budgets. This baseline records ceilings and outcomes. For per-operation
+allocations, attempted precision, passes and exact relative widths on
+both radices, see the [adaptive refinement study](REFINEMENT-COST.md).

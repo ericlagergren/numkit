@@ -71,6 +71,14 @@ fn compare(data: &str, ratio: bool, expected: usize) -> Test {
                     };
                     if a == 1 && n == 2 {
                         assert_eq!(value, x.try_sqrt_round(mode));
+                        let mut cx = numkit::InterchangeContext::new(mode);
+                        assert_eq!(cx.fixed_sqrt(x), value);
+                        if m == "2" && scale == 0 {
+                            assert_eq!(
+                                cx.status(),
+                                numkit::Status::INEXACT | numkit::Status::ROUNDED
+                            );
+                        }
                     }
                     let got = match value {
                         Ok(v) => {

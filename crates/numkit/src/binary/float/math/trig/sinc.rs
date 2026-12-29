@@ -3,16 +3,15 @@
 use super::{Context, Float};
 use crate::{Rounding, Status};
 
-/// Enclose (πf)². The decimal quarter-turn constant uses directed
+/// Enclose πf. The decimal quarter-turn constant uses directed
 /// Machin bounds. Convert outward before doing any binary arithmetic.
-fn square(c: &mut Context, f: &Float) -> Option<Float> {
+pub(super) fn angle(c: &mut Context, f: &Float) -> Option<Float> {
     let digits = c.precision().div_ceil(3) + 1;
     let mut decimal = crate::Context::new(digits).ok()?.with_rounding(c.rounding);
     let half_pi = c.from_decimal(&decimal.frac_pi_2());
     let mut angle = c.mul(f, &half_pi);
     angle.exp += 1;
-    let z = c.mul(&angle, &angle);
-    (z.is_finite() && z > Float::ZERO).then_some(z)
+    (angle.is_finite() && angle > Float::ZERO).then_some(angle)
 }
 
 /// Enclose the magnitude (f/|x|) sinc(f) for 0 < f ≤ 1/2.
@@ -21,13 +20,39 @@ fn magnitude(x: &Float, f: &Float, bits: usize) -> Option<(Float, Float)> {
     let work = Context::new(bits).ok()?;
     let mut down = work.with_rounding(Rounding::Floor);
     let mut up = work.with_rounding(Rounding::Ceiling);
-    let z_lo = square(&mut down, f)?;
-    let z_hi = square(&mut up, f)?;
+    let a = angle(&mut down, f)?;
+    let b = angle(&mut up, f)?;
+    let (mut lo, mut hi) = series(work, &a, &b, false)?;
+    if f != x {
+        lo = down.mul(&lo, f);
+        lo = down.div(&lo, x);
+        hi = up.mul(&hi, f);
+        hi = up.div(&hi, x);
+    }
+    (lo > Float::ZERO && lo < hi && hi.is_finite()).then_some((lo, hi))
+}
+
+/// Enclose sin(t)/t for 0 < t ≤ π/2 or cos(t) for 0 < t ≤ π/4.
+/// Both alternating series have term ratios below 1/2.
+pub(super) fn series(
+    work: Context,
+    lower: &Float,
+    upper: &Float,
+    cosine: bool,
+) -> Option<(Float, Float)> {
+    let bits = work.precision();
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let z_lo = down.mul(lower, lower);
+    let z_hi = up.mul(upper, upper);
+    if !z_hi.is_finite() || z_lo <= Float::ZERO {
+        return None;
+    }
     let (mut lo, mut hi) = (Float::ONE, Float::ONE);
     let (mut a, mut b) = (Float::ONE, Float::ONE);
     for j in 1..=bits {
         let k = 2 * j as u128;
-        let d = Float::from(k * (k + 1));
+        let d = Float::from(k * if cosine { k - 1 } else { k + 1 });
         a = down.mul(&a, &z_lo);
         a = down.div(&a, &d);
         b = up.mul(&b, &z_hi);
@@ -48,12 +73,6 @@ fn magnitude(x: &Float, f: &Float, bits: usize) -> Option<(Float, Float)> {
             }
         }
         if stop {
-            if f != x {
-                lo = down.mul(&lo, f);
-                lo = down.div(&lo, x);
-                hi = up.mul(&hi, f);
-                hi = up.div(&hi, x);
-            }
             return (lo > Float::ZERO && lo < hi && hi.is_finite()).then_some((lo, hi));
         }
     }
@@ -100,8 +119,18 @@ impl Context {
         if f > Float::from(0.5) {
             f = Float::ONE - f;
         }
+        self.refine_turn(negative, |bits| magnitude(&x, &f, bits))
+    }
+
+    /// Project strict positive magnitude bounds after applying the sign.
+    /// The caller has already resolved every rational result.
+    pub(super) fn refine_turn(
+        &mut self,
+        negative: bool,
+        bounds: impl Fn(usize) -> Option<(Float, Float)>,
+    ) -> Float {
         let mut bits = self.precision() + 32;
-        while let Some((lo, hi)) = magnitude(&x, &f, bits) {
+        while let Some((lo, hi)) = bounds(bits) {
             // Round just inside the strict bounds, reversing the
             // direction of each infinitesimal for a negative result.
             let mut left = *self;

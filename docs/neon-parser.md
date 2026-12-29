@@ -3,7 +3,9 @@
 The [NEON scanner](../crates/numkit/src/interchange/neon.rs) builds only
 in unit tests for little-endian AArch64 with NEON enabled. AArch64 library
 builds keep the existing scalar parser. Native measurements are still
-needed to decide whether to enable a vector path.
+needed to decide whether to enable a vector path. A separate
+[fixed-point product experiment](neon-products.md) checks an arithmetic
+kernel on a mixture of scanner hits and fallback fields.
 
 After an optional sign, the scanner accepts 16–32 bytes with at most one
 decimal point and an optional exponent. The exponent starts with `e` or

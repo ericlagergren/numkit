@@ -166,13 +166,8 @@ impl Context {
             }
             p = (2 * p).min(WORK);
         }
-        // The Taylor tail test requires 2x³ ≤ j(j−1) before its last step.
-        let j = 3 * STEPS;
-        let mut down = Self::DEFAULT.with_rounding(Rounding::Floor);
-        let square = down.mul(x, x);
-        let cube = down.mul(&square, x);
         if !series
-            && cube <= Decimal::from(j * (j - 1) / 2)
+            && super::can_expand(x)
             && let Ok(range) = enclose(x, WORK, scaled, true)
             && let Some(y) = self.decide_ai(range)
         {

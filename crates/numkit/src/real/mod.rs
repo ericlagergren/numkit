@@ -52,6 +52,7 @@ pub mod cubature;
 mod decision;
 mod densities;
 mod hypergeometric;
+mod log_sum;
 mod newton;
 mod operations;
 use operations::{BinaryOp, UnaryOp};
