@@ -99,14 +99,7 @@ fn domain_and_budget() -> Test {
     }
     assert_eq!(chebyshev_t(MAX_DEGREE, &R::ONE)?, R::ONE);
     for n in [MAX_DEGREE + 1, u32::MAX] {
-        for f in [
-            chebyshev_t,
-            chebyshev_u,
-            legendre,
-            laguerre,
-            hermite_h,
-            hermite_he,
-        ] {
+        for f in [legendre, laguerre, hermite_h, hermite_he] {
             assert_eq!(f(n, &R::ZERO), Err(ConversionError::Range));
         }
         assert_eq!(
@@ -114,5 +107,67 @@ fn domain_and_budget() -> Test {
             Err(ConversionError::Range)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn chebyshev_max_index() -> Test {
+    let n = u32::MAX;
+    let end = R::from_integer(1_i128 << 32);
+    // n = 3 mod 6 and n = 3 mod 4. Use the trigonometric definitions
+    // at π/3, 2π/3 and π/2, then the two endpoint limits.
+    for (x, t, u) in [
+        (R::ZERO, R::ZERO, R::ZERO),
+        (R::new(1, 2)?, -R::ONE, -R::ONE),
+        (R::new(-1, 2)?, R::ONE, R::ONE),
+        (R::ONE, R::ONE, end.clone()),
+        (-R::ONE, -R::ONE, -end),
+    ] {
+        assert_eq!(chebyshev_t(n, &x)?, t);
+        assert_eq!(chebyshev_u(n, &x)?, u);
+    }
+    assert_eq!(chebyshev_t(n - 1, &R::ZERO)?, -R::ONE);
+    assert_eq!(chebyshev_u(n - 1, &R::ZERO)?, -R::ONE);
+    Ok(())
+}
+
+#[test]
+fn chebyshev_large_degree_closed_form() -> Test {
+    // x = (a + 1/a)/2 with a = 2.
+    let n = MAX_DEGREE + 1;
+    let x = R::new(5, 4)?;
+    let a = R::from_integer(2);
+    let p = a.checked_powi(i32::try_from(n)?)?;
+    let q = p.checked_recip()?;
+    assert_eq!(chebyshev_t(n, &x)?, (&p + &q) * R::new(1, 2)?);
+    assert_eq!(
+        chebyshev_u(n, &x)?,
+        (a * p - R::new(1, 2)? * q) * R::new(2, 3)?
+    );
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn chebyshev_storage_limit() -> Test {
+    for x in [R::new(1, 33)?, R::from_integer(-32)] {
+        assert_eq!(chebyshev_t(u32::MAX, &x), Err(ConversionError::Range));
+        assert_eq!(chebyshev_u(u32::MAX, &x), Err(ConversionError::Range));
+    }
+    Ok(())
+}
+
+#[test]
+fn chebyshev_sparse_basis_at_old_limit() -> Test {
+    let n = MAX_DEGREE;
+    let mut coefficients = vec![R::ZERO; n as usize + 1];
+    coefficients[0] = R::ONE;
+    let series = numkit::orthogonal::ChebyshevSeries::new(&coefficients)?;
+    let x = R::new(-1, 2)?;
+    let slope = R::from_integer(i128::from(n)) * chebyshev_u(n - 1, &x)?;
+    assert_eq!(
+        series.evaluate_with_derivative(&x),
+        (chebyshev_t(n, &x)?, slope)
+    );
     Ok(())
 }

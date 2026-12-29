@@ -65,7 +65,10 @@ cargo test --locked --test live -- --ignored
 
 The first command uses the driver's loopback HTTP mock to compare encoded
 fields to independent signed integers, including the client's `Int256`.
-It also exercises extra digits, invalid null tags and truncated input.
+The [RowBinary tests](tests/rowbinary.rs) also compare both directions
+against literal bytes for all four widths, signed zero and SQL NULL.
+They reject the first out-of-range coefficients ±10^76, invalid null
+tags and truncated input.
 
 The second command requires `NUMKIT_CLICKHOUSE_URL` pointing to a single
 ClickHouse HTTP endpoint with temporary-table privileges. Set

@@ -3,6 +3,8 @@
 use super::{Context, Decimal, Operand, Status};
 use crate::{ConversionError, Interval, Rounding};
 
+mod fisher;
+
 /// Directed evaluation of a transformed beta law.
 type Bounds = Interval<Decimal>;
 /// One precision pass.
@@ -69,6 +71,8 @@ macro_rules! methods{
 /// Beta probabilities and quantiles inherit the limits of
 /// [`Self::regularized_beta`] and [`Self::regularized_beta_inv`].
 /// Transformations and scale factors are enclosed through final rounding.
+/// For small even F degrees, exact polynomial comparisons can resolve a
+/// grid point or midpoint without waiting for a strict separation.
 /// A parameter or work limit signals [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
@@ -210,6 +214,15 @@ impl Context {
         if law == Law::Fisher && *d == Decimal::from(2) && d == e {
             return self.fisher_two(op, x);
         }
+        // The derivative bounds used by central depend on the degree.
+        // Outside their proved range keep the general enclosure.
+        if law == Law::Fisher
+            && d == e
+            && (-12..=5).contains(&d.adjusted())
+            && let Some(y) = fisher::central(self, op, x)
+        {
+            return y;
+        }
         if law == Law::Student && *d == Decimal::ONE {
             let (zero, one) = (Decimal::ZERO, Decimal::ONE);
             return match op {
@@ -229,9 +242,16 @@ impl Context {
         if !a.is_finite() || !b.is_finite() || a.is_zero() || b.is_zero() {
             return self.limit();
         }
-        self.project_bounds(
+        self.project_with_cut(
             !inverse || law != Law::Student,
             matches!(op, Op::Cdf | Op::Sf),
+            |out, estimate| {
+                if law == Law::Fisher {
+                    fisher::resolve(out, op, x, d, e, estimate)
+                } else {
+                    None
+                }
+            },
             |c| {
                 if inverse {
                     quantile(c, law, x, [&a, &b], [d, e], upper)

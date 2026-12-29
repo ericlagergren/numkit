@@ -37,7 +37,7 @@ error. Near a zero the relative accuracy may be much lower. Work at
 higher precision to distinguish a small value from zero.
 
 For the related [Gauss function ₂F₁](GAUSS.md), use
-`x.hyp2f1_at(a, b, c, p)` on measurements in [−1/2, 1/2].
+`x.hyp2f1_at(a, b, c, p)` on measurements in [−3/4, 3/4].
 
 ## Handling oscillations
 

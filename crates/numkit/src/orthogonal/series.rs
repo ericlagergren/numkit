@@ -2,7 +2,6 @@
 
 mod enclose;
 
-use super::MAX_DEGREE;
 use crate::{ConversionError, Rational};
 
 /// A finite sum of first-kind Chebyshev polynomials.
@@ -46,15 +45,22 @@ pub struct ChebyshevTruncation<'a> {
     pub derivative_error: Rational,
 }
 
+/// Every minimax witness must fit its public u32 degree. Count
+/// leading zeros and avoid forming u32::MAX + 1 on 32-bit targets.
+const fn degree_fits(len: usize) -> bool {
+    len.saturating_sub(1) <= u32::MAX as usize
+}
+
 impl<'a> ChebyshevSeries<'a> {
     /// Borrow coefficients in descending degree order.
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for more than [`MAX_DEGREE`] + 1
-    /// entries. Leading zeros count toward the limit.
+    /// Returns [`ConversionError::Range`] if the degree including leading
+    /// zeros exceeds `u32::MAX`. Limit lengths and rational component
+    /// sizes for untrusted data. Evaluation can exhaust memory.
     pub const fn new(coefficients: &'a [Rational]) -> Result<Self, ConversionError> {
-        if coefficients.len() > MAX_DEGREE as usize + 1 {
+        if !degree_fits(coefficients.len()) {
             return Err(ConversionError::Range);
         }
         Ok(Self { coefficients })
@@ -112,7 +118,8 @@ impl<'a> ChebyshevSeries<'a> {
         let split = self
             .coefficients
             .len()
-            .saturating_sub((degree.min(MAX_DEGREE) as usize) + 1);
+            .saturating_sub(1)
+            .saturating_sub(degree as usize);
         let (discarded, coefficients) = self.coefficients.split_at(split);
         let mut value_error = Rational::ZERO;
         let mut derivative_error = Rational::ZERO;
@@ -128,4 +135,14 @@ impl<'a> ChebyshevSeries<'a> {
             derivative_error,
         }
     }
+}
+
+/// Check the count boundary without allocating a coefficient slice.
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn witness_degree_range() {
+    let n = u32::MAX as usize;
+    assert!(degree_fits(n + 1));
+    assert!(!degree_fits(n + 2));
+    assert!(!degree_fits(usize::MAX));
 }
