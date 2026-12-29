@@ -1,8 +1,9 @@
 //! Direct hyperbolic bounds across the two real radices and decimal interval kernels.
 use numkit::{
-    Ball, Context, Decimal as D, Decoration, ExtendedInterval as E,
-    binary::Float,
-    real::{Bounds, DecimalReal, RealEndpoint, RealError, RealSet, SetImage},
+    Ball, Context, Decimal as D, Decoration, ExtendedInterval as E, FloatContext, MAX_EXPONENT,
+    Rounding, Status,
+    binary::{self, Float},
+    real::{Bounds, DecimalReal, Real, RealEndpoint, RealError, RealSet, SetImage},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -52,6 +53,20 @@ fn directed_mpfr_at_reduction_boundaries() -> Test {
             }
         }
 
+        // At p = 18, the Real tail certificate starts at 36. Compare
+        // both ends with MPFR below, at and above this boundary.
+        if op == "tanh" && x >= D::from(35) {
+            let binary = x.to_rational()?.to_binary_exact()?;
+            let (l, h) =
+                defined(RealSet::from(Bounds::singleton(binary)?).tanh_at(18)?)?.into_bounds();
+            for y in [
+                defined(RealSet::from(Bounds::singleton(x.clone())?).tanh_at(18)?)?,
+                Bounds::new(l.to_decimal_exact()?, h.to_decimal_exact()?)?,
+            ] {
+                assert!(y.encloses(reference.clone()), "{line}");
+                assert!(!y.is_singleton());
+            }
+        }
         let point = DecimalReal::try_from(x.clone())?;
         let input = Bounds::singleton(x.clone())?;
         let ball = Ball::new(x.clone(), D::ZERO)?;
@@ -134,4 +149,69 @@ fn check_rounded<T: RealEndpoint + core::fmt::Debug>(p: usize, next: T) -> Test 
 fn symmetry_is_decided_on_outward_bounds() -> Test {
     check_rounded(2, D::new(51, 2))?;
     check_rounded(3, Float::from(0.625))
+}
+
+#[test]
+fn large_tanh_needs_no_series_or_reduction() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        for p in [1, 8, 18, 64] {
+            let mut cx = T::Context::new(p)?;
+            let tolerance = T::unit(i64::try_from(p)?)?;
+            let huge = T::unit(-MAX_EXPONENT)?;
+            for magnitude in [T::from(2 * p), huge.clone()] {
+                for negative in [true, false] {
+                    let input = if negative {
+                        -magnitude.clone()
+                    } else {
+                        magnitude.clone()
+                    };
+                    let x = Real::from_exact(input)?.tanh();
+                    let mut eval = x.evaluator();
+                    eval.refine_with(&cx)?;
+                    assert_eq!(eval.progress().reductions, 0);
+                    assert_eq!(eval.progress().series_terms, 0);
+                    let bounds = eval.bounds().ok_or("missing tail enclosure")?;
+                    assert_eq!(bounds.width_with(&mut cx)?, tolerance);
+                    assert!(bounds.contains(if negative { -T::ONE } else { T::ONE }));
+                    assert!(!bounds.is_singleton());
+                }
+            }
+            let x = Real::from_exact(huge.clone())?.tanh();
+            assert!(x.enclose(p)?.width_with(&mut cx)? <= tolerance);
+            let symmetric = symmetric(huge.clone(), p, "tanh")?;
+            assert_eq!(symmetric, Bounds::new(-T::ONE, T::ONE)?);
+            let asymmetric = RealSet::from(Bounds::new(T::ZERO, huge)?);
+            assert_eq!(
+                defined(asymmetric.tanh_at(p)?)?,
+                Bounds::new(T::ZERO, T::ONE)?
+            );
+            let mut below = Real::<T>::from_exact(T::from(2 * p - 1))?
+                .tanh()
+                .evaluator();
+            below.refine_with(&cx)?;
+            assert!(below.progress().reductions > 0);
+            assert!(below.progress().series_terms > 0);
+        }
+        Ok(())
+    }
+    check::<D>()?;
+    check::<Float>()
+}
+
+#[test]
+fn rounding_toward_zero_uses_the_open_tanh_limit() -> Test {
+    fn check<T: RealEndpoint + core::fmt::Debug>(mut cx: T::Context) -> Test {
+        cx = cx.with_rounding(Rounding::Down);
+        let expected = cx.sub(&T::ONE, &T::unit(i64::try_from(cx.precision())?)?);
+        cx.raise(Status::CLAMPED);
+        for (argument, expected) in [(-10_000, -expected.clone()), (10_000, expected)] {
+            let mut x = Real::<T>::from(argument).tanh().evaluator();
+            x.step()?;
+            assert_eq!(x.try_round_with(&cx)?, Some(expected));
+            assert_eq!(cx.status(), Status::CLAMPED);
+        }
+        Ok(())
+    }
+    check::<D>(Context::new(3)?.with_exponents(-2, 3)?)?;
+    check::<Float>(binary::Context::new(3)?.with_exponents(-2, 3)?)
 }
