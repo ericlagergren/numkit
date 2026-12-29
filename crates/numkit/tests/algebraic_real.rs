@@ -197,8 +197,11 @@ fn wide_isolators_round_and_transform_exactly() -> Result<(), Box<dyn std::error
         wide.checked_affine(&-Q::ONE, &Q::ONE)?,
         narrow.checked_affine(&-Q::ONE, &Q::ONE)?
     );
-    // Product image bounds still have a separate arithmetic size check.
-    assert_eq!(wide.checked_mul(&narrow, 8), Err(ConversionError::Range));
+    // The positive product interval excludes the negative conjugate.
+    assert_eq!(
+        wide.checked_mul(&narrow, 0)?,
+        Some(A::try_from(Q::from_integer(2))?)
+    );
     assert_eq!(wide.bounds(), (&tiny, &big));
     Ok(())
 }

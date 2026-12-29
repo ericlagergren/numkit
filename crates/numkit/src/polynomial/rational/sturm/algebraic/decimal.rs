@@ -2,8 +2,10 @@
 
 use core::cmp::Ordering;
 
+use num_integer::Integer;
+
 use super::{AlgebraicReal, BigInt, ConversionError, Rational, common_denominator};
-use crate::{BigUint, Context, Decimal};
+use crate::{BigUint, Context, Decimal, coeff};
 
 /// A nonzero root searched by magnitude.
 struct Magnitude<'a> {
@@ -21,9 +23,10 @@ enum Position {
     Between(BigUint),
 }
 
-/// Numerator and denominator of 10^e. Here |e| ≤ 1,209.
-fn ten(e: i32) -> (BigUint, BigUint) {
-    let power = BigUint::from(10u8).pow(e.unsigned_abs());
+/// Numerator and denominator of 10^e. Here |e| ≤ Context::MAX_PRECISION + 309,
+/// which fits usize on both 32- and 64-bit targets.
+fn ten(e: i64) -> (BigUint, BigUint) {
+    let power = coeff::ten(e.unsigned_abs() as usize);
     if e < 0 {
         (BigUint::ONE, power)
     } else {
@@ -32,31 +35,30 @@ fn ten(e: i32) -> (BigUint, BigUint) {
 }
 
 impl Magnitude<'_> {
-    /// Compare |root| with n/d and retain the signed rational in case
-    /// of equality.
-    fn compare(&self, n: BigUint, d: &BigUint) -> Result<(Ordering, Rational), ConversionError> {
+    /// Reflect a signed comparison into the magnitude coordinate.
+    const fn order(&self, order: Ordering) -> Ordering {
+        if self.negative {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+
+    /// Return ±10^e with the sign of the root.
+    fn decade(&self, e: i64) -> Result<Rational, ConversionError> {
+        let (n, d) = ten(e);
         let n = BigInt::from(n);
-        let q = Rational::from_ratio(if self.negative { -n } else { n }, d.clone())?;
-        let order = self.root.try_cmp_rational(&q)?;
-        Ok((
-            if self.negative {
-                order.reverse()
-            } else {
-                order
-            },
-            q,
-        ))
+        Rational::from_ratio(if self.negative { -n } else { n }, d)
     }
 
     /// For any nonzero root, both it and its reciprocal satisfy a
     /// Cauchy bound at most 1 + (2^512 − 1)^2 < 10^309. For the
     /// reciprocal, reverse the polynomial after removing zero roots.
-    fn adjusted(&self) -> Result<i32, ConversionError> {
+    fn adjusted(&self) -> Result<i64, ConversionError> {
         let (mut lo, mut hi) = (-309, 309);
         while hi - lo > 1 {
             let mid = lo + (hi - lo) / 2;
-            let (n, d) = ten(mid);
-            if self.compare(n, &d)?.0.is_lt() {
+            if self.order(self.root.compare_at(&self.decade(mid)?)).is_lt() {
                 hi = mid;
             } else {
                 lo = mid;
@@ -68,18 +70,48 @@ impl Magnitude<'_> {
     /// Locate the magnitude on the grid k·n/d, with a strict upper
     /// index. Equality returns the signed fraction for exact handling
     /// of the preferred exponent, trailing zeros and status flags.
-    fn locate(&self, n: BigUint, d: BigUint, mut hi: BigUint) -> Result<Position, ConversionError> {
-        let mut lo = BigUint::ZERO;
+    fn locate(&self, e: i64, n: BigUint, d: BigUint) -> Result<Position, ConversionError> {
+        // Only scale endpoints within the root's decade.
+        let (lower, upper) = if self.negative {
+            (&self.root.upper, &self.root.lower)
+        } else {
+            (&self.root.lower, &self.root.upper)
+        };
+        let start = self.decade(e)?;
+        let end = self.decade(e + 1)?;
+        // The actual isolator is strict, so we can floor its lower
+        // index. The decade start might equal the root, so use the
+        // greatest index strictly below it when clipping there.
+        let mut lo = if self.order(lower.cmp(&start)).is_lt() {
+            (start.numerator().magnitude() * &d - 1u8) / (start.denominator() * &n)
+        } else {
+            lower.numerator().magnitude() * &d / (lower.denominator() * &n)
+        };
+        let upper = if self.order(upper.cmp(&end)).is_gt() {
+            &end
+        } else {
+            upper
+        };
+        let mut hi = (upper.numerator().magnitude() * &d).div_ceil(&(upper.denominator() * &n));
+        // Every index strictly between lo and hi lies inside the
+        // original isolator. The square-free factor decides its sign.
+        let d = BigInt::from(d);
         loop {
             let mid = (&lo + &hi) >> 1usize;
             if mid == lo {
                 return Ok(Position::Between(lo));
             }
-            let (order, q) = self.compare(&mid * &n, &d)?;
-            match order {
+            let num = BigInt::from(&mid * &n);
+            let num = if self.negative { -num } else { num };
+            match self.order(self.root.compare_inside(&num, &d)) {
                 Ordering::Less => hi = mid,
                 Ordering::Greater => lo = mid,
-                Ordering::Equal => return Ok(Position::Exact(q)),
+                Ordering::Equal => {
+                    return Ok(Position::Exact(Rational::from_ratio(
+                        num,
+                        d.into_parts().1,
+                    )?));
+                }
             }
         }
     }
@@ -87,37 +119,36 @@ impl Magnitude<'_> {
     /// Clearing the original denominators gives an integer leading
     /// coefficient D of at most 512 + 1,024 bits. The rational root
     /// theorem makes D·root integral exactly for rational roots.
-    fn rational(&self, adjusted: i32) -> Result<Position, ConversionError> {
+    fn rational(&self, adjusted: i64) -> Result<Position, ConversionError> {
         let coefficients = self.root.polynomial.coefficients();
         let lead = coefficients.first().ok_or(ConversionError::Invalid)?;
         let common = common_denominator(coefficients, AlgebraicReal::MAX_DENOMINATOR_BITS);
         let d = lead.numerator().magnitude() * (common / lead.denominator());
-        // D·10^(adjusted+1) is a strict upper bound. Round outward.
-        let (a, b) = ten(adjusted + 1);
-        let hi = &d * a / b + 1u8;
-        self.locate(BigUint::ONE, d, hi)
+        self.locate(adjusted, BigUint::ONE, d)
     }
 
     /// Produce one guard digit and a true sticky bit, or an exact
-    /// fraction. A larger request instead decides rationality.
+    /// fraction. For large requests first try the smaller rational
+    /// grid so a short terminating result needs no precision-sized power.
     fn convert(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         let e = self.adjusted()?;
-        if cx.exact || cx.precision() > AlgebraicReal::MAX_DECIMAL_PRECISION {
-            return Ok(match self.rational(e)? {
-                Position::Exact(q) => q.to_decimal(cx),
-                Position::Between(_) if cx.exact => cx.invalid(),
-                Position::Between(_) => cx.limit(),
-            });
+        let p = cx.precision();
+        if cx.exact || p > AlgebraicReal::MAX_DECIMAL_PRECISION {
+            match self.rational(e)? {
+                Position::Exact(q) => return Ok(q.to_decimal(cx)),
+                Position::Between(_) if cx.exact => return Ok(cx.invalid()),
+                Position::Between(_) => {}
+            }
         }
-        let p = cx.precision() as i32;
-        let exponent = e - p;
+        // Context::MAX_PRECISION leaves room for the guard digit
+        // and for subtracting p from a signed exponent in [−309, 308].
+        let exponent = e - p as i64;
         let (n, d) = ten(exponent);
         // 10^p ≤ |root| / 10^exponent < 10^(p+1).
-        let hi = BigUint::from(10u8).pow(p as u32 + 1);
-        Ok(match self.locate(n, d, hi)? {
+        Ok(match self.locate(e, n, d)? {
             Position::Exact(q) => q.to_decimal(cx),
             Position::Between(k) => {
-                let prefix = Decimal::from_parts(self.negative, k, i64::from(exponent))?;
+                let prefix = Decimal::from_parts(self.negative, k, exponent)?;
                 cx.finish(prefix, true)
             }
         })
@@ -125,8 +156,8 @@ impl Magnitude<'_> {
 }
 
 impl AlgebraicReal {
-    /// Decimal precision guaranteed for all roots. Larger precisions
-    /// remain available when the value is rational.
+    /// Historical precision limit. Above this threshold the converter
+    /// checks for rational roots before building the decimal grid.
     pub const MAX_DECIMAL_PRECISION: usize = 900;
 
     /// Round the exact root once using the context's rounding mode,
@@ -135,9 +166,9 @@ impl AlgebraicReal {
     ///
     /// An irrational root in [`Context::UNLIMITED`] returns a quiet NaN
     /// and raises [`INVALID_OPERATION`](crate::Status::INVALID_OPERATION).
-    /// A finite precision above [`Self::MAX_DECIMAL_PRECISION`] for an
-    /// irrational root returns a quiet NaN and raises
-    /// [`INSUFFICIENT_STORAGE`](crate::Status::INSUFFICIENT_STORAGE).
+    /// Finite requests use the context precision. The number of exact
+    /// comparisons grows linearly with precision, and large integer
+    /// operations can exhaust memory. Limit untrusted requests.
     ///
     /// ```
     /// use numkit::{AlgebraicReal, Context, Rational as Q, RationalPolynomial as P, Rounding};

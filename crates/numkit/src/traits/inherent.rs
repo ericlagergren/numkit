@@ -113,7 +113,11 @@ macro_rules! special {
         ///
         /// Rejects nonfinite and out-of-range fixed-point results.
         pub fn $name(&self)->Result<Self,ConversionError>{
-            Self::finish_math(elementary::$kernel(self.fields().elementary()),Rounding::HalfEven)
+            let x = self.fields().elementary();
+            if let Some(y) = Self::quick(elementary::plan::$kernel(&x), Rounding::HalfEven) {
+                return Ok(y);
+            }
+            Self::finish_math(elementary::$kernel(x),Rounding::HalfEven)
         }
         special!(@constant $const_name => $const_kernel, $name);
     )+};

@@ -137,31 +137,58 @@ fn ties_use_numerical_equality_and_differences_need_not_fit() -> Test {
 }
 
 #[test]
-fn tiny_exact_tails_and_work_limits() -> Test {
+fn fisher_at_the_count_type_limit() -> Test {
     assert_eq!(fisher_exact([[u32::MAX, 1], [0, 0]], Less), Err(Range));
+    let n = u32::MAX;
+    assert_eq!(fisher_exact([[0, 0], [n, 0]], TwoSided)?, Q::ONE);
+    // One exceptional observation. Each table has just two possible
+    // outcomes, even when a margin is n−1.
+    let rare = Q::new(1, u128::from(n))?;
+    for table in [[[1, 0], [0, n - 1]], [[n - 1, 0], [0, 1]]] {
+        assert_eq!(fisher_exact(table, Greater)?, rare);
+        assert_eq!(fisher_exact(table, TwoSided)?, rare);
+        assert_eq!(fisher_exact(table, Less)?, Q::ONE);
+    }
+    assert_eq!(fisher_exact([[0, n - 1], [1, 0]], Less)?, rare);
+    Ok(())
+}
+
+#[test]
+fn fisher_beyond_twenty_thousand() -> Test {
+    // At equal margins only the two endpoint tables have weight one.
+    let k = 10_001;
+    let denominator = numkit::discrete::binomial(2 * k, k)?;
     assert_eq!(
-        fisher_exact([[0, 0], [MAX_OBSERVATIONS, 0]], TwoSided)?,
-        Q::ONE
+        fisher_exact([[k, 0], [0, k]], TwoSided)?,
+        Q::from_ratio(2.into(), denominator)?
     );
-    assert_eq!(
-        fisher_exact([[MAX_OBSERVATIONS, 1], [0, 0]], Less),
-        Err(Range)
-    );
+    Ok(())
+}
+
+#[test]
+fn tiny_sign_tails_and_invalid_pairs() -> Test {
     assert_eq!(
         sign_test(&[Bid64::NAN], &[Bid64::ONE], Less),
         Err(NonFinite)
     );
     assert_eq!(sign_test(&[Bid64::ONE], &[], Less), Err(Invalid));
     assert_eq!(sign_test(&[Q::ONE], &[Q::ONE], Less), Err(Invalid));
-    let n = MAX_OBSERVATIONS as usize;
-    let x = vec![Q::ONE; n + 1];
+    assert_eq!(MAX_OBSERVATIONS, 20_000);
+    let n = MAX_OBSERVATIONS as usize + 1;
+    let mut x = vec![Q::ONE; n + 1];
     let y = vec![Q::ZERO; n + 1];
-    assert_eq!(sign_test(&x, &y, Less), Err(Range));
+    x[n] = Q::ZERO;
     let expected = Q::from_integer(2).checked_powi(-(n as i32))?;
-    assert_eq!(sign_test(&x[..n], &y[..n], Greater)?.p_value, expected);
+    let result = sign_test(&x, &y, Greater)?;
     assert_eq!(
-        sign_test(&x[..n], &y[..n], TwoSided)?.p_value,
-        &expected + &expected
+        (result.positive, result.negative, result.tied),
+        (20_001, 0, 1)
     );
+    assert_eq!(result.p_value, expected);
+    assert_eq!(sign_test(&y, &x, Less)?.p_value, expected);
+    assert_eq!(sign_test(&x, &y, TwoSided)?.p_value, &expected + &expected);
+    // With an odd number of non-ties, a bare majority has tail 1/2.
+    x[..n / 2].fill(-Q::ONE);
+    assert_eq!(sign_test(&x, &y, Greater)?.p_value, Q::new(1, 2)?);
     Ok(())
 }

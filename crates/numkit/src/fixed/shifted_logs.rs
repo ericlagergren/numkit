@@ -8,7 +8,7 @@ use crate::{
     ConversionError, Rounding,
     bounded::Value,
     elementary::approx::Log,
-    interchange::{InverseHyperbolic, fixed_log},
+    interchange::{InverseHyperbolic, fixed_log, fixed_logaddexp},
 };
 
 /// Compare full representations including stored scales.
@@ -97,6 +97,21 @@ macro_rules! logarithms {
         /// workspace gives [`ConversionError::Inexact`].
         pub const fn checked_log10p1(self, mode: Rounding) -> Result<Self, ConversionError> {
             self.round_log(Log::DecimalPlusOne, mode)
+        }
+
+        /// Round ln(exp(self) + exp(other)) once. Runtime formats
+        /// use the finest scale that fits the rounded coefficient.
+        ///
+        /// # Errors
+        ///
+        /// Overflow gives [`ConversionError::Range`]. An undecided
+        /// sign, coefficient or scale gives [`ConversionError::Inexact`].
+        pub const fn checked_logaddexp(
+            self,
+            other: Self,
+            mode: Rounding,
+        ) -> Result<Self, ConversionError> {
+            Self::fit_log(fixed_logaddexp(self.fields()$(.$wide())?, other.fields()$(.$wide())?), mode)
         }
 
         /// Round the inverse hyperbolic sine once.

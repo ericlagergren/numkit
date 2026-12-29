@@ -62,6 +62,18 @@ mod certified_log;
 // Entire real solutions of the Airy equation.
 mod airy;
 
+/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
+/// also depend on the sign, including when the result is a signed zero.
+const fn reflected(mode: Rounding) -> Rounding {
+    match mode {
+        Rounding::Ceiling => Rounding::Floor,
+        Rounding::Floor => Rounding::Ceiling,
+        Rounding::HalfCeiling => Rounding::HalfFloor,
+        Rounding::HalfFloor => Rounding::HalfCeiling,
+        other => other,
+    }
+}
+
 impl Context {
     /// Computes the square root, rounded to nearest with ties
     /// to even, independently of [`Context::rounding`].

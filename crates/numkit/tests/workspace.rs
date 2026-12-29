@@ -168,6 +168,26 @@ fn fixed_sqrt_allocates_nothing() {
     assert_eq!(LARGEST.get(), 0);
 }
 
+/// Products and quotients reuse the same eight-limb comparison.
+#[test]
+fn fixed_products_allocate_nothing() {
+    use numkit::{Fixed256, InterchangeContext, Scaled128, Scaled256};
+
+    let mut c = InterchangeContext::default();
+    let a = "4".parse::<Fixed256<76>>().unwrap();
+    let b = "1.25".parse::<Fixed256<76>>().unwrap();
+    let wide = Scaled256::from_i128(3, 0);
+    let tiny = Scaled128::new(1, i32::MAX);
+    let huge = Scaled128::new(1, i32::MIN);
+    LARGEST.set(0);
+    let product = c.fixed_mul(a, b).unwrap();
+    assert_eq!(c.fixed_div(product, b).unwrap(), a);
+    assert!(c.fixed_div(Scaled256::from_i128(1, 0), wide).is_ok());
+    assert!(c.fixed_mul(tiny, tiny).is_ok());
+    assert!(c.fixed_div(huge, tiny).is_err());
+    assert_eq!(LARGEST.get(), 0);
+}
+
 /// Rounding leaves no heap storage in the result. The next product must
 /// reuse the full coefficient buffer in scratch instead.
 #[test]
@@ -602,7 +622,12 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            assert_eq!(alloc.live.get(), 2);
+            // The two work buffers and the cached transform roots.
+            assert_eq!(alloc.live.get(), 3);
+            let warmed = alloc.calls.get();
+            ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
+            assert_eq!(alloc.calls.get(), warmed);
+            assert_eq!(product, control.mul(&x, &y));
             ctx.rem_into_with_scratch(&mut rem, &y, &x, &mut scratch);
             assert_eq!(
                 rem.total_cmp(&control.rem(&y, &x)),
