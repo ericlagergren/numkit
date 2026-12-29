@@ -45,6 +45,43 @@ unsafe impl GlobalAlloc for Largest {
     }
 }
 
+/// Check each query separately so setup and sign changes stay outside
+/// the measured region.
+#[test]
+fn binary_ball_comparisons_borrow_significands() {
+    use std::hint::black_box;
+
+    use numkit::{Ball, BigUint, Inspect, MAX_EXPONENT, binary::Float};
+
+    fn no_alloc<T>(f: impl FnOnce() -> T) -> T {
+        LARGEST.set(0);
+        let value = black_box(f());
+        assert_eq!(LARGEST.get(), 0);
+        value
+    }
+
+    let sig = (BigUint::ONE << 512usize) + 1u8;
+    let near = Float::from_parts(false, sig.clone(), -512).unwrap();
+    let tiny = Float::from_parts(false, sig, -MAX_EXPONENT).unwrap();
+    for sign in [false, true] {
+        let signed = |x: Float| x.with_sign(sign);
+        let unit = Ball::new(signed(Float::ONE), Float::ONE).unwrap();
+        let zero = Ball::new(signed(Float::ZERO), Float::ZERO).unwrap();
+        let narrow = Ball::new(signed(tiny.clone()), tiny.clone()).unwrap();
+        let point = Ball::new(signed(near.clone()), Float::ZERO).unwrap();
+        let outside = -narrow.center();
+
+        assert_eq!(no_alloc(|| black_box(&near).iter_digits().sum::<u8>()), 2);
+        assert!(no_alloc(|| black_box(&near) > black_box(&Float::ONE)));
+        for x in [&zero, &point, &narrow] {
+            assert!(no_alloc(|| black_box(&unit).contains_ball(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).overlaps(black_box(x))));
+            assert!(no_alloc(|| black_box(&unit).contains(black_box(x.center()))));
+        }
+        assert!(!no_alloc(|| black_box(&unit).contains(black_box(&outside))));
+    }
+}
+
 /// The logarithm splits off the power of ten, so the leading zeros of its
 /// operand need no digits. They used to ask for 100,000, or 41 KB, and the
 /// calls took seconds.
