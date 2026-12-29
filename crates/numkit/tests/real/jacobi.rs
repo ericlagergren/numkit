@@ -60,7 +60,7 @@ fn acb_theta_points_including_both_sides_of_zeros() -> Result {
             count += 1;
         }
     }
-    assert_eq!(count, 45);
+    assert_eq!(count, 72);
     Ok(())
 }
 
@@ -83,7 +83,7 @@ fn interior_and_boundary_samples() -> Result {
             }
         }
     }
-    assert_eq!(count, 54);
+    assert_eq!(count, 90);
     Ok(())
 }
 
@@ -134,6 +134,66 @@ fn fixed_parameter_turns_and_aperiodic_limit() -> Result {
 }
 
 #[test]
+fn turns_after_many_periods() -> Result {
+    let m = point(D::new(5, 1))?;
+    // The first and last intervals contain (4j+1)K, for j=2 and j=10^30/4.
+    for (a, b) in [
+        ("16.68", "16.69"),
+        (
+            "1854074677301371918433850347197.1",
+            "1854074677301371918433850347197.12",
+        ),
+    ] {
+        let a: D = a.parse()?;
+        let b: D = b.parse()?;
+        let u = RealSet::from(Bounds::new(a.clone(), b.clone())?);
+        let reflected = RealSet::from(Bounds::new(-b, -a)?);
+        let sn = defined(u.jacobi_sn_at(&m, 16)?)?;
+        assert_eq!(sn.as_bounds().1, &D::ONE);
+        assert!(sn.as_bounds().0 > &D::new(99, 2));
+        assert_eq!(defined(reflected.jacobi_sn_at(&m, 16)?)?, sn.try_neg()?);
+    }
+    // The other three residue classes give cn = −1, sn = −1 and cn = 1.
+    let around = |n| ball(D::new(n, 2), D::new(1, 2));
+    assert_eq!(
+        defined(around(1854)?.jacobi_cn_at(&m, 16)?)?.as_bounds().0,
+        &-D::ONE
+    );
+    assert_eq!(
+        defined(around(2039)?.jacobi_sn_at(&m, 16)?)?.as_bounds().0,
+        &-D::ONE
+    );
+    assert_eq!(
+        defined(around(2225)?.jacobi_cn_at(&m, 16)?)?.as_bounds().1,
+        &D::ONE
+    );
+    Ok(())
+}
+
+#[test]
+fn many_cycles_and_unbounded_quarter_period() -> Result {
+    let t = D::new(1, -30);
+    let u = RealSet::from(Bounds::new(-&t, t)?);
+    let full = Bounds::new(-D::ONE, D::ONE)?;
+    let [sn, cn, dn] = triple(&u, &point(D::new(75, 2))?, 12)?;
+    assert_eq!(sn, full);
+    assert_eq!(cn, full);
+    assert_eq!(dn, Bounds::new(D::new(5, 1), D::ONE)?);
+    // sech(t) is out of range. The square-root estimate is still valid.
+    let m = RealSet::from(Bounds::new(D::new(5, 1), D::ONE)?);
+    assert_eq!(
+        defined(u.jacobi_dn_at(&m, 12)?)?,
+        Bounds::new(D::ZERO, D::ONE)?
+    );
+    let u = RealSet::from(Bounds::new(D::from(9), D::from(10))?);
+    let [sn, cn, dn] = triple(&u, &point(D::ONE)?, 16)?;
+    assert!(sn.as_bounds().0 > &D::new(99, 2));
+    assert!(cn.as_bounds().0 > &D::ZERO);
+    assert_eq!(cn, dn);
+    Ok(())
+}
+
+#[test]
 fn signed_zero_empty_and_work_limits() -> Result {
     let m = point(D::new(5, 1))?;
     for z in [-D::ZERO, D::ZERO] {
@@ -143,7 +203,7 @@ fn signed_zero_empty_and_work_limits() -> Result {
         assert_eq!(cn, Bounds::singleton(D::ONE)?);
         assert_eq!(dn, cn);
     }
-    let large = ball(D::from(8), D::new(1, 3000))?;
+    let large = ball(D::new(1, -400), D::new(1, 3000))?;
     let high = ball(D::ONE, D::new(1, 3000))?;
     let low = point(D::new(-1, 3000))?;
     assert_eq!(large.jacobi_sn_at(&m, 8), Err(RealError::Limit));

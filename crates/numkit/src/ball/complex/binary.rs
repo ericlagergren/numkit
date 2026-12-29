@@ -1,7 +1,59 @@
 //! Binary Cartesian arithmetic with outward-rounded component intervals.
 
 use super::{Ball, Complex, ConversionError, Interval, Status, bounds, guarded};
-use crate::binary::{Context, Float};
+use crate::{
+    FloatContext, Rounding,
+    binary::{Context, Float},
+};
+
+/// For independent errors |u| ≤ r and |v| ≤ s, bound
+/// |(a + u)(b + v) − ab| ≤ |a|s + |b|r + rs.
+/// Each term is nonnegative and each operation rounds up.
+fn spread(a: &Ball<Float>, b: &Ball<Float>, up: &mut Context) -> Float {
+    let cross = up.mul(&a.radius, &b.radius);
+    let first = up.fma(&a.center.abs(), &b.radius, &cross);
+    up.fma(&b.center.abs(), &a.radius, &first)
+}
+
+/// Try an independent enclosure around the exact sum or difference of
+/// products. Keep the endpoint enclosure when the intervals cross, even
+/// if the new radius is smaller.
+fn tighten(
+    projected: &mut Ball<Float>,
+    [(a, b), (c, d)]: [(&Ball<Float>, &Ball<Float>); 2],
+    subtract: bool,
+    out: &Context,
+    work: &Context,
+) {
+    if projected.is_singleton() {
+        return;
+    }
+    let mut dest = out.with_rounding(Rounding::HalfEven);
+    dest.clear_status();
+    let center = if subtract {
+        dest.mul_sub_mul(&a.center, &b.center, &c.center, &d.center)
+    } else {
+        dest.mul_add_mul(&a.center, &b.center, &c.center, &d.center)
+    };
+    if !dest.status().is_empty() {
+        return;
+    }
+
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    up.clear_status();
+    let first = spread(a, b, &mut up);
+    let second = spread(c, d, &mut up);
+    let sum = up.add(&first, &second);
+    dest.rounding = Rounding::Ceiling;
+    let radius = dest.round(&sum);
+    if work.status().contains(up.status() | dest.status())
+        && radius < projected.radius
+        && let Ok(candidate) = Ball::new(center, radius)
+        && (candidate.center == projected.center || projected.contains_ball(&candidate))
+    {
+        *projected = candidate;
+    }
+}
 
 impl Complex<Ball<Float>> {
     /// Add corresponding real and imaginary balls.
@@ -43,15 +95,33 @@ impl Complex<Ball<Float>> {
 
     /// Enclose the product of independent boxes.
     ///
+    /// An exactly representable component center can retain small input
+    /// radii lost in endpoint rounding. The context keeps all flags from
+    /// computing the outward endpoints, even when a tighter ball is used.
+    ///
     /// # Errors
     /// Rejects unrepresentable intermediate or result bounds.
     pub fn mul_with(&self, rhs: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
         guarded(cx, |out, work| {
             let z = self.product_bounds(rhs, work)?;
-            Ok(Self::new(
+            let mut result = Self::new(
                 Ball::from_interval_with(z.re, out)?,
                 Ball::from_interval_with(z.im, out)?,
-            ))
+            );
+            let (a, b, c, d) = (&self.re, &self.im, &rhs.re, &rhs.im);
+            // Limit extra products to twice the working precision. Binary
+            // sums keep a sticky bit across large exponent gaps.
+            if work.status() == (Status::INEXACT | Status::ROUNDED)
+                && !out.is_unlimited()
+                && [a, b, c, d].iter().all(|x| {
+                    x.center.precision() <= work.precision()
+                        && x.radius.precision() <= work.precision()
+                })
+            {
+                tighten(&mut result.re, [(a, c), (b, d)], true, out, work);
+                tighten(&mut result.im, [(b, c), (a, d)], false, out, work);
+            }
+            Ok(result)
         })
     }
 

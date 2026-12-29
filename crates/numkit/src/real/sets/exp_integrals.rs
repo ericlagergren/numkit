@@ -55,7 +55,7 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires |x| ≤ 128 and a positive precision. Unsupported
+    /// Requires x ≥ −128 and positive precision. Unsupported
     /// work or undecided scalar rounding gives [`RealError::Limit`].
     /// If rounding alone introduces zero, returns [`RealError::Unresolved`].
     /// Arithmetic failures propagate.
@@ -66,14 +66,18 @@ impl RealSet {
             Self::Interval(x) => x.clone(),
             Self::Ball(b) if b.is_singleton() => Bounds::singleton(b.center().clone())?,
             Self::Ball(b) => {
-                if *b.center() < -LIMIT || *b.center() > LIMIT || *b.radius() > LIMIT {
+                // A center below −128 is already outside the supported
+                // range. A center or radius ≥ 10^19 then forces either
+                // an unsupported negative end or overflow of Ei.
+                let huge = Decimal::new(1, -19);
+                if *b.center() < -LIMIT || *b.center() >= huge || *b.radius() >= huge {
                     return Err(RealError::Limit);
                 }
                 b.interval_with(&mut work)?
             }
         };
         let (lo, hi) = x.as_bounds();
-        if *lo < -LIMIT || *hi > LIMIT {
+        if *lo < -LIMIT {
             return Err(RealError::Limit);
         }
         let up = out.with_rounding(Rounding::Ceiling);

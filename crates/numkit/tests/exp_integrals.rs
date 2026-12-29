@@ -51,12 +51,50 @@ fn arb_bounds_and_cancellation() -> Test {
         for mode in MODES {
             compare(Context::new(40)?.with_rounding(mode))?;
         }
-        if x.abs() == Decimal::from(128) {
+        if x.abs() >= Decimal::from(128) {
             compare(Context::new(256)?)?;
         }
         count += 1;
     }
-    assert_eq!(count, 30);
+    assert_eq!(count, 41);
+    Ok(())
+}
+
+#[test]
+fn positive_overflow_and_sticky_flags() -> Test {
+    // The Arb generator checks consecutive integers on either side
+    // of 10^(MAX_EXPONENT+1). Also exercise the sparse shortcut.
+    for text in ["2302585092994045727", "1e999999999999999999"] {
+        let x: Decimal = text.parse()?;
+        for mode in MODES {
+            let mut c = Context::new(40)?
+                .with_rounding(mode)
+                .with_traps(Status::OVERFLOW);
+            let mut oracle = c;
+            let expected = oracle.mul(
+                &"1e999999999999999999".parse::<Decimal>()?,
+                &Decimal::from(10),
+            );
+            c.raise(Status::DIVISION_BY_ZERO);
+            assert!(c.ei(&x).total_cmp(&expected).is_eq(), "{text} {mode:?}");
+            assert_eq!(c.check(), Err(Status::OVERFLOW));
+            assert_eq!(
+                c.status(),
+                Status::OVERFLOW | Status::INEXACT | Status::ROUNDED | Status::DIVISION_BY_ZERO
+            );
+        }
+    }
+    // Ei(256) fits with emax = 108 even though exp(256) does not.
+    let x = Decimal::from(256);
+    let mut c = Context::new(40)?.with_exponents(-108, 108)?;
+    assert!(c.ei(&x).total_cmp(&Context::new(40)?.ei(&x)).is_eq());
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let mut narrow = c.with_exponents(-107, 107)?;
+    assert_eq!(narrow.ei(&x), Decimal::INFINITY);
+    assert_eq!(
+        narrow.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
     Ok(())
 }
 
@@ -170,5 +208,21 @@ fn work_limits_and_unresolved_direction() -> Test {
     c.rounding = Rounding::Floor;
     assert_eq!(c.expint(0, &x), Decimal::new(1, -900));
     assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn positive_tail_above_the_old_work_limit() -> Test {
+    // At 800 digits B = 6(832+6) = 5028, so x = 6000 takes
+    // the large-positive branch. mpmath at 900 and 1000 digits.
+    let mut cx = Context::new(800)?;
+    let y = cx.ei(&Decimal::from(6000));
+    assert_eq!(y.precision(), 800);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        Context::new(70)?.round(&y),
+        "9.745689479932564617081473169784405903979848047991277770849225166415777e+2601"
+            .parse::<Decimal>()?
+    );
     Ok(())
 }
