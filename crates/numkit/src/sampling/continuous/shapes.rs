@@ -49,8 +49,8 @@ impl Law {
 
 /// Gamma and beta quantiles of the discrete [`Self::unit_open`] grid.
 /// Each uses the smaller of U and 1−U before rounding. The guarded
-/// inverses use nearest-even rounding of an approximation at 1–96
-/// significant digits. Correct rounding is not guaranteed.
+/// inverses use nearest-even rounding of an approximation at the
+/// requested precision. Correct rounding is not guaranteed.
 ///
 /// A successful draw consumes two raw words. Failure consumes none.
 /// Retrying unchanged parameters at the same stream position repeats
@@ -76,7 +76,7 @@ impl Pcg32 {
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`], nonpositive
-    /// ones [`ConversionError::Invalid`]. Use 1–96 output digits, shape
+    /// ones [`ConversionError::Invalid`]. Use positive precision, shape
     /// in [10⁻¹⁶, 10⁶], scale with absolute adjusted exponent at most 128
     /// and at most 128 digits per parameter. A limit or an unresolved
     /// inverse gives [`ConversionError::Range`] without advancing the stream.
@@ -100,7 +100,7 @@ impl Pcg32 {
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`], nonpositive
-    /// ones [`ConversionError::Invalid`]. Use 1–96 output digits and
+    /// ones [`ConversionError::Invalid`]. Use positive precision and
     /// shapes in [10⁻¹⁶, 10⁶] with at most 128 digits each. A limit or
     /// an unresolved inverse gives [`ConversionError::Range`] without
     /// advancing the stream.

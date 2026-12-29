@@ -899,6 +899,13 @@ can prove equality of independently constructed algebraic expressions,
 including nth roots. The same proof can settle a nonzero destination grid
 point or rounding midpoint even if the ordinary enclosure straddles it.
 
+For the point expression √(1 + x) − 1, the evaluator checks the original
+square root domain and intersects the subtraction enclosure with a
+directed enclosure of x / (√(1 + x) + 1). It uses the original x, so a
+small displacement survives even when the rounded sum has an endpoint
+equal to one. The [matched-width experiment](REFINEMENT-COST.md) checks
+the resulting bounds in both radices.
+
 Exact zero rounds to +0, including after cancellation. On the negative x
 axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
 to −0. Endpoint arithmetic and measured sets retain their signed zeros.
@@ -925,8 +932,17 @@ assert_eq!(e.progress().passes, 2);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`step()` starts at 16 significant digits or bits and doubles the precision.
-`refine_with` reads only the precision and skips equal or smaller requests.
+`step()` starts at 16 significant digits or bits. When a sum, difference
+or square root is still wide, it can increase precision on the branches
+contributing most of the width. Shared nodes combine requests before
+evaluation, and dependent parents refresh even when their own working
+precision stays the same. Inconclusive estimates or stalled progress
+lead back to uniform doubling. Outward bounds still determine every
+answer.
+
+`refine_with` reads only the precision and requests one uniform pass. It
+reuses existing work when the requested precision is at or below that of
+the last completed uniform pass.
 For each node, the evaluator keeps exact results, intersects successive
 enclosures and reuses algebraic proof metadata. Inspection never starts a
 pass. A missing bound or decision means the current information is
@@ -1118,13 +1134,31 @@ can also use one paired series. Both operands must still need evaluation
 and share the same input node. The same rule applies to `sinh` and
 `cosh`. Independently constructed inputs use separate series.
 
-Each distinct result counts as a node evaluation. The series terms and
-reductions are counted as they are performed. If a budget interrupts the
-pass after a paired series or π has finished, the evaluator keeps its
-completed work. A new precision pass recomputes inexact bounds. The
-[tests](../../crates/numkit/tests/real/adaptive.rs) cover both radices,
-cached operands and interrupted retries.
+Each distinct result counts as a node evaluation. Reductions, series
+terms and directed power steps also consume work units. Call
+`step_with_budget(units)` to advance one pass. It returns `Ok(false)` when
+the next charged step would exceed the slice. A zero-unit call performs no
+charged work. A finite pass finishes even when each slice supplies only one
+unit. Unbounded `step()` can also finish a paused pass. A completed pass may
+still leave a domain or rounding decision open.
+
+A pause retains completed nodes, previously certified bounds and the private
+state of the traversal and active kernels. The extra storage holds pending
+node visits and live local values such as reduced arguments, term indices,
+outward sums and a power's accumulator. It grows with traversal depth and
+the sizes of those values. The evaluator releases this state on completion
+or drop. A request at the active precision finishes the paused pass before
+any remaining uniform work. Starting a uniform pass at a different
+precision releases the old kernel state and retains certified nodes and
+bounds. Scratch arithmetic flags stay in the working context.
+
+Each charged operation may include indivisible integer arithmetic. The work
+budget gives no wall-clock guarantee. The
+[resumption tests](../../crates/numkit/tests/real/resumption.rs) compare
+sliced and uninterrupted passes in both radices. See the [release probe](REFINEMENT-COST.md#cooperative-passes) for timings and retained storage.
 
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.
+See [rounding witnesses](WITNESS.md) for independently checkable
+records of individual rounding decisions.

@@ -146,6 +146,18 @@ def compare(roots, suite, output):
                     raise ValueError(f'{k} allocated {calls} times')
 
 
+def ball_chains(commands, output):
+    # Reuse the two alloc builds. The independent chain probe includes a
+    # counting allocator in its timings and checks every rational corner.
+    source = HERE.parent / 'noalloc/examples/ball_cost.rs'
+    for j, cmd in enumerate(commands):
+        binary = output / f'ball-cost-{j}'
+        sp.run(cmd + [source, '-o', binary], check=True)
+        with (output / f'ball-chains-{j}.csv').open('w') as f:
+            sp.run([binary, '--chains'], stdout=f, check=True)
+        binary.unlink()
+
+
 def main(base, head, *suites):
     resource.setrlimit(resource.RLIMIT_CORE, (0,0))
     cpus = os.sched_getaffinity(0)
@@ -184,8 +196,21 @@ def main(base, head, *suites):
                 print(root.name, 'alloc' if alloc else 'core', run(binary,'sizes','0'),
                       'stack_KiB', stack(binary), sections)
             os.sched_setaffinity(0, {min(cpus)})
+            if 'workloads' in selected:
+                # Covers may differ between revisions, so report their stop
+                # reasons and counts separately from equal-output timings.
+                source = HERE.parent.parent / 'crates/numkit/benches/isolation.rs'
+                for j, command in enumerate(commands):
+                    binary = roots[j] / 'isolation'
+                    sp.run(command + [source, '-o', binary], check=True)
+                    report = run(binary, '--short')
+                    print(f'isolation {j}\n{report}')
+                    (output / f'isolation-{j}.csv').write_text(report + '\n')
             if 'scalar' in selected:
                 const_eval(commands, output)
+            if 'workloads' in selected and all(
+                    (r/'crates/numkit/src/ball/compact.rs').exists() for r in roots):
+                ball_chains(commands, output)
             for suite in selected:
                 compare(roots, suite, output)
             os.sched_setaffinity(0, cpus)

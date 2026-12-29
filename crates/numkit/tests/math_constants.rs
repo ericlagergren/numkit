@@ -102,3 +102,15 @@ fn exact_contexts() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn e_uses_the_exponential_rounding_rule() -> Test {
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Floor);
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    assert_eq!(cx.e(), Decimal::new(272, 2));
+    assert_eq!(cx.clear_status(), inexact);
+    assert_eq!(cx.rounding, Rounding::Floor);
+    assert_eq!(cx.exp_certified(&Decimal::ONE), Decimal::new(271, 2));
+    assert_eq!(cx.clear_status(), inexact);
+    Ok(())
+}

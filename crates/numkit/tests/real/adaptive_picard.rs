@@ -334,21 +334,40 @@ fn empty_prefix_and_full_depth_limit() -> Test {
     let empty = run(&D::ONE, controls)?;
     assert_eq!(empty.stop, Stop::Budget);
     assert_eq!(empty.endpoint, initial);
-    controls.max_trials = 256;
+    controls.max_trials = 257;
     let full = run(&D::ONE, controls)?;
     assert_eq!(
         (full.stop, full.rejected, full.accepted, full.evaluations),
-        (Stop::Budget, 256, 0, 0)
+        (Stop::Budget, 257, 0, 0)
     );
-    assert_eq!(calls, 256);
+    assert_eq!(calls, 257);
     assert_eq!(full.time, D::ZERO);
     assert_eq!(full.path, initial);
     Ok(())
 }
 
 #[test]
+fn large_trial_and_refinement_budgets_count_actual_evaluations() -> Test {
+    let mut controls = limits(usize::MAX);
+    controls.refinements = usize::MAX - 2;
+    let r = integrate(
+        &[point(0)?],
+        &D::ZERO,
+        &D::ONE,
+        controls,
+        |_, _, _, _| Ok([span(0, 1)?]),
+        constant,
+    )?;
+    assert_eq!((r.stop, r.accepted, r.evaluations), (Stop::Reached, 1, 3));
+    assert_eq!(r.endpoint, [point(1)?]);
+    Ok(())
+}
+
+#[test]
 fn invalid_controls_precede_zero_duration_or_zero_budget() -> Test {
-    for (precision, refinements, max_trials) in [(0, 0, 0), (513, 0, 1), (1, 33, 0), (1, 0, 257)] {
+    for (precision, refinements, max_trials) in
+        [(0, 0, 0), (usize::MAX, 0, 1), (1, usize::MAX - 1, 0)]
+    {
         let r = integrate(
             &[point(0)?],
             &D::ZERO,

@@ -256,3 +256,74 @@ fn promote_cancel_and_reuse_bins() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn unbounded_span_is_independent_of_pointer_width() -> Result {
+    let tiny = Decimal::from_parts(false, 1u8.into(), -MAX_EXPONENT)?;
+    let one = Decimal::ONE;
+    let mut sum = DecimalSum::new();
+    let mut far = DecimalSum::new();
+    sum.push(&one)?;
+    far.push(&tiny)?;
+    sum.merge(&far)?;
+
+    let mut dot = DecimalDot::new();
+    dot.add_product(&tiny, &one)?;
+    dot.add_product(&one, &one)?;
+    assert_eq!((sum.len(), dot.len()), (2, 2));
+
+    let mut rounded = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    for value in [
+        sum.finish_round(&mut rounded),
+        dot.finish_round(&mut rounded),
+    ] {
+        assert_eq!(value, Decimal::new(101, 2));
+    }
+    assert_eq!(rounded.status(), Status::INEXACT | Status::ROUNDED);
+
+    let mut exact = Context::UNLIMITED;
+    assert!(sum.finish_round(&mut exact).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(dot.finish_round(&mut exact).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    sum.push(&-Decimal::ONE)?;
+    dot.add_product(&-Decimal::ONE, &one)?;
+    assert!(sum.finish_round(&mut exact).total_cmp(&tiny).is_eq());
+    assert!(dot.finish_round(&mut exact).total_cmp(&tiny).is_eq());
+    assert_eq!(exact.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn explicit_maximum_span_is_still_bounded() -> Result {
+    // The inclusive width of [1, edge] is usize::MAX on this target.
+    let edge = Decimal::from_parts(false, 1u8.into(), 1 - i64::from(u32::MAX))?;
+    let outside = Decimal::from_parts(false, 1u8.into(), -i64::from(u32::MAX))?;
+    let one = Decimal::ONE;
+    let mut sum = DecimalSum::with_limits(usize::MAX, 2)?;
+    let mut far = DecimalSum::new();
+    sum.push(&one)?;
+    sum.push(&edge)?;
+    far.push(&outside)?;
+    assert_eq!(sum.push(&outside), Err(Range));
+    assert_eq!(sum.merge(&far), Err(Range));
+
+    let mut dot = DecimalDot::with_limits(usize::MAX, 2)?;
+    let mut far_dot = DecimalDot::new();
+    dot.add_product(&one, &one)?;
+    far_dot.add_product(&edge, &one)?;
+    dot.merge(&far_dot)?;
+    assert_eq!(dot.add_product(&outside, &one), Err(Range));
+    let mut outside_dot = DecimalDot::new();
+    outside_dot.add_product(&outside, &one)?;
+    assert_eq!(dot.merge(&outside_dot), Err(Range));
+
+    assert_eq!((sum.len(), sum.occupied_bins()), (2, 2));
+    assert_eq!((dot.len(), dot.occupied_bins()), (2, 2));
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    assert_eq!(sum.finish_round(&mut cx), Decimal::new(101, 2));
+    assert_eq!(dot.finish_round(&mut cx), Decimal::new(101, 2));
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}

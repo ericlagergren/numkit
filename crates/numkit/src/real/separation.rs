@@ -47,6 +47,22 @@ impl Height {
         }
     }
 
+    /// Preserve a separate radix scale in the numerator or denominator bound.
+    pub(super) fn scaled(mut self, exponent: i128) -> Self {
+        if exponent < 0 {
+            self.d += exponent.unsigned_abs();
+        } else {
+            self.n += exponent as u128;
+        }
+        self
+    }
+
+    /// Swap numerator and denominator bounds for a nonzero value.
+    pub(super) const fn reciprocal(mut self) -> Self {
+        core::mem::swap(&mut self.n, &mut self.d);
+        self
+    }
+
     /// Bound the stored significand and its radix scaling.
     pub(super) fn exact<T: RealEndpoint>(x: &T) -> Self {
         // Keep the exponent symbolic, even for very small inputs.
@@ -67,6 +83,13 @@ impl Height {
         }
         let root = Self::rational(square).apply(UnaryOp::Sqrt, key)?;
         rational.combine(BinaryOp::Add, root)
+    }
+
+    /// Every conjugate bound raises to the same positive power.
+    pub(super) fn positive_power(mut self, power: &BigUint) -> Self {
+        self.n *= power;
+        self.d *= power;
+        self
     }
 
     /// Propagate height through a supported unary operation.

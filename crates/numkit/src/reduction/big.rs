@@ -149,29 +149,27 @@ impl Total {
 
     /// Add an exact term with the default expansion limit.
     pub(crate) fn push(&mut self, x: &Decimal) -> Result<(), ConversionError> {
-        self.insert(x, MAX_PRECISION, usize::MAX)
+        self.insert(x, MAX_PRECISION as u64, usize::MAX)
     }
 
     /// Batch operations can discard distant bins after cancellation.
     pub(super) fn push_sparse(&mut self, x: &Decimal) -> Result<(), ConversionError> {
-        self.insert(x, usize::MAX, usize::MAX)
+        self.insert(x, u64::MAX, usize::MAX)
     }
 
     /// Only occupied bins need dense alignment to the preferred quantum.
     pub(super) fn dense(self, mode: Rounding) -> Result<Decimal, ConversionError> {
-        if self.active().any(|(_, b)| !fits(b.top().abs_diff(self.e))) {
+        if self
+            .active()
+            .any(|(_, b)| !fits(b.top().abs_diff(self.e).saturating_add(1)))
+        {
             return Err(ConversionError::Range);
         }
         Ok(self.finish(mode))
     }
 
     /// Check every limit before changing the count, quantum, signs or bins.
-    fn insert(
-        &mut self,
-        x: &Decimal,
-        digits: usize,
-        capacity: usize,
-    ) -> Result<(), ConversionError> {
+    fn insert(&mut self, x: &Decimal, digits: u64, capacity: usize) -> Result<(), ConversionError> {
         if !x.is_finite() {
             return Err(ConversionError::NonFinite);
         }
@@ -214,9 +212,9 @@ impl Total {
         count: u64,
         low: i64,
         high: i64,
-        digits: usize,
+        digits: u64,
     ) -> Result<u64, ConversionError> {
-        if self.high.max(high) - self.e.min(low) >= i64::try_from(digits).unwrap_or(i64::MAX) {
+        if self.high.max(high).abs_diff(self.e.min(low)) >= digits {
             return Err(ConversionError::Range);
         }
         self.count.checked_add(count).ok_or(ConversionError::Range)

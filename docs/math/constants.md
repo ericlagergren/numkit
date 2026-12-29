@@ -18,6 +18,11 @@ can lose a digit.
 | `catalan` | G | Integral of a geometric series |
 | `apery` | ζ(3) | Alternating binomial series |
 
+Euler’s number has a different rounding rule. `Context::e()` calls
+`exp(1)` and rounds to nearest with ties to even. For example, at
+three digits with `Rounding::Floor`, `e()` returns 2.72. To obtain
+2.71, call `exp_certified(&Decimal::ONE)` on the same context.
+
 The [second-kind Bessel functions](bessel-second.md) use bounds on
 γ and π/2 before rounding their final values.
 

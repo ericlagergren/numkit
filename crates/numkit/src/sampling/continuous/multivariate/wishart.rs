@@ -7,8 +7,7 @@ use super::{
     input, project,
 };
 
-/// Leave room for projections of many guarded scores within the
-/// 96-significant-digit limit of each scalar draw.
+/// Extra precision for the scalar draws before triangular projection.
 const GUARD: usize = 24;
 
 /// The row count was checked before entry. Compute all gamma shapes
