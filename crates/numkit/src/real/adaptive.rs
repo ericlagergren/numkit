@@ -122,7 +122,9 @@ impl Default for ReductionLimits {
 
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
-/// the size of the inputs and the working precision.
+/// the size of the inputs and the working precision. The algebraic
+/// zero test uses O(nodes) temporary records once per evaluation.
+/// They hold integer bounds, so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
     /// Node evaluations started, excluding cache hits.
@@ -395,6 +397,7 @@ impl<T: RealEndpoint> Node<T> {
         let mut p = limits.initial_precision.min(limits.max_precision);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
+        let mut narrow = super::separation::zero_test(self);
         report.stop = loop {
             let Ok(mut cx) = T::Context::new(p) else {
                 break Stop::Error(RealError::Limit);
@@ -408,7 +411,7 @@ impl<T: RealEndpoint> Node<T> {
                 usize::from(report.bounds.is_some()),
             ) {
                 Ok(current) => match report
-                    .intersect(current)
+                    .intersect(narrow(current))
                     .and_then(|bounds| accept(bounds, &mut cx).map_err(Stop::Error))
                 {
                     Ok(true) => break Stop::Satisfied,
