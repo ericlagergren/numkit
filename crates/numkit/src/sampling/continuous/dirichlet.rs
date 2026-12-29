@@ -194,8 +194,9 @@ impl Pcg32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConversionError, Decimal as D, apportion, grid};
     use alloc::vec::Vec;
+
+    use super::{ConversionError, Decimal as D, apportion, grid};
 
     #[test]
     fn sparse_tail_preserves_ties_without_cumulative_shifts() -> Result<(), ConversionError> {
