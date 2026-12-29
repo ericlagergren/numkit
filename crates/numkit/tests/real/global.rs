@@ -329,7 +329,11 @@ fn limits_are_checked_before_search() -> Test {
             |_, _| point(0),
         )
     };
-    for (p, max) in [(0, 0), (Context::MAX_PRECISION + 1, 0), (1, 257)] {
+    for (p, max) in [
+        (0, 0),
+        (Context::MAX_PRECISION + 1, 0),
+        (1, numkit::real::global::MAX_SPLITS + 1),
+    ] {
         assert_eq!(run(p, D::ZERO, max), Err(RealError::Limit));
     }
     for value in [-D::ONE, D::INFINITY, D::NAN] {
@@ -386,12 +390,12 @@ fn full_split_budget_and_eight_axes() -> Test {
         &domain,
         512,
         &D::ZERO,
-        256,
+        257,
         |_, _| span(0, 2),
         |_, _| point(1),
     )?;
-    assert_eq!((r.stop, r.splits, r.pruned), (Stop::Budget, 256, 0));
-    assert_eq!((r.box_evaluations, r.point_evaluations), (513, 515));
+    assert_eq!((r.stop, r.splits, r.pruned), (Stop::Budget, 257, 0));
+    assert_eq!((r.box_evaluations, r.point_evaluations), (515, 517));
     assert_eq!(r.minimum, span(0, 1)?);
     Ok(())
 }

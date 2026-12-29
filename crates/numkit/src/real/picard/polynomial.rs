@@ -2,7 +2,7 @@
 
 use super::{Field, MAX_DIGITS, MAX_DIMENSION, check, contains, magnitude, output, restrict};
 use crate::{
-    Context, Decimal,
+    BigUint, Context, Decimal,
     real::{Bounds, RealError},
 };
 
@@ -17,7 +17,8 @@ pub struct PolynomialOptions {
     /// Requested significant digits for state enclosures, positive with
     /// room for 24 working digits in [`Context::MAX_PRECISION`].
     pub precision: usize,
-    /// Use 2^depth equal panels, with depth from 0 through 6.
+    /// Use 2^depth equal panels. Allow space for two field evaluations
+    /// per panel and an initial one, so depth is at most `usize::BITS - 2`.
     pub depth: u32,
 }
 
@@ -104,7 +105,7 @@ pub fn validate_polynomial<const N: usize>(
 ) -> Result<PolynomialReport<N>, RealError> {
     if !(1..=MAX_DIMENSION).contains(&N)
         || !(1..=Context::MAX_PRECISION - 24).contains(&options.precision)
-        || options.depth > 6
+        || options.depth > usize::BITS - 2
     {
         return Err(RealError::Limit);
     }
@@ -184,9 +185,11 @@ impl<const N: usize> Curve<N> {
     }
 }
 
-/// The dyadic grid and its midpoints are exactly representable.
-const fn dyadic(index: usize, depth: u32) -> Decimal {
-    Decimal::new(index as i128 * 5i128.pow(depth), depth as i32)
+/// Encode index / 2^depth exactly. Deep grids can require a coefficient
+/// above i128::MAX even when the number of panels fits in usize.
+fn dyadic(index: usize, depth: u32) -> Result<Decimal, RealError> {
+    let coefficient = BigUint::from(5u8).pow(depth) * index;
+    Ok(Decimal::from_parts(false, coefficient, -i64::from(depth))?)
 }
 
 /// Field and time bounds for the complete step.
@@ -318,8 +321,8 @@ fn bounded<const N: usize>(
     let mut residual = Decimal::ZERO;
     let mut path = Curve::at(coefficients, &point(0)?, &mut cx)?.value;
     for j in 0..panels {
-        let s = Bounds::new(dyadic(j, options.depth), dyadic(j + 1, options.depth))?;
-        let mid = point(dyadic(2 * j + 1, options.depth + 1))?;
+        let s = Bounds::new(dyadic(j, options.depth)?, dyadic(j + 1, options.depth)?)?;
+        let mid = point(dyadic(2 * j + 1, options.depth + 1)?)?;
         let delta = s.sub_with(&mid, &mut cx)?;
         let mut curve = Curve::at(coefficients, &s, &mut cx)?;
         let mut center = Curve::at(coefficients, &mid, &mut cx)?;

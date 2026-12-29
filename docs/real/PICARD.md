@@ -88,7 +88,8 @@ a new self-map check.
 ## Work, rounding and stops
 
 Use 1–8 coordinates, a positive p with room for 16 guard digits in
-`Context::MAX_PRECISION` and 0–32 refinements. External endpoints,
+`Context::MAX_PRECISION` and a refinement budget r such that
+2 + r field evaluations fit in `usize`. External endpoints,
 including callback results, may use the full context limit for their
 coefficients. The callback receives
 a fresh decimal context with p + 16 digits. The contraction bound
@@ -155,10 +156,11 @@ including an invalid proposed tube, propagate immediately.
 
 Inspect `time` before using the result. If no trial succeeded, the
 endpoint and path are the exact original initial box. A successful
-call uses exactly `accepted + rejected` tube calls, at most 256.
+call uses exactly `accepted + rejected` tube calls, at most `max_trials`.
 `evaluations` counts every field call including those made in rejected
 trials. With r refinements allowed per trial, each trial uses up to
-2 + r field calls. The pending stack grows by at most one time per
+2 + r field calls. The solver checks for overflow of the actual
+evaluation count across trials. The pending stack grows by at most one time per
 rejection.
 
 The [adaptive tests](../../crates/numkit/tests/real/adaptive_picard.rs) exercise both orientations,

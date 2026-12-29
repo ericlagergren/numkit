@@ -13,7 +13,8 @@ pub use curvature::{Midpoint, integrate_midpoint};
 /// Maximum number of integration axes.
 pub const MAX_DIMENSION: usize = 8;
 /// Maximum number of boxes in the final partition.
-pub const MAX_PANELS: usize = 256;
+/// The evaluation count for n panels is n + (n − 1).
+pub const MAX_PANELS: usize = usize::MAX / 2 + 1;
 /// Maximum requested precision in significant digits.
 pub const MAX_PRECISION: usize = Context::MAX_PRECISION - 16;
 /// Maximum digits per input and callback endpoint.
@@ -79,7 +80,7 @@ pub struct Report {
 /// # Errors
 ///
 /// Returns [`RealError::Limit`] outside 1–8 axes, 1–[`MAX_PRECISION`] digits,
-/// 1–256 panels or above [`MAX_DIGITS`] digits per external coefficient.
+/// 1–[`MAX_PANELS`] panels or above [`MAX_DIGITS`] digits per external coefficient.
 /// Nonfinite arguments, a negative target and detected inconsistent
 /// enclosures give [`RealError::Domain`]. Callback errors and arithmetic
 /// failures including intermediate overflow propagate.
@@ -348,6 +349,7 @@ fn bounded<const N: usize>(
         let Some(index) = widest(&panels) else {
             break Stop::Stalled;
         };
+        panels.try_reserve(1).map_err(|_| RealError::Limit)?;
         let parent = panels.remove(index);
         let (axis, mid) = parent.split.clone().ok_or(RealError::Unresolved)?;
         let (lo, hi) = parent.domain[axis].as_bounds();
@@ -383,7 +385,7 @@ fn bounded<const N: usize>(
     Ok(Report {
         bounds,
         panels: n,
-        evaluations: 2 * n - 1,
+        evaluations: n + (n - 1),
         stop,
     })
 }

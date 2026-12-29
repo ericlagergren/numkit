@@ -345,6 +345,34 @@ fn all_eight_rows_and_uncertain_fixed_parameters() -> Test {
 }
 
 #[test]
+fn more_than_32_refinements_count_both_initial_calls() -> Test {
+    // For y′ = y/2, y(0) = 0, each Taylor enclosure shrinks by 1/8.
+    let half = point(D::new(5, 1))?;
+    let r = enclose_step(
+        &[point(0)?],
+        &[span(0, 1)?],
+        &D::ZERO,
+        &D::ONE,
+        80,
+        33,
+        |_, [x], mut cx| {
+            Ok(Field {
+                value: [x.mul_with(&half, &mut cx)?],
+                time: [point(0)?],
+                jacobian: [[half.clone()]],
+            })
+        },
+    )?;
+    assert_eq!(
+        (r.stop, r.refinements, r.evaluations),
+        (Stop::Budget, 33, 35)
+    );
+    let exact = point(1)?.div_with(&point(1u128 << 102)?, &mut Context::new(80)?)?;
+    assert_eq!(r.endpoint, [point(0)?.hull(exact)]);
+    Ok(())
+}
+
+#[test]
 fn work_limits_precede_evaluation() -> Test {
     let zero = [point(0)?];
     let run = |p, budget, start: &D| {
@@ -352,7 +380,7 @@ fn work_limits_precede_evaluation() -> Test {
             Err(RealError::Unresolved)
         })
     };
-    for (p, budget) in [(0, 0), (Context::MAX_PRECISION, 0), (1, 33)] {
+    for (p, budget) in [(0, 0), (Context::MAX_PRECISION, 0), (1, usize::MAX - 1)] {
         assert_eq!(run(p, budget, &D::ZERO), Err(RealError::Limit));
     }
     for start in [-D::INFINITY, D::INFINITY, D::NAN] {

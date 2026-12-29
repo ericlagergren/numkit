@@ -400,7 +400,7 @@ fn constraint_count_limits_precede_callbacks() -> Test {
         &axes,
         512,
         &D::ZERO,
-        256,
+        numkit::real::global::MAX_SPLITS,
         |_, _| Ok(image.clone()),
         |_, _| Ok(image.clone()),
     )?;

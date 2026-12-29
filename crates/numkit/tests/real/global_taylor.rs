@@ -211,8 +211,13 @@ fn require_shared_seeds_and_consistent_ranges() -> Test {
 fn validate_work_before_model_construction() -> Test {
     let d = point(0)?;
     let unused = |_: &TaylorModel| Err(RealError::Unresolved);
-    for (order, precision, splits) in [(0, 1, 1), (17, 1, 1), (1, 0, 1), (1, 4097, 1), (1, 1, 257)]
-    {
+    for (order, precision, splits) in [
+        (0, 1, 1),
+        (17, 1, 1),
+        (1, 0, 1),
+        (1, 4097, 1),
+        (1, 1, usize::MAX),
+    ] {
         assert_eq!(
             minimize_taylor(&d, order, precision, &D::ZERO, splits, unused),
             Err(RealError::Limit)

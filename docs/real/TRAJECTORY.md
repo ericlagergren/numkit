@@ -143,7 +143,7 @@ that contribution twice.
 
 The same degree and input limits apply as for one step. Allow room
 for 32 guard digits in `Context::MAX_PRECISION`.
-Choose 1 through 128 steps. The product s(m + 1), doubled when
+Choose a positive step count s. The product s(m + 1), doubled when
 requesting the path, must fit in `usize`. This product is checked before
 reserving the step workspaces. Inter-step enclosures use p + 16 digits
 and each local series uses another 16 guard digits. The solver stores

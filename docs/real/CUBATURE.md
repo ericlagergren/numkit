@@ -78,7 +78,8 @@ interior midpoint on every axis. Rounding the final endpoints alone
 can prevent meeting the target. Every stop preserves an enclosure.
 Callback or arithmetic errors abort the computation.
 
-Choose N in 1–8 and a budget of 1–256 panels. Use a positive p with
+Choose N in 1–8 and a positive panel budget b such that 2b − 1
+callback evaluations fit in `usize`. Use a positive p with
 room for 16 guard digits in `Context::MAX_PRECISION`. Each external
 argument or callback endpoint can use that full context limit for
 its coefficient. A nondegenerate run ending at m panels uses 2m − 1

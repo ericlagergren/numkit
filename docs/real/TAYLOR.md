@@ -50,8 +50,9 @@ sources of improvement.
   model gives an exact value of −1/4 and closes the objective gap.
 
 Use order d from 1 through 16 and 1–4,096 digits. A search with s completed
-splits uses 1 + 2s box models and at most 3 + 2s point models, with
-s ≤ 256. Each extra Bernstein check needs at most d(d+1) interior
+splits uses 1 + 2s box models and at most 3 + 2s point models. The
+point count at the split budget must fit in `usize`. Each extra
+Bernstein check needs at most d(d+1) interior
 control combinations. Model construction and arithmetic limits can
 dominate the cost. Check the returned objective gap and stop reason.
 

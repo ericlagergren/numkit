@@ -200,6 +200,7 @@ impl<const N: usize> Control<'_, N> {
                 .into_bounds()
                 .1;
         }
+        self.segments.try_reserve(1).map_err(|_| RealError::Limit)?;
         self.segments.push(FlowSegment {
             from: from.clone(),
             to: to.clone(),

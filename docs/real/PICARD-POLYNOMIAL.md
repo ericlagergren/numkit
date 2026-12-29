@@ -91,7 +91,10 @@ exists throughout the step.
 
 ## Numerical work
 
-Use up to 8 coordinates with any polynomial degree and depth 0–6.
+Use up to 8 coordinates with any polynomial degree. Choose a depth
+up to `usize::BITS - 2` so the count of field evaluations fits in `usize`.
+The grid represents each index divided by 2^depth exactly, using an
+integer coefficient of index times 5^depth.
 Each external coefficient may use up to `Context::MAX_PRECISION` digits.
 Choose a positive p with room for 24 guard digits within that limit.
 Use p + 24 digits for the callback contexts
@@ -156,7 +159,7 @@ a + h S and b + h (S − 1), rounding outward to p digits and clipping
 to the original domain. A proved common endpoint keeps the exact time.
 
 Stop at the requested absolute time width (`Target`), after the allowed
-0–128 updates (`Budget`) or with the current certified bracket when
+number of updates (`Budget`) or with the current certified bracket when
 an update cannot shrink S (`Stalled`). This includes the absence of a
 representable interior midpoint and a working enclosure of h V touching
 zero. A nonzero time spread can also be inherent to the input family.
