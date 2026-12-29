@@ -85,8 +85,7 @@ impl AlgebraicReal {
     pub const MAX_COEFFICIENT_BITS: u64 = 512;
     /// Maximum bits of the least common denominator of the coefficients.
     pub const MAX_DENOMINATOR_BITS: u64 = 1024;
-    /// Component bit limit for arithmetic images and radical conversions.
-    /// Does not restrict constructor endpoints, refinement or comparisons.
+    /// Historical endpoint component bit limit, no longer enforced.
     pub const MAX_ENDPOINT_BITS: u64 = 4096;
     /// Historical bisection limit, no longer enforced on caller requests.
     pub const MAX_STEPS: u32 = 4096;
