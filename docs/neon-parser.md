@@ -3,7 +3,9 @@
 The [NEON scanner](../crates/numkit/src/interchange/neon.rs) builds only
 in unit tests for little-endian AArch64 with NEON enabled. AArch64 library
 builds keep the existing scalar parser. Native measurements are still
-needed to decide whether to enable a vector path.
+needed to decide whether to enable a vector path. A separate
+[fixed-point product experiment](neon-products.md) checks an arithmetic
+kernel on a mixture of scanner hits and fallback fields.
 
 After an optional sign, the scanner accepts 16–32 bytes with at most one
 decimal point and an optional exponent. The exponent starts with `e` or
@@ -114,6 +116,47 @@ the same 0–1,024 byte sweep at all 16 lengths. The crate contains
 neither the variable-length reduction nor a compiler setting for it.
 The observation needs investigation on native SVE hardware before
 considering that approach.
+
+### Isolated predicated SVE probe
+
+The [reduction](../tools/sve-prefix/kernel.rs) can be tested on stable
+Rust without adding SVE to numkit. The [script](../tools/sve-prefix/check.sh)
+builds numkit with no default features and compiles a generic AArch64
+[driver](../tools/sve-prefix/check.rs). Only the separate reduction
+library receives `+sve` and the experimental LLVM option
+`-prefer-predicate-over-epilogue=predicate-dont-vectorize`. Do not apply
+these flags to a whole build. The option is specific to this experiment
+and may change with LLVM.
+
+Run from the repository root on Linux with GNU `nm` and QEMU user mode.
+
+```sh
+rustup target add --toolchain 1.94.0 aarch64-unknown-linux-musl
+out=$(mktemp -d)
+QEMU_AARCH64=qemu-aarch64 tools/sve-prefix/check.sh "$out"
+```
+
+The driver chooses a scalar scan unless runtime detection reports SVE.
+For a field longer than 33 bytes after the sign, it checks whether every
+byte before the last 32 is ASCII zero. On a hit it retains the sign, one
+integer zero and those 32 bytes. Retaining a zero allows a leading point
+or exponent in the tail and prevents a suffix like `NaN` from becoming a
+valid special value. All other fields pass through unchanged.
+
+The byte checks cover lengths 0–1,024 with 32 starting offsets, nonzero
+neighbors and a failing final byte at every nonempty length. They also
+compare all 256 byte values at each position of a 257-byte field against
+a scalar scan. The batch checks compare BID32, BID64 and BID128 words
+and flags in ten rounding modes against the const parser on the original
+fields. They include negative zero, exponents, ties, overflow, underflow,
+mixed fallbacks, competing errors and unchanged output suffixes.
+
+With Rust 1.94.0, LLVM 21.1.8 and QEMU 10.0.13 the checks passed on
+Cortex-A72 and all 16 emulated SVE lengths from 16 to 256 bytes, including
+48 bytes. The script saves assembly and traces filtered to the kernel's
+address range. It requires `WHILELO`, `LD1B` and `ORV` in each SVE trace
+and an empty trace on Cortex-A72. These checks leave the earlier compiler
+observation unresolved. Native correctness and throughput remain untested.
 
 ## Native comparison
 

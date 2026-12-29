@@ -165,7 +165,7 @@ fn division_by_zero_checks_the_roots() -> Test {
 }
 
 #[test]
-fn powers_and_degree_cap() -> Test {
+fn powers_and_degree_growth() -> Test {
     let x = root(p([1, 0, 0, 0, 0, 0, -2]), 1, 2)?;
     let y = root(p([1, 0, 0, 0, 0, 0, -3]), 1, 2)?;
     let zero = A::try_from(Q::ZERO)?;
@@ -177,7 +177,9 @@ fn powers_and_degree_cap() -> Test {
         z.try_mul(&w, 8),
         z.try_div(&w, 8),
     ] {
-        assert_eq!(result, Err(ConversionError::Range));
+        let result = exact(result)?;
+        assert_eq!(result.re.polynomial().degree(), Some(36));
+        assert_eq!(result.im, zero);
     }
     let square = root(p([1, 0, 0, -2]), 1, 2)?;
     assert_eq!(exact(z.try_norm_sqr(0))?, square);
