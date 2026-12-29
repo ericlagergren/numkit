@@ -25,9 +25,9 @@ use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial a
 
 /// Largest argument for [`factorial`].
 pub const MAX_FACTORIAL: u32 = 100_000;
-/// Historical number of factors allowed after applying binomial symmetry.
-/// Retained for callers that use this work size. [`binomial`] no longer
-/// enforces it.
+/// Maximum number of factors after applying binomial symmetry.
+/// This historical limit is retained for callers that use this work size.
+/// [`binomial`] itself accepts every pair of `u32` arguments.
 pub const MAX_BINOMIAL_TERMS: u32 = 10_000;
 /// Largest index for [`fibonacci`].
 pub const MAX_FIBONACCI: u32 = 1_000_000;

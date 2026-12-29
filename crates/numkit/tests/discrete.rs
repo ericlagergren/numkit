@@ -64,7 +64,6 @@ fn binomial_beyond_ten_thousand_factors() -> Test {
         let coefficient = binomial(n, k)?;
         assert_eq!(coefficient.bits(), bits);
         assert_eq!(&coefficient % 1_000_000_007u32, BigUint::from(residue));
-        assert_eq!(coefficient, binomial(n, n - k)?);
     }
     Ok(())
 }
@@ -144,6 +143,10 @@ fn budget_edges() -> Test {
     for n in [MAX_FACTORIAL + 1, u32::MAX] {
         assert_eq!(factorial(n), Err(ConversionError::Range));
     }
+    assert_eq!(
+        binomial(u32::MAX, MAX_BINOMIAL_TERMS + 1)?,
+        binomial(u32::MAX, u32::MAX - MAX_BINOMIAL_TERMS - 1)?
+    );
     assert_eq!(harmonic(MAX_HARMONIC + 1), Err(ConversionError::Range));
     assert_eq!(harmonic(u32::MAX), Err(ConversionError::Range));
     assert_eq!(

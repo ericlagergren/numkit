@@ -5,10 +5,13 @@ accepts nonnegative `u32` indices. The functions return exact integers or
 reduced fractions. To obtain a rounded decimal from a fraction, use
 `Rational::to_decimal` with a destination context.
 
-| Function | Result | Limit |
+The binomial constant below records a historical limit. `binomial`
+accepts every pair of `u32` arguments.
+
+| Function | Result | Index or work parameter |
 | --- | --- | --- |
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 100,000 |
-| `binomial(n, k)` | `BigUint` number of k-element subsets of n items | Every pair of `u32` arguments |
+| `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | `MAX_FIBONACCI` = 1,000,000 |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
@@ -62,19 +65,6 @@ arithmetic scratch space.
 The [Hurwitz zeta function](hurwitz-zeta.md) uses exact Bernoulli
 coefficients to bound its Euler–Maclaurin tail.
 
-## Binomial products
-
-Each intermediate coefficient is bounded by its row sum, at most 2ⁿ.
-For a block of b factors the numerator including the accumulator takes
-at most n+1+32b bits, and its denominator takes at most 32b bits.
-Let V be the bit capacity of a vector of machine words occupying at
-most `isize::MAX` bytes. Choosing b ≤ ⌊(V/2 − 2³²)/32⌋ leaves at least
-half the capacity for extra limbs and shifts. The bound is evaluated
-in `u128`. A block covers up to 134,217,727 factors on 32-bit targets
-and every possible k on 64-bit targets. Actual memory use includes
-both products and arithmetic workspace. Callers must choose inputs
-that fit the available resources.
-
 ## Verification
 
 [The tests](../../crates/numkit/tests/discrete.rs) use Pascal's rule,
@@ -87,6 +77,19 @@ each limit, including the denominator of B₁₀₂₄ by von Staudt–Clausen.
 cargo test --locked --features alloc --test discrete --test gamma --test inference
 cargo test --locked --features alloc --lib discrete::tests
 ```
+
+## Binomial products
+
+Each intermediate coefficient is bounded by its row sum, at most 2ⁿ.
+For a block of b factors the numerator including the accumulator takes
+at most n+1+32b bits, and its denominator takes at most 32b bits.
+Let V be the bit capacity of a vector of machine words occupying at
+most `isize::MAX` bytes. Choosing b ≤ ⌊(V/2 − 2³²)/32⌋ leaves at least
+half the capacity for extra limbs and shifts. The bound is evaluated
+in `u128`. A block covers up to 134,217,727 factors on 32-bit targets
+and every possible k on 64-bit targets. Actual memory use includes
+both products and arithmetic workspace. Callers must choose inputs
+that fit the available resources.
 
 For 10,001 factors the tests compare bit lengths and residues from
 Python's `math.comb` in the middle of a row and at n = `u32::MAX`.
