@@ -1,13 +1,13 @@
-# Singular functions near the smallest binary exponent
+# Special functions near the smallest binary exponent
 
 The [standalone adapter](standalone-origin.inc) handles finite nonzero
-arguments with binary exponent e below −143067 for Ei, Y₀ and Y₁,
+arguments with binary exponent e below −143067 for Ai, Ei, Y₀ and Y₁,
 including the order identity Y₋₁ = −Y₁. Negative inputs to Y remain
 invalid. Other orders keep the existing conversion path.
 
 ## Keeping the scale outside Decimal
 
-Write |y| = m 2ᵉ with 1/2 ≤ m < 1. At p working decimal digits choose
+For Ei and Y write |y| = m 2ᵉ with 1/2 ≤ m < 1. At p working decimal digits choose
 D = 4p, t = m 2^(−D) and d = −e−D, so |y| = t 2^(−d). Here
 33 ≤ p ≤ 256 and 1 ≤ d < 2⁶² because the adapter uses the signed
 half-range for e. The exponent is checked before negation. Both
@@ -22,7 +22,25 @@ returns with exactly `ROUNDED | INEXACT`. Reject any failed or
 uncertain call. Negation reverses the endpoint directions, so a
 ceiling gives the lower bound on magnitude.
 
-## Error bounds
+## Airy Ai at zero
+
+For either sign use the directed [Ai kernel](../../../crates/numkit/src/math/airy.rs)
+at zero. Both endpoint calls must return positive normal values with
+exactly `ROUNDED | INEXACT`. The value and first derivative at zero
+have magnitudes below one. For u = |y| ≤ 1/4 the two nonzero
+[Taylor series](../../../docs/math/airy.md) start at degrees zero and
+one and advance by three, with magnitude ratios at most u³. Thus
+
+```text
+|Ai(y) − Ai(0)| ≤ u + (1+u) u³/(1−u³) < 4u.
+```
+
+Here p can reach 512 digits. Since e < −143067 and D = 4p ≤ 2048,
+4u < 4·2^(−D). Add this symmetric rational error to the Ai(0)
+enclosure and round with no binary shift. The original significand
+and exponent need no conversion.
+
+## Error bounds for Ei and Y
 
 For 0 < u ≤ 1/4, each of Ei(±u) and Y₀(u) is of the form
 A + B ln(u) + R(u), with the same A and B on both sides of Ei
@@ -57,12 +75,12 @@ raised flags and the same nonzero ternary direction. This places
 the returned number strictly on one side of the entire enclosure.
 Only then write the possibly aliased destination and combine the
 flags with the saved sticky flags. Otherwise increase precision up
-to the existing 256-digit Rust limit, then report unsupported.
+to the existing Rust limit of 512 digits for Ai or 256 for Ei and Y, then report unsupported.
 
 ## Verification
 
 The [regression](regression.c) checks the five deterministic modes
-at 53 bits, including both signs of Ei, negative order, aliasing,
+at 53 bits, including both signs of Ai and Ei, negative order, aliasing,
 sticky flags, negative Y arguments and overflow. A separate
 [Arb calculation](../../../tools/mpfr_origin.py) gives the truncated
 significands and midpoint decisions using the analytic leading terms

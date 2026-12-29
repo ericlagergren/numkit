@@ -485,8 +485,8 @@ static void check_sparse_sum(void) {
 static void check_origin(void) {
     const struct {
         long e;
-        long m[3], shift[3];
-        int increment[3];
+        long m[4], shift[4];
+        int increment[4];
     } cases[] = {
 #include "standalone-origin-vectors.inc"
     };
@@ -497,21 +497,23 @@ static void check_origin(void) {
     mpfr_t x, expected;
     mpfr_inits2(53, x, expected, (mpfr_ptr)0);
     for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
-        for (int op = 0; op < 5; ++op) {
-            /* Ei(+x), Y0, Y1, Ei(-x), Y_{-1}. Aliased input and output. */
-            int index = op == 3 ? 0 : op == 4 ? 2 : op;
-            long sign = op == 4 ? 1 : -1;
+        /* Ei(+x), Y0, Y1, Ei(-x), Y_{-1}, Ai(+x), Ai(-x), all in place. */
+        const int columns[] = {0, 1, 2, 0, 2, 3, 3};
+        for (size_t op = 0; op < sizeof columns / sizeof columns[0]; ++op) {
+            int index = columns[op];
+            long sign = op >= 4 ? 1 : -1;
             for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
                 mpfr_rnd_t r = modes[k];
                 int incr = r == MPFR_RNDN ? cases[j].increment[index] :
                     r == MPFR_RNDA || r == (sign < 0 ? MPFR_RNDD : MPFR_RNDU);
                 long m = sign * (cases[j].m[index] + incr);
                 assert(mpfr_set_si_2exp(expected, m, cases[j].shift[index], MPFR_RNDN) == 0);
-                assert(mpfr_set_d(x, op == 3 ? -0.75 : 0.75, MPFR_RNDN) == 0);
+                assert(mpfr_set_d(x, op == 3 || op == 6 ? -0.75 : 0.75, MPFR_RNDN) == 0);
                 assert(mpfr_set_exp(x, cases[j].e) == 0);
                 mpfr_clear_flags();
                 mpfr_set_erangeflag();
-                int t = op == 4 ? mpfr_yn(x, -1, x, r) :
+                int t = op >= 5 ? mpfr_ai(x, x, r) :
+                    op == 4 ? mpfr_yn(x, -1, x, r) :
                     op == 2 ? mpfr_y1(x, x, r) :
                     op == 1 ? mpfr_y0(x, x, r) : mpfr_eint(x, x, r);
                 assert(mpfr_equal_p(x, expected));
@@ -520,6 +522,18 @@ static void check_origin(void) {
             }
         }
     }
+    /* The 92-bit standalone input has shift emin-1 after stripping zeros. */
+    mpfr_t tiny;
+    mpfr_init2(tiny, 92);
+    assert(mpfr_set_d(tiny, 0.5, MPFR_RNDN) == 0);
+    assert(mpfr_set_exp(tiny, mpfr_get_emin()) == 0);
+    assert(mpfr_set_emax(-2) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_ai(x, tiny, MPFR_RNDU) > 0);
+    assert(mpfr_inf_p(x) && !mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_OVERFLOW));
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_clear(tiny);
     /* The very smallest positive input takes Y1 beyond emax. */
     for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
         mpfr_rnd_t r = modes[k];

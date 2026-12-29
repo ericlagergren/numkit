@@ -56,14 +56,13 @@ int mpfr_log10p1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_log(x
 int mpfr_exp2m1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_exp(x, y, r, 0); }
 int mpfr_exp10m1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_exp(x, y, r, 1); }
 
-#define DECIMAL_SPECIAL(name, op) \
-    int mpfr_##name(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { \
-        return unary(x, y, r, work(x), numkit_decimal_##op); \
-    }
-DECIMAL_SPECIAL(ai, airy_ai)
-#undef DECIMAL_SPECIAL
-
 #include "standalone-origin.inc"
+
+int mpfr_ai(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
+        return origin_limit(x, y, r, ORIGIN_AI, 1);
+    return unary(x, y, r, work(x), numkit_decimal_airy_ai);
+}
 
 int mpfr_eint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)

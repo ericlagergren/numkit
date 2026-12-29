@@ -24,11 +24,12 @@ def row(values):
 def generate():
     ctx.dps = 140
     mantissa = arb(3)/4
+    ai = 1/(arb(3)**(arb(2)/3) * (arb(2)/3).gamma())
     for e in (-200000, 1-2**62):
         log = mantissa.log() + e*arb(2).log() + arb.const_euler()
-        values = [-log, 2*(arb(2).log()-log)/arb.pi(), 2/(arb.pi()*mantissa)]
+        values = [-log, 2*(arb(2).log()-log)/arb.pi(), 2/(arb.pi()*mantissa), ai]
         m, shifts, increments = zip(*(bounds(v) for v in values))
-        shifted = [shifts[0], shifts[1], shifts[2]-e]
+        shifted = [shifts[0], shifts[1], shifts[2]-e, shifts[3]]
         print("        {" + f"{e}, {row(m)}, {row(shifted)}, {row(increments)}" + "},")
 
 

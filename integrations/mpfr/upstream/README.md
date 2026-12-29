@@ -103,7 +103,7 @@ diagnostic output. The full run still exits nonzero.
 | `ty0`, `ty1` | Y₀ and Y₁ at 96 exceed the argument limit of 64. |
 | `tj1`, `tli2` | The adapter cannot expand a dyadic at the minimum or maximum MPFR exponent, respectively. |
 
-The [tiny-argument regression](standalone-origin.md) covers Ei,
+The [tiny-argument regression](standalone-origin.md) covers Ai, Ei,
 Y₀ and Y₁ below the ordinary dyadic conversion range. It runs
 separately from these program counts. The scalar argument limits
 listed above still prevent their first large test inputs.

@@ -1,15 +1,17 @@
-/* The Decimal kernels bound their answers at a small positive surrogate t.
- * All three functions are negative there. Round toward +infinity for the
- * lower magnitude and toward -infinity for the upper magnitude. */
-enum origin_function { ORIGIN_EI, ORIGIN_Y0, ORIGIN_Y1 };
+/* Ai is positive at zero. The other kernels are negative at the small
+ * positive surrogate, so their magnitude bounds reverse the direction. */
+enum origin_function { ORIGIN_EI, ORIGIN_Y0, ORIGIN_Y1, ORIGIN_AI };
 
 static int origin_value(mpq_ptr q, const numkit_decimal *t, uint32_t p,
                         enum origin_function op, int upper) {
-    int m = upper ? NUMKIT_ROUNDING_FLOOR : NUMKIT_ROUNDING_CEILING;
-    numkit_decimal_result z = op == ORIGIN_EI ? numkit_decimal_ei(t, p, m)
+    int positive = op == ORIGIN_AI;
+    int m = upper == positive ? NUMKIT_ROUNDING_CEILING : NUMKIT_ROUNDING_FLOOR;
+    numkit_decimal_result z = positive ? numkit_decimal_airy_ai(t, p, m)
+        : op == ORIGIN_EI ? numkit_decimal_ei(t, p, m)
         : numkit_decimal_bessel_y(t, op == ORIGIN_Y1, p, m);
     int ok = z.flags == (NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED) &&
-        numkit_decimal_class(z.value) == NUMKIT_CLASS_NEGATIVE_NORMAL &&
+        numkit_decimal_class(z.value) == (positive ? NUMKIT_CLASS_POSITIVE_NORMAL
+                                                   : NUMKIT_CLASS_NEGATIVE_NORMAL) &&
         !ratio(mpq_numref(q), mpq_denref(q), z.value);
     numkit_decimal_free(z.value);
     if (ok) mpq_canonicalize(q);
@@ -18,7 +20,7 @@ static int origin_value(mpq_ptr q, const numkit_decimal *t, uint32_t p,
 
 static int origin_pair(mpq_ptr lo, mpq_ptr hi, mpfr_srcptr t, uint32_t p,
                        enum origin_function op) {
-    numkit_decimal *a = decimal(t);
+    numkit_decimal *a = op == ORIGIN_AI ? parse("0") : decimal(t);
     int ok = origin_value(lo, a, p, op, 0) && origin_value(hi, a, p, op, 1) &&
         mpq_cmp(lo, hi) <= 0;
     numkit_decimal_free(a);
@@ -38,7 +40,13 @@ static int origin_bounds(mpq_ptr lo, mpq_ptr hi, mpfr_srcptr y, uint32_t p,
     if (!origin_pair(lo, hi, &t, p, op)) return 0;
     mpq_t err;
     mpq_init(err);
-    if (op == ORIGIN_Y1) {
+    if (op == ORIGIN_AI) {
+        /* Both Taylor progressions have ratio <= |y|^3. Their total
+         * displacement from Ai(0) is below 4|y| < 4 * 2^-D. */
+        *shift = 0;
+        mpq_set_ui(err, 1, 1);
+        mpq_div_2exp(err, err, D - 2);
+    } else if (op == ORIGIN_Y1) {
         *shift = d;
         mpq_set_ui(err, 8, 1);
     } else {
@@ -73,18 +81,19 @@ static int origin_bounds(mpq_ptr lo, mpq_ptr hi, mpfr_srcptr y, uint32_t p,
 static int origin_limit(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r,
                         enum origin_function op, int sign) {
     if (y->_mpfr_exp < -EXP_LIMIT || y->_mpfr_exp >= MIN_DYADIC_SHIFT)
-        unsupported("singular argument exponent");
+        unsupported("tiny argument exponent");
     mpfr_flags_t saved = flags;
     mpfr_t a, b;
     mpfr_inits2(x->_mpfr_prec, a, b, (mpfr_ptr)0);
     mpq_t lo, hi;
     mpq_inits(lo, hi, NULL);
+    uint32_t limit = op == ORIGIN_AI ? 512 : 256;
     uint32_t p = work(x);
-    if (p > 256) p = 256;
+    if (p > limit) p = limit;
     int direction = 0;
     for (;;) {
         /* The surrogate and its half must both transfer exactly. */
-        if (mpfr_min_prec(y) > -MIN_DYADIC_SHIFT - 4L * p - 1) break;
+        if (op != ORIGIN_AI && mpfr_min_prec(y) > -MIN_DYADIC_SHIFT - 4L * p - 1) break;
         long shift;
         if (origin_bounds(lo, hi, y, p, op, &shift)) {
             flags = 0;
@@ -100,12 +109,12 @@ static int origin_limit(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r,
             }
             flags = saved;
         }
-        if (p == 256) break;
-        p = p > 128 ? 256 : 2 * p;
+        if (p == limit) break;
+        p = p > limit / 2 ? limit : 2 * p;
     }
     mpq_clears(lo, hi, NULL);
     mpfr_clears(a, b, (mpfr_ptr)0);
-    if (!direction) unsupported("singular argument rounding");
+    if (!direction) unsupported("tiny argument rounding");
     record_arithmetic();
     return direction;
 }
