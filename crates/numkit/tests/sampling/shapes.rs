@@ -111,21 +111,12 @@ fn parameters_and_inverse_rejections_are_atomic() -> Test {
         assert_eq!(g.beta(&D::ONE, &x, 16), Err(Range));
     }
     assert_eq!(g, initial);
-    // Let the inverse determine whether this extreme beta quantile
-    // is available. A failure must leave both words for the next call.
-    let mut replay = initial.clone();
-    let u = replay.unit_open();
-    let a = D::new(1, 16);
-    let quantile = Context::new(16)?.beta_inv(&u, &a, &D::ONE);
-    if quantile.is_finite() && quantile > D::ZERO {
-        assert_eq!(g.beta(&a, &D::ONE, 16)?, quantile);
-        assert_eq!(g, replay);
-    } else {
-        for _ in 0..2 {
-            assert_eq!(g.beta(&a, &D::ONE, 16), Err(Range));
-            assert_eq!(g, initial);
-        }
-        assert_eq!(g.unit_open(), u);
+    // Beta(a,1) has quantile U^(1/a). This U is below 1/2 and a
+    // is valid but tiny. The result lies beyond the endpoint limit.
+    for _ in 0..2 {
+        assert_eq!(g.beta(&D::new(1, 16), &D::ONE, 16), Err(Range));
+        assert_eq!(g, initial);
     }
+    assert_eq!(g.unit_open(), initial.clone().unit_open());
     Ok(())
 }
