@@ -1170,7 +1170,7 @@ assert!(cx.clear_status().contains(Status::INEXACT));
 - For floating words, `InterchangeContext` gets precision from the type
   and needs no allocator. For all signed `DecimalFixed` types use
   [`fixed_add` and `fixed_sub`](docs/math/fixed-sums.md),
-  [`fixed_mul` and `fixed_div`](docs/math/fixed-products.md),
+  [`fixed_mul`, `fixed_div` and `fixed_mul_div`](docs/math/fixed-products.md),
   [`fixed_fma`, `fixed_mul_add_mul` and `fixed_mul_sub_mul`](docs/math/fixed-fma.md)
   or
   [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).

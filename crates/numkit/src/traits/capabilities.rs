@@ -513,6 +513,16 @@ pub struct FixedInput(pub(crate) Value);
 pub trait FixedDestination: Sized {
     /// Apply the destination's scale and coefficient limits exactly once.
     fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError>;
+
+    /// Most formats keep all digits of an inexact quotient. DotNetDecimal
+    /// also strips trailing zeros beyond the preferred scale.
+    fn fit_fixed_quotient(
+        input: FixedInput,
+        _preferred: i64,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        Self::fit_fixed(input, mode)
+    }
 }
 
 /// Operations for finite fixed-point numbers, including variable scale.
@@ -961,7 +971,7 @@ floating!(Dpd256, crate::Bits256);
 
 /// Classification and checked operations on compact fixed-point types.
 macro_rules! fixed {
-    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident) => {
+    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident $(, $trim:ident)?) => {
         classify!($t$(<$s>)?);
         impl$(<const $s: i16>)? $t$(<$s>)? {
             /// Square root, rounded to nearest with ties to even.
@@ -988,6 +998,16 @@ macro_rules! fixed {
             fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
                 Self::fit(input.0, Some(mode))
             }
+
+            $(
+                fn fit_fixed_quotient(
+                    input: FixedInput,
+                    preferred: i64,
+                    mode: Rounding,
+                ) -> Result<Self, ConversionError> {
+                    Self::fit_fixed(input, mode)?.$trim(preferred)
+                }
+            )?
         }
 
         impl$(<const $s: i16>)? DecimalFixed for $t$(<$s>)? {
@@ -1026,7 +1046,12 @@ fixed!(Compact64, checked_mul, checked_div);
 fixed!(Fixed64<S>, checked_mul, checked_div);
 fixed!(Fixed96<S>, checked_mul, checked_div);
 fixed!(Fixed128<S>, checked_mul, checked_div);
-fixed!(DotNetDecimal, checked_mul_round, checked_div_round);
+fixed!(
+    DotNetDecimal,
+    checked_mul_round,
+    checked_div_round,
+    trim_quotient
+);
 
 /// Delegate inspection to each arbitrary-precision representation.
 #[cfg(feature = "alloc")]

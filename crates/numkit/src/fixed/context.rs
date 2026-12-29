@@ -208,6 +208,54 @@ impl InterchangeContext {
         })
     }
 
+    /// Compute `x * factor / divisor` with one rounding. Runtime formats
+    /// prefer the sum of the factor scales minus the divisor scale.
+    /// Rounding conditions follow [`Self::fixed_div`].
+    ///
+    /// # Errors
+    ///
+    /// A zero divisor gives [`ConversionError::DivisionByZero`] with
+    /// the conditions of [`Self::fixed_div`]. An unrepresentable final
+    /// quotient gives [`ConversionError::Range`] and [`Status::OVERFLOW`].
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<2>::MAX;
+    /// let two = Fixed32::<2>::from_raw(200);
+    /// // The intermediate product exceeds the format's range.
+    /// assert_eq!(c.fixed_mul_div(x, two, two)?, x);
+    /// assert_eq!(c.status(), Status::EMPTY);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_mul_div<T: DecimalFixed>(
+        &mut self,
+        x: T,
+        factor: T,
+        divisor: T,
+    ) -> Result<T, ConversionError> {
+        let (Some(n), Some(d)) = (exact_product(&x, &factor), fields(&divisor)) else {
+            self.raise(Status::INSUFFICIENT_STORAGE);
+            return Err(ConversionError::Inexact);
+        };
+        if d.exact_zero() {
+            self.raise(if n.exact_zero() {
+                Status::DIVISION_UNDEFINED | Status::INVALID_OPERATION
+            } else {
+                Status::DIVISION_BY_ZERO
+            });
+            return Err(ConversionError::DivisionByZero);
+        }
+        // A signed 256-bit destination stores at most 77 digits. Generate
+        // at least one guard digit when the quotient is inexact.
+        let q = Value::guarded_quotient(n, d, 77);
+        let scale = d.e - n.e;
+        let result = T::fit_fixed_quotient(FixedInput(q), scale, self.rounding);
+        // Compare x * factor and z * divisor, both exact even if neither
+        // product could be stored in the destination.
+        self.fixed_result(result, |z| Some(flags(n, product(z, d))))
+    }
+
     /// Add signed fixed-point values, rounding once in the context's
     /// direction. Runtime formats prefer the finer of the input scales.
     /// A nonzero exact value at a coarser scale raises [`Status::ROUNDED`].
