@@ -1,6 +1,6 @@
 //! Allocation-free context operations on signed fixed-point formats.
 
-use super::{products::product, scaled::conditions::flags};
+use super::{fused_sum, products::product, scaled::conditions::flags};
 use crate::{
     ConversionError, DecimalFixed, InterchangeContext, Status,
     bounded::Value,
@@ -70,6 +70,38 @@ impl InterchangeContext {
         self.fixed_result(x.try_mul_round(&y, self.rounding), |z| {
             Some(flags(product(fields(&x)?, fields(&y)?), z))
         })
+    }
+
+    /// Compute `x * y + z`, rounding once after signed cancellation.
+    /// Runtime formats prefer the finer of the product and addend scales.
+    /// An exact nonzero result at a coarser scale raises [`Status::ROUNDED`].
+    /// A numerical change also raises [`Status::INEXACT`]. Exact zero
+    /// raises neither condition.
+    ///
+    /// # Errors
+    ///
+    /// A final result outside the format gives [`ConversionError::Range`]
+    /// and [`Status::OVERFLOW`]. The product may exceed that range.
+    ///
+    /// ```
+    /// use numkit::{Fixed32, InterchangeContext, Status};
+    /// let mut c = InterchangeContext::default();
+    /// let x = Fixed32::<2>::from_raw(125);
+    /// let y = Fixed32::<2>::from_raw(50);
+    /// let z = Fixed32::<2>::from_raw(1);
+    /// // 1.25 × 0.50 + 0.01 = 0.635, which rounds to 0.64.
+    /// assert_eq!(c.fixed_fma(x, y, z)?.raw(), 64);
+    /// assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
+    pub fn fixed_fma<T: DecimalFixed>(&mut self, x: T, y: T, z: T) -> Result<T, ConversionError> {
+        let (Some(a), Some(b), Some(add)) = (fields(&x), fields(&y), fields(&z)) else {
+            self.raise(Status::INSUFFICIENT_STORAGE);
+            return Err(ConversionError::Inexact);
+        };
+        let p = product(a, b);
+        let sum = fused_sum(p, add, matches!(self.rounding, crate::Rounding::Floor));
+        self.fixed_sum_result(sum, p.e.min(add.e))
     }
 
     /// Divide two signed fixed-point values in the context's direction.
@@ -167,13 +199,23 @@ impl InterchangeContext {
         if sum.exact_zero() {
             sum.neg = false;
         }
+        self.fixed_sum_result(sum, a.e.min(b.e))
+    }
+
+    /// Both alignment windows leave more than 77 retained digits if a
+    /// nonzero tail remains. An exact coarsening can also precede fitting.
+    fn fixed_sum_result<T: DecimalFixed>(
+        &mut self,
+        sum: Value,
+        preferred: i64,
+    ) -> Result<T, ConversionError> {
         self.fixed_result(T::fit_fixed(FixedInput(sum), self.rounding), |z| {
             if sum.tail {
                 return Some(Status::INEXACT | Status::ROUNDED);
             }
             // The alignment window may have discarded only zeros.
             let mut status = flags(sum, z);
-            if !z.exact_zero() && z.e > a.e.min(b.e) {
+            if !z.exact_zero() && z.e > preferred {
                 status |= Status::ROUNDED;
             }
             Some(status)
