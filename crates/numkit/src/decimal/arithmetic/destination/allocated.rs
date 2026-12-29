@@ -275,12 +275,6 @@ impl Context {
         let mut a = core::mem::replace(&mut out.coeff, Small(0));
         let mut small = y.small;
         if self.exact {
-            if ((exp > ye && !matches!(a, Small(0))) || (ye > exp && !y.zero()))
-                && !fits(exp.abs_diff(ye))
-            {
-                self.flags |= Status::INSUFFICIENT_STORAGE;
-                return out.special(Kind::Quiet, false);
-            }
             if matches!(a, Small(0)) {
                 exp = exp.min(ye);
             }
@@ -314,6 +308,20 @@ impl Context {
             } {
             (Small(n), opposite && l < r)
         } else {
+            // Even after replacing a remote operand with a sticky digit,
+            // alignment can require as many places as the requested
+            // precision. Only the higher nonzero operand needs padding.
+            let digits = if gap > 0 && !matches!(a, Small(0)) {
+                a.digits() as u64
+            } else if gap < 0 && !y.zero() {
+                y.digits() as u64
+            } else {
+                0
+            };
+            if digits != 0 && !fits(digits + gap.unsigned_abs() + 1) {
+                self.flags |= Status::INSUFFICIENT_STORAGE;
+                return out.special(Kind::Quiet, false);
+            }
             let mut words = match a {
                 Large(w) => w,
                 Small(_) => {
