@@ -80,3 +80,52 @@ fn guarded_limits() -> Result {
     );
     Ok(())
 }
+
+/// Compare the bounded runtime methods with directed Decimal enclosures
+/// on both sides of the word kernel's dispatch boundaries.
+#[cfg(feature = "alloc")]
+#[test]
+fn word_boundaries() -> Result {
+    use numkit::Context;
+    for text in [
+        "-4.01",
+        "-0.5",
+        "0.00003125",
+        "1.75",
+        "3.9999999",
+        "4",
+        "4.0000001",
+        "7.9999999",
+        "8",
+        "15.9999999",
+        "16",
+        "16.0000001",
+        "32",
+        "40",
+        "64.125",
+    ] {
+        macro_rules! compare {
+            ($t:ty, $context:expr) => {{
+                let x = text.parse::<$t>()?;
+                let decimal = x.to_decimal();
+                let mut reference = $context;
+                assert_eq!(
+                    x.try_erf()?.to_decimal(),
+                    reference.erf_certified(&decimal),
+                    "erf({text}) {}",
+                    stringify!($t)
+                );
+                assert_eq!(
+                    x.try_erfc()?.to_decimal(),
+                    reference.erfc_certified(&decimal),
+                    "erfc({text}) {}",
+                    stringify!($t)
+                );
+            }};
+        }
+        compare!(d64, Context::DECIMAL64);
+        compare!(Dpd128, Context::DECIMAL128);
+        compare!(d256, Context::DECIMAL256);
+    }
+    Ok(())
+}

@@ -3,9 +3,10 @@
 use crate::{DecimalInterchange, Rounding, Status};
 
 /// Rounding direction, deferred traps and sticky status for BID, DPD
-/// and [fixed-point square roots](Self::fixed_sqrt). The operand type
-/// supplies the format. IEEE operations return their ordinary result
-/// even when the trap mask matches. Fixed-point errors remain checked.
+/// and signed fixed-point operations. The operand type supplies the
+/// format. IEEE operations return their ordinary result even when the
+/// trap mask matches. [`Self::fixed_mul`], [`Self::fixed_div`] and
+/// [`Self::fixed_sqrt`] preserve checked fixed-point errors.
 /// Use [`Self::checked`] for an automatic trap check at the end of a block.
 /// Use [`Self::record`] to include a result from a directed math operation.
 ///

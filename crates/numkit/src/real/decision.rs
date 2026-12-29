@@ -2,7 +2,7 @@
 use core::cmp::Ordering;
 
 use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
-use crate::{ConversionError, FloatContext, IntervalTarget, Rounding};
+use crate::{ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
 
 impl<T: RealEndpoint> Evaluator<T> {
     /// Inspect the sign without advancing. Zero requires a proof of equality.
@@ -52,10 +52,30 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// # Errors
     /// Reports terminal evaluation or destination errors.
     pub fn try_round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<Option<D>, RealError> {
-        // Fixed scales fit i32 and every target coefficient fits 256 bits.
-        // Four binary places cover one decimal place.
-        self.project(4 * (i64::from(i32::MAX) + 2), 256, |b| {
-            b.clone().try_round_to(mode)
+        // Four binary fractional places cover one decimal place.
+        let places = 4 * crate::interval::rounding_proxy_scale::<D>();
+        let cutoff = T::unit(places)?;
+        let negative_cutoff = -cutoff.clone();
+        self.project(places, 256, |b| {
+            let (lo, hi) = b.as_bounds();
+            let is_tiny = |x: &T| !x.is_zero() && x >= &negative_cutoff && x <= &cutoff;
+            if !is_tiny(lo) && !is_tiny(hi) {
+                return b.clone().try_round_to(mode);
+            }
+            let decimal = |x: &T| -> Result<Decimal, ConversionError> {
+                if is_tiny(x) {
+                    // Each mode is constant on either open half-cell next
+                    // to zero. Keep the replacement at or below the cutoff
+                    // in magnitude so it stays ordered against a larger endpoint.
+                    Ok(Decimal::new(
+                        if x.is_sign_negative() { -1 } else { 1 },
+                        places as i32,
+                    ))
+                } else {
+                    Ok(x.try_as_decimal()?.into_owned())
+                }
+            };
+            Bounds::new(decimal(lo)?, decimal(hi)?)?.try_round_to(mode)
         })
     }
 

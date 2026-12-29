@@ -117,3 +117,27 @@ fn specials_and_exact_context() {
     assert!(c.logaddexp(&Float::ZERO, &Float::ZERO).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
 }
+
+#[test]
+fn compact_logaddexp_at_maximum_precision() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION)?;
+    let huge = Float::from_parts(true, BigUint::ONE, MAX_EXPONENT)?;
+    assert_eq!(c.logaddexp(&Float::ONE, &huge), Float::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(c.logaddexp(&Float::ONE, &-Float::INFINITY), Float::ONE);
+    assert_eq!(c.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn logaddexp_reports_unavailable_workspace() -> Test {
+    let p = Context::MAX_PRECISION;
+    if Vec::<u64>::new().try_reserve_exact(p / 64).is_ok() {
+        return Ok(());
+    }
+    let mut c = Context::new(p)?;
+    assert!(c.logaddexp(&Float::ZERO, &Float::ZERO).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}

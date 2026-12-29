@@ -103,8 +103,7 @@ impl Pcg32 {
     /// ones [`ConversionError::Invalid`]. Use 1–96 output digits and
     /// shapes in [10⁻¹⁶, 10⁶] with at most 128 digits each. A limit or
     /// an unresolved inverse gives [`ConversionError::Range`] without
-    /// advancing the stream. This includes quantiles beyond the
-    /// [endpoint search limit](Context::regularized_beta_inv).
+    /// advancing the stream.
     pub fn beta(
         &mut self,
         a: &Decimal,

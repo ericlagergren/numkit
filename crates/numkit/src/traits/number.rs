@@ -1182,9 +1182,8 @@ macro_rules! math {
     (ieee, $op:ident $(, $arg:ident)*) => {
         math!(bounded, $op $(, $arg)*)
     };
-    // These have no fast kernel.
-    (bounded, erf, $x:ident) => { math!(@wide erf, $x) };
-    (bounded, erfc, $x:ident) => { math!(@wide erfc, $x) };
+    (bounded, erf, $x:ident) => { $x.try_erf() };
+    (bounded, erfc, $x:ident) => { $x.try_erfc() };
     (bounded, gamma, $x:ident) => { math!(@wide gamma, $x) };
     (@wide $op:ident, $x:ident) => {
         Self::finish_math(elementary::$op($x.fields().into()), Rounding::HalfEven)
