@@ -419,16 +419,19 @@ fn positive_tail_moves_exact_leading_midpoint_up() -> Test {
 fn working_exponent_overflow_signals_storage_limit() -> Test {
     let tiny: Decimal = format!("1e-{MAX_EXPONENT}").parse()?;
     let subnormal: Decimal = format!("1e-{}", MAX_EXPONENT + 1).parse()?;
+    let remote: Decimal = format!("1e-{}", MAX_EXPONENT + 1001).parse()?;
     let huge: Decimal = format!("9.{}e{MAX_EXPONENT}", "9".repeat(70)).parse()?;
     // The leading power exceeds the working exponent range in the
     // first cases, through both the series and extreme-shift paths.
-    // At the subnormal shift even the reciprocal overflows. In the
-    // last two cases an upward input bound overflows.
+    // At the subnormal shift even the reciprocal overflows. The
+    // near-pole order overflows when its first power is isolated.
+    // In the last two cases an upward input bound overflows.
     for (s, shift) in [
         (Decimal::from(3), &tiny),
         (Decimal::new(25, 1), &tiny),
         (Decimal::new(15, 1), &tiny),
         (Decimal::from(3), &subnormal),
+        ("0.999999999999999999".parse()?, &remote),
         (Decimal::new(5, 1), &huge),
         (huge.clone(), &Decimal::from(2)),
     ] {
@@ -467,6 +470,126 @@ fn large_shift_rounding_keeps_the_offset_from_a_decimal_grid_point() -> Test {
             let mut c = Context::new(21)?.with_rounding(mode);
             let mut oracle = c;
             let expected = oracle.round(&proxy);
+            assert!(c.hurwitz_zeta(&s, &a).total_cmp(&expected).is_eq());
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_shift_keeps_a_finite_half_power() -> Test {
+    let scale = (MAX_EXPONENT + 1001) / 2;
+    let shift: Decimal = format!("1e-{}", 2 * scale).parse()?;
+    let s = Decimal::new(5, 1);
+    // ζ(1/2,a) = a^(-1/2) + ζ(1/2,1+a). The first term is
+    // exactly 10^scale, and Euler–Maclaurin bounds the second
+    // between -3 and -1/2. The sum lies just below 10^scale.
+    let proxy: Decimal = format!("0.999999999999999999999999e{scale}").parse()?;
+    for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+        let mut c = Context::new(21)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.round(&proxy);
+        let got = c.hurwitz_zeta(&s, &shift);
+        assert!(
+            got.total_cmp(&expected).is_eq(),
+            "{mode:?}: {got} != {expected}"
+        );
+        assert_eq!(c.status(), oracle.status());
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_shift_keeps_a_finite_slope_at_zero() -> Test {
+    let s = Decimal::new(1, 1000);
+    let shift: Decimal = format!("1e-{}", MAX_EXPONENT + 1001).parse()?;
+    // a^(-s) exceeds one by between s ln(1/a) and 2s ln(1/a).
+    // The tail ζ(s,1+a) differs from -1/2 by less than 4s, so the
+    // total is just above 1/2.
+    let proxy: Decimal = "0.500000000000000000000001".parse()?;
+    for mode in [Rounding::Floor, Rounding::Ceiling] {
+        let mut c = Context::new(21)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.round(&proxy);
+        let got = c.hurwitz_zeta(&s, &shift);
+        assert!(
+            got.total_cmp(&expected).is_eq(),
+            "{mode:?}: {got} != {expected}"
+        );
+        assert_eq!(c.status(), oracle.status());
+    }
+    Ok(())
+}
+
+#[test]
+fn analytic_continuation_resolves_both_sides_of_a_zero() -> Test {
+    let s = Decimal::new(5, 1);
+    // These adjacent 53-place shifts straddle the zero of ζ(1/2,a).
+    // Arb bounds the signed results on each side.
+    for (shift, lower, upper) in [
+        (
+            "0.30272182859836637473946142122360373761044974847816130",
+            "3.64374808588283922795524222685112307906e-53",
+            "3.64374808588283922795524222685112307907e-53",
+        ),
+        (
+            "0.30272182859836637473946142122360373761044974847816131",
+            "-4.32590673521462015466054692605467953491e-54",
+            "-4.32590673521462015466054692605467953490e-54",
+        ),
+    ] {
+        let a: Decimal = shift.parse()?;
+        let lower: Decimal = lower.parse()?;
+        let upper: Decimal = upper.parse()?;
+        for base in [
+            Context::new(21)?,
+            Context::new(21)?.with_exponents(-31, 31)?,
+        ] {
+            for mode in [Rounding::Floor, Rounding::Ceiling, Rounding::HalfEven] {
+                let mut c = base.with_rounding(mode);
+                let mut oracle = c;
+                let expected = oracle.round(&lower);
+                assert!(expected.total_cmp(&oracle.round(&upper)).is_eq());
+                let got = c.hurwitz_zeta(&s, &a);
+                assert!(
+                    got.total_cmp(&expected).is_eq(),
+                    "ζ({s},{a}) {mode:?}: {got} != {expected}"
+                );
+                assert_eq!(c.status(), oracle.status());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn large_shift_below_half_order_retains_the_tighter_series_bound() -> Test {
+    // In both cases the Euler–Maclaurin lower bound is much tighter
+    // than -a. Verify that the analytic continuation rounds using it.
+    for (order, shift, lower, upper) in [
+        (
+            "0.25",
+            "10",
+            "-7.21554267621869143422742585879772244058",
+            "-7.21554267621869143422742585879772244057",
+        ),
+        (
+            "0.49",
+            "100",
+            "-20.47953312983631255328374475311247770586",
+            "-20.47953312983631255328374475311247770585",
+        ),
+    ] {
+        let s: Decimal = order.parse()?;
+        let a: Decimal = shift.parse()?;
+        let lower: Decimal = lower.parse()?;
+        let upper: Decimal = upper.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut c = Context::new(31)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&lower);
+            assert!(expected.total_cmp(&oracle.round(&upper)).is_eq());
             assert!(c.hurwitz_zeta(&s, &a).total_cmp(&expected).is_eq());
             assert_eq!(c.status(), oracle.status());
         }

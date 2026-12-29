@@ -129,7 +129,9 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
         // ζ(0,a) = 1/2 − a. Keep the variation on the scale of s
         // when the constant terms of the expansion could cancel it.
         let half = Bounds::singleton(Decimal::new(5, 1))?;
-        let slope = series(c, &a, &s, &delta, integer, steps, Form::Slope)?;
+        // The first logarithm needs a strictly positive shift, even
+        // when its lower bound at working precision would be zero.
+        let slope = series(c, &shift_exact, &s, &delta, integer, steps, Form::Slope)?;
         if shift.adjusted() < -extreme {
             // Compare the two small contributions before adding 1/2.
             return slope
@@ -142,9 +144,11 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
     if *order < Decimal::ONE && shift.adjusted() < -extreme {
         // Isolate the first term so rounding the finite prefix cannot
         // hide which side of that term the analytic continuation lies on.
+        // Use the exact shift for the first power: projecting a tiny
+        // positive shift first can produce a zero lower endpoint.
         let tail_shift = a.add_with(&point(1)?, c)?;
         let tail = series(c, &tail_shift, &s, &delta, integer, steps, Form::Ordinary)?;
-        return power(c, &a, &s, integer)?.add_with(&tail, c);
+        return power(c, &shift_exact, &s, integer)?.add_with(&tail, c);
     }
     let value = series(c, &a, &s, &delta, integer, steps, Form::Ordinary)?;
     if *order < Decimal::new(5, 1) && *shift >= Decimal::from(10) {
@@ -239,7 +243,11 @@ fn series(
 ) -> Evaluation {
     let mut sum = point(0)?;
     for k in 0..steps {
-        let x = a.add_with(&point(k)?, c)?;
+        let x = if k == 0 {
+            a.clone()
+        } else {
+            a.add_with(&point(k)?, c)?
+        };
         let term = if form == Form::Slope {
             difference(c, &x, s)?
         } else {
