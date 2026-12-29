@@ -162,7 +162,7 @@ fn maximum_precision_and_unresolved_domain() -> Test {
     // Even the final working precision cannot decide the domain at
     // the lower endpoint of its enclosure for exp(-1).
     let mut down = Context::new(2048)?.with_rounding(Rounding::Floor);
-    let cut = down.exp_certified_with_limit(&(-Decimal::ONE), 4096);
+    let cut = down.exp_certified(&(-Decimal::ONE));
     assert!(cut.is_finite());
     assert!(verify.lambert_w0(&(-cut)).is_nan());
     assert!(verify.status().contains(Status::INSUFFICIENT_STORAGE));

@@ -23,7 +23,7 @@ impl Ball<Decimal> {
     /// # Errors
     ///
     /// Endpoint and midpoint arithmetic must fit their respective
-    /// contexts and the integer root budget.
+    /// contexts and memory.
     pub fn cbrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.nth_root_with(3, cx)
     }

@@ -302,6 +302,8 @@ fn rounding_near_midpoints() {
 #[test]
 fn runtime_scale_limits() {
     let large = Scaled128::new(1, i32::MIN);
+    // Allocation makes this reduction possible, with 2^31 digits of π.
+    #[cfg(not(feature = "alloc"))]
     assert_eq!(large.try_sin_cos(), Err(ConversionError::Range));
     assert_eq!(large.try_floor(), Ok(large));
     assert_eq!(

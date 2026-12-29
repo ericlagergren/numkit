@@ -55,14 +55,23 @@ results. No intermediate rounding conditions reach the caller.
 
 ## Limits and verification
 
-The default degree budget for finite nonzero inputs is 1024. The degree bound limits the
-cost of integer root iteration. Finite context precision, M, the scaled
-radicand and the reciprocal numerator each default to 100,000
-decimal digits. `Context::with_work_limit(n)` sets both budgets to n. The numerator and scaled radicand limits apply only
-when needed. An exceeded limit yields a quiet NaN and
-`INSUFFICIENT_STORAGE`. These bounds describe the root calculation.
-Integer arithmetic needs additional scratch space and final division
-and context clamping can require additional digits.
+The integer certificate handles degrees up to 1024 when M and the scaled
+radicand together have at most 100,000 digits. Beyond that its cost grows
+too fast, and a second method gives the same results.
+
+Write |x| = 2^u 5^v a with gcd(a, 10) = 1. The
+[classification](../../crates/numkit/src/math/certified_exp/pow/exact.rs) finds
+a rational root exactly when n divides u and v and a is a perfect nth power.
+Its result is exact and is rounded once. A root with more than p + 1 digits, or
+one that repeats or is irrational, is neither representable nor a midpoint.
+Evaluate those as exp(±ln|x|/n) and double the working places until the guard
+digits leave the rounding no choice. The value lies at a positive distance from
+every rounding boundary, so this ends.
+
+No limit applies to the degree, the precision or the operands. If the
+allocator refuses the space, or an exact context needs a longer exact
+result than the allocator can supply, the result is a quiet NaN with
+`INSUFFICIENT_STORAGE`.
 
 [The test vectors](../../crates/numkit/tests/decimal_roots.txt) cover all ten
 rounding modes, signed midpoints and their neighbors, exponent limits and
@@ -73,7 +82,7 @@ because they decrease on each branch. Decimal conversions round outwards.
 Both ends must agree under libmpdec on the destination and its flags.
 Exact ties are checked separately using rational powers.
 [Additional tests](../../crates/numkit/tests/decimal_roots.rs) exercise
-diagnostics, exact contexts, resource exhaustion and traps.
+diagnostics, exact contexts, large degrees and traps.
 
 Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 
@@ -274,14 +283,12 @@ limit, even a shift by the full working digit count or by the context's
 maximum precision leaves the magnitude beyond overflow or below half
 the smallest subnormal. The remainder r is always computed exactly.
 
-The 1024 degree limit applies to the reduced denominator. Before forming
-C^m require m times the digit count of C, plus r, to fit the digit budget.
-This conservative bound can return `INSUFFICIENT_STORAGE` even if the
-actual power would be shorter. For a power of ten with a large numerator,
-move all coefficient zeros into the exponent instead. On an exact positive
-power, restore preferred trailing zeros up to one digit beyond the
-destination precision so a cut still signals `ROUNDED`. An exact context
-rejects a required coefficient of more than the configured digit budget on this path.
+The same two methods apply to C^m, with the degree bound on the reduced
+denominator and the digit bound on m times the digit count of C, plus r.
+For a power of ten with a large numerator, move all coefficient zeros into
+the exponent instead. On an exact positive power, restore preferred
+trailing zeros up to one digit beyond the destination precision so a cut
+still signals `ROUNDED`. An exact context keeps all of them.
 
 [The rational power tests](../../crates/numkit/tests/pow_ratio.rs)
 raise adjacent directed results and their midpoint to n using exact

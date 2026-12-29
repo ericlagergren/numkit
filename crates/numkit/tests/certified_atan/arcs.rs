@@ -1,4 +1,4 @@
-//! Inverse sine and cosine endpoints, tiny corrections and budgets.
+//! Inverse sine and cosine endpoints, tiny corrections and domains.
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -13,7 +13,7 @@ fn exact_zeros() -> Test {
         ("0e1234", -2, Status::CLAMPED),
     ] {
         let x: Decimal = x.parse()?;
-        let y = cx.asin_certified_with_limit(&x, 0);
+        let y = cx.asin_certified(&x);
         assert!(y.is_zero());
         assert_eq!(y.is_sign_negative(), x.is_sign_negative());
         assert_eq!(y.exponent(), exponent);
@@ -24,7 +24,7 @@ fn exact_zeros() -> Test {
         (Context::UNLIMITED, 0, Status::EMPTY),
         (Context::DEFAULT, 0, Status::EMPTY),
     ] {
-        let z = context.acos_certified_with_limit(&"1.000".parse()?, 0);
+        let z = context.acos_certified(&"1.000".parse()?);
         assert!(z.is_zero());
         assert!(!z.is_sign_negative());
         assert_eq!(z.exponent(), exponent);
@@ -62,12 +62,9 @@ fn pi_multiples() -> Test {
 }
 
 #[test]
-fn domain_checks_precede_budget() -> Test {
+fn domains_and_specials() -> Test {
     let outside: Decimal = format!("1.{}1", "0".repeat(10_000)).parse()?;
-    for op in [
-        Context::acos_certified_with_limit,
-        Context::asin_certified_with_limit,
-    ] {
+    for op in [Context::acos_certified, Context::asin_certified] {
         let mut cx = Context::DEFAULT;
         for x in [
             &outside,
@@ -75,17 +72,16 @@ fn domain_checks_precede_budget() -> Test {
             &Decimal::INFINITY,
             &-Decimal::INFINITY,
         ] {
-            assert!(op(&mut cx, x, 0).is_nan());
+            assert!(op(&mut cx, x).is_nan());
             assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         }
-        assert_eq!(op(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
+        assert_eq!(op(&mut cx, &"-NaN7".parse()?).to_string(), "-NaN7");
         assert_eq!(cx.status(), Status::EMPTY);
-        assert_eq!(op(&mut cx, &"sNaN8".parse()?, 0).to_string(), "NaN8");
+        assert_eq!(op(&mut cx, &"sNaN8".parse()?).to_string(), "NaN8");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-        for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-            assert!(op(&mut cx, &-Decimal::ONE, usize::MAX).is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-        }
+        let mut exact = Context::UNLIMITED;
+        assert!(op(&mut exact, &-Decimal::ONE).is_nan());
+        assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
 }
@@ -109,7 +105,7 @@ fn tiny_outward_correction() -> Test {
                     let flags = cx.clear_status();
                     assert!(want.total_cmp(&cx.round(&hi)).is_eq());
                     assert_eq!(cx.clear_status(), flags);
-                    let got = cx.asin_certified_with_limit(x, p);
+                    let got = cx.asin_certified(x);
                     assert!(got.total_cmp(&want).is_eq());
                     assert_eq!(cx.clear_status(), flags);
                 }
@@ -119,7 +115,7 @@ fn tiny_outward_correction() -> Test {
     // At the smallest normal input the result stays normal.
     let u: Decimal = "1e-999999999999999999".parse()?;
     let mut cx = Context::DEFAULT.with_rounding(Rounding::Ceiling);
-    assert!(cx.asin_certified_with_limit(&u, 16) > u);
+    assert!(cx.asin_certified(&u) > u);
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
@@ -145,30 +141,16 @@ fn near_endpoints() -> Test {
     let x: Decimal = format!("0.{}", "9".repeat(300)).parse()?;
     let mut cx = Context::new(16)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
     cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|c| c.acos_certified_with_limit(&x, 64)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    // acos(1 − ε) = √(2ε) (1 + O(ε)).
+    assert_eq!(cx.acos_certified(&x), "1.414213562373095e-150".parse()?);
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    // acos(1 − ε) = √(2ε) (1 + O(ε)).
-    assert_eq!(
-        cx.acos_certified_with_limit(&x, 1024),
-        "1.414213562373095e-150".parse()?
-    );
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-    for arg in [&x, &-&x] {
-        for op in [
-            Context::acos_certified_with_limit,
-            Context::asin_certified_with_limit,
-        ] {
-            let mut cx = Context::new(1)?;
-            assert!(op(&mut cx, arg, 1).is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-        }
-    }
+    let mut cx = Context::new(1)?;
+    assert_eq!(cx.acos_certified(&-&x), Decimal::from(3));
+    assert_eq!(cx.asin_certified(&x), Decimal::from(2));
+    assert_eq!(cx.asin_certified(&-&x), Decimal::from(-2));
     Ok(())
 }

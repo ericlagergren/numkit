@@ -10,7 +10,8 @@ use num_bigint::Sign;
 #[cfg(has_allocator_api)]
 use crate::allocator::Allocator;
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Small, coeff::fives,
+    BigInt, BigUint, Context, ConversionError, Decimal, Small,
+    coeff::{fits, fives},
 };
 
 impl Decimal {
@@ -195,25 +196,16 @@ impl Decimal {
     /// # Errors
     ///
     /// Special values return [`ConversionError::NonFinite`].
-    /// An exponent above [`MAX_PRECISION`] requires too much
-    /// expansion and returns [`ConversionError::Range`].
+    /// A positive exponent appends that many zeros. If the allocator
+    /// refuses the space, returns [`ConversionError::Range`].
     pub fn to_bigint(&self) -> Result<BigInt, ConversionError> {
-        self.to_bigint_with_limit(MAX_PRECISION)
-    }
-
-    /// Truncate to an integer, appending at most `max_places` zeros.
-    ///
-    /// # Errors
-    ///
-    /// Rejects nonfinite values and expansions beyond the supplied budget.
-    pub fn to_bigint_with_limit(&self, max_places: usize) -> Result<BigInt, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
         }
         if self.is_zero() {
             return Ok(BigInt::ZERO);
         }
-        if self.exp > max_places.min(Context::MAX_PRECISION) as i64 {
+        if self.exp > 0 && !fits(self.exp as u64) {
             return Err(ConversionError::Range);
         }
         let n = if self.exp < 0 {
@@ -229,32 +221,19 @@ impl Decimal {
 
     /// Returns a reduced exact numerator and positive denominator.
     ///
-    /// The result holds a power of ten as long as the exponent asks for, up
-    /// to [`MAX_PRECISION`] digits. Check the exponent of an untrusted value
-    /// first.
+    /// The result holds a power of ten as long as the exponent asks for.
+    /// Check the exponent of an untrusted value first.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for special values or
-    /// [`ConversionError::Range`] if the required power of ten exceeds the
-    /// expansion limit.
+    /// [`ConversionError::Range`] if the allocator refuses the space for
+    /// the required power of ten.
     pub fn to_ratio(&self) -> Result<(BigInt, BigUint), ConversionError> {
-        self.to_ratio_with_limit(MAX_PRECISION)
-    }
-
-    /// Exact reduced ratio with a caller-selected exponent expansion budget.
-    ///
-    /// # Errors
-    ///
-    /// Rejects nonfinite values and powers of ten beyond `max_places`.
-    pub fn to_ratio_with_limit(
-        &self,
-        max_places: usize,
-    ) -> Result<(BigInt, BigUint), ConversionError> {
         if self.exp >= 0 || self.is_zero() {
-            return Ok((self.to_bigint_with_limit(max_places)?, 1u8.into()));
+            return Ok((self.to_bigint()?, 1u8.into()));
         }
-        if self.scale() > max_places.min(Context::MAX_PRECISION) as i64 {
+        if !fits(self.exp.unsigned_abs()) {
             return Err(ConversionError::Range);
         }
         // Only twos and fives can cancel against a power of ten.

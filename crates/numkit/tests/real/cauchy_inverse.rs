@@ -1,7 +1,7 @@
 //! Measured standard Cauchy quantiles at and near symmetry points.
 
 use numkit::{
-    Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT,
+    Ball, Context, Decimal as D, MAX_EXPONENT,
     real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
@@ -166,7 +166,8 @@ fn empty_and_work_limits() -> Result {
     let tiny = point(D::from_parts(false, 1u8.into(), -MAX_EXPONENT - 1000)?)?;
     assert_eq!(tiny.cauchy_isf_at(7), Err(RealError::Unresolved));
     let wide = RealSet::from(Ball::new(D::new(6, 1), D::new(1, 11_000_000))?);
-    let error = RealError::Arithmetic(ConversionError::Range);
-    assert_eq!(wide.cauchy_inv_at(7), Err(error));
+    // tan(π/10) = 0.32491969…
+    let expected = Bounds::new(D::new(3_249_196, 7), D::new(3_249_197, 7))?;
+    assert_eq!(defined(wide.cauchy_inv_at(7)?)?, expected);
     Ok(())
 }

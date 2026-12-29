@@ -12,7 +12,7 @@ sign of zero and infinity. Hyperbolic cosine maps either zero to one and
 either infinity to positive infinity. Hyperbolic tangent preserves signed
 zeros and maps infinities to one with the input sign. Exact finite results respect the
 context's exponent limits. NaNs propagate, with signaling NaNs quieted
-and `INVALID_OPERATION` raised. These cases bypass the work limit.
+and `INVALID_OPERATION` raised.
 
 For finite nonzero x set t = |x| and z = exp(t). Since t is nonzero
 and algebraic, z is transcendental. An algebraic hyperbolic cosine
@@ -21,14 +21,11 @@ for hyperbolic sine is z² − 2 sinh(t) z − 1. For y = tanh(t) < 1,
 z² = (1 + y)/(1 − y). Thus all three results are transcendental
 and their decimal roundings must be inexact.
 
-`sinh_certified_with_limit`, `cosh_certified_with_limit` and
-`tanh_certified_with_limit` accept a
-budget in working decimal places, capped at the default 100,000.
-Exact products may use twice the working digits plus carry space.
-For the final tangent division the scaled numerator can have
-2w + p digits plus carry and guard digits. For finite nonzero x,
-an exact context, a budget below
-the requested precision p or an unresolved decision at the cap yields
+Working places w grow until the decision holds, which the transcendence
+of the results guarantees. Exact products may use twice the working
+digits plus carry space. For the final tangent division the scaled
+numerator can have 2w + p digits plus carry and guard digits. For finite
+nonzero x, an exact context or an allocator that refuses the space yields
 a quiet NaN with only `INSUFFICIENT_STORAGE`. Existing conditions
 and the trap mask are preserved.
 
@@ -61,10 +58,9 @@ and the trap mask are preserved.
    side of zero. Only the final flags reach the caller.
 
 Start at p + 16 + |a| places, where a is the adjusted exponent of x,
-and double on disagreement, respecting the cap. If a ≤ −budget after
-the shortcuts below, the reduced argument is smaller than a working
-unit even at the cap. The lower bound on z stays exactly one, giving
-an exact endpoint that cannot certify the result.
+and double on disagreement. After the shortcuts below, |a| is at most
+about p or the number of input digits, so a tiny exponent alone cannot
+demand many places.
 
 ## Bounding hyperbolic tangent
 
@@ -114,7 +110,7 @@ The [generator](../../tools/certified_hyperbolic.py) uses directed
 MPFR `sinh`, `cosh` and `tanh` directly, evaluating both endpoints on one side
 of zero. Libmpdec must agree on the value and flags across the bounds
 in every mode. The [tests](../../crates/numkit/tests/certified_hyperbolic.rs)
-also exercise signed zeros, directed overflow, tight work budgets,
+also exercise signed zeros, directed overflow, exact contexts,
 large exponent gaps, near-zero cancellation and repeated traps.
 
 ```sh

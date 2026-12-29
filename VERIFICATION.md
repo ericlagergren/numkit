@@ -167,8 +167,8 @@ Only the pinned runs apply the limits of decNumber 3.68 to the context, the
 operands and integer powers. The runner's `TestContext` rejects 22 extended
 and 11 subset cases before any arithmetic. The [core tests](crates/numkit/tests/core.rs)
 exercise the public context directly. Another 15 extended and 10 subset cases
-declare a precision above `MAX_PRECISION`. The runner calculates with
-`MAX_PRECISION` and fails if it cannot show that the result is the same.
+declare a precision above `Context::MAX_PRECISION`. The runner calculates with
+that precision and fails if it cannot show that the result is the same.
 
 The native pass runs the vectors on the BID and DPD kernels. Those with the
 limits of decimal32, decimal64 or decimal128 run in that format. All others
@@ -212,7 +212,7 @@ t = 1 − 0.99999991000000405 using the first six terms and a tail bounded
 by t⁷/(7(1−t)). Both bounds round to the same result. The pinned runner
 checks and reports the correction without editing either archive.
 Without its pin, a run disables the decNumber limits and fails at the first
-precision above `MAX_PRECISION`. The test context also reads the two
+precision above `Context::MAX_PRECISION`. The test context also reads the two
 out-of-range quanta in `qua530` and `qua531` as zero.
 
 ## Recorded comparisons

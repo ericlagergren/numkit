@@ -1,7 +1,7 @@
 //! Integer-shape beta enclosures against exact rational antiderivatives.
 
 use numkit::{
-    Ball, Context, ConversionError, Decimal as D, Rational,
+    Ball, Context, Decimal as D, Rational,
     real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
@@ -167,8 +167,8 @@ fn empty_shapes_and_precision_limits() -> Result {
         assert_eq!(image, Err(RealError::Limit));
     }
     let wide = RealSet::from(Ball::new(D::new(5, 1), D::new(1, 11_000_000))?);
-    let error = RealError::Arithmetic(ConversionError::Range);
-    assert_eq!(wide.regularized_beta_at(1, 1, 8), Err(error));
+    let expected = Bounds::new(D::new(49_999_999, 8), D::new(50_000_001, 8))?;
+    assert_eq!(defined(wide.regularized_beta_at(1, 1, 8)?)?, expected);
     Ok(())
 }
 

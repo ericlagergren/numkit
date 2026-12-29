@@ -1,6 +1,6 @@
 //! Borrowed, mergeable decimal reductions with explicit resource limits.
 
-use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total};
+use super::{Bin, Context, ConversionError, Decimal, Small, Total};
 
 impl Total {
     /// Visit every nonzero bin once without moving its coefficient.
@@ -46,7 +46,7 @@ impl Total {
     /// The leading window preserves the side of every such rounding boundary.
     fn for_context(&self, cx: &Context) -> Result<Decimal, ConversionError> {
         if cx.exact {
-            self.clone().dense(cx, cx.rounding)
+            self.clone().dense(cx.rounding)
         } else {
             Ok(self.clone().leading(cx.p + 4, cx.rounding))
         }
@@ -72,9 +72,10 @@ macro_rules! accumulator {
         }
 
         impl $name {
-            /// Start empty, allowing a span of [`MAX_PRECISION`] places.
+            /// Start empty without limits. See [`Self::with_limits`] for
+            /// untrusted inputs.
             pub const fn new() -> Self {
-                Self { total: Total::new(), digits: MAX_PRECISION, capacity: usize::MAX }
+                Self { total: Total::new(), digits: usize::MAX, capacity: usize::MAX }
             }
 
             /// Bound the input span and the number of nonzero bins. The span

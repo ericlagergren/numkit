@@ -4,10 +4,10 @@ use numkit::{Context, Decimal, Status};
 
 use super::{MODES, Test, reference};
 
-type FnTurn = fn(&mut Context, &Decimal, usize) -> Decimal;
-const S: FnTurn = Context::sin_pi_certified_with_limit;
-const C: FnTurn = Context::cos_pi_certified_with_limit;
-const T: FnTurn = Context::tan_pi_certified_with_limit;
+type FnTurn = fn(&mut Context, &Decimal) -> Decimal;
+const S: FnTurn = Context::sin_pi_certified;
+const C: FnTurn = Context::cos_pi_certified;
+const T: FnTurn = Context::tan_pi_certified;
 
 #[test]
 fn directed_mpfr() -> Test {
@@ -31,7 +31,7 @@ fn directed_mpfr() -> Test {
         for mode in MODES {
             cx.rounding = mode;
             let (expected, flags) = reference(fields.next().ok_or("missing result")?)?;
-            let got = f(&mut cx, &x, 256);
+            let got = f(&mut cx, &x);
             assert_eq!(got.to_string(), expected, "{op} {x} {mode:?}");
             assert_eq!(cx.clear_status(), flags, "{op} {x} {mode:?}");
             count += 1;
@@ -58,10 +58,10 @@ fn exact_axes_and_quarters() -> Test {
         ("-1e999999999999999999", "-0", "1", "-0"),
     ] {
         let x: Decimal = text.parse()?;
-        assert_eq!(S(&mut cx, &x, 0).to_string(), sine);
-        assert_eq!(C(&mut cx, &x, 0).to_string(), cosine);
+        assert_eq!(S(&mut cx, &x).to_string(), sine);
+        assert_eq!(C(&mut cx, &x).to_string(), cosine);
         assert_eq!(cx.clear_status(), Status::EMPTY);
-        let t = T(&mut cx, &x, 0);
+        let t = T(&mut cx, &x);
         assert_eq!(t.to_string(), tangent);
         assert_eq!(
             cx.clear_status(),
@@ -74,12 +74,12 @@ fn exact_axes_and_quarters() -> Test {
     }
     let odd = "9".repeat(10_000);
     let huge = format!("{odd}.500").parse()?;
-    assert_eq!(S(&mut cx, &huge, 0), -Decimal::ONE);
-    assert_eq!(C(&mut cx, &huge, 0), Decimal::ZERO);
-    assert_eq!(T(&mut cx, &huge, 0), -Decimal::INFINITY);
+    assert_eq!(S(&mut cx, &huge), -Decimal::ONE);
+    assert_eq!(C(&mut cx, &huge), Decimal::ZERO);
+    assert_eq!(T(&mut cx, &huge), -Decimal::INFINITY);
     assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
     for (text, expected) in [("0.25", 1), ("-0.75", 1), ("-5.25", -1), ("17.75", -1)] {
-        assert_eq!(T(&mut cx, &text.parse()?, 0), Decimal::from(expected));
+        assert_eq!(T(&mut cx, &text.parse()?), Decimal::from(expected));
         assert_eq!(cx.status(), Status::EMPTY);
     }
     Ok(())
@@ -133,7 +133,7 @@ fn distant_digits_on_both_sides_of_axes() -> Test {
                     let mut cx = Context::new(16)?.with_rounding(mode);
                     let expected = cx.round(&y);
                     let flags = cx.clear_status();
-                    let got = f(&mut cx, &x, 64);
+                    let got = f(&mut cx, &x);
                     assert!(
                         got.total_cmp(&expected).is_eq(),
                         "{mode:?} {got} vs {expected}"
@@ -164,7 +164,7 @@ fn tangent_approaches_unit_from_both_sides() -> Test {
                 let mut cx = Context::new(6)?.with_rounding(mode);
                 let expected = cx.round(&y);
                 let flags = cx.clear_status();
-                let got = T(&mut cx, &x, 6);
+                let got = T(&mut cx, &x);
                 assert!(
                     got.total_cmp(&expected).is_eq(),
                     "{mode:?} {got} vs {expected}"
@@ -199,12 +199,12 @@ fn minimum_exponents() -> Test {
                 let expected = cx.round(&proxy);
                 let flags = cx.clear_status();
                 for f in [S, T] {
-                    assert!(f(&mut cx, &x, 64).total_cmp(&expected).is_eq());
+                    assert!(f(&mut cx, &x).total_cmp(&expected).is_eq());
                     assert_eq!(cx.clear_status(), flags);
                 }
                 let c = cx.round(&"0.999999999999999999".parse()?);
                 let flags = cx.clear_status();
-                assert!(C(&mut cx, &x, 64).total_cmp(&c).is_eq());
+                assert!(C(&mut cx, &x).total_cmp(&c).is_eq());
                 assert_eq!(cx.clear_status(), flags);
             }
         }
@@ -213,32 +213,25 @@ fn minimum_exponents() -> Test {
 }
 
 #[test]
-fn limits_and_specials() -> Test {
+fn refinement_and_specials() -> Test {
     let mut cx = Context::new(3)?.with_exponents(-1, 1)?.with_clamp(true);
     for f in [S, C, T] {
-        assert_eq!(f(&mut cx, &"-NaN4".parse()?, 0).to_string(), "-NaN4");
+        assert_eq!(f(&mut cx, &"-NaN4".parse()?).to_string(), "-NaN4");
         assert_eq!(cx.clear_status(), Status::EMPTY);
         for x in [Decimal::INFINITY, -Decimal::INFINITY, Decimal::SNAN] {
-            assert!(f(&mut cx, &x, 0).is_nan());
+            assert!(f(&mut cx, &x).is_nan());
             assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         }
-        assert!(f(&mut cx, &Decimal::new(1, 1), 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    assert_eq!(S(&mut cx, &-Decimal::ONE, 0).to_string(), "-0.0");
+    assert_eq!(S(&mut cx, &-Decimal::ONE).to_string(), "-0.0");
     assert_eq!(cx.clear_status(), Status::CLAMPED);
     let hard = "0.03973267965562198326186693011025828306899776102144337567056".parse()?;
     cx.raise(Status::OVERFLOW);
     cx.traps = Status::INSUFFICIENT_STORAGE;
-    assert_eq!(
-        cx.checked(|work| S(work, &hard, 32)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    assert_eq!(S(&mut cx, &hard).to_string(), "0.124");
     assert_eq!(
         cx.clear_status(),
-        Status::INSUFFICIENT_STORAGE | Status::OVERFLOW
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(S(&mut cx, &hard, 96).to_string(), "0.124");
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

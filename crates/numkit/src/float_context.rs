@@ -268,7 +268,6 @@ context!(
         Ok(Context {
             p: if self.exact { self.p } else { self.p + 4 },
             exact: self.exact,
-            work_limit: self.work_limit,
             ..Context::DEFAULT
         })
     }

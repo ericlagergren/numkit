@@ -53,7 +53,7 @@ fn directed_mpfr() -> Test {
         for mode in MODES {
             cx.rounding = mode;
             let (value, flags) = reference(fields.next().ok_or("missing answer")?)?;
-            let got = cx.atan2_pi_certified_with_limit(&y, &x, 512);
+            let got = cx.atan2_pi_certified(&y, &x);
             assert_eq!(got.to_string(), value, "{y} {x} {mode:?}");
             assert_eq!(cx.clear_status(), flags, "{y} {x} {mode:?}");
             if x == Decimal::ONE {
@@ -93,7 +93,7 @@ fn axes_and_diagonals() -> Test {
                 let x = x.parse::<Decimal>()?.with_sign(neg_x);
                 let exact = answer.parse::<Decimal>()?.with_sign(neg_y);
                 let mut unlimited = Context::UNLIMITED;
-                let z = unlimited.atan2_pi_certified_with_limit(&y, &x, 0);
+                let z = unlimited.atan2_pi_certified(&y, &x);
                 assert!(z.total_cmp(&exact).is_eq());
                 assert_eq!(unlimited.status(), Status::EMPTY);
                 for (p, emin, emax) in [(1, 0, 0), (1, -3, 3), (5, -1, 1)] {
@@ -104,11 +104,11 @@ fn axes_and_diagonals() -> Test {
                             .with_rounding(mode);
                         let expected = cx.round(&exact);
                         let flags = cx.clear_status();
-                        let got = cx.atan2_pi_certified_with_limit(&y, &x, 0);
+                        let got = cx.atan2_pi_certified(&y, &x);
                         assert!(got.total_cmp(&expected).is_eq(), "{y} {x} {p} {mode:?}");
                         assert_eq!(cx.clear_status(), flags);
                         if x == Decimal::ONE {
-                            let unary = cx.atan_pi_certified_with_limit(&y, 0);
+                            let unary = cx.atan_pi_certified(&y);
                             assert!(unary.total_cmp(&expected).is_eq());
                             assert_eq!(cx.clear_status(), flags);
                         }
@@ -132,7 +132,7 @@ fn witness(y: &str, x: &str, proxy: &str) -> Test {
                 let mut cx = Context::new(p)?.with_rounding(mode);
                 let expected = cx.round(&proxy);
                 let flags = cx.clear_status();
-                let got = cx.atan2_pi_certified_with_limit(&y, &x, p + 2);
+                let got = cx.atan2_pi_certified(&y, &x);
                 assert!(
                     got.total_cmp(&expected).is_eq(),
                     "{mode:?} {got} vs {expected}"
@@ -188,7 +188,7 @@ fn extreme_exponent_gaps() -> Test {
                 let x = x.parse::<Decimal>()?;
                 let expected = cx.round(&expected.parse::<Decimal>()?.with_sign(neg));
                 let flags = cx.clear_status();
-                let got = cx.atan2_pi_certified_with_limit(&y, &x, 64);
+                let got = cx.atan2_pi_certified(&y, &x);
                 assert!(
                     got.total_cmp(&expected).is_eq(),
                     "{mode:?} {got} vs {expected}"
@@ -201,37 +201,27 @@ fn extreme_exponent_gaps() -> Test {
 }
 
 #[test]
-fn ambiguity_and_specials() -> Test {
+fn refinement_and_specials() -> Test {
     let mut cx = Context::new(3)?.with_traps(Status::INSUFFICIENT_STORAGE);
     assert_eq!(
-        cx.atan2_pi_certified_with_limit(&Decimal::INFINITY, &"-NaN4".parse()?, 0)
+        cx.atan2_pi_certified(&Decimal::INFINITY, &"-NaN4".parse()?)
             .to_string(),
         "-NaN4"
     );
     assert_eq!(cx.status(), Status::EMPTY);
-    assert!(cx.atan_pi_certified_with_limit(&Decimal::SNAN, 0).is_nan());
+    assert!(cx.atan_pi_certified(&Decimal::SNAN).is_nan());
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
 
     let x = "0.41237445509768336110562760808163841982767210707465942294744731205885659234539509"
         .parse()?;
     cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|work| work.atan_pi_certified_with_limit(&x, 40)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    assert_eq!(cx.atan_pi_certified(&x).to_string(), "0.125");
     assert_eq!(
         cx.clear_status(),
-        Status::INSUFFICIENT_STORAGE | Status::OVERFLOW
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(
-        cx.atan_pi_certified_with_limit(&x, 120).to_string(),
-        "0.125"
-    );
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     let mut exact = Context::UNLIMITED;
     assert!(exact.atan_pi_certified(&x).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
-    assert!(cx.atan_pi_certified_with_limit(&x, 1).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

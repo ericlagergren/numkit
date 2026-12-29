@@ -1,8 +1,10 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 mod pow;
+pub(super) use pow::{Rational, rational_power};
 
-use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
+use super::finer;
+use crate::{Coeff, Context, Decimal, Rounding, Small, Status, coeff::fits};
 
 mod minus_one;
 
@@ -118,8 +120,13 @@ mod hyperbolic;
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
     /// mode. Unlike [`Self::exp`], this operation checks directed bounds
-    /// and can report [`Status::INSUFFICIENT_STORAGE`] with a quiet NaN.
-    /// See [`Self::exp_certified_with_limit`] for the working budget.
+    /// and adds working places until they decide the result and its
+    /// conditions. Exact products can use twice the working places plus
+    /// carry space.
+    ///
+    /// Infinities and zeros are exact. Other results are transcendental,
+    /// so an exact context gives a quiet NaN and raises only
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -129,18 +136,13 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp_certified_with_limit(x, self.math_places())
+        self.exp_certified_with_limit(x, Self::MAX_PRECISION)
     }
 
-    /// As [`Self::exp_certified`], with a limit on working decimal places.
-    /// Exact products can use twice this
-    /// many digits plus carry space. NaNs, infinities and zeros are handled
-    /// before checking the budget. Other inputs require a finite-precision
-    /// context and a budget at least as large as the target precision.
-    ///
-    /// If the bounds cannot determine the result and its conditions, return
-    /// a quiet NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn exp_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+    /// As [`Self::exp_certified`] for kernels that bound their own work.
+    /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` working places
+    /// cannot decide the result.
+    pub(crate) fn exp_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -154,8 +156,8 @@ impl Context {
         if x.is_zero() {
             return self.round(&Decimal::ONE);
         }
-        let limit = max_precision.min(Self::MAX_PRECISION);
-        if self.exact || self.p > limit {
+        let limit = limit.min(Self::MAX_PRECISION);
+        if !self.refinable() || self.p > limit {
             return self.limit();
         }
         if x.adjusted() > 18 {
@@ -206,10 +208,10 @@ impl Context {
                     return a;
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w).filter(|_| w < limit) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next.min(limit);
         }
     }
 
@@ -218,13 +220,16 @@ impl Context {
         // Both 2 and 5 have one digit. For n < 0 the terminating
         // decimal is 5^|n| times 10^n. Round the exact coefficient once.
         if let Ok(n) = i64::try_from(x)
-            && n.unsigned_abs() <= self.integer_power_limit() as u64
+            && n.unsigned_abs() <= self.p as u64 * 4
         {
+            if !fits(n.unsigned_abs()) {
+                return self.limit();
+            }
             let base = if n < 0 { Small(5) } else { Small(2) };
             let coefficient = base.pow(n.unsigned_abs() as usize);
             return self.finish(Decimal::raw(false, coefficient, n.min(0)), false);
         }
-        if self.exact || self.p > self.math_places() {
+        if !self.refinable() {
             return self.limit();
         }
         // 2^4 > 10. Outside these cutoffs the result either overflows
@@ -246,8 +251,7 @@ impl Context {
         if i64::try_from(x).is_ok() {
             return self.exp10(x);
         }
-        let limit = self.math_places();
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         // Exponents outside this range have known directed results. This
@@ -270,8 +274,7 @@ impl Context {
         // extra places reduce widening when |x| has up to 19 integer digits.
         // For x < 0 the product reverses the logarithm's bounds.
         let mut work = Self {
-            p: (self.p + 20).min(self.math_places()),
-            work_limit: self.work_limit,
+            p: (self.p + 20).min(Self::MAX_PRECISION),
             rounding: if !x.neg {
                 mode
             } else if mode == Rounding::Floor {

@@ -57,7 +57,7 @@ MPFR_VECTORS="$dir/mpfr" external_tests 1 --test transcendental -- --ignored --n
 MPFR_VECTORS="$dir/mpfr" external_tests 1 --features alloc --test interval_decimal_trig -- --ignored --nocapture
 python3 tools/native_power.py > "$dir/powers"
 POWER_VECTORS="$dir/powers" external_tests 1 --test native_power -- --ignored --nocapture
-external_tests 1 --features alloc,serde --test serialization -- --ignored --exact decimal_binary_last_byte
+external_tests 1 --features alloc,serde --test serialization -- --exact decimal_binary_above_ten_million_digits
 python3 tools/fixed.py > "$dir/fixed"
 python3 tools/policies.py > "$dir/policies"
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror tools/bid.c -o "$dir/gcc-bid"

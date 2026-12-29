@@ -8,7 +8,8 @@ mod product_division;
 use core::cmp::Ordering;
 
 use crate::{
-    Context, Decimal, ExactDivisionError, Operand, Rounding, Small, Status, coeff::Coeff::Large,
+    Context, Decimal, ExactDivisionError, Operand, Rounding, Small, Status,
+    coeff::{Coeff::Large, fits},
 };
 
 /// Exponent gap below which aligning a dividend always beats reducing the
@@ -541,11 +542,18 @@ impl Context {
             );
         }
         let delta = x.adjusted() - y.adjusted();
-        let width = if self.exact { self.expansion() } else { self.p };
-        if !x.is_zero() && delta > width as i64 {
-            self.flags |= Status::DIVISION_IMPOSSIBLE;
-            return both(self.invalid());
+        if !x.is_zero() {
+            if self.exact {
+                if delta > 0 && !fits(delta as u64) {
+                    return both(self.limit());
+                }
+            } else if delta > self.p as i64 {
+                self.flags |= Status::DIVISION_IMPOSSIBLE;
+                return both(self.invalid());
+            }
         }
+        // An exact context accepts a quotient of any width.
+        let width = if self.exact { usize::MAX } else { self.p };
         let e = x.exp.min(y.exp);
         if x.is_zero() || delta < -1 || (!near && delta < 0) {
             let r = if only_q {
@@ -722,7 +730,7 @@ impl Context {
         if !self.exact && x.adjusted() - e >= self.p as i64 {
             return self.invalid();
         }
-        if self.exact && x.exp.saturating_sub(e) > self.expansion() as i64 {
+        if self.exact && x.exp > e && !fits(x.exp.abs_diff(e)) {
             return self.limit();
         }
         let (mut q, inexact, half) = if x.exp >= e {

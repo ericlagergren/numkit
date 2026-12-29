@@ -72,6 +72,26 @@ fn atanh_inverse(q: u64, bits: usize) -> BigUint {
     (t << bits) / (b * p)
 }
 
+/// Enclose atanh(1/q) in units of 2^-bits, for q > 1.
+pub(super) fn atanh_bounds(q: u64, bits: usize) -> (BigUint, BigUint) {
+    // The n terms leave a tail below q^-(2n+1) / (1 - q^-2) with
+    // q^(2n) > 2^bits. That is less than one unit, as is the rounding.
+    let lo = atanh_inverse(q, bits);
+    let hi = &lo + 2u8;
+    (lo, hi)
+}
+
+/// Enclose pi in units of 2^-bits.
+pub(super) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
+    // Truncating the series changes Q/T by a relative 2^-(bits+64) at
+    // most, less than a unit of the result. A unit of the root is worth
+    // 426880 Q/T < 1/32 and the final division loses less than one.
+    let (q, t) = super::phase::chudnovsky(bits);
+    let (root, _) = root(&(BigUint::from(10005u32) << (2 * bits)));
+    let mid = root * 426_880u32 * q / t;
+    (&mid - 3u8, mid + 3u8)
+}
+
 /// Evaluate a constant beyond the packed precision.
 fn computed(which: Constant, bits: usize) -> BigUint {
     // Machin-like identities for ln(2) and ln(10), each with three

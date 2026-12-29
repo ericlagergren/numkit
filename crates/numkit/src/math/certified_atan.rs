@@ -8,8 +8,8 @@ use num_integer::Integer;
 use num_traits::CheckedSub;
 
 use super::{
-    MATH_PLACES,
     constants::{Bounds, circle},
+    finer,
 };
 use crate::{BigUint, Context, Decimal, Small, Status, coeff::ten};
 
@@ -179,7 +179,10 @@ fn decide(
 impl Context {
     /// Correctly round the principal arctangent in radians using the
     /// context's rounding mode. Infinities give the corresponding signed
-    /// limit ±π/2. See [`Self::atan_certified_with_limit`] for work limits.
+    /// limit ±π/2. Working places grow until directed bounds decide the
+    /// result and its conditions. Zeros are exact. Other results are
+    /// transcendental, so an exact context gives a quiet NaN and raises
+    /// only [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -189,23 +192,13 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan_certified(&mut self, x: &Decimal) -> Decimal {
-        self.atan_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::atan_certified`], using at most `max_precision` working
-    /// decimal places, capped at 100,000. Zeros and NaNs bypass the
-    /// budget. Other inputs require a finite precision within the budget.
-    /// If the result and conditions cannot be determined, return a quiet
-    /// NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn atan_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
         if x.is_zero() {
             return self.round(x);
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let mut w = self.p + 16;
@@ -213,21 +206,17 @@ impl Context {
             if let Some(value) = tiny(self, x, true) {
                 return value;
             }
-            let loss = x.adjusted().unsigned_abs();
-            if loss > limit as u64 {
-                return self.limit();
-            }
-            w += loss as usize;
+            // Otherwise the precision and the digits of x bound this loss.
+            w += x.adjusted().unsigned_abs() as usize;
         }
-        w = w.min(limit);
         loop {
             if let Some(value) = decide(self, bounds(x, w), x.neg, -(w as i64), false) {
                 return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

@@ -131,12 +131,11 @@ fn scaling_and_status() -> Test {
 }
 
 #[test]
-fn work_limits_and_reuse() -> Test {
+fn exact_contexts_and_reuse() -> Test {
     let z = Z::new(Decimal::ONE, Decimal::ONE);
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert_eq!(z.atan_with(&mut cx), Err(ConversionError::Range));
-        assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
-    }
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(z.atan_with(&mut cx), Err(ConversionError::Range));
+    assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
     let mut cx = Context::new(10)?.with_exponents(-2, 2)?;
     cx.rounding = Rounding::Floor;
     let small = Z::new(-Decimal::new(1, 60), Decimal::ONE);

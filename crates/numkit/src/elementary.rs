@@ -128,9 +128,6 @@ impl Input {
     /// their native representation until the large integer multiply.
     #[cfg(feature = "alloc")]
     pub(crate) fn large(self, precision: usize) -> Option<crate::math::Reduced> {
-        if self.wide().adjusted() > crate::Bid256::EMAX {
-            return None;
-        }
         let m = crate::BigUint::from_bytes_le(&self.coeff.to_le_bytes::<64>());
         crate::math::Reduced::new(self.neg, &m, self.exp, precision)
     }

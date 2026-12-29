@@ -193,8 +193,9 @@ fn degree_and_comparison_budgets() -> Test {
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     let mut cx = Context::new(100)?;
-    assert_eq!(c.pown_rev_with(1024, &mut cx), range);
-    assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
+    let hi: D = "1.000677130693066356678172784874647194837821984248737693869604067954757995800310399720395432556967528".parse()?;
+    assert_eq!(c.pown_rev_with(1024, &mut cx)?, closed(-&hi, hi));
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 

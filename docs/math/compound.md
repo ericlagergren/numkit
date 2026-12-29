@@ -1,7 +1,6 @@
 # Compound growth at integer periods
 
-The 100,000-place work budget below is the default. Use
-`Context::with_work_limit` to set a different budget.
+
 
 With `alloc`, [`Context::compound(x, n)`](../../crates/numkit/src/math/compound.rs)
 rounds (1+x)^n and `Context::compound_m1(x, n)` rounds (1+x)^n − 1.
@@ -25,21 +24,22 @@ For nonzero counts a quiet NaN propagates.
 
 ## Exact calculation
 
-For n = 1 round the sum or the rate directly. Otherwise form the exact
-base B = 1+x when alignment spans at most 100,000 decimal positions.
-Let k = |n|. Compute V = B^k exactly when k times the larger of the
-coefficient digit count and the absolute exponent of B fits 100,000.
-This also bounds alignment with one, up to a carry digit.
+For n = 1 round the sum or the rate directly. Otherwise let B = 1+x and
+k = |n|. Compute V = B^k exactly when k times the larger of the
+coefficient digit count and the absolute exponent of B is at most
+max(100,000, 4p) at precision p. This also bounds alignment with one, up to
+a carry digit. Longer powers use the bounds below, which cost less. An
+exact context always computes V.
 
 For n > 0 round V or V−1. For n < 0 divide 1 or the exact difference
 1−V by V in the caller's context. No rounded reciprocal is subtracted
 from one. An exact context rejects nonterminating quotients with
-`INVALID_OPERATION` and signals `INSUFFICIENT_STORAGE` outside the
-exact work budget.
+`INVALID_OPERATION` and signals `INSUFFICIENT_STORAGE` if the allocator
+refuses the space for V.
 
 ## Tiny rates
 
-If the exact calculation would exceed its budget, set y = nx. For
+If the exact power is too long, set y = nx. For
 n outside {0,1} and 0 < |y| ≤ 1/16, Taylor's theorem gives
 
 ```text
@@ -83,11 +83,41 @@ context rounding rules directly.
 
 Start at p+16 digits, adding room for cancellation when |nx| < 1
 and the increment is requested. Double the width and retry from the
-original rate until the decision holds. The rate digit count, finite
-context precision and working width are capped at 100,000 digits.
-Products, carries and scratch space need additional storage. At most
-32 binary exponent steps are needed per endpoint and width.
-Unresolved results yield a quiet NaN with `INSUFFICIENT_STORAGE`.
+original rate until the decision holds. Products, carries and scratch
+space need additional storage. At most 32 binary exponent steps are needed
+per endpoint and width. If the allocator refuses the space, the result is a
+quiet NaN with `INSUFFICIENT_STORAGE`.
+
+## Termination
+
+Call a decimal of at most p+1 digits a boundary. These include every
+representable value, midpoint and range threshold. A result that is no
+boundary lies at a positive distance from all of them, and narrower bounds
+eventually decide it. For a boundary the bounds have to meet instead. That
+happens once the working precision holds V and every smaller power of B
+exactly. Let m be the coefficient of B without trailing zeros.
+
+- **Power, n > 0.** V has the digits of m^k. If V is a boundary these are at
+  most p+1, and the first width already holds them.
+- **Power, n < 0.** 1/V terminates only if m is a power of 2 or a power of
+  5. The reciprocal is then the power k of the terminating decimal 1/B,
+  and the previous case applies to it.
+- **Increment, n ≥ 2, B not an integer.** Let s be the number of fractional
+  digits of B. V and V−1 have exactly ks of them and end in a nonzero
+  digit. Since |V−1| ≥ |x| ≥ 10^−s, a boundary has
+  (k−1)s ≤ p. So ks ≤ 2p and V has at most 3p+2 digits.
+- **Increment, n ≥ 2, B an integer.** The number of zeros at the end of
+  B^k−1 is at most its valuation at 5. By the lifting-the-exponent lemma
+  the valuation is that of B−1, of B+1 for even k, or of B²+1 for k
+  divisible by four, plus that of k. It is therefore at most
+  log₅(2k) + (k/2) log₅ B. A boundary has at most p+1 digits before those
+  zeros, so with k < 2^31 we get k log₁₀ B < 3.6p + 55 digits.
+- **Increment, n < 0.** Again 1/B must terminate and the last two cases
+  bound the digits of its power k. V has at most log₂ 5 times as many
+  because one of the two coefficients is a power of 2 and the other the
+  same power of 5.
+
+In every case V has at most 10p + 200 digits.
 
 ## Interchange words
 

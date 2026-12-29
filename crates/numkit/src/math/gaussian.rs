@@ -1,7 +1,7 @@
 //! Guarded arbitrary-precision error functions.
 use num_traits::{Signed, ToPrimitive};
 
-use super::Work;
+use super::{MATH_PLACES, Work};
 use crate::{BigInt, Context, Decimal, Operand};
 
 mod normal;
@@ -102,7 +102,7 @@ impl Context {
         if x.is_infinite() {
             return limit;
         }
-        if self.exact || self.p + 32 > self.math_places() {
+        if self.exact || self.p + 32 > MATH_PLACES {
             return self.limit();
         }
         if complement && x.adjusted() < -(self.p as i64 + 5) {

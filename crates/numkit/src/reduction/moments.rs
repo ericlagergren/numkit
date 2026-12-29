@@ -515,7 +515,7 @@ impl Context {
     /// Rejects nonfinite or insufficient observations, excessive expansion
     /// and inexact results in an unlimited context.
     pub fn std_dev(&mut self, xs: &[Decimal], p: Population) -> Result<Decimal, ConversionError> {
-        let (sum, count) = centered_decimal(self, xs, xs, p)?;
+        let (sum, count) = centered_decimal(xs, xs, p)?;
         self.root_ratio(sum, count)
     }
 
@@ -531,7 +531,7 @@ impl Context {
         ys: &[Decimal],
         p: Population,
     ) -> Result<Decimal, ConversionError> {
-        let (sum, count) = centered_decimal(self, xs, ys, p)?;
+        let (sum, count) = centered_decimal(xs, ys, p)?;
         super::big::ratio(self, sum, Decimal::raw(false, Small(count), 0))
     }
 }
@@ -540,7 +540,6 @@ impl Context {
 /// low-precision context nor an intermediate exponent limit may round a sum.
 #[cfg(feature = "alloc")]
 fn centered_decimal(
-    cx: &Context,
     xs: &[Decimal],
     ys: &[Decimal],
     p: Population,
@@ -561,9 +560,9 @@ fn centered_decimal(
             x.exp + y.exp,
         ))?;
     }
-    let a = sx.dense(cx, Rounding::HalfEven)?;
-    let b = sy.dense(cx, Rounding::HalfEven)?;
-    let c = dot.dense(cx, Rounding::HalfEven)?;
+    let a = sx.dense(Rounding::HalfEven)?;
+    let b = sy.dense(Rounding::HalfEven)?;
+    let c = dot.dense(Rounding::HalfEven)?;
     let mut result = Total::new();
     result.push_sparse(&Decimal::raw(c.neg, c.coeff.mul(&Small(n as u128)), c.exp))?;
     result.push_sparse(&Decimal::raw(
@@ -571,7 +570,7 @@ fn centered_decimal(
         a.coeff.mul(&b.coeff),
         a.exp + b.exp,
     ))?;
-    let mut sum = result.dense(cx, Rounding::HalfEven)?;
+    let mut sum = result.dense(Rounding::HalfEven)?;
     if sum.is_zero() {
         sum.neg = false;
     }

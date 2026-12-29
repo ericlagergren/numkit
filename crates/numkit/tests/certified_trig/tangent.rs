@@ -1,4 +1,4 @@
-//! Tangent projection, uncertain denominators and signed limits.
+//! Tangent projection, uncertain denominators and signed ranges.
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -34,7 +34,7 @@ fn directed_mpfr() -> Test {
 }
 
 #[test]
-fn endpoints_and_limits() -> Test {
+fn endpoints_and_exact_contexts() -> Test {
     let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
     for (arg, exp, flags) in [
         ("-0.000", -3, Status::EMPTY),
@@ -42,7 +42,7 @@ fn endpoints_and_limits() -> Test {
         ("0e1234", -2, Status::CLAMPED),
     ] {
         let x: Decimal = arg.parse()?;
-        let z = cx.tan_certified_with_limit(&x, 0);
+        let z = cx.tan_certified(&x);
         assert!(z.is_zero());
         assert_eq!(z.is_sign_negative(), x.is_sign_negative());
         assert_eq!(z.exponent(), exp);
@@ -55,21 +55,12 @@ fn endpoints_and_limits() -> Test {
         ("-Infinity", "NaN", Status::INVALID_OPERATION),
     ] {
         let x = arg.parse()?;
-        assert_eq!(cx.tan_certified_with_limit(&x, 0).to_string(), want);
+        assert_eq!(cx.tan_certified(&x).to_string(), want);
         assert_eq!(cx.clear_status(), flags);
     }
-    let huge = "1e1572865".parse()?;
-    assert!(cx.tan_certified(&huge).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(cx.tan_certified_with_limit(&Decimal::ONE, 3).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert!(
-            cx.tan_certified_with_limit(&Decimal::ONE, usize::MAX)
-                .is_nan()
-        );
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.tan_certified(&Decimal::ONE).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 
@@ -81,27 +72,14 @@ fn both_sides_of_a_pole() -> Test {
         let mut cx = Context::new(6)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
         // Nearest sine rounds to one before even the sign of the
         // denominator can be proved. No false divide-by-zero signal.
-        assert_eq!(cx.sin_certified_with_limit(&x, 32), Decimal::ONE);
+        assert_eq!(cx.sin_certified(&x), Decimal::ONE);
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-        assert!(cx.cos_certified_with_limit(&x, 32).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        cx.raise(Status::UNDERFLOW);
-        assert_eq!(
-            cx.checked(|c| c.tan_certified_with_limit(&x, 32)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-        assert_eq!(
-            cx.clear_status(),
-            Status::UNDERFLOW | Status::INSUFFICIENT_STORAGE
-        );
-        // At 96 places the cosine is known, but ceiling sine needs
-        // roughly twice as many places. The quotient already decides.
+        // Ceiling sine needs roughly twice as many places as the quotient.
         cx.rounding = Rounding::Ceiling;
-        assert!(cx.sin_certified_with_limit(&x, 96).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(cx.cos_certified_with_limit(&x, 96).is_finite());
+        assert_eq!(cx.sin_certified(&x), Decimal::ONE);
+        assert!(cx.cos_certified(&x).is_finite());
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-        let t = cx.tan_certified_with_limit(&x, 96);
+        let t = cx.tan_certified(&x);
         assert_eq!(t, expected.parse()?);
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
@@ -126,7 +104,7 @@ fn tiny_outward_correction() -> Test {
                     let flags = cx.clear_status();
                     assert!(want.total_cmp(&cx.round(&hi)).is_eq());
                     assert_eq!(cx.clear_status(), flags);
-                    let got = cx.tan_certified_with_limit(x, p);
+                    let got = cx.tan_certified(x);
                     assert!(got.total_cmp(&want).is_eq());
                     assert_eq!(cx.clear_status(), flags);
                 }
@@ -135,7 +113,7 @@ fn tiny_outward_correction() -> Test {
     }
     let mut cx = Context::DEFAULT.with_rounding(Rounding::Ceiling);
     let x: Decimal = "1e-999999999999999999".parse()?;
-    assert!(cx.tan_certified_with_limit(&x, 16) > x);
+    assert!(cx.tan_certified(&x) > x);
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
@@ -175,7 +153,7 @@ fn minimum_stored_exponent() -> Test {
                 (etiny, 1 + u128::from(up)),
             ] {
                 let x = Decimal::from_parts(neg, 1u8.into(), exponent)?;
-                let y = cx.tan_certified_with_limit(&x, 16);
+                let y = cx.tan_certified(&x);
                 assert_eq!(y.mantissa(), Some(units), "{exponent} {neg} {mode:?}");
                 assert_eq!(y.exponent(), etiny);
                 assert_eq!(y.is_sign_negative(), neg);

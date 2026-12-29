@@ -428,7 +428,7 @@ impl Context {
         let sum = if let Some(x) = largest {
             x.abs()
         } else if self.exact {
-            total.dense(self, self.rounding)?
+            total.dense(self.rounding)?
         } else {
             total.leading(keep, self.rounding)
         };

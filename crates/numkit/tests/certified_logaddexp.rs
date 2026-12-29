@@ -54,7 +54,7 @@ fn directed_mpfr() -> Test {
                 }
             }
             for (a, b) in [(&x, &y), (&y, &x)] {
-                let got = cx.logaddexp_certified_with_limit(a, b, 512);
+                let got = cx.logaddexp_certified(a, b);
                 let flags = cx.clear_status();
                 assert_eq!(got.to_string(), number, "{a} {b} {mode:?} {flags:?}");
                 assert_eq!(flags, expected, "{a} {b} {mode:?}");
@@ -106,7 +106,7 @@ fn log1p_tails_through_etiny() -> Test {
             let expected = cx.round(&prefix);
             let flags = cx.clear_status();
             for a in [Decimal::ZERO, -Decimal::ZERO] {
-                let got = cx.logaddexp_certified_with_limit(&a, &b, 128);
+                let got = cx.logaddexp_certified(&a, &b);
                 assert!(got.total_cmp(&expected).is_eq(), "{a} {b} {mode:?}: {got}");
                 assert_eq!(cx.clear_status(), flags, "{a} {b} {mode:?}");
             }
@@ -138,7 +138,7 @@ fn remote_positive_displacement() -> Test {
                 let a: Decimal = input.parse()?;
                 let expected = cx.round(&proxy.parse()?);
                 let flags = cx.clear_status();
-                let got = cx.logaddexp_certified_with_limit(&b, &a, 96);
+                let got = cx.logaddexp_certified(&b, &a);
                 assert!(got.total_cmp(&expected).is_eq(), "{a} {b} {mode:?}: {got}");
                 assert_eq!(cx.clear_status(), flags, "{a} {b} {mode:?}");
             }
@@ -150,7 +150,7 @@ fn remote_positive_displacement() -> Test {
             for a in [tiny.clone(), -tiny] {
                 let expected = cx.round(&a);
                 let flags = cx.clear_status();
-                let got = cx.logaddexp_certified_with_limit(&a, &b, 96);
+                let got = cx.logaddexp_certified(&a, &b);
                 assert!(got.total_cmp(&expected).is_eq(), "{a} {b} {mode:?}: {got}");
                 assert_eq!(cx.clear_status(), flags, "{a} {b} {mode:?}");
             }
@@ -189,19 +189,14 @@ fn cancellation_retries_and_sticky_status() -> Test {
     let mut cx = Context::new(16)?.with_traps(Status::INSUFFICIENT_STORAGE | Status::INEXACT);
     cx.raise(Status::OVERFLOW);
     assert_eq!(
-        cx.checked(|c| c.logaddexp_certified_with_limit(&x, &x, 80)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
-    assert_eq!(
-        cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
-    );
-    assert_eq!(
-        cx.logaddexp_certified_with_limit(&x, &x, 160).to_string(),
+        cx.logaddexp_certified(&x, &x).to_string(),
         "-8.131245799851898E-95"
     );
     assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        cx.clear_status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
     Ok(())
 }
 
@@ -224,16 +219,11 @@ fn specials_and_limits() -> Test {
     ] {
         let (x, y): (Decimal, Decimal) = (x.parse()?, y.parse()?);
         for (a, b) in [(&x, &y), (&y, &x)] {
-            assert_eq!(
-                cx.logaddexp_certified_with_limit(a, b, 0).to_string(),
-                answer
-            );
+            assert_eq!(cx.logaddexp_certified(a, b).to_string(), answer);
             assert_eq!(cx.clear_status(), flags);
         }
     }
     let x = Decimal::ZERO;
-    assert!(cx.logaddexp_certified_with_limit(&x, &x, 3).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut exact = Context::UNLIMITED;
     assert!(exact.logaddexp_certified(&x, &x).is_nan());
     assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);

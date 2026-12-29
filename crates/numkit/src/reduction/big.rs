@@ -10,7 +10,7 @@ use core::{borrow::Borrow, cmp::Ordering};
 use super::Rounded;
 use crate::{
     Coeff, Context, ConversionError, Decimal, ExactDivisionError, MAX_EXPONENT, MAX_PRECISION,
-    Rounding, Small,
+    Rounding, Small, coeff::fits,
 };
 
 /// Exponents sharing one bin. Aligning inside a bin adds fewer places.
@@ -158,11 +158,8 @@ impl Total {
     }
 
     /// Only occupied bins need dense alignment to the preferred quantum.
-    pub(super) fn dense(self, cx: &Context, mode: Rounding) -> Result<Decimal, ConversionError> {
-        if self
-            .active()
-            .any(|(_, b)| b.top() - self.e >= cx.expansion() as i64)
-        {
+    pub(super) fn dense(self, mode: Rounding) -> Result<Decimal, ConversionError> {
+        if self.active().any(|(_, b)| !fits(b.top().abs_diff(self.e))) {
             return Err(ConversionError::Range);
         }
         Ok(self.finish(mode))
@@ -447,7 +444,7 @@ impl Context {
         divisor: &Decimal,
     ) -> Result<Decimal, ConversionError> {
         if self.exact {
-            sum.dense(self, self.rounding)
+            sum.dense(self.rounding)
         } else {
             Ok(sum.leading(self.p + divisor.precision() + 4, self.rounding))
         }

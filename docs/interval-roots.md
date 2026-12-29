@@ -51,14 +51,11 @@ digits, or exact arithmetic for an exact caller. If a nonzero
 endpoint of a valid reciprocal input rounds to zero even there,
 report `Range`. The final radius includes midpoint rounding error.
 
-Each required finite nonzero scalar input has a degree limit of
-1,024. Precision and integer work limits follow the
-[scalar rules](math/roots.md#limits-and-verification), including
-the 100,000-digit bound on scaled radicands and reciprocal numerators.
-Work limits signal `INSUFFICIENT_STORAGE`. They and finite endpoint
-overflow return `Range`. Exact contexts reject irrational roots
-and nonterminating reciprocals. Arithmetic flags accumulate in
-the supplied context without changing its rounding mode or traps.
+The required finite endpoints use the [scalar roots](math/roots.md), at any
+degree. Refused storage signals `INSUFFICIENT_STORAGE`. It and finite
+endpoint overflow return `Range`. Exact contexts reject irrational roots
+and nonterminating reciprocals. Arithmetic flags accumulate in the supplied
+context without changing its rounding mode or traps.
 
 ## Verification
 

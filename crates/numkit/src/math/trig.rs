@@ -3,10 +3,10 @@
 use num_integer::Integer;
 use num_traits::Signed;
 
-use super::Work;
+use super::{Work, finer};
 use crate::{
     BigInt, BigUint, Context, Decimal, Operand, Small, Status,
-    coeff::ten,
+    coeff::{fits, ten},
     elementary::{
         Trig as Component,
         approx::{Arg, Inverse, Op},
@@ -48,14 +48,12 @@ impl Reduced {
     }
 
     /// Bound both components in absolute working units. The reduced phase
-    /// loses <2 units including any input truncation. In Machin's formula
-    /// the powers contract by <=1/25, so truncation costs <5 units per
-    /// term including the last omitted tail. The two multipliers sum to
-    /// 20. On |r| < 0.8 the Taylor recurrences contract by <1/2 and
+    /// loses <2 units including any input truncation, and pi is accurate
+    /// to a few units. On |r| < 0.8 the Taylor recurrences contract by <1/2 and
     /// cost <8 units per term including
     /// truncating r^2. Each series stops in <= places+2 steps (after
     /// the first two terms each ratio is <1/10). Sine and cosine are
-    /// 1-Lipschitz. Even at 100000 places this fits well inside 10^10.
+    /// 1-Lipschitz. The bound of 200 units per place covers all of them.
     fn bounds(&self, op: Component) -> Option<(BigInt, BigInt)> {
         let e = 10_000_000_000u64.max(200 * (self.places as u64 + 2));
         match op {
@@ -79,13 +77,14 @@ impl Reduced {
         }
     }
 
-    /// Round both endpoints with fresh flags. Reject any uncertainty in
-    /// sign, last digit, quantum or status. Never leak speculative flags.
+    /// Round as `decide` for fixed-width formats. Uncertainty raises
+    /// [`Status::INSUFFICIENT_STORAGE`].
     pub(crate) fn round(&self, ctx: &mut Context, op: Component) -> Decimal {
         self.decide(ctx, op).unwrap_or_else(|| ctx.limit())
     }
 
-    /// As `round`, leaving the context untouched on any uncertainty.
+    /// Round both endpoints with fresh flags. Reject any uncertainty in
+    /// sign, last digit, quantum or status. Never leak speculative flags.
     pub(super) fn decide(&self, ctx: &mut Context, op: Component) -> Option<Decimal> {
         let (lo, hi) = self.bounds(op)?;
         let decimal = |v: BigInt| {
@@ -128,15 +127,6 @@ impl Work {
     }
 }
 
-/// Extra decimal places of the first evaluation and the most that can help.
-#[derive(Copy, Clone, Debug)]
-struct Places {
-    /// Places of the first evaluation.
-    first: u64,
-    /// Enough places for every input digit.
-    full: u64,
-}
-
 /// Dispatch shared argument checks and reduction by function.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(super) enum Trig {
@@ -160,7 +150,7 @@ impl Context {
         if let Some(z) = self.quick(Some(Op::Pi), false) {
             return z;
         }
-        self.refined(0, &[], false, |w| Some(w.decimal(&w.pi())))
+        self.refined(0, false, |w| (w.decimal(&w.pi()), 0))
     }
 
     /// Sine of an angle in radians. See [`Self::sin_certified`] for a
@@ -186,12 +176,10 @@ impl Context {
     pub fn sin_cos(&mut self, x: &impl Operand) -> (Decimal, Decimal) {
         let x = x.as_decimal();
         if x.is_finite() && !x.is_zero() && x.adjusted() >= 1024 {
-            let Some(pair) = self.reduce_large(&x) else {
-                return (self.limit(), Decimal::NAN);
-            };
+            let pair = self.reduce_at(&x, self.p);
             return (
-                pair.round(self, Component::Sin),
-                pair.round(self, Component::Cos),
+                self.large_angle(&x, Component::Sin, pair.as_ref()),
+                self.large_angle(&x, Component::Cos, pair.as_ref()),
             );
         }
         if let Some(pair) = self.shared_angle(&x) {
@@ -215,41 +203,58 @@ impl Context {
         if self.is_long(x) {
             return None;
         }
-        let places = Self::angle_places(x);
-        let w = self.math_work(usize::try_from(places.first).unwrap_or(usize::MAX))?;
+        let w = Work::new(self.places(Self::angle_places(x))?);
         let (s, c) = w.sin_cos(&w.fixed(x));
-        let (s, c) = (w.decimal(&s), w.decimal(&c));
-        Some((
-            self.finish_trig::<true>(x, Trig::Sin, places, s),
-            self.finish_trig::<true>(x, Trig::Cos, places, c),
-        ))
+        let mut finish = |v, kind| {
+            let v = w.decimal(&v);
+            if self.resolved(&v, 0, false) {
+                self.approximate(v, false)
+            } else {
+                self.trig::<true>(x, kind)
+            }
+        };
+        Some((finish(s, Trig::Sin), finish(c, Trig::Cos)))
     }
 
     /// Extra places to reduce an angle in radians.
-    fn angle_places(x: &Decimal) -> Places {
+    fn angle_places(x: &Decimal) -> usize {
         let adj = x.adjusted();
         let full = adj.unsigned_abs().saturating_add(x.precision() as u64);
         // A small argument loses its leading zeros, and its correction lies
         // twice as many digits further down.
         let zeros = 3 * (-adj).max(0) as u64;
-        Places {
-            first: (adj.max(0) as u64 + zeros).min(full),
-            full,
+        usize::try_from((adj.max(0) as u64 + zeros).min(full)).unwrap_or(usize::MAX)
+    }
+
+    /// Reduce first, so that the series do not carry the integer digits.
+    /// Double the precision after the given first reduction until an
+    /// enclosure decides the rounding of the irrational result.
+    fn large_angle(&mut self, x: &Decimal, op: Component, first: Option<&Reduced>) -> Decimal {
+        if let Some(z) = first.and_then(|pair| pair.decide(self, op)) {
+            return z;
         }
+        if self.exact || !self.reducible(x) {
+            return self.limit();
+        }
+        let mut precision = self.p;
+        while let Some(next) = finer(precision) {
+            precision = next;
+            if let Some(z) = self
+                .reduce_at(x, precision)
+                .and_then(|pair| pair.decide(self, op))
+            {
+                return z;
+            }
+        }
+        self.limit()
     }
 
-    /// Avoid carrying all the integer digits through Machin and Taylor.
-    fn reduce_large(&self, x: &Decimal) -> Option<Reduced> {
-        self.reduce_at(x, self.p)
-    }
-
-    /// Check integer and fractional work before constructing the reciprocal.
+    /// Check the space for integer and fractional digits before
+    /// constructing the reciprocal. None can also mean that the places do
+    /// not determine the quadrant.
     pub(super) fn reduce_at(&self, x: &Decimal, precision: usize) -> Option<Reduced> {
         let places = Reduced::places(precision)?;
-        if self.exact
-            || places > self.math_places()
-            || x.adjusted() > self.budget(crate::Bid256::EMAX as usize) as i64
-        {
+        if self.exact || !fits(places as u64 + x.adjusted().max(0) as u64) {
             return None;
         }
         // Truncation here contributes less than 10^-8 phase units.
@@ -302,15 +307,13 @@ impl Context {
         }
         let adj = x.adjusted();
         if DIRECT && adj >= 1024 {
-            let Some(pair) = self.reduce_large(x) else {
-                return self.limit();
-            };
             let op = match kind {
                 Trig::Sin => Component::Sin,
                 Trig::Cos => Component::Cos,
                 _ => Component::Tan,
             };
-            return pair.round(self, op);
+            let pair = self.reduce_at(x, self.p);
+            return self.large_angle(x, op, pair.as_ref());
         }
         // For tiny x, |f(x) - x| < |x|^3 for these odd functions.
         // Only substitute a signed sticky tail if that bound lies below
@@ -356,98 +359,51 @@ impl Context {
         }
         // The inverse functions lose the leading zeros in the same way.
         let zeros = 3 * (-adj).max(0) as u64;
-        let places = match kind {
-            Trig::Sin | Trig::Cos | Trig::Tan => Self::angle_places(x),
+        let near = if matches!(kind, Trig::Asin | Trig::Acos) {
+            Self::near_one(x)
+        } else {
+            0
+        };
+        let extra = match kind {
+            Trig::Sin | Trig::Cos | Trig::Tan => Self::angle_places(x) as u64,
             Trig::Asin | Trig::Acos => {
                 let full = x.precision() as u64 + (-adj).max(0).min(self.p as i64 + 5) as u64;
-                Places {
-                    first: (zeros + Self::near_one(x) as u64).min(full),
-                    full,
-                }
+                (zeros + near as u64).min(full)
             }
             Trig::Atan => {
-                let full = (-adj).max(0) as u64
-                    + if below_quantum {
-                        0
-                    } else {
-                        x.precision() as u64
-                    };
-                Places {
-                    first: zeros.min(full),
-                    full,
-                }
+                let digits = if below_quantum {
+                    0
+                } else {
+                    x.precision() as u64
+                };
+                zeros.min((-adj).max(0) as u64 + digits)
             }
         };
-        let Some(v) = self.trig_value(x, kind, places.first) else {
-            return Decimal::NAN;
-        };
-        self.finish_trig::<DIRECT>(x, kind, places, v)
-    }
-
-    /// Repeat an evaluation that lost too many digits, and round it.
-    fn finish_trig<const DIRECT: bool>(
-        &mut self,
-        x: &Decimal,
-        kind: Trig,
-        Places { first: extra, full }: Places,
-        v: Decimal,
-    ) -> Decimal {
-        let adj = x.adjusted();
-        // Near a multiple of pi/2 the result loses more digits, or for the
-        // tangent its reciprocal does. Estimate how many from the first
-        // evaluation and repeat it once.
-        let order = if kind == Trig::Tan {
-            v.adjusted().abs()
-        } else {
-            -v.adjusted()
-        };
-        let lost = order + adj.min(0);
-        let v = if DIRECT && (v.is_zero() || lost > 8) && extra < full {
-            let more = if v.is_zero() {
-                full
-            } else {
-                (extra + lost as u64).min(full)
-            };
-            match self.trig_value(x, kind, more) {
-                Some(v) => v,
-                None => return Decimal::NAN,
-            }
-        } else {
-            v
-        };
-        if kind == Trig::Tan && v.is_zero() {
-            return self.limit();
-        }
-        if self.certain(&v) {
-            return self.approximate(v, false);
-        }
-        let more = self.retry(extra as usize, &[x]) as u64;
-        let v = self.trig_value(x, kind, more).unwrap_or(v);
-        let v = self.settle(v);
-        self.approximate(v, false)
-    }
-
-    /// Evaluate with a number of extra places before rounding. Zero means that
-    /// the workspace is too short to separate the result from zero or a pole.
-    fn trig_value(&mut self, x: &Decimal, kind: Trig, extra: u64) -> Option<Decimal> {
-        let w = self.math_work(usize::try_from(extra).unwrap_or(usize::MAX))?;
-        let v = match kind {
-            Trig::Sin | Trig::Cos | Trig::Tan => {
+        let extra = usize::try_from(extra).unwrap_or(usize::MAX);
+        // Every result is transcendental after the special values above.
+        self.refined(extra, false, |w| match kind {
+            Trig::Sin | Trig::Cos | Trig::Tan if DIRECT => {
                 let (s, c) = w.sin_cos(&w.fixed(x));
                 if kind == Trig::Cos {
-                    c
+                    (w.decimal(&c), 0)
                 } else if kind == Trig::Sin {
-                    s
+                    (w.decimal(&s), 0)
                 } else if c == BigInt::ZERO {
                     // Too close to a pole for this workspace.
-                    return Some(Decimal::ZERO);
+                    (Decimal::ZERO, 0)
                 } else {
-                    w.div(&s, &c)
+                    // An error of one unit in the cosine changes the
+                    // quotient by the square of the tangent.
+                    let v = w.decimal(&w.div(&s, &c));
+                    let lost = 2 * (v.adjusted() + 1).max(0) as usize;
+                    (v, lost)
                 }
             }
-            Trig::Asin | Trig::Acos | Trig::Atan => w.arc(x, kind),
-        };
-        Some(w.decimal(&v))
+            // The complement 1-|x| loses at most `near` digits, and its
+            // root half as many again.
+            Trig::Asin | Trig::Acos => (w.decimal(&w.arc(x, kind)), near),
+            _ => (w.decimal(&w.arc(x, kind)), 0),
+        })
     }
 
     /// Returns the angle of the point `(x, y)` in radians.
@@ -483,21 +439,20 @@ impl Context {
         };
         // The rounded quotient t has the direction of atan(t) only if t^2/3 is
         // below the relative distance of an inexact t from a boundary. That
-        // distance shrinks with the digits of the operands. Beyond the workspace
-        // limit the quotient is still within one unit in the last place.
+        // distance shrinks with the digits of the operands, which therefore
+        // bound the gap otherwise.
         let long = y.precision().max(self.p + 1 + x.precision()) as i64;
-        let room = self.math_places().saturating_sub(self.p + 32) as i64;
-        let decided = 2 * (gap - 2) >= long || gap > room;
-        let mut extra = if gap > self.p as i64 + 33 && decided {
+        let decided = 2 * (gap - 2) >= long;
+        let extra = if gap > self.p as i64 + 33 && decided {
             0
         } else {
             gap as usize
         };
-        let mut first = true;
+        let Some(mut places) = self.places(extra) else {
+            return self.limit();
+        };
         loop {
-            let Some(w) = self.math_work(extra) else {
-                return Decimal::NAN;
-            };
+            let w = Work::new(places);
             let pi = w.pi();
             let a = if y.is_zero() || x.is_infinite() && !y.is_infinite() {
                 pi
@@ -526,15 +481,13 @@ impl Context {
                 if x.neg { pi - t } else { t }
             };
             let v = w.decimal(&a).with_sign(y.neg);
-            if !first {
-                let v = self.settle(v);
+            if self.resolved(&v, 0, false) {
                 return self.approximate(v, false);
             }
-            if self.certain(&v) {
-                return self.approximate(v, false);
-            }
-            first = false;
-            extra = self.retry(extra, &[y, x]);
+            let Some(next) = finer(places) else {
+                return self.limit();
+            };
+            places = next;
         }
     }
 }

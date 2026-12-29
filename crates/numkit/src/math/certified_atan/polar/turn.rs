@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use num_integer::Integer;
 use num_traits::CheckedSub;
 
-use super::{Bounds, MATH_PLACES, circle, decide, finite, quotient, ten};
+use super::{Bounds, circle, decide, finer, finite, quotient, ten};
 use crate::{BigUint, Context, Decimal};
 
 /// Exact magnitude on the vertical axis.
@@ -18,7 +18,6 @@ fn nearby(
     y: &Decimal,
     x: &Decimal,
     gap: i64,
-    limit: usize,
     diagonal: Decimal,
 ) -> Option<Decimal> {
     let large = cx.p as i64 + 3;
@@ -32,7 +31,7 @@ fn nearby(
     }
 
     let k = cx.p + 2;
-    if gap.unsigned_abs() > 1 || limit < k {
+    if gap.unsigned_abs() > 1 {
         return None;
     }
     let smaller_y = y.cmp_mag(x).is_lt();
@@ -73,7 +72,8 @@ fn normalized(y: &Decimal, x: &Decimal, gap: i64, w: usize) -> Option<(Bounds, i
 
 impl Context {
     /// Correctly round atan(x)/π. Signed zeros give the corresponding
-    /// signed zero, infinities give ±½ and ±1 give ±¼.
+    /// signed zero, infinities give ±½ and ±1 give ±¼. See
+    /// [`Self::atan2_pi_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -83,18 +83,16 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan_pi_certified(&mut self, x: &Decimal) -> Decimal {
-        self.atan_pi_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::atan_pi_certified`] with the budget and exhaustion
-    /// behavior of [`Self::atan2_pi_certified_with_limit`].
-    pub fn atan_pi_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.atan2_pi_certified_with_limit(x, &Decimal::ONE, max_precision)
+        self.atan2_pi_certified(x, &Decimal::ONE)
     }
 
     /// Correctly round atan2(y, x)/π in [−1, 1]. The sign of y
     /// distinguishes both sides of the negative axis. Axes and
     /// diagonals round directly from exact fractions.
+    ///
+    /// For other inputs the working places grow until directed bounds
+    /// decide the result and its conditions. An exact context then gives
+    /// a quiet NaN and raises only [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -104,21 +102,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan2_pi_certified(&mut self, y: &Decimal, x: &Decimal) -> Decimal {
-        self.atan2_pi_certified_with_limit(y, x, MATH_PLACES)
-    }
-
-    /// As [`Self::atan2_pi_certified`], limiting working decimal places to
-    /// the smaller of `max_precision` and 100,000. Exact products may use
-    /// twice this many places plus carry space. NaNs, axes, diagonals and
-    /// infinite inputs bypass the budget. Other cases require a finite
-    /// precision within the limit. Unresolved rounding or exhaustion returns
-    /// a quiet NaN and raises only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn atan2_pi_certified_with_limit(
-        &mut self,
-        y: &Decimal,
-        x: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
         if let Some(nan) = self.nan(&[y, x]) {
             return nan;
         }
@@ -133,29 +116,28 @@ impl Context {
         if y.is_infinite() || y.cmp_mag(x) == Ordering::Equal {
             return self.round(&diagonal.with_sign(y.neg));
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let gap = y.adjusted() - x.adjusted();
-        if let Some(value) = nearby(self, y, x, gap, limit, diagonal) {
+        if let Some(value) = nearby(self, y, x, gap, diagonal) {
             return value;
         }
 
         // If θ/π were rational, 2cos(2θ) would be both a rational
         // number and an algebraic integer. The only finite rational
         // slopes allowed are 0 and ±1, already handled above.
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             if let Some((angle, exp)) = normalized(y, x, gap, w)
                 && let Some(value) = decide(self, angle, y.neg, exp, false)
             {
                 return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

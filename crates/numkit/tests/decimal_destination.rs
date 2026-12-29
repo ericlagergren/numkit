@@ -201,35 +201,29 @@ fn transform_products_with_reused_destinations() {
 }
 
 #[test]
-fn exact_remainder_keeps_the_quotient_budget() {
+fn exact_remainder_matches_exact_division() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::default();
     for (x, y) in [("1", "2"), ("99", "2"), ("1e2", "1001")] {
         let x: Decimal = x.parse().unwrap();
         let y: Decimal = y.parse().unwrap();
-        for limit in 0..=2 {
-            let mut cx = Context::UNLIMITED.with_work_limit(limit);
-            let mut reference = cx;
-            let expected = reference.div_rem(&x, &y).1;
-            let actual = cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
-            assert_eq!(
-                expected.total_cmp(actual),
-                Ordering::Equal,
-                "{x} % {y}, {limit}"
-            );
-            assert_eq!(cx.status(), reference.status());
-        }
+        let mut cx = Context::UNLIMITED;
+        let mut reference = cx;
+        let expected = reference.div_rem(&x, &y).1;
+        let actual = cx.rem_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert_eq!(expected.total_cmp(actual), Ordering::Equal, "{x} % {y}");
+        assert_eq!(cx.status(), reference.status());
     }
 }
 
 #[test]
-fn exact_division_needs_no_padding_budget() {
+fn exact_division_needs_no_padding() {
     // Every decimal place comes from a factor already in the divisor.
     let power = Decimal::from(BigUint::from(2u8).pow(200));
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::default();
-    for limit in 0..=2 {
-        let mut cx = Context::UNLIMITED.with_work_limit(limit);
+    {
+        let mut cx = Context::UNLIMITED;
         for (x, y) in [
             (Decimal::ONE, Decimal::from(8)),
             (Decimal::from(3), power.clone()),
@@ -237,7 +231,7 @@ fn exact_division_needs_no_padding_budget() {
         ] {
             let q = cx.div(&x, &y);
             let mut exact = Context::UNLIMITED;
-            assert_eq!(exact.mul(&q, &y), x, "limit {limit}");
+            assert_eq!(exact.mul(&q, &y), x);
             assert_eq!(cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch), &q);
             assert_eq!(cx.status(), Status::EMPTY);
         }

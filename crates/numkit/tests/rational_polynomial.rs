@@ -53,7 +53,7 @@ fn decimal_inputs_preserve_exact_values() -> Test {
         Err(ConversionError::NonFinite)
     );
     assert_eq!(
-        P::try_from(Polynomial::new(&[Decimal::new(1, -100_000_000)])),
+        P::try_from(Polynomial::new(&["1e999999999999999".parse::<Decimal>()?])),
         Err(ConversionError::Range)
     );
     Ok(())

@@ -81,15 +81,14 @@ All exponent gaps fit these fixed storage bounds.
 decisions with integer inequalities, wide quotients with exact fractions
 and both operations with the corresponding IEEE contexts.
 
-## Context limits and checks
+## Storage and checks
 
-For nonzero inputs finite context precision and the sum of operand
-digit counts each default to a budget of 100,000. When denominator alignment
-is needed, the span from the lowest stored exponent to the highest
-adjusted exponent must fit the same budget. Check this before
-shifting any coefficient. Exceeding a limit returns a quiet NaN and
-`INSUFFICIENT_STORAGE`. Carry digits, arithmetic scratch, exact division
-and final context clamping can require additional space.
+When denominator alignment is needed, ask the allocator for the span from
+the lowest stored exponent to the highest adjusted exponent before
+shifting any coefficient. A refusal returns a quiet NaN and
+`INSUFFICIENT_STORAGE`. In a context of finite precision the large-gap
+shortcut keeps this span within the digits of the operands and the
+context.
 
 [Tests](../../crates/numkit/tests/decimal_means.rs) check exact rational
 harmonic means, square inequalities, ties in all ten modes, signed
@@ -250,8 +249,13 @@ ceiling in grid units. Maintain two complete pairs of integers.
 The update is increasing in each coordinate. Hence both exact iterates
 stay between their respective bounds. The lower geometric and upper
 arithmetic coordinates enclose the common limit after any number of
-steps. Each grid uses at most 64 steps and may stop when both pairs
-are stationary.
+steps. Iterate each pair until its coordinates meet. The gap at least
+halves in each step, plus one unit, and gaps of one or two units close in
+the next two steps.
+
+Before both operands share a grid, bring distant ones together with
+directed floating steps of the same recurrence. Each step halves the gap
+between their exponents.
 
 Round the outer bounds in copies of the caller's context with fresh
 flags. Accept only matching representations and conditions, including
@@ -261,21 +265,19 @@ on positive numbers. Pre-rounding tininess and overflow each have a
 single threshold, so matching endpoint conditions apply throughout.
 Only agreed conditions reach the caller.
 
-Start with the requested precision plus the adjusted exponent gap plus
-16 digits, capped by the budget. On disagreement double the width up to
-the budget and restart from the inputs. The explicit
-`arithmetic_geometric_mean_with_limit` budget overrides the default of 100,000 grid
-digits. Products may need twice that width, plus scratch space. Distinct
-positive inputs require finite precision, a budget at least as large as
-the requested precision and a gap strictly below the budget. Otherwise,
-or if the bounds remain undecided, return a quiet NaN and signal
-`INSUFFICIENT_STORAGE`.
+Start with the requested precision plus 16 digits. On disagreement double
+the width and restart from the inputs. Products may need twice that width,
+plus scratch space. By a theorem of Schneider the mean of distinct
+positive algebraic numbers is transcendental, so it lies at no rounding
+boundary and the refinement ends. Distinct positive inputs require finite
+precision. An exact context, or an allocator that refuses the space,
+returns a quiet NaN and signals `INSUFFICIENT_STORAGE`.
 
 [The MPFR generator](../../tools/decimal_agm.py) rounds both inputs, the
 AGM and decimal conversion outwards. Both ends must agree on the libmpdec
 result and conditions. [The tests](../../crates/numkit/tests/decimal_agm.rs)
 exercise all ten rounding modes, inputs close to decision boundaries,
-extreme common scales, exhaustion and traps. Regenerate on GNU/Linux
+extreme common scales, distant operands and traps. Regenerate on GNU/Linux
 with `libmpfr.so.6` installed.
 
 ```sh

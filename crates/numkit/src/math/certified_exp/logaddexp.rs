@@ -3,7 +3,7 @@
 
 use crate::{
     Context, Decimal, Rounding, Small, Status,
-    math::{MATH_PLACES, certified_log},
+    math::{certified_log, finer},
 };
 
 /// Enclose exp(g) for a nonpositive directed endpoint g. For an
@@ -59,8 +59,13 @@ fn corrections(lo: &Decimal, hi: &Decimal, w: usize) -> Option<(Decimal, Decimal
 impl Context {
     /// Correctly round ln(exp(x) + exp(y)) in the caller's rounding mode.
     /// Negative infinity is an identity, positive infinity dominates,
-    /// and NaNs propagate first. See [`Self::logaddexp_certified_with_limit`]
-    /// for work limits.
+    /// and NaNs propagate first.
+    ///
+    /// Working places grow until directed bounds decide the result and its
+    /// conditions. Exact products can use twice these places plus carry
+    /// space. Subtraction and final addition may also need the full input
+    /// coefficients. Two finite inputs in an exact context give a quiet
+    /// NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -71,24 +76,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn logaddexp_certified(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.logaddexp_certified_with_limit(x, y, MATH_PLACES)
-    }
-
-    /// As [`Self::logaddexp_certified`], limiting working places to the
-    /// smaller of `max_precision` and 100,000. Exact products can use
-    /// twice this many digits plus carry space. Subtraction and final
-    /// addition may also need the full input coefficients.
-    ///
-    /// Nonfinite arguments bypass the budget. Two finite inputs require
-    /// a finite-precision context and at least the destination precision.
-    /// Unresolved rounding and budget failures return a quiet NaN and
-    /// raise only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn logaddexp_certified_with_limit(
-        &mut self,
-        x: &Decimal,
-        y: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
         if let Some(nan) = self.nan(&[x, y]) {
             return nan;
         }
@@ -96,11 +83,10 @@ impl Context {
         if a.is_infinite() || b.is_infinite() {
             return self.round(a);
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
-        let mut w = (self.p + 24).min(limit);
+        let mut w = self.p + 24;
         loop {
             let mut gap = Self {
                 p: w,
@@ -145,10 +131,10 @@ impl Context {
                     return lower;
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

@@ -284,19 +284,22 @@ fn arbitrary_precision() {
 
 #[cfg(feature = "alloc")]
 #[test]
-fn decimal_binary_coefficient_limit() {
+fn decimal_binary_long_coefficients() {
     use numkit::Decimal;
 
     // Postcard encodes a byte slice as its length followed by the bytes.
-    // The coefficient alone exceeds ceil(10_000_000 * log2(10) / 8) by one.
-    let mut body = vec![1u8; 1 + 4_152_412];
-    for header in [0x00, 0x20, 0xb0] {
+    // A coefficient of 3,000 bytes has 7,223 decimal digits.
+    let mut body = vec![1u8; 1 + 3_000];
+    for (header, prefix) in [(0x00, ""), (0x20, "NaN"), (0xb0, "-sNaN")] {
         body[0] = header;
         let raw = postcard::to_allocvec(body.as_slice()).unwrap();
-        assert!(postcard::from_bytes::<Decimal>(&raw).is_err());
+        let x: Decimal = postcard::from_bytes(&raw).unwrap();
+        assert!(x.to_string().starts_with(prefix));
+        assert_eq!(x.precision(), 7_223);
+        assert_eq!(postcard::to_allocvec(&x).unwrap(), raw);
     }
 
-    // Decimal still accepts coefficients much larger than the fixed types.
+    // Decimal accepts coefficients much larger than the fixed types.
     let x: Decimal = format!("-{}00e-120", "9".repeat(512)).parse().unwrap();
     let raw = postcard::to_allocvec(&x).unwrap();
     let y: Decimal = postcard::from_bytes(&raw).unwrap();
@@ -305,22 +308,14 @@ fn decimal_binary_coefficient_limit() {
 
 #[cfg(feature = "alloc")]
 #[test]
-#[ignore = "converts ten million digits between decimal and binary, run in release mode"]
-fn decimal_binary_last_byte() {
-    use numkit::{Decimal, MAX_PRECISION};
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn decimal_binary_above_ten_million_digits() {
+    use numkit::Decimal;
 
-    let mut digits = "9".repeat(MAX_PRECISION);
-    let x: Decimal = digits.parse().unwrap();
-    let mut raw = postcard::to_allocvec(&x).unwrap();
+    let x: Decimal = "9".repeat(10_000_001).parse().unwrap();
+    let raw = postcard::to_allocvec(&x).unwrap();
     let y: Decimal = postcard::from_bytes(&raw).unwrap();
     assert!(y.total_cmp(&x).is_eq());
-
-    // The same byte count also admits coefficients above 10^MAX_PRECISION.
-    let start = raw.len() - 4_152_411;
-    raw[start..].fill(0xff);
-    assert!(postcard::from_bytes::<Decimal>(&raw).is_err());
-    digits.push('0');
-    assert!(postcard::to_allocvec(&digits.parse::<Decimal>().unwrap()).is_err());
 }
 
 #[cfg(feature = "alloc")]
@@ -347,31 +342,28 @@ fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(feature = "alloc")]
 #[test]
-fn caller_selected_coefficient_budget() {
+fn binary_payload_in_text_formats() {
     use numkit::Decimal;
 
-    struct Limited<const N: usize>(Decimal);
-    impl<const N: usize> Serialize for Limited<N> {
+    struct Binary(Decimal);
+    impl Serialize for Binary {
         fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            self.0.serialize_binary_with_limit(s, N)
+            self.0.serialize_binary(s)
         }
     }
-    impl<'de, const N: usize> Deserialize<'de> for Limited<N> {
+    impl<'de> Deserialize<'de> for Binary {
         fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            Decimal::deserialize_binary_with_limit(d, N).map(Self)
+            Decimal::deserialize_binary(d).map(Self)
         }
     }
     let x = Decimal::new(-1000, 4);
-    let json = serde_json::to_string(&Limited::<4>(x.clone())).unwrap();
-    assert_eq!(serde_json::from_str::<Limited<4>>(&json).unwrap().0, x);
-    assert!(serde_json::from_str::<Limited<3>>(&json).is_err());
-    assert!(serde_json::from_str::<Limited<1>>("[0,1,2,3,4,5,6,7,8,9,10]").is_err());
-    let raw = postcard::to_allocvec(&Limited::<4>(x.clone())).unwrap();
+    let json = serde_json::to_string(&Binary(x.clone())).unwrap();
+    assert_eq!(serde_json::from_str::<Binary>(&json).unwrap().0, x);
+    assert!(serde_json::from_str::<Binary>("[64]").is_err());
+    let raw = postcard::to_allocvec(&Binary(x.clone())).unwrap();
     assert_eq!(raw, postcard::to_allocvec(&x).unwrap());
-    assert!(postcard::to_allocvec(&Limited::<3>(x.clone())).is_err());
-    assert!(postcard::from_bytes::<Limited<3>>(&raw).is_err());
     assert!(
-        postcard::from_bytes::<Limited<4>>(&raw)
+        postcard::from_bytes::<Binary>(&raw)
             .unwrap()
             .0
             .total_cmp(&x)

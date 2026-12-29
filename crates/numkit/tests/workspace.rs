@@ -47,7 +47,7 @@ unsafe impl GlobalAlloc for Largest {
 
 /// The logarithm splits off the power of ten, so the leading zeros of its
 /// operand need no digits. They used to ask for 100,000, or 41 KB, and the
-/// calls took seconds.
+/// calls took seconds. Exact powers need no large allocation at all.
 #[test]
 fn leading_zeros_of_logarithms() {
     let nines = "9".repeat(70);
@@ -65,7 +65,7 @@ fn leading_zeros_of_logarithms() {
         LARGEST.set(0);
         let z = f(&mut cx, &a, &b);
         let bytes = LARGEST.get();
-        assert!(z.is_finite() && bytes > 0, "{x} {y}");
+        assert!(z.is_finite(), "{x} {y}");
         // A few hundred digits need less than 1 KB in one allocation, and
         // 100,000 digits need at least 41 KB.
         assert!(bytes < 4096, "{x} {y}: {bytes} bytes");
@@ -244,7 +244,7 @@ mod custom {
             let mut x = Decimal::one_in(&left);
             assert_eq!(left.calls.get(), 0);
             let text = "9".repeat(100);
-            assert!(Decimal::parse_with_limits_in(&text, 100, 99, 0, &right).is_err());
+            assert!(Decimal::parse_in("9x", &right).is_err());
             assert_eq!(right.calls.get(), 0);
             let y = Decimal::parse_in(&text, &right).unwrap();
             assert_eq!(right.live.get(), 1);

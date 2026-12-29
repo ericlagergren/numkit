@@ -218,7 +218,7 @@ mod decimal {
     }
 
     #[test]
-    fn precision_and_domain_errors() -> Test {
+    fn long_operands_and_domain_errors() -> Test {
         let mut cx = Context::UNLIMITED;
         let x = Interval::singleton(D::from(3))?;
         for b in [D::ZERO, D::ONE, -D::ONE] {
@@ -241,10 +241,10 @@ mod decimal {
         let long = Interval::singleton(format!("1.{}1", "0".repeat(4096)).parse::<D>()?)?;
         let mut cx = Context::new(5)?;
         assert_eq!(
-            long.log_base_with(&D::from(3), &mut cx),
-            Err(ConversionError::Range)
+            long.log_base_with(&D::from(3), &mut cx)?,
+            Interval::new(D::new(91023, 4102), D::new(91024, 4102))?
         );
-        assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
         let mut cx = Context::new(3)?.with_exponents(-1, 1)?;
         let ray = E::new(None, Some("1E+150".parse::<D>()?));
         assert_eq!(ray.log10_with(&mut cx), Err(ConversionError::Range));

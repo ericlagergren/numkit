@@ -248,12 +248,25 @@ where
     assert_eq!((&n("-2147483648")).inv(), n("-1/2147483648"));
     assert!(panics(|| n("0").inv()));
     assert!(panics(|| n("0").pow(-1)));
-    assert!(panics(|| n("2").pow(i32::MAX)));
+}
+
+fn overflowing_power<T: Pow<i32, Output = T> + FromStr<Err = ConversionError>>() {
+    assert!(panics(|| parse::<T>("2").pow(i32::MAX)));
 }
 
 #[test]
 fn powers_and_inverses() {
     every!(powers);
+    overflowing_power::<Rational32>();
+    overflowing_power::<Rational64>();
+    overflowing_power::<Rational128>();
+    overflowing_power::<Rational256>();
+    #[cfg(feature = "alloc")]
+    {
+        // No allocator holds the 2^54 bits of the second power.
+        let x = parse::<numkit::Rational>("2").pow(1 << 23);
+        assert!(panics(|| x.pow(i32::MAX)));
+    }
 }
 
 #[test]

@@ -68,9 +68,9 @@ give a wrong last digit. The method supplies no certified enclosure.
   for k = 2 since `ln(1 + h) = h + O(h²)`. Undoing the shift keeps
   the linear term and introduces a relative error of order |h|.
 * Special cases precede the work checks. Other inputs require a finite
-  precision, by default at most 4096 digits. The Stirling coefficient
+  precision of at most 4,096 digits. The Stirling coefficient
   workspace grows quadratically in the working precision. Exceeding the
-  work budget gives `INSUFFICIENT_STORAGE`.
+  limit gives `INSUFFICIENT_STORAGE`.
 
 ## Independent checks
 

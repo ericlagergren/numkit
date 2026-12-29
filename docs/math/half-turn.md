@@ -41,19 +41,17 @@ magnitude is ½. Equal nonzero magnitudes give ¼ or ¾ according to the
 sign of x. A single infinite coordinate selects its axis. Two infinities
 select a diagonal.
 
-## Evaluation and work limits
+## Evaluation
 
-The general path uses guard digits. It can still give the wrong last
-digit for a difficult rounding. A private context starts at `p + 32`
-significant digits for a request of p digits. A short result or one
-close to a rounding boundary gets a second evaluation at twice the
-working precision, reserving 100 places from the work budget (99,900
-digits by default). Half-turn sine and cosine extract the fractional
-part and integer parity directly from the input coefficient.
-If the starting precision exceeds the cap, a kernel exhausts its
-workspace, or both evaluations remain undecided, the result is quiet
-NaN with `INSUFFICIENT_STORAGE`. Exact contexts require an exact case.
-Only the selected result contributes flags to the caller.
+The general path uses guard digits. It allows 14 of them for the working
+error, without a proved bound. A private context starts at `p + 32`
+significant digits for a request of p digits and doubles its precision
+until those digits leave the rounding no choice. Representable results and
+midpoints are recognized beforehand, so this ends. Half-turn sine and
+cosine extract the fractional part and integer parity directly from the
+input coefficient. Exact contexts require an exact case and otherwise give
+a quiet NaN with `INSUFFICIENT_STORAGE`, as does an allocator that refuses
+the space. Only the selected result contributes flags to the caller.
 
 * Near a vertical or horizontal axis, a diagonal, or a tangent of
   magnitude one, the side of the exact angle determines directed

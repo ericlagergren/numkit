@@ -140,11 +140,9 @@ fn domains_clamp_and_exactness() -> Test {
     );
     assert!(exact.payment(&Decimal::ZERO, 3, &Decimal::ONE).is_nan());
     assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
-    assert!(
-        exact
-            .future_value(&Decimal::ONE, u32::MAX, &Decimal::ONE)
-            .is_nan()
-    );
+    // The allocator cannot hold 1 + r.
+    let tiny: Decimal = "1e-999999999999999".parse()?;
+    assert!(exact.future_value(&tiny, 3, &Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
@@ -256,7 +254,8 @@ fn immediate_first_payment_and_single_rounding() -> Test {
     assert_eq!(exact.clear_status(), Status::EMPTY);
     assert!(exact.payment_due(&rate, 2, &one).is_nan());
     assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
-    assert!(exact.present_value_due(&rate, u32::MAX, &one).is_nan());
+    let tiny: Decimal = "1e-999999999999999".parse()?;
+    assert!(exact.present_value_due(&tiny, 3, &one).is_nan());
     assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

@@ -30,10 +30,9 @@ After ignoring coefficient padding, classify nonzero inputs as follows.
   (−1,−0.5] with k fractional digits and final digit 5. Check the
   coefficient identity m = 10ᵏ−5ᵏ directly.
 
-The binary integer test uses at most 4,096 normalized input digits.
-A remaining possible binary power outside this limit reports insufficient
-storage. The decimal test can scan the entire input. No approximation
-is needed to decide a recognized exact case.
+The binary tests form one integer about as long as the input. The
+decimal test scans the input. No approximation is needed to decide an
+exact case.
 
 ## Directed quotients
 
@@ -66,9 +65,7 @@ boundary. Equal conditions also resolve pre-rounding tininess.
 
 For x = bⁿ with adjusted exponent k ≥ p+2, where p is the destination
 precision, the result exceeds n by less than 1/(x ln b) < 2·10^(−p−2).
-This determines the open rounding cell above n. The binary power check
-has the same 4,096-digit limit. For larger unrecognized operands the
-directed computation can still decide the result.
+This determines the open rounding cell above n.
 
 For the decimal logarithm suppose k ≥ p+2 and x begins with at least
 p+3 nines. Put n = k+1. Then
@@ -82,15 +79,15 @@ returned. A shorter run puts it below. Round a strictly interior proxy
 on that side of n. This preserves all ten modes even if n itself lies
 on a destination midpoint.
 
-## Work limits and independent checks
+## Refinement and independent checks
 
 Special cases and exact classification precede the fractional grid.
-The `_with_limit` methods use at most min(max_precision, 100,000) working
-places, and the default is 100,000. An irrational answer requires
-finite p within budget. Start at p+16 places and double up to the
-limit. Exact arithmetic can use twice the grid width plus guards.
-If the grid cannot settle both the representation and the flags, return
-a quiet NaN and add only `INSUFFICIENT_STORAGE` to the caller's status.
+An irrational answer requires finite p. Start at p+16 places and double
+until the grid settles both the representation and the flags. An
+irrational value is at no rounding boundary, so this ends. Exact
+arithmetic can use twice the grid width plus guards. An exact context,
+or an allocator that refuses the space, gives a quiet NaN and adds only
+`INSUFFICIENT_STORAGE` to the caller's status.
 
 [The generator](../../tools/certified_shifted_logs.py) uses GNU MPFR
 4.2 and libmpdec. [The tests](../../crates/numkit/tests/certified_shifted_logs.rs)

@@ -8,33 +8,6 @@ const HALF: Decimal = Decimal::new(5, 1);
 const QUARTER: Decimal = Decimal::new(25, 2);
 
 impl Context {
-    /// Evaluate a nonzero inexact result in a private context. Retry if
-    /// the guard digits cannot distinguish a rounded value or midpoint.
-    fn turn_eval(&mut self, f: impl Fn(&mut Self) -> Decimal) -> Decimal {
-        let first = self.p + 32;
-        if self.exact || first > self.math_places().saturating_sub(100) {
-            return self.limit();
-        }
-        for p in [
-            first,
-            (2 * first).min(self.math_places().saturating_sub(100)),
-        ] {
-            let mut guard = Self {
-                p,
-                work_limit: self.work_limit,
-                ..Self::DEFAULT
-            };
-            let z = f(&mut guard);
-            if !z.is_finite() || guard.status().contains(Status::INSUFFICIENT_STORAGE) {
-                break;
-            }
-            if z.precision() >= self.p + 16 && self.certain(&z) {
-                return self.approximate(z, false);
-            }
-        }
-        self.limit()
-    }
-
     /// The magnitude is strictly on the given side of a simple angle,
     /// closer than half its smaller adjacent spacing at this precision.
     fn turn_near(&mut self, angle: Decimal, neg: bool, below: bool) -> Decimal {
@@ -85,16 +58,21 @@ impl Context {
             }
         }
         if f.adjusted() < -(self.p as i64 + 40) {
-            // Keep extreme exponents out of the intermediate product.
-            // The relative correction in tan(πf)/(πf) is O(f²).
-            return self.turn_eval(|w| {
+            return self.guarded(None, 0, 0, |w| {
+                // The relative correction in tan(πf)/(πf) is below 4 f².
+                if 2 * f.adjusted() + 3 > -(w.p as i64) {
+                    let s = w.sin_pi(&f);
+                    let c = w.cos_pi(&f);
+                    return w.div(&s, &c).with_sign(neg);
+                }
+                // Keep extreme exponents out of the intermediate product.
                 let pi = w.pi();
                 let mut z = w.mul(&pi, &Self::mantissa(&f)).with_sign(neg);
                 z.exp += f.adjusted();
                 z
             });
         }
-        self.turn_eval(|w| {
+        self.guarded(None, 0, 0, |w| {
             let s = w.sin_pi(&f);
             let c = w.cos_pi(&f);
             w.div(&s, &c).with_sign(neg)
@@ -127,7 +105,7 @@ impl Context {
         {
             return z;
         }
-        self.turn_eval(|w| {
+        self.guarded(None, 0, 0, |w| {
             let s = w.sin_pi(x.as_ref());
             let pi = w.pi();
             let angle = w.mul(&pi, x.as_ref());
@@ -205,7 +183,7 @@ impl Context {
             return if cosine {
                 self.turn_near(HALF, false, !x.neg)
             } else {
-                self.small_turn(x, &Decimal::ONE)
+                self.small_turn(x, &Decimal::ONE, |w| w.asin(x))
             };
         }
         if a > HALF {
@@ -222,7 +200,7 @@ impl Context {
                     return self.turn_near(Decimal::ONE, false, true);
                 }
             }
-            return self.turn_eval(|w| {
+            return self.guarded(None, 0, 0, |w| {
                 let half = w.mul(&d, &HALF);
                 let t = w.sqrt(&half);
                 let angle = w.asin(&t);
@@ -238,7 +216,7 @@ impl Context {
                 }
             });
         }
-        self.turn_eval(|w| {
+        self.guarded(None, 0, 0, |w| {
             let angle = if cosine { w.acos(x) } else { w.asin(x) };
             let pi = w.pi();
             w.div(&angle, &pi)
@@ -290,7 +268,7 @@ impl Context {
             return if x.neg {
                 self.turn_near(Decimal::ONE, y.neg, true)
             } else {
-                self.small_turn(&y, &x)
+                self.small_turn(&y, &x, |w| w.atan2(y.as_ref(), x.as_ref()))
             };
         }
         if gap.abs() <= 1 {
@@ -305,17 +283,28 @@ impl Context {
                 return self.turn_near(diagonal, y.neg, (a < b) ^ x.neg);
             }
         }
-        self.turn_eval(|w| {
+        self.guarded(None, 0, 0, |w| {
             let angle = w.atan2(y.as_ref(), x.as_ref());
             let pi = w.pi();
             w.div(&angle, &pi)
         })
     }
 
-    /// For tiny ratios both atan and asin differ from the argument by
-    /// O(t³). Keep the decade outside the division through final rounding.
-    fn small_turn(&mut self, y: &Decimal, x: &Decimal) -> Decimal {
-        self.turn_eval(|w| {
+    /// For tiny ratios t both atan and asin differ from the argument by
+    /// less than t³. Keep the decade outside the division through final
+    /// rounding. Use the inverse function itself if t² could matter.
+    fn small_turn(
+        &mut self,
+        y: &Decimal,
+        x: &Decimal,
+        inverse: impl Fn(&mut Self) -> Decimal,
+    ) -> Decimal {
+        self.guarded(None, 0, 0, |w| {
+            if 2 * (y.adjusted() - x.adjusted() + 1) > -(w.p as i64) {
+                let angle = inverse(w);
+                let pi = w.pi();
+                return w.div(&angle, &pi);
+            }
             let t = w.div(&Self::mantissa(y), &Self::mantissa(x));
             let pi = w.pi();
             let mut z = w.div(&t, &pi).with_sign(y.neg);

@@ -150,8 +150,8 @@ fn extended_context_snapshot() -> Test {
     use numkit::{Context, MAX_PRECISION};
     for cx in [
         Context::new(MAX_PRECISION + 1)?,
-        Context::UNLIMITED.with_work_limit(42),
-        Context::new(Context::MAX_PRECISION)?.with_work_limit(usize::MAX),
+        Context::UNLIMITED,
+        Context::new(Context::MAX_PRECISION)?,
     ] {
         let json = serde_json::to_string(&cx)?;
         let raw = postcard::to_allocvec(&cx)?;
@@ -160,7 +160,38 @@ fn extended_context_snapshot() -> Test {
             postcard::from_bytes(&raw)?,
         ] {
             assert_eq!(copy.precision(), cx.precision());
-            assert_eq!(copy.work_limit(), cx.work_limit());
+            assert_eq!(serde_json::to_string(&copy)?, json);
+        }
+    }
+    Ok(())
+}
+
+/// Version two stored a work limit after the precision. It is ignored.
+#[cfg(feature = "alloc")]
+#[test]
+fn old_work_limits_are_ignored() -> Test {
+    use numkit::Context;
+    for limit in [None, Some(0u64), Some(42), Some(u64::MAX)] {
+        let fields = (
+            2u8,
+            (10_000_001u64, limit),
+            -3i64,
+            4i64,
+            true,
+            false,
+            Rounding::Floor,
+            32u16,
+            1u16,
+        );
+        for cx in [
+            postcard::from_bytes::<Context>(&postcard::to_allocvec(&fields)?)?,
+            serde_json::from_str(&serde_json::to_string(&fields)?)?,
+        ] {
+            assert_eq!(cx.precision(), 10_000_001);
+            assert_eq!(cx.rounding, Rounding::Floor);
+            assert_eq!(cx.status(), Status::CLAMPED);
+            // Precision above ten million uses version three.
+            assert!(serde_json::to_string(&cx)?.starts_with("[3,10000001,-3,4,"));
         }
     }
     Ok(())

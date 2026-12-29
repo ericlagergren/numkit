@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 
 use num_integer::Integer;
 
-use super::{Bounds, MATH_PLACES, circle, decide, difference, unit_angle};
+use super::{Bounds, circle, decide, difference, finer, unit_angle};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Enclose the normalized magnitude in 10^-w units, independently of
@@ -41,7 +41,8 @@ fn quotient(y: &Decimal, x: &Decimal, k: usize, w: usize) -> Bounds {
 /// Write G = 10^(a-g-2) where a is the adjusted exponent gap. Choose
 /// p ≤ g ≤ w so that the inward correction t³/3 is less than G.
 fn small(cx: &mut Context, y: &Decimal, x: &Decimal, a: i64, w: usize) -> Option<Decimal> {
-    // 3(a+1) ≤ a-g-2. Avoid narrowing a large gap until after capping.
+    // 3(a+1) ≤ a-g-2. Avoid narrowing a large gap until after
+    // taking the minimum.
     let max_grid = -2 * i128::from(a) - 5;
     if max_grid < cx.p as i128 {
         return None;
@@ -88,7 +89,7 @@ fn finite(y: &Decimal, x: &Decimal, w: usize) -> Bounds {
 impl Context {
     /// Correctly round the polar angle in radians using the sign of y
     /// for the two sides of the negative axis, including signed zeros.
-    /// See [`Self::atan2_certified_with_limit`] for the work budget.
+    /// See [`Self::atan_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -98,20 +99,6 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan2_certified(&mut self, y: &Decimal, x: &Decimal) -> Decimal {
-        self.atan2_certified_with_limit(y, x, MATH_PLACES)
-    }
-
-    /// As [`Self::atan2_certified`], with at most `max_precision` working
-    /// places, capped at 100,000. NaNs and exact zero results bypass the
-    /// budget. Other inputs require a finite precision within the budget.
-    /// Return a quiet NaN and raise only [`crate::Status::INSUFFICIENT_STORAGE`]
-    /// if the result and conditions cannot be certified.
-    pub fn atan2_certified_with_limit(
-        &mut self,
-        y: &Decimal,
-        x: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
         if let Some(n) = self.nan(&[y, x]) {
             return n;
         }
@@ -127,11 +114,10 @@ impl Context {
         } else {
             None
         };
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         loop {
             let angle = if let Some((n, d)) = axis {
                 circle(w, n, d)
@@ -150,10 +136,10 @@ impl Context {
             if let Some(value) = decide(self, angle, y.neg, -(w as i64), false) {
                 return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

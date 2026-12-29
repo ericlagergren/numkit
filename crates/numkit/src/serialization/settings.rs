@@ -4,7 +4,7 @@ use core::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 #[cfg(feature = "alloc")]
-use crate::{Context, MAX_PRECISION};
+use crate::Context;
 use crate::{Rounding, Status};
 
 impl Serialize for Status {
@@ -83,8 +83,8 @@ impl<'de> Deserialize<'de> for Rounding {
 #[cfg(feature = "alloc")]
 impl Serialize for Context {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let precision = self.p;
-        if precision <= MAX_PRECISION && self.work_limit.is_none() {
+        let precision = if self.exact { EXACT } else { self.p };
+        if precision <= NARROW {
             (
                 1u8,
                 precision as u32,
@@ -99,8 +99,8 @@ impl Serialize for Context {
                 .serialize(s)
         } else {
             (
-                2u8,
-                (precision, self.work_limit),
+                3u8,
+                precision,
                 self.emin,
                 self.emax,
                 self.clamp,
@@ -114,7 +114,16 @@ impl Serialize for Context {
     }
 }
 
-/// Keep the version-one tuple layout, widening only the second field in v2.
+/// Largest precision written in version one, as a 32-bit integer.
+#[cfg(feature = "alloc")]
+const NARROW: usize = 10_000_000;
+/// Precision field of an exact context. It has no meaning beyond that.
+#[cfg(feature = "alloc")]
+const EXACT: usize = 10_000_000;
+
+/// All versions share the layout of version one apart from the second field.
+/// Version two paired the precision with an optional work limit, which no
+/// longer exists. Version three has only the precision, as a 64-bit integer.
 #[cfg(feature = "alloc")]
 struct Settings;
 
@@ -134,15 +143,16 @@ impl<'de> de::Visitor<'de> for Settings {
                 .ok_or_else(|| de::Error::custom("missing context field"))
         }
         let version: u8 = next(&mut seq)?;
-        let (precision, work_limit) = match version {
+        let precision = match version {
             1 => {
                 let p: u32 = next(&mut seq)?;
-                if p as usize > MAX_PRECISION {
+                if p as usize > NARROW {
                     return Err(de::Error::custom("invalid version 1 precision"));
                 }
-                (p as usize, None)
+                p as usize
             }
-            2 => next(&mut seq)?,
+            2 => next::<(usize, Option<usize>), _>(&mut seq)?.0,
+            3 => next(&mut seq)?,
             _ => return Err(de::Error::custom("unsupported decimal context version")),
         };
         let min = next(&mut seq)?;
@@ -153,7 +163,7 @@ impl<'de> de::Visitor<'de> for Settings {
         let traps = next(&mut seq)?;
         let flags = next(&mut seq)?;
         let base = if exact {
-            if precision != MAX_PRECISION {
+            if precision != EXACT {
                 return Err(de::Error::custom("invalid exact context precision"));
             }
             Context::UNLIMITED
@@ -166,7 +176,6 @@ impl<'de> de::Visitor<'de> for Settings {
             .with_clamp(clamp)
             .with_rounding(rounding)
             .with_traps(traps);
-        cx.work_limit = work_limit;
         cx.raise(flags);
         Ok(cx)
     }

@@ -105,7 +105,7 @@ fn reciprocal(k: usize) -> Option<BigUint> {
 
 /// Nearest quadrant modulo four and the signed deviation in units
 /// of 10^-places quarter-turns. Reject an ambiguous quotient *before*
-/// reducing it modulo four. Bound work before expanding a runtime scale.
+/// reducing it modulo four. The caller checks that memory can hold the scale.
 pub(super) fn reduce(coeff: &BigUint, exp: i64, places: usize) -> Option<(u8, BigInt)> {
     if coeff.is_zero() {
         return None;

@@ -3,7 +3,9 @@
 //! its full bit length, evaluate at 512 bits, then round to decimal.
 //! The near-pole coefficient is a continued-fraction denominator of
 //! 2 * 10^33000 / pi. Its cosine is positive and about 1.36e-70.
-use numkit::{Bid256, ConversionError, Dpd256, Rounding, Scaled96, Scaled128, Scaled256, Status};
+#[cfg(not(feature = "alloc"))]
+use numkit::ConversionError;
+use numkit::{Bid256, Dpd256, Rounding, Scaled96, Scaled128, Scaled256, Status};
 
 #[test]
 fn table_edge() {
@@ -60,8 +62,25 @@ fn coefficient_windows() {
     assert_eq!(y.try_sin(), Err(ConversionError::Range));
 }
 
+/// The reduction calculates as many digits of π as the exponent needs.
+/// The references come from Arb. Slow without optimization.
+#[cfg(feature = "alloc")]
 #[test]
-fn runtime_scales_have_a_budget() {
+#[cfg_attr(debug_assertions, ignore = "needs 1.5 million digits of pi")]
+fn runtime_scales_have_no_budget() {
+    assert_eq!(
+        Scaled96::new(1, -1_572_865).unwrap().try_cos(),
+        Ok("-0.9623622565170490997586964352".parse().unwrap())
+    );
+    assert_eq!(
+        Scaled128::new(10, -1_572_864).try_tan(),
+        Ok("0.28239876838365776731068852678159040211".parse().unwrap())
+    );
+}
+
+#[cfg(not(feature = "alloc"))]
+#[test]
+fn scales_beyond_the_table() {
     assert_eq!(
         Scaled96::new(1, -1_572_865).unwrap().try_cos(),
         Err(ConversionError::Range)
@@ -220,7 +239,9 @@ fn arbitrary_precision() {
     let long = long.parse::<Decimal>().unwrap();
     assert_eq!(cx.tan(&long), cx.tan(&Decimal::new(1, -1024)));
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-    assert!(cx.sin(&Decimal::new(1, i32::MIN)).is_nan());
+    // The allocator cannot hold as many digits of π.
+    let vast: Decimal = "1e999999999999999".parse().unwrap();
+    assert!(cx.sin(&vast).is_nan());
     assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
 }
 

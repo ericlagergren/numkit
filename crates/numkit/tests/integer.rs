@@ -159,8 +159,8 @@ fn remainder_survives_quotient_overflow() -> Result {
     use numkit::{Context, Decimal, Status};
 
     // 10^6 is 1 modulo 7. The exponent is 5 modulo 6, so the
-    // residue is 5, even though the quotient is far too large.
-    let a: Decimal = "1e4294967297".parse()?;
+    // residue is 5, even though no memory can hold the quotient.
+    let a: Decimal = "1e999999999999995".parse()?;
     let b = Decimal::from(7);
     assert_eq!(a.checked_div_int(&b), Err(ConversionError::Range));
     assert_eq!(a.checked_div_rem(&b), Err(ConversionError::Range));

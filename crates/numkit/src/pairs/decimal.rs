@@ -3,7 +3,12 @@
 mod functions;
 mod power;
 
-use crate::{Complex, Context, ConversionError, Decimal, Status, interval::directed};
+use alloc::{vec, vec::Vec};
+use core::cmp::Ordering;
+
+use crate::{
+    Complex, Context, ConversionError, Decimal, Rounding, Small, Status, interval::directed,
+};
 
 /// A failed component must not hide flags from the other component.
 /// Each evaluation starts with fresh flags and merges them into the caller.
@@ -17,21 +22,26 @@ fn components(
     Ok(Complex::new(re?, im?))
 }
 
-/// Compute a*b + c*d without rounding either product or the sum. Remove
-/// the common power of ten before adding, since each product's exponent
-/// can exceed even the public Decimal range. The restored exponent stays
-/// internal until the final division or square root. The difference of
-/// two such exponents still fits i64.
+/// A nonempty sum of one or two exact terms. Two terms are far apart, so
+/// that their sum has a long run of zeros or nines. Exponents can exceed
+/// even the public Decimal range until the final division or square root.
+struct Sum {
+    /// One term, or two across a long gap.
+    terms: Vec<Decimal>,
+    /// Exponent of the exact sum.
+    exp: i64,
+}
+
+/// Form a*b + c*d without rounding either product. Add the products unless
+/// more than about 2p digits separate them.
 fn products(
     cx: &mut Context,
     a: &Decimal,
     b: &Decimal,
     c: &Decimal,
     d: &Decimal,
-) -> Result<Decimal, ConversionError> {
-    let mut exact = Context::UNLIMITED
-        .with_rounding(cx.rounding)
-        .with_work_limit(cx.expansion());
+) -> Result<Sum, ConversionError> {
+    let mut exact = Context::UNLIMITED.with_rounding(cx.rounding);
     let mut x = exact.product(a, b);
     let mut y = exact.product(c, d);
     // A zero term does not force an arbitrarily long string of trailing
@@ -45,16 +55,138 @@ fn products(
     } else if y.is_zero() {
         y.exp = x.exp;
     }
+    let exp = x.exp.min(y.exp);
+    if y.adjusted() > x.adjusted() {
+        core::mem::swap(&mut x, &mut y);
+    }
+    if !cx.exact && x.exp - y.adjusted() > 2 * cx.p as i64 + 8 {
+        let terms = vec![x, y];
+        return Ok(Sum { terms, exp });
+    }
+    let Some(sum) = add(x, y, cx.rounding) else {
+        cx.raise(Status::INSUFFICIENT_STORAGE);
+        return Err(ConversionError::Range);
+    };
+    Ok(Sum {
+        terms: vec![sum],
+        exp,
+    })
+}
+
+/// Add exactly after removing the common power of ten. The difference of
+/// two product exponents still fits i64.
+fn add(mut x: Decimal, mut y: Decimal, mode: Rounding) -> Option<Decimal> {
     let e = x.exp.min(y.exp);
     x.exp -= e;
     y.exp -= e;
-    let mut sum = exact.add(&x, &y);
+    let mut sum = Context::UNLIMITED.with_rounding(mode).add(&x, &y);
     if !sum.is_finite() {
-        cx.raise(Status::INSUFFICIENT_STORAGE);
-        return Err(ConversionError::Range);
+        return None;
     }
     sum.exp += e;
-    Ok(sum)
+    Some(sum)
+}
+
+/// Sign of an exact sum of at most four terms. Add the two leading terms
+/// only if they overlap, so no gap is filled with zeros.
+fn sign(mut terms: Vec<Decimal>) -> Option<Ordering> {
+    loop {
+        terms.retain(|x| !x.is_zero());
+        terms.sort_by_key(|x| core::cmp::Reverse(x.adjusted()));
+        let mut rest = terms.into_iter();
+        let Some(x) = rest.next() else {
+            return Some(Ordering::Equal);
+        };
+        let side = if x.neg {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+        let Some(y) = rest.next() else {
+            return Some(side);
+        };
+        // Each other term is below 10^(adj(y)+1).
+        if x.exp > y.adjusted() + 1 {
+            return Some(side);
+        }
+        terms = vec![add(x, y, Rounding::HalfEven)?];
+        terms.extend(rest);
+    }
+}
+
+impl Sum {
+    /// The leading term. It is within a relative 10^-(2p+8) of the sum.
+    fn lead(&self) -> Option<&Decimal> {
+        self.terms.first()
+    }
+
+    /// Square root in the context, for a sum of two squares.
+    fn sqrt(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
+        let Some(x) = self.lead() else {
+            return Err(ConversionError::Invalid);
+        };
+        if self.terms.len() == 1 {
+            return directed(cx, cx.rounding, |c| c.sqrt_round(x, c.rounding));
+        }
+        // Squares of values and midpoints have at most 2p+2 digits. None
+        // lies within 10^-(2p+5) quanta of x except possibly x itself.
+        let k = 2 * cx.p + 5;
+        let norm = Decimal::raw(false, x.coeff.scale(k).add(&Small(1)), x.exp - k as i64);
+        directed(cx, cx.rounding, |c| c.sqrt_round(&norm, c.rounding))
+    }
+
+    /// Quotient by a positive sum, rounded once.
+    fn div(&self, rhs: &Self, cx: &mut Context) -> Decimal {
+        let (Some(n), Some(d)) = (self.lead(), rhs.lead()) else {
+            return cx.invalid();
+        };
+        if self.terms.len() == 1 && rhs.terms.len() == 1 {
+            return cx.div(n, d);
+        }
+        if n.is_zero() {
+            return cx.div(n, &Decimal::raw(false, Small(1), rhs.exp));
+        }
+        // The estimate is within 10^-(p+9) of the quotient. The nearest
+        // number of p+1 digits is the only value or midpoint that can lie
+        // between them. Compare it with the quotient exactly.
+        let mut near = Context {
+            p: cx.p + 12,
+            ..Context::DEFAULT
+        };
+        let ratio = near.div(
+            &Decimal::raw(n.neg, n.coeff.clone(), 0),
+            &Decimal::raw(false, d.coeff.clone(), 0),
+        );
+        near.p = cx.p + 1;
+        let mut cut = near.round(&ratio);
+        cut.exp += n.exp - d.exp;
+        let mut exact = Context::UNLIMITED;
+        let mut terms = self.terms.clone();
+        terms.extend(rhs.terms.iter().map(|d| -exact.product(&cut, d)));
+        let Some(side) = sign(terms) else {
+            return cx.limit();
+        };
+        if side.is_eq() {
+            // An exact quotient prefers the difference of the exponents.
+            // Zeros past p + 1 digits only signal the rounding.
+            let zeros = cut.trailing_zeros();
+            let (m, e) = (
+                cut.coeff.discard(zeros as i64, false).0,
+                cut.exp + zeros as i64,
+            );
+            let pad = (e - self.exp + rhs.exp).clamp(0, cx.p as i64 + 2);
+            return cx.finish(Decimal::raw(cut.neg, m.scale(pad as usize), e - pad), false);
+        }
+        // Extend the cut to p+4 digits to step off it.
+        let pad = cx.p + 4 - cut.precision();
+        let wide = cut.coeff.scale(pad);
+        let m = if side.is_gt() == cut.neg {
+            wide.sub(&Small(1))
+        } else {
+            wide.add(&Small(1))
+        };
+        cx.finish(Decimal::raw(cut.neg, m, cut.exp - pad as i64), false)
+    }
 }
 
 /// Checked operations on finite decimal components. Each result component
@@ -147,13 +279,13 @@ impl Complex<Decimal> {
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for a nonfinite component and
-    /// [`ConversionError::Range`] for overflow or an exact sum whose
-    /// alignment exceeds the context's work budget. An irrational root in
+    /// [`ConversionError::Range`] for overflow or an exact sum that exceeds
+    /// memory in [`Context::UNLIMITED`]. An irrational root in
     /// [`Context::UNLIMITED`] returns [`ConversionError::Invalid`].
     pub fn abs_with(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         self.require_finite()?;
         let norm = products(cx, &self.re, &self.re, &self.im, &self.im)?;
-        directed(cx, cx.rounding, |c| c.sqrt_round(&norm, c.rounding))
+        norm.sqrt(cx)
     }
 
     /// Divide with one rounding per component. Form both components of
@@ -163,9 +295,9 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite inputs and a zero divisor. Overflow and products
-    /// or sums whose alignment exceeds the context's work budget return
-    /// [`ConversionError::Range`]. A repeating quotient in
+    /// Rejects nonfinite inputs and a zero divisor. Overflow returns
+    /// [`ConversionError::Range`], as do exact sums that exceed memory in
+    /// [`Context::UNLIMITED`]. A repeating quotient in
     /// [`Context::UNLIMITED`] returns [`ConversionError::Invalid`].
     pub fn div_with(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
@@ -190,6 +322,6 @@ impl Complex<Decimal> {
         let norm = products(cx, &other.re, &other.re, &other.im, &other.im)?;
         let re = products(cx, &self.re, &other.re, &self.im, &other.im)?;
         let im = products(cx, &self.im, &other.re, &self.re, &(-&other.im))?;
-        components(cx, |c| c.div(&re, &norm), |c| c.div(&im, &norm))
+        components(cx, |c| re.div(&norm, c), |c| im.div(&norm, c))
     }
 }

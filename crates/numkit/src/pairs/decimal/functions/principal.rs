@@ -1,7 +1,7 @@
 //! Principal powers of finite complex decimals.
 
 use super::{components, guarded_extra};
-use crate::{Complex, Context, ConversionError, Decimal, Status};
+use crate::{Complex, Context, ConversionError, Decimal, Status, coeff::fits};
 
 /// Complex decimal operands and results.
 type Z = Complex<Decimal>;
@@ -83,13 +83,8 @@ fn principal(z: &Z, p: &Decimal, q: &Decimal, cx: &mut Context) -> Result<Z, Con
     let mut depth = span(q);
     if axis.as_ref() == Some(&Decimal::ONE) {
         // Only the fractional tail matters after exact turn reduction.
-        // Leave room for the product by 0.5 in the scalar half-turn kernel.
         if !p.is_integer() {
             depth += -p.exp;
-        }
-        if p.precision() > 99_898 {
-            cx.raise(Status::INSUFFICIENT_STORAGE);
-            return Err(ConversionError::Range);
         }
     } else {
         depth += span(p) + z.re.precision() as i64 + z.im.precision() as i64;
@@ -97,11 +92,16 @@ fn principal(z: &Z, p: &Decimal, q: &Decimal, cx: &mut Context) -> Result<Z, Con
             depth += (z.re.adjusted() - z.im.adjusted()).abs();
         }
     }
-    if depth > 256 {
+    // The sum is below 6e18 and fits in i64.
+    let extra = usize::try_from(2 * i128::from(depth))
+        .ok()
+        .filter(|&n| cx.exact || cx.p.saturating_add(n) < Context::MAX_PRECISION - 24)
+        .filter(|&n| fits(n as u64));
+    let Some(extra) = extra else {
         cx.raise(Status::INSUFFICIENT_STORAGE);
         return Err(ConversionError::Range);
-    }
-    let (r, c, s) = guarded_extra(cx, 2 * depth as usize, |w| {
+    };
+    let (r, c, s) = guarded_extra(cx, extra, |w| {
         if let Some(magnitude) = axis {
             return on_axis(z, p, q, &magnitude, w);
         }
@@ -129,8 +129,8 @@ impl Complex<Decimal> {
     ///
     /// Rejects nonfinite inputs, zero to power zero (`Invalid`) and zero
     /// to a negative power (`DivisionByZero`) without changing flags.
-    /// Working range or precision limits, including the 256-place guard
-    /// budget, and final overflow return `Range`.
+    /// Working range or precision limits and final overflow return `Range`.
+    /// The working precision grows with the exponents of the operands.
     pub fn powf_with(&self, p: &Decimal, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         if !p.is_finite() {

@@ -28,8 +28,9 @@ pub use self::context::{Context, InvalidContext};
 /// Maximum absolute adjusted exponent for configurable contexts.
 pub const MAX_EXPONENT: i64 = 999_999_999_999_999_999;
 
-/// Default expansion budget for exact arithmetic, conversions and input.
-/// For the precision range of rounded operations see [`Context::MAX_PRECISION`].
+/// Largest precision of binary floats and large fixed-point values.
+/// Decimal arithmetic does not use it. For the precision range of decimal
+/// contexts see [`Context::MAX_PRECISION`].
 pub const MAX_PRECISION: usize = 10_000_000;
 
 /// An arbitrary-precision decimal floating-point number.
@@ -46,10 +47,11 @@ pub const MAX_PRECISION: usize = 10_000_000;
 ///
 /// A few characters can stand for a very long number. The operators `+`,
 /// `-`, `*` and `%` and methods such as [`Self::to_bigint`] and
-/// [`Self::to_ratio`] are exact, so they can expand `1e9999999` to
-/// [`MAX_PRECISION`] digits. Check [`Self::adjusted`] and
-/// [`Self::exponent`] of values from outside first, or use a [`Context`],
-/// whose rounded operations follow its precision instead.
+/// [`Self::to_ratio`] are exact, so they expand `1e9999999` to ten
+/// million digits and `1e999999999999` to as many as memory holds. Check
+/// [`Self::adjusted`] and [`Self::exponent`] of values from outside first,
+/// or use a [`Context`], whose rounded operations follow its precision
+/// instead.
 ///
 /// ```
 /// use numkit::{Context, Decimal};

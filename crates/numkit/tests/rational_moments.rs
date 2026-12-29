@@ -3,7 +3,7 @@
 
 use numkit::{
     ConversionError::{DivisionByZero, Invalid, NonFinite, Range},
-    Decimal, MAX_PRECISION,
+    Decimal,
     Population::{Entire, Sample},
     QuadraticSurd, Rational as R, RationalRegression as Fit, RationalVariance as Variance,
 };
@@ -166,12 +166,8 @@ fn decimal_limits_and_specials() -> Test {
         assert_eq!(fit.push_decimal(&Decimal::ONE, &special), Err(NonFinite));
         assert_eq!(fit.push_decimal(&special, &Decimal::ZERO), Err(NonFinite));
     }
-    for exponent in [
-        MAX_PRECISION as i64,
-        -(MAX_PRECISION as i64) - 1,
-        999_999_999_999_999_999,
-        -999_999_999_999_999_999,
-    ] {
+    // The allocator cannot hold the integers of these ratios.
+    for exponent in [999_999_999_999_999_999i64, -999_999_999_999_999_999] {
         let x = format!("1e{exponent}").parse::<Decimal>()?;
         assert_eq!(fit.push_decimal(&x, &zero), Err(Range));
         assert_eq!(fit.push_decimal(&Decimal::ONE, &x), Err(Range));

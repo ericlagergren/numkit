@@ -1,16 +1,12 @@
 //! Logarithm of the magnitude of real gamma, with a separate sign.
 
 use super::{GAMMA_PRECISION, Work};
-use crate::{Context, Decimal, Operand, Status};
+use crate::{Context, Decimal, Operand, Status, math::MATH_PLACES};
 
 impl Work {
     /// Keep large decimal exponents outside the fixed-point workspace.
     /// At either extreme the omitted terms lie within the guard digits.
-    fn log_gamma_estimate(
-        &self,
-        x: &Decimal,
-        work_limit: Option<usize>,
-    ) -> Option<(Decimal, bool)> {
+    fn log_gamma_estimate(&self, x: &Decimal) -> Option<(Decimal, bool)> {
         let n = self.places as i64;
         let e = x.adjusted();
         if e <= -n {
@@ -53,7 +49,7 @@ impl Work {
                 return Some((value, false));
             }
         }
-        let (log, neg) = self.gamma_log(x, work_limit)?;
+        let (log, neg) = self.gamma_log(x)?;
         Some((self.decimal(&log), neg))
     }
 }
@@ -97,15 +93,14 @@ impl Context {
         if *x == Decimal::ONE || *x == Decimal::from(2) {
             return (self.round(&Decimal::ZERO), 1);
         }
-        if self.exact || self.p > self.budget(GAMMA_PRECISION) {
+        if self.exact || self.p > GAMMA_PRECISION {
             return (self.limit(), 0);
         }
         for places in [self.p + 48, 2 * self.p + 96, 3 * self.p + 640] {
-            if places > self.math_places() {
+            if places > MATH_PLACES {
                 break;
             }
-            let Some((mut z, negative)) = Work::new(places).log_gamma_estimate(&x, self.work_limit)
-            else {
+            let Some((mut z, negative)) = Work::new(places).log_gamma_estimate(&x) else {
                 break;
             };
             // Require enough significant digits after cancellation. A

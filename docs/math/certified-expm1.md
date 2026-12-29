@@ -6,19 +6,18 @@ upward after evaluating this function at four digits gives 1.001 × 10⁻³⁰.
 Rounding exp(x) to four digits before subtracting one would lose the
 small result.
 
-## Inputs and work limit
+## Inputs and working places
 
 Signed zeros keep their sign and quantum within the destination exponent
 limits. Negative infinity gives −1 rounded in the context. Positive
 infinity gives infinity. NaNs propagate, with signaling NaNs quieted
-and `INVALID_OPERATION` raised. These inputs bypass the work limit.
+and `INVALID_OPERATION` raised.
 
 Every other decimal x is nonzero and algebraic, so exp(x) is transcendental
 and subtracting one leaves a transcendental number. Its decimal rounding
-must raise `INEXACT` and `ROUNDED`. The method requires finite precision p.
-`exp_m1_certified_with_limit(x, w)` caps the working decimal places at
-min(w, 100,000). The default uses 100,000. If p exceeds this budget or
-the result cannot be certified, return a quiet NaN and raise only
+must raise `INEXACT` and `ROUNDED`. The method requires finite precision p
+and adds working places until the result is certified. An exact context,
+or an allocator that refuses the space, gives a quiet NaN and raises only
 `INSUFFICIENT_STORAGE`. Existing flags and the caller's trap mask survive.
 As for the [natural exponential](certified-exp.md), exact intermediate
 products can use twice the working digits plus carry space.
@@ -38,13 +37,11 @@ On either side of zero, agreement on pre-rounding tininess and overflow
 covers the enclosed value. [Underflow and clamping](certified-exp.md#decision-and-conditions)
 follow from these conditions and the final encoding.
 
-Start with p + 12 + |a| working places, capped at the budget, where a
-is the adjusted exponent of x. For small inputs this allows for digits
-lost in cancellation. Double the working places on disagreement, always
-restarting from x and stopping at the cap. After the shortcuts below,
-if a ≤ −budget, the reduced magnitude is less than one working unit
-even at the cap. One endpoint stays exactly at exp(0), so the method
-can report exhaustion immediately.
+Start with p + 12 + |a| working places, where a is the adjusted exponent
+of x. For small inputs this allows for digits lost in cancellation.
+Double the working places on disagreement, always restarting from x.
+After the shortcuts below, |a| is at most about p or the number of input
+digits, so a tiny exponent alone cannot demand many places.
 
 ## Small positive corrections
 
@@ -87,7 +84,7 @@ decimal conversion, libmpdec must agree on both value and conditions
 at the two extremes in every mode. The [tests](../../crates/numkit/tests/certified_exp.rs)
 cover adjacent inputs around inverse images of midpoints, tiny corrections
 on either side of a power of ten, subnormal and overflow boundaries,
-large exponent gaps, repeated traps and exhausted precision.
+large exponent gaps, repeated traps and exact contexts.
 
 ```sh
 python3 tools/certified_expm1.py > crates/numkit/tests/certified_expm1.txt

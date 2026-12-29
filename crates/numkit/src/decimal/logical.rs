@@ -6,6 +6,7 @@ use core::cmp::Ordering;
 use crate::{
     Context, Decimal, Small, Status,
     binary::{Context as Binary, Float},
+    coeff::fits,
 };
 
 /// Shared NaN propagation, signed zero ordering and extremum selection.
@@ -143,6 +144,11 @@ impl Context {
             } else {
                 n
             } as usize;
+            // The window of an exact context can exceed the memory.
+            let width = x.precision().saturating_add(k).min(self.p);
+            if self.exact && !fits(width as u64) {
+                return self.limit();
+            }
             if k > 0 {
                 let cut = self.p - k;
                 let shifted = z.coeff.low(cut).scale(k);
@@ -224,6 +230,9 @@ impl Context {
         } else {
             self.p.min(x.precision().max(y.precision()))
         };
+        if extend && self.exact && !fits(width as u64) {
+            return self.limit();
+        }
         let count = width.div_ceil(19);
         let mut words = Vec::with_capacity(if width <= 39 { 0 } else { count });
         let mut inline = 0u128;

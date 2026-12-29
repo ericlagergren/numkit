@@ -161,9 +161,9 @@ the x-axis if the ordinate is negative.
 For a tiny ratio enclosure [l, h], use [l − l², h] with a directed
 fused multiply-add on the lower side. This follows from the small
 arctangent bound and monotonicity and still works when l rounds to zero.
-A nonzero angle uses the same precision and work limits as decimal
-arctangent. The four corners share the π/2 series. Each corner needs
-at most one additional arctangent series.
+A nonzero angle uses the same precision rules as decimal arctangent. The
+four corners share the π/2 series. Each corner needs at most one
+additional arctangent series.
 
 The [polar tests](../crates/numkit/tests/interval_decimal_polar.rs)
 include the directed MPFR rectangles, both signs of zero, and coordinate
@@ -264,10 +264,10 @@ correction on the correct side of a.
 
 The acosh transformation uses 12 extra digits before calling the
 asinh formula at that precision. Work uses the full exponent range.
-A nontrivial exact-context request or exhaustion of the 100,000-place
-working budget gives `Range` with `INSUFFICIENT_STORAGE`. The odd
-functions at zero and acosh(1) are exact. Working or final overflow
-gives `Range` with `OVERFLOW`. Working and final conditions accumulate.
+A nontrivial exact-context request or more than 100,000 working places
+gives `Range` with `INSUFFICIENT_STORAGE`. The odd functions at zero and
+acosh(1) are exact. Working or final overflow gives `Range` with
+`OVERFLOW`. Working and final conditions accumulate.
 These enclosures can be wider than the tightest representable interval.
 
 [Decimal tests](../crates/numkit/tests/interval_decimal_inverse.rs)

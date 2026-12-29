@@ -3,6 +3,7 @@
 use crate::{
     Ball, Context, ConversionError, Decimal, Decoration, ExtendedInterval, Interval,
     Rounding::{Ceiling, Floor},
+    Small,
     interval::directed,
     math::MATH_PLACES,
 };
@@ -29,7 +30,10 @@ impl Shifted {
         // strictly within one p-digit spacing above -1 after subtraction.
         // Avoid a working underflow even for the most negative inputs.
         if matches!(self, Self::ExpM1) && *x <= -Decimal::from(3 * (p + 1)) {
-            return cx.sub(&Decimal::new(1, p as i32 + 1), &Decimal::ONE);
+            return cx.sub(
+                &Decimal::raw(false, Small(1), -(p as i64) - 1),
+                &Decimal::ONE,
+            );
         }
         // Through |x| <= 1/2 the remainder has magnitude at most x².
         // Keep its sign across underflow and powers of ten.

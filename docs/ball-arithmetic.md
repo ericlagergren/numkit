@@ -176,7 +176,7 @@ one, clamping, signed zeros, underflow and center overflow.
   radius without allocating zeros across the gap.
 - The raw exponent has the same limits as `Decimal::from_parts`. The
   minimum positive radius is 10 raised to −(`MAX_EXPONENT` +
-  `MAX_PRECISION`). Use fewer digits at that floor and round smaller
+  `Context::MAX_PRECISION`). Use fewer digits at that floor and round smaller
   positive values up to this minimum. A magnitude or bound that would
   overflow returns `ConversionError::Range`.
 

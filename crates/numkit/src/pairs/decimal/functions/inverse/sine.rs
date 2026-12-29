@@ -108,7 +108,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components and exhausted work limits.
+    /// Rejects nonfinite components and insufficient storage.
     pub fn asin_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         inverse(&self.re, &self.im, Function::Asin, cx)
@@ -119,7 +119,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components and exhausted work limits.
+    /// Rejects nonfinite components and insufficient storage.
     pub fn acos_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         inverse(&self.re, &self.im, Function::Acos, cx)
@@ -130,7 +130,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components and exhausted work limits.
+    /// Rejects nonfinite components and insufficient storage.
     pub fn asinh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         let z = inverse(&self.im, &self.re, Function::Asin, cx)?;
@@ -143,7 +143,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components and exhausted work limits.
+    /// Rejects nonfinite components and insufficient storage.
     pub fn acosh_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         inverse(&self.re, &self.im, Function::Acosh, cx)

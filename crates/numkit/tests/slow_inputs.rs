@@ -31,9 +31,11 @@ fn norms_ignore_the_width_of_the_gap() {
     let xs = list(&["2e4900000", "1"]);
     let (rms, _) = Decimal::rms_round(&xs, Rounding::Floor).unwrap();
     assert_eq!(rms, d("1.414213562373095e4900000"));
-    // The same span is still out of range for an exact expansion.
+    // The exact sum of squares has 10,000,001 digits and is not a square.
     let xs = list(&["1e5000000", "1"]);
     assert_eq!(Decimal::norm_l2(&xs), Ok(xs[0].clone()));
+    assert_eq!(Decimal::norm_l2_exact(&xs), Err(ConversionError::Inexact));
+    let xs = list(&["1e999999999999999", "1"]);
     assert_eq!(Decimal::norm_l2_exact(&xs), Err(ConversionError::Range));
     for xs in [
         list(&["1e10000000", "-1e10000000", "3"]),
@@ -385,10 +387,11 @@ fn exp_midpoints_across_precision_boundaries() {
 
 #[test]
 fn exp_initial_workspace_and_special_cases() {
-    // The 32 initial guard places must fit even for a short input.
+    // The quadratic term lifts the result above a midpoint.
     let mut cx = Context::new(99_969).unwrap();
-    assert!(cx.exp(&d("5e-99969")).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let z = cx.exp(&d("5e-99969"));
+    assert_eq!(z - Decimal::ONE, d("1e-99968"));
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
     assert_eq!(cx.exp(&d("-0")), Decimal::ONE);
     assert_eq!(cx.status(), Status::EMPTY);
     let mut exact = Context::UNLIMITED;

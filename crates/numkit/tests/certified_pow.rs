@@ -48,7 +48,7 @@ fn directed_mpfr() -> Test {
                     expected |= flag;
                 }
             }
-            let got = cx.pow_certified_with_limit(&x, &y, 1024);
+            let got = cx.pow_certified(&x, &y);
             assert_eq!(got.to_string(), number, "{x}^{y} {mode:?}");
             assert_eq!(cx.clear_status(), expected, "{x}^{y} {mode:?}");
             count += 1;
@@ -84,7 +84,7 @@ fn exact_integer_witnesses() -> Test {
                             cx.round(&product)
                         };
                         let flags = cx.clear_status();
-                        let actual = cx.pow_certified_with_limit(&x, &y, 128);
+                        let actual = cx.pow_certified(&x, &y);
                         assert!(
                             actual.total_cmp(&expected).is_eq(),
                             "{x}^{y} {mode:?} p={p}: {actual} vs {expected}"
@@ -133,7 +133,7 @@ fn decimal_fractional_exponents() -> Test {
                 if flags.contains(Status::SUBNORMAL) {
                     flags |= Status::UNDERFLOW;
                 }
-                let actual = cx.pow_certified_with_limit(&x, &y, 1024);
+                let actual = cx.pow_certified(&x, &y);
                 assert!(
                     actual.total_cmp(&want).is_eq(),
                     "{x}^{y} {mode:?} p={p}: {actual} vs {want}"
@@ -175,7 +175,7 @@ fn specials_and_signed_zero() -> Test {
         ("1.01", "Infinity", "Infinity", Status::EMPTY),
     ] {
         let mut cx = Context::DEFAULT;
-        let got = cx.pow_certified_with_limit(&a.parse()?, &b.parse()?, 0);
+        let got = cx.pow_certified(&a.parse()?, &b.parse()?);
         assert_eq!(got.to_string(), z, "{a}^{b}");
         assert_eq!(cx.status(), flags, "{a}^{b}");
     }
@@ -183,18 +183,12 @@ fn specials_and_signed_zero() -> Test {
 }
 
 #[test]
-fn integer_decision_threshold() -> Test {
+fn exact_and_inexact_integer_powers() -> Test {
     let mut cx = Context::new(12)?;
     let two = Decimal::from(2);
-    // The caller's limit intervenes before the 4p proof. Here the
-    // exact result has only seven digits and must never be inexact.
-    assert!(
-        cx.pow_certified_with_limit(&two, &Decimal::from(20), 19)
-            .is_nan()
-    );
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // The exact result has only seven digits and must never be inexact.
     assert_eq!(
-        cx.pow_certified_with_limit(&two, &Decimal::from(20), 20),
+        cx.pow_certified(&two, &Decimal::from(20)),
         Decimal::from(1 << 20)
     );
     assert_eq!(cx.clear_status(), Status::EMPTY);
@@ -210,15 +204,7 @@ fn integer_decision_threshold() -> Test {
                     cx.div(&Decimal::ONE, &product)
                 };
                 let flags = cx.clear_status();
-                let got = cx.pow_certified_with_limit(&two, &y, 32);
-                if n < 48 {
-                    assert!(got.is_nan());
-                    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-                } else {
-                    assert!(got.total_cmp(&want).is_eq());
-                    assert_eq!(cx.clear_status(), flags);
-                }
-                let got = cx.pow_certified_with_limit(&two, &y, 64);
+                let got = cx.pow_certified(&two, &y);
                 assert!(got.total_cmp(&want).is_eq());
                 assert_eq!(cx.clear_status(), flags);
             }
@@ -232,18 +218,9 @@ fn exact_context_and_padding() -> Test {
     let mut exact = Context::UNLIMITED;
     let x: Decimal = "2.000".parse()?;
     let y = Decimal::from(4);
-    assert_eq!(
-        exact.pow_certified_with_limit(&x, &y, 16).to_string(),
-        "16.000000000000"
-    );
+    assert_eq!(exact.pow_certified(&x, &y).to_string(), "16.000000000000");
     assert_eq!(exact.pow_certified(&x, &-y), Decimal::new(625, 4));
     assert_eq!(exact.clear_status(), Status::EMPTY);
-    assert!(
-        exact
-            .pow_certified_with_limit(&x, &Decimal::from(4), 13)
-            .is_nan()
-    );
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     for (a, b) in [("3", "-2"), ("32", "0.2")] {
         assert!(exact.pow_certified(&a.parse()?, &b.parse()?).is_nan());
         assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
@@ -251,14 +228,12 @@ fn exact_context_and_padding() -> Test {
     let padded = format!("2.{}", "0".repeat(10_000)).parse()?;
     let mut cx = Context::new(6)?;
     assert_eq!(
-        cx.pow_certified_with_limit(&padded, &Decimal::from(3), 6)
-            .to_string(),
+        cx.pow_certified(&padded, &Decimal::from(3)).to_string(),
         "8.00000"
     );
     assert_eq!(cx.clear_status(), Status::ROUNDED);
     assert_eq!(
-        cx.pow_certified_with_limit(&padded, &Decimal::from(-3), 6)
-            .to_string(),
+        cx.pow_certified(&padded, &Decimal::from(-3)).to_string(),
         "0.125"
     );
     assert_eq!(cx.status(), Status::EMPTY);
@@ -282,12 +257,12 @@ fn exact_power_below_etiny() -> Test {
 }
 
 #[test]
-fn perfect_roots_and_guard_budget() -> Test {
+fn perfect_roots() -> Test {
     let mut cx = Context::new(65)?;
     let x = Decimal::from(1024);
     let y = Decimal::new(1, 1);
     for neg in [false, true] {
-        let a = cx.pow_certified_with_limit(&x, &y.clone().with_sign(neg), 65);
+        let a = cx.pow_certified(&x, &y.clone().with_sign(neg));
         assert_eq!(
             a,
             if neg {
@@ -312,10 +287,8 @@ fn perfect_roots_and_guard_budget() -> Test {
     let x = "4e666666666666666668".parse()?;
     let y = Decimal::new(-15, 1);
     let mut cx = Context::DEFAULT;
-    assert!(cx.pow_certified_with_limit(&x, &y, 16).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     assert_eq!(
-        cx.pow_certified_with_limit(&x, &y, 100),
+        cx.pow_certified(&x, &y),
         "1.25e-1000000000000000003".parse()?
     );
     assert_eq!(
@@ -374,21 +347,13 @@ fn cancellation_and_retry() -> Test {
         let x = argument.parse()?;
         let y = Decimal::new(1, -500).with_sign(i == 1);
         cx.raise(Status::UNDERFLOW);
-        assert_eq!(
-            cx.checked(|c| c.pow_certified_with_limit(&x, &y, 256)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+        // (1 ± ε)^(±1/ε) differs from e by less than 10^-498.
+        assert_eq!(cx.pow_certified(&x, &y), "2.718281828459045".parse()?);
+        assert_eq!(cx.check(), Err(Status::INEXACT));
         assert_eq!(
             cx.clear_status(),
-            Status::UNDERFLOW | Status::INSUFFICIENT_STORAGE
+            Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED
         );
-        // (1 ± ε)^(±1/ε) differs from e by less than 10^-498.
-        assert_eq!(
-            cx.pow_certified_with_limit(&x, &y, 1024),
-            "2.718281828459045".parse()?
-        );
-        assert_eq!(cx.check(), Err(Status::INEXACT));
-        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }

@@ -91,8 +91,8 @@ fn wide_prefix_and_long_period() -> Test {
     let u = x.write_repeating_decimal(&mut buf)?;
     assert_eq!(u.len(), 986);
     assert!(u.starts_with("0.(001") && u.ends_with(')'));
-    // The writer accepts arbitrary caller storage, while the bounded
-    // parser retains its independent 154-digit work limit.
+    // The writer accepts arbitrary caller storage. Without an allocator
+    // the parser works on at most 154 digits.
     assert!(
         u[3..985]
             .bytes()
@@ -104,6 +104,9 @@ fn wide_prefix_and_long_period() -> Test {
         ($ty:ty) => {{
             let v = <$ty>::from(x);
             assert_eq!(v.write_repeating_decimal(&mut copy)?, u);
+            #[cfg(feature = "alloc")]
+            assert_eq!(<$ty>::parse_decimal(u)?, v);
+            #[cfg(not(feature = "alloc"))]
             assert_eq!(<$ty>::parse_decimal(u), Err(ConversionError::Range));
         }};
     }
@@ -163,10 +166,7 @@ fn wide_mixed_period_round_trip() -> Test {
     let exact = Rational::from(x);
     assert_eq!(written, exact.to_repeating_decimal(1183)?);
     assert_eq!(Rational::parse_decimal(written)?, exact);
-    assert_eq!(
-        Rational256::parse_decimal(written),
-        Err(ConversionError::Range)
-    );
+    assert_eq!(Rational256::parse_decimal(written)?, x);
     assert_eq!(out[1187], 0xa5);
     Ok(())
 }

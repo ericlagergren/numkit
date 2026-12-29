@@ -126,17 +126,13 @@ fn exact_zero_clamping_and_nans() -> Test {
         ("0e1234", -2, Status::CLAMPED),
     ] {
         let x: Decimal = x.parse()?;
-        let y = cx.atan_certified_with_limit(&x, 0);
+        let y = cx.atan_certified(&x);
         assert!(y.is_zero());
         assert_eq!(y.is_sign_negative(), x.is_sign_negative());
         assert_eq!(y.exponent(), exponent);
         assert_eq!(cx.clear_status(), flags);
     }
-    assert_eq!(
-        cx.atan_certified_with_limit(&"-NaN7".parse()?, 0)
-            .to_string(),
-        "-NaN7"
-    );
+    assert_eq!(cx.atan_certified(&"-NaN7".parse()?).to_string(), "-NaN7");
     assert_eq!(cx.status(), Status::EMPTY);
     assert_eq!(cx.atan_certified(&"sNaN8".parse()?).to_string(), "NaN8");
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
@@ -162,7 +158,7 @@ fn tiny_corridor_and_tininess_before_rounding() -> Test {
                     let flags = cx.clear_status();
                     assert!(want.total_cmp(&cx.round(&hi)).is_eq());
                     assert_eq!(cx.clear_status(), flags);
-                    let got = cx.atan_certified_with_limit(x, p);
+                    let got = cx.atan_certified(x);
                     assert!(got.total_cmp(&want).is_eq());
                     assert_eq!(cx.clear_status(), flags);
                 }
@@ -173,7 +169,7 @@ fn tiny_corridor_and_tininess_before_rounding() -> Test {
     // Just below the smallest normal, even if the result rounds back up.
     let x: Decimal = "1e-999999999999999999".parse()?;
     let mut cx = Context::DEFAULT;
-    assert_eq!(cx.atan_certified_with_limit(&x, 16), x);
+    assert_eq!(cx.atan_certified(&x), x);
     let tiny = Status::INEXACT | Status::ROUNDED | Status::SUBNORMAL | Status::UNDERFLOW;
     assert_eq!(cx.clear_status(), tiny);
     cx.rounding = Rounding::Floor;
@@ -213,7 +209,7 @@ fn long_reciprocal_inputs() -> Test {
         let upper = cx.atan_certified(&b);
         assert!(lower.total_cmp(&upper).is_eq());
         cx.clear_status();
-        let value = cx.atan_certified_with_limit(&x, 64);
+        let value = cx.atan_certified(&x);
         assert!(value.total_cmp(&lower).is_eq());
         assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     }
@@ -221,37 +217,34 @@ fn long_reciprocal_inputs() -> Test {
 }
 
 #[test]
-fn quotas_and_retry() -> Test {
+fn refinement_near_midpoints() -> Test {
     let x =
         "0.12514727383391626895463596884156227872650572034309177987149533689445143191999428880129"
             .parse()?;
     let mut cx = Context::new(3)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
     cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|c| c.atan_certified_with_limit(&x, 25)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    assert_eq!(cx.atan_certified(&x), Decimal::new(124, 3));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(cx.atan_certified_with_limit(&x, 150), Decimal::new(124, 3));
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-    for arg in [Decimal::ONE, Decimal::INFINITY, Decimal::new(1, 250)] {
-        assert!(cx.atan_certified_with_limit(&arg, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert!(cx.atan_certified_with_limit(&x, usize::MAX).is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    }
-    // Overlapping angle bounds near a reduction threshold cannot
-    // justify a decision with a single place of working precision.
-    for arg in ["0.5", "0.8", "1", "1.5", "2", "3", "Infinity"] {
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.atan_certified(&x).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+    // Bounds near a reduction threshold must not justify an early decision.
+    for (arg, want) in [
+        ("0.5", "0.5"),
+        ("0.8", "0.7"),
+        ("1", "0.8"),
+        ("1.5", "1"),
+        ("2", "1"),
+        ("3", "1"),
+        ("Infinity", "2"),
+    ] {
         let mut cx = Context::new(1)?;
-        assert!(cx.atan_certified_with_limit(&arg.parse()?, 1).is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(cx.atan_certified(&arg.parse()?), want.parse()?);
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }

@@ -1010,9 +1010,8 @@ impl Interval<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects overflow and exhausted working precision. An exact
-    /// context accepts integer exponents through [`crate::MAX_PRECISION`]
-    /// in magnitude.
+    /// Rejects overflow and results that exceed memory. An exact context
+    /// accepts only integer exponents.
     pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::new(
             directed(cx, Floor, |c| c.exp2_bound(&self.lo))?,
@@ -1026,7 +1025,8 @@ impl Interval<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects finite overflow or exhaustion of the working precision.
+    /// Rejects finite overflow and results that exceed memory. An exact
+    /// context accepts only integer exponents.
     pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::new(
             directed(cx, Floor, |c| c.exp10_bound(&self.lo))?,

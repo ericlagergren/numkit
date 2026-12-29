@@ -54,7 +54,7 @@ tangent component and ±1 can be lost in the intermediate rounding.
 ## Intermediate precision
 
 Composite formulas use nearest-even working precision over the full
-Decimal exponent range, capped at `MAX_PRECISION`. They start with
+Decimal exponent range. They start with
 24 extra significant digits. Off the axes, circular and hyperbolic
 functions add at most 128 further digits. Write d(t) for the larger of
 zero and the negated adjusted exponent of |t|.
@@ -96,9 +96,8 @@ Working conditions and both final component flags accumulate without
 changing traps or settings. Overflow, including saturation, returns
 `Range`. Final underflow can produce a subnormal or signed zero. A
 working underflow in the full exponent range returns `Range` because
-the intermediate may have lost necessary information. Scalar work
-limits, including the 100,000-place transcendental budget, return
-`Range` with `INSUFFICIENT_STORAGE`. `Context::UNLIMITED` supports
+the intermediate may have lost necessary information. Refused storage
+returns `Range` with `INSUFFICIENT_STORAGE`. `Context::UNLIMITED` supports
 exact basic arithmetic and rejects irrational square roots as `Invalid`.
 Use finite precision for nontrivial transcendental values.
 
@@ -115,7 +114,7 @@ For larger powers, invert first if n is negative. Scan the remaining
 bits of |n| after the leading one, squaring at each bit and multiplying
 by the base for each set bit. This takes at most 31 squares and 30 extra
 products. Intermediate components use nearest-even rounding with 24
-extra digits up to `MAX_PRECISION`. Both final components use the
+extra digits. Both final components use the
 caller's context, including for n = 1. Cancellation or repeated squaring
 can amplify intermediate errors. Directed rounding of the final values
 does not provide an enclosure of the mathematical power.

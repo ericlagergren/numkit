@@ -2,7 +2,7 @@
 
 use num_integer::Integer;
 
-use super::certified_log;
+use super::{certified_log, finer, work::pi_bounds};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Both endpoints are integers in units of 10^-places.
@@ -122,28 +122,14 @@ fn apery(places: usize) -> Bounds {
     })
 }
 
-/// Machin's identity, with the requested factor inside the enclosure.
+/// Enclose pi times a fraction in units of 10^-places.
 pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
-    let scale = Bounds::point(ten(places));
-    let atan = |q| {
-        alternating(scale.scaled(1, q), |term, k| {
-            let n = 2 * k + 1;
-            if let Some(d) = (n + 2).checked_mul(q * q) {
-                term.scaled(n, d)
-            } else {
-                let d = BigUint::from(n + 2) * (q * q);
-                Bounds {
-                    lo: &term.lo * n / &d,
-                    hi: (&term.hi * n).div_ceil(&d),
-                }
-            }
-        })
-    };
-    let a = atan(5);
-    let b = atan(239);
+    let scale = ten(places);
+    let bits = scale.bits() as usize;
+    let (lo, hi) = pi_bounds(bits);
     Bounds {
-        lo: a.lo * 16u8 - b.hi * 4u8,
-        hi: a.hi * 16u8 - b.lo * 4u8,
+        lo: (lo * &scale) >> bits,
+        hi: ((hi * scale) >> bits) + 1u8,
     }
     .scaled(numerator, denominator)
 }
@@ -191,9 +177,12 @@ impl Context {
 
     /// Euler–Mascheroni constant γ, the limit of Hₙ − ln n.
     ///
-    /// The result is certified in the context's rounding mode. If
-    /// the working budget (default 100,000 places) cannot decide rounding and inexactness,
-    /// this returns NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
+    /// The result is certified in the context's rounding mode. Working
+    /// places grow until they decide the rounding and prove inexactness.
+    /// Nobody has proved that γ is irrational. If it were a rounding
+    /// boundary of the context, this would not end before memory runs out.
+    /// No such value is known. An exact context gives a quiet NaN with
+    /// [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Rounding};
@@ -206,25 +195,27 @@ impl Context {
     }
 
     /// Catalan's constant G, the alternating sum of inverse odd squares.
-    /// Uses the same rounding and limit policy as [`Self::euler_gamma`].
+    /// Rounding and refinement follow [`Self::euler_gamma`]. The
+    /// irrationality of G is unproved as well.
     pub fn catalan(&mut self) -> Decimal {
         self.constant(catalan)
     }
 
     /// Apéry's constant ζ(3), the sum of reciprocal cubes.
-    /// Uses the same rounding and limit policy as [`Self::euler_gamma`].
+    /// Rounding follows [`Self::euler_gamma`]. Apéry proved that ζ(3) is
+    /// irrational, so the refinement always ends.
     pub fn apery(&mut self) -> Decimal {
         self.constant(apery)
     }
 
     /// Refine until the final representation and flags are determined.
     fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
-        // Apéry's 5/4 seed needs two places. At one place the lower
-        // bound for Euler's constant can also cross zero before subtraction.
-        if self.exact || self.p.max(2) > self.math_places() {
+        if !self.refinable() {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(self.math_places());
+        // Apéry's 5/4 seed needs two places. At one place the lower
+        // bound for Euler's constant can also cross zero before subtraction.
+        let mut places = self.p + 16;
         loop {
             let bounds = enclose(places);
             let endpoint = |n: BigUint| Decimal::raw(false, n.into(), -(places as i64));
@@ -242,10 +233,10 @@ impl Context {
                 self.raise(left.status());
                 return a;
             }
-            if places == self.math_places() {
+            let Some(next) = finer(places) else {
                 return self.limit();
-            }
-            places = (2 * places).min(self.math_places());
+            };
+            places = next;
         }
     }
 }

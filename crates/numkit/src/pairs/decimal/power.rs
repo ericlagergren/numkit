@@ -42,7 +42,7 @@ impl Complex<Decimal> {
     /// from rounding the exact power once, even in directed modes.
     ///
     /// Working and final flags accumulate without changing settings or traps.
-    /// An exact context stays exact, subject to the work budget.
+    /// An exact context stays exact, subject to memory.
     ///
     /// ```
     /// use numkit::{Complex, Context, Decimal};
@@ -79,7 +79,6 @@ impl Complex<Decimal> {
                     let mut work = Context {
                         p: cx.precision() + 24,
                         exact: cx.exact,
-                        work_limit: cx.work_limit,
                         ..Context::DEFAULT
                     };
                     let result = power(self, n, &mut work);

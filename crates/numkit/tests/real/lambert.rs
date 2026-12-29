@@ -185,7 +185,7 @@ fn domain_and_scalar_exhaustion_are_distinct() -> Result {
     // cannot be separated from the branch point at the comparison cap.
     for (digits, expected) in [(1100, RealError::Limit), (2100, RealError::Unresolved)] {
         let mut down = Context::new(digits)?.with_rounding(Rounding::Floor);
-        let arg = -down.exp_certified_with_limit(&-D::ONE, 4096);
+        let arg = -down.exp_certified(&-D::ONE);
         let x = ball(arg, D::ZERO)?;
         assert_eq!(x.lambert_w0_at(16), Err(expected));
     }

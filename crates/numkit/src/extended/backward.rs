@@ -195,8 +195,8 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// A selected finite endpoint must fit the context and the working
-    /// budget of [`Context::ln_certified`].
+    /// A selected finite endpoint must fit the context. See
+    /// [`Context::ln_certified`].
     pub fn exp_rev_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.exp_rev_in_with(&Self::entire(), cx)
     }
@@ -237,8 +237,8 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// A selected finite endpoint must fit the context and the working
-    /// budget of [`Context::exp_certified`].
+    /// A selected finite endpoint must fit the context. See
+    /// [`Context::exp_certified`].
     pub fn ln_rev_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.ln_rev_in_with(&Self::entire(), cx)
     }

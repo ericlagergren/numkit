@@ -1,7 +1,7 @@
 //! Directed real hyperbolic functions on finite decimal intervals.
 
 use super::{Ceiling, Context, ConversionError, Decimal, Floor, Interval, Rounding, directed};
-use crate::{Ball, MAX_PRECISION, Status};
+use crate::{Ball, Small, Status};
 
 /// Increasing on the positive half-line.
 enum Hyperbolic {
@@ -48,7 +48,7 @@ impl Hyperbolic {
         // Both tanh(a) and 1 - 10^(-p-1) are strictly inside the gap
         // immediately below one. Avoid even a working underflow here.
         if matches!(self, Self::Tanh) && *a >= Decimal::from(2 * (p + 2)) {
-            return cx.sub(&one, &Decimal::new(1, p as i32 + 1));
+            return cx.sub(&one, &Decimal::raw(false, Small(1), -(p as i64) - 1));
         }
 
         // For 0 < a < 1 the correction to the leading term is below
@@ -65,7 +65,7 @@ impl Hyperbolic {
         // number of extra places fits even on a 32-bit target.
         let extra = a.adjusted().min(0).unsigned_abs() as usize;
         let mut work = Context {
-            p: (p + 24 + extra).min(MAX_PRECISION),
+            p: (p + 24 + extra).min(Context::MAX_PRECISION),
             rounding: cx.rounding,
             ..Context::DEFAULT
         };

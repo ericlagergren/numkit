@@ -1,9 +1,9 @@
 //! Directed 2^x − 1 and 10^x − 1, with a separate tiny-argument grid.
 
-use crate::{Context, Decimal, Small, math::MATH_PLACES};
+use crate::{Context, Decimal, Small, coeff};
 
 /// Construct the exact shifted power or its destination-equivalent prefix.
-/// Nonzero integral exponents enter here after the range and budget guards.
+/// Nonzero integral exponents enter here after the range and storage checks.
 fn integer(base: u8, n: i64, p: usize) -> Option<Decimal> {
     let k = n.unsigned_abs();
     if base == 10 {
@@ -25,6 +25,12 @@ fn integer(base: u8, n: i64, p: usize) -> Option<Decimal> {
     } else {
         None
     }
+}
+
+/// Bound the digits of 2^n or 10^n written with the exponent min(n, 0).
+const fn power_digits(base: u8, n: i64) -> u64 {
+    let k = n.unsigned_abs();
+    if base == 2 && n > 0 { k / 3 + 1 } else { k + 1 }
 }
 
 /// Subtract one before destination rounding. When one is below the
@@ -80,7 +86,13 @@ fn bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
 
 impl Context {
     /// Correctly round 2^x − 1 with the caller's rounding mode, preserving
-    /// signed zero. See [`Self::exp2m1_certified_with_limit`] for the budget.
+    /// signed zero. Integer exponents are decided exactly. For others the
+    /// working places grow until directed bounds decide the result and its
+    /// conditions. Exact products and aligned subtractions may use up to
+    /// four times these places plus 33 digits.
+    ///
+    /// An exact context supports only integer exponents. Others give a
+    /// quiet NaN and raise only [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -90,24 +102,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp2m1_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp2m1_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::exp2m1_certified`], limiting working decimal places to
-    /// the smaller of `max_precision` and 100,000. Exact products and
-    /// aligned subtractions may use up to four times that plus 33 digits.
-    ///
-    /// NaNs, infinities and zeros bypass the limit. Other inputs require
-    /// at least the destination precision in a finite-precision context.
-    /// In an exact context, only integer arguments of magnitude at most
-    /// the limit are supported. Unresolved bounds and budget failures
-    /// return a quiet NaN and raise only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn exp2m1_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_shifted_power(x, 2, max_precision)
+        self.certified_shifted_power(x, 2)
     }
 
     /// Correctly round 10^x − 1 with the caller's rounding mode. The
-    /// subtraction precedes range checks on the destination.
+    /// subtraction precedes range checks on the destination. See
+    /// [`Self::exp2m1_certified`] for the work.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -117,17 +117,11 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp10m1_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp10m1_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::exp10m1_certified`] with the work and exhaustion
-    /// contract of [`Self::exp2m1_certified_with_limit`].
-    pub fn exp10m1_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_shifted_power(x, 10, max_precision)
+        self.certified_shifted_power(x, 10)
     }
 
     /// Eliminate exact results and halfway cases before the agreement test.
-    fn certified_shifted_power(&mut self, x: &Decimal, base: u8, limit: usize) -> Decimal {
+    fn certified_shifted_power(&mut self, x: &Decimal, base: u8) -> Decimal {
         if let Some(nan) = self.nan(&[x]) {
             return nan;
         }
@@ -141,15 +135,11 @@ impl Context {
                 Decimal::INFINITY
             };
         }
-        let limit = limit.min(MATH_PLACES);
         if self.exact {
             if x.adjusted() > 18 || !x.is_integer() {
                 return self.limit();
             }
         } else {
-            if self.p > limit {
-                return self.limit();
-            }
             // 2^4 > 10. Allow an extra decade for subtracting one.
             // On the negative side the displacement from −1 is strictly
             // inside half the smaller adjacent spacing, even for p = 1.
@@ -165,7 +155,8 @@ impl Context {
             let Ok(n) = i64::try_from(x) else {
                 return self.limit();
             };
-            if self.exact && n.unsigned_abs() > limit as u64 {
+            // An exact context keeps every digit of the power.
+            if self.exact && !coeff::fits(power_digits(base, n)) {
                 return self.limit();
             }
             if let Some(y) = integer(base, n, self.p) {
@@ -175,6 +166,6 @@ impl Context {
         // Remaining integers discard at least two digits including a
         // nonzero units digit. Other rational exponents give irrational
         // results since the prime 2 occurs only once in either base.
-        self.refine_power(x, base, limit, bounds)
+        self.refine_power(x, base, bounds)
     }
 }
