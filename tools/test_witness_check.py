@@ -96,14 +96,12 @@ class Mutations(unittest.TestCase):
     def setUpClass(cls):
         cls.emitted = records(produce({"NUMKIT_WITNESS": "1"}))
 
-    def mutate(self, index, changes=None, drop=(), add=None):
+    def mutate(self, index, changes=None, drop=()):
         record = dict(self.emitted[index])
         for key in drop:
             del record[key]
         if changes is not None:
             record.update(changes)
-        if add is not None:
-            record.update(add)
         return [record]
 
     def reject(self, parsed, reason=None):
@@ -186,6 +184,20 @@ class Mutations(unittest.TestCase):
 
     def test_half_up_radical_tie_is_accepted(self):
         self.accept(self.emitted)
+
+    def test_half_up_accepts_a_lower_endpoint_on_the_midpoint(self):
+        # For half-up every value at or above the midpoint rounds up, so
+        # an endpoint exactly on the midpoint is a valid witness.
+        self.accept(self.mutate(0, {"mode": "half-up", "lower": "105125/1000"}))
+        self.reject(self.mutate(0, {"lower": "105125/1000"}))
+
+    def test_truncated_marker_block_is_rejected(self):
+        text = serialize(self.emitted) + "\nwitness-begin\nversion 1\n"
+        with self.assertRaises(witness_check.Reject):
+            for _, record in witness_check.parse_records(
+                witness_check.extract_records(text)
+            ):
+                witness_check.check_record(record)
 
 
 if __name__ == "__main__":

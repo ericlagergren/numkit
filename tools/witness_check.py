@@ -88,10 +88,6 @@ def sub(left, right):
     return left[0] * right[1] - right[0] * left[1], left[1] * right[1]
 
 
-def at_least(left, right):
-    return not less(left, right)
-
-
 def round_scaled(value, scale, mode):
     """Round the exact nonnegative value to a coefficient at scale."""
     numerator, denominator = value
@@ -234,7 +230,10 @@ def extract_records(text):
     """Keep only the witness block when producer markers are present."""
     if "witness-begin" in text:
         begin = text.index("witness-begin") + len("witness-begin")
-        end = text.index("witness-end")
+        try:
+            end = text.index("witness-end")
+        except ValueError:
+            raise Reject("witness-begin without a matching witness-end") from None
         text = text[begin:end]
     return text
 
