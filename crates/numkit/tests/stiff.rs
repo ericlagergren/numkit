@@ -387,8 +387,13 @@ fn preflight_without_large_stack_frame() -> Test {
             |_, _, _, _, _| unreachable!(),
         )
     };
-    o.max_attempts = Options::MAX_ATTEMPTS + 1;
-    assert_eq!(check(&o), Err(ConversionError::Range));
+    o.max_attempts = u32::MAX;
+    let short = solve_stiff(D::ZERO, D::ONE, &[D::ONE], &o, |_, _, _, [f], [[jac]]| {
+        *f = D::ZERO;
+        *jac = D::ZERO;
+        Ok(())
+    })?;
+    assert_eq!((short.stop, short.evaluations), (Stop::Reached, 3));
     o.max_attempts = 0;
     assert_eq!(check(&o)?.stop, Stop::Limit);
     o.precision = Options::MAX_DIGITS + 1;

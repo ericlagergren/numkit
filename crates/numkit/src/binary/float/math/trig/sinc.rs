@@ -1,27 +1,58 @@
-//! Normalized sinc after exact half-turn reduction.
+//! Sine, cosine and normalized sinc after exact half-turn reduction.
 
-use super::{Context, Float};
+use super::{super::turn_pi_bounds, Context, Float};
 use crate::{Rounding, Status};
 
-/// Enclose πf. The decimal quarter-turn constant uses directed
-/// Chudnovsky bounds. Convert outward before doing any binary arithmetic.
-pub(super) fn angle(c: &mut Context, f: &Float) -> Option<Float> {
-    let digits = c.precision().div_ceil(3) + 1;
-    let mut decimal = crate::Context::new(digits).ok()?.with_rounding(c.rounding);
-    let half_pi = c.from_decimal(&decimal.frac_pi_2());
-    let mut angle = c.mul(f, &half_pi);
-    angle.exp += 1;
+/// Apply the corresponding directed π bound to a positive argument.
+pub(super) fn angle(c: &mut Context, f: &Float, pi: &Float) -> Option<Float> {
+    let angle = c.mul(f, pi);
     (angle.is_finite() && angle > Float::ZERO).then_some(angle)
+}
+
+/// Enclose sin(πf) or cos(πf) for 0 < f ≤ 1/4.
+pub(super) fn component(
+    f: &Float,
+    cosine: bool,
+    bits: usize,
+    pi: &(Float, Float),
+) -> Option<(Float, Float)> {
+    let work = Context::new(bits).ok()?;
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let shift = f.adjusted();
+    if !cosine && 2 * shift + 6 <= -(bits as i64) {
+        // For t = πf, sin(t)/t lies strictly between 1 − t² and 1,
+        // with t² < 2^-bits. A single step down from a positive
+        // normal covers at least this relative correction.
+        // Scale before multiplication so that even a subnormal input
+        // gets normal endpoints. Do not drop the correction near a tie.
+        let mut u = f.clone();
+        u.exp -= shift;
+        let a = angle(&mut down, &u, &pi.0)?;
+        let mut lo = down.next_minus(&a);
+        let mut hi = angle(&mut up, &u, &pi.1)?;
+        lo.exp += shift;
+        hi.exp += shift;
+        return Some((lo, hi));
+    }
+    let a = angle(&mut down, f, &pi.0)?;
+    let b = angle(&mut up, f, &pi.1)?;
+    let (lo, hi) = series(work, &a, &b, cosine)?;
+    if cosine {
+        Some((lo, hi))
+    } else {
+        Some((down.mul(&lo, &a), up.mul(&hi, &b)))
+    }
 }
 
 /// Enclose the magnitude (f/|x|) sinc(f) for 0 < f ≤ 1/2.
 /// Consecutive term magnitudes have ratio ≤ π²/24 < 1/2.
-fn magnitude(x: &Float, f: &Float, bits: usize) -> Option<(Float, Float)> {
+fn magnitude(x: &Float, f: &Float, bits: usize, pi: &(Float, Float)) -> Option<(Float, Float)> {
     let work = Context::new(bits).ok()?;
     let mut down = work.with_rounding(Rounding::Floor);
     let mut up = work.with_rounding(Rounding::Ceiling);
-    let a = angle(&mut down, f)?;
-    let b = angle(&mut up, f)?;
+    let a = angle(&mut down, f, &pi.0)?;
+    let b = angle(&mut up, f, &pi.1)?;
     let (mut lo, mut hi) = series(work, &a, &b, false)?;
     if f != x {
         lo = down.mul(&lo, f);
@@ -119,7 +150,7 @@ impl Context {
         if f > Float::from(0.5) {
             f = Float::ONE - f;
         }
-        self.refine_turn(negative, |bits| magnitude(&x, &f, bits))
+        self.refine_turn(negative, |bits, pi| magnitude(&x, &f, bits, pi))
     }
 
     /// Project strict positive magnitude bounds after applying the sign.
@@ -127,10 +158,16 @@ impl Context {
     pub(super) fn refine_turn(
         &mut self,
         negative: bool,
-        bounds: impl Fn(usize) -> Option<(Float, Float)>,
+        bounds: impl Fn(usize, &(Float, Float)) -> Option<(Float, Float)>,
     ) -> Float {
-        let mut bits = self.precision() + 32;
-        while let Some((lo, hi)) = bounds(bits) {
+        let precision = self.precision();
+        for bits in self.refinement_bits().filter(|&bits| bits > precision) {
+            let Some(pi) = turn_pi_bounds(bits) else {
+                break;
+            };
+            let Some((lo, hi)) = bounds(bits, &pi) else {
+                break;
+            };
             // Round just inside the strict bounds, reversing the
             // direction of each infinitesimal for a negative result.
             let mut left = *self;
@@ -139,12 +176,13 @@ impl Context {
             right.clear_status();
             let a = left.near(&lo.with_sign(negative), negative);
             let b = right.near(&hi.with_sign(negative), !negative);
-            if a == b && left.status() == right.status() && left.status().contains(Status::INEXACT)
+            if a.total_cmp(&b).is_eq()
+                && left.status() == right.status()
+                && left.status().contains(Status::INEXACT)
             {
                 self.flags |= left.status();
                 return a;
             }
-            bits *= 2;
         }
         self.storage()
     }

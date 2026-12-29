@@ -82,8 +82,12 @@ fn domains_and_work_limits() {
     assert_eq!(cx.gamma_p(&decimal("NaN12"), &zero).to_string(), "NaN12");
     assert_eq!(cx.gamma_p(&one, &decimal("-NaN23")).to_string(), "-NaN23");
     assert_eq!(cx.clear_status(), Status::EMPTY);
-    assert!(cx.gamma_p(&one, &one).is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for a in [one.clone(), Decimal::from(2), decimal("2.5")] {
+        assert!(cx.gamma_p(&a, &one).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(cx.gamma_q(&a, &one).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     let mut wide = Context::new(513).unwrap();
     assert!(wide.gamma_p(&one, &one) > Decimal::new(63, 2));
     let mut c = Context::DEFAULT;
@@ -181,32 +185,67 @@ fn log_bracket(percent: u32) -> [Decimal; 2] {
     [lo, hi].map(|n| decimal(&format!("{n}e-125")))
 }
 
+// At either endpoint both probabilities are less than 10^−121 from
+// their targets, on known sides. A shift of 0.0001 selects the same
+// side of every grid point and midpoint at one or two significant digits.
+fn check_bracket(a: &Decimal, percent: i128, ends: [Decimal; 2]) {
+    let count = i64::try_from(a).unwrap() - 1;
+    for (x, shift) in ends.into_iter().zip([-1, 1]) {
+        let p = 100 * percent + shift;
+        for precision in [1, 2] {
+            for mode in MODES {
+                let mut c = Context::new(precision).unwrap().with_rounding(mode);
+                let lower = c.round(&Decimal::new(p, 4));
+                let upper = c.round(&Decimal::new(10000 - p, 4));
+                c.clear_status();
+                assert_eq!(c.gamma_p(a, &x), lower, "P {x} {precision} {mode:?}");
+                assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                assert_eq!(c.gamma_q(a, &x), upper, "Q {x} {precision} {mode:?}");
+                assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+                assert_eq!(c.poisson_sf(count, &x), lower);
+                assert_eq!(c.poisson_cdf(count, &x), upper);
+                assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+            }
+        }
+    }
+}
+
 #[test]
 fn unit_shape_rounding_boundaries() {
     // P(1,x) increases with derivative below one. At x = −ln(1−r)
-    // P = r and Q = 1−r. At either endpoint both are less than 10^−121
-    // away, on known sides. A shift of 0.0001 selects the same side of
-    // every grid point and midpoint at one or two significant digits.
-    let a = decimal("1.00");
+    // P = r and Q = 1−r.
     for percent in [45, 50] {
-        for (x, shift) in log_bracket(percent).into_iter().zip([-1, 1]) {
-            let p = 100 * i128::from(percent) + shift;
-            for precision in [1, 2] {
-                for mode in MODES {
-                    let mut c = Context::new(precision).unwrap().with_rounding(mode);
-                    let lower = c.round(&Decimal::new(p, 4));
-                    let upper = c.round(&Decimal::new(10000 - p, 4));
-                    c.clear_status();
-                    assert_eq!(c.gamma_p(&a, &x), lower, "P {x} {precision} {mode:?}");
-                    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-                    assert_eq!(c.gamma_q(&a, &x), upper, "Q {x} {precision} {mode:?}");
-                    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-                    assert_eq!(c.poisson_sf(0, &x), lower);
-                    assert_eq!(c.poisson_cdf(0, &x), upper);
-                    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-                }
-            }
-        }
+        check_bracket(&decimal("1.00"), percent.into(), log_bracket(percent));
+    }
+}
+
+#[test]
+fn integer_shape_rounding_boundaries() {
+    // Bisect the regularized lower tail in Arb at 205 decimal places.
+    // With grid spacing 10^−125, the next point crosses the stated
+    // percentage. Independently checked by the regularized upper tail.
+    for (a, percent, x) in [
+        (
+            "2.00",
+            45,
+            concat!(
+                "1523473212136418152489252297632445327893666711056535064409198964",
+                "48574717768907669923834599851798779587765398845320007934896693e-125"
+            ),
+        ),
+        (
+            "64",
+            55,
+            concat!(
+                "6467447919460510081712372847764281795503666865504453910968587158",
+                "831793820901662294172288569350635469843041319174162773224182352e-125"
+            ),
+        ),
+    ] {
+        let lo = decimal(x);
+        let hi = { Context::UNLIMITED }.add(&lo, &Decimal::new(1, 125));
+        let a = decimal(a);
+        check_bracket(&a, percent, [lo, hi]);
     }
 }
 
@@ -285,4 +324,85 @@ fn unit_shape_beyond_general_precision_limit() {
     assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     assert_eq!(c.gamma_q(&one, &x), one);
     assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
+fn integer_shape_tiny_lower_tail() {
+    // At two digits x²/2 is exactly half the least subnormal. The
+    // integral lies strictly below it even at this exponent gap.
+    let x = decimal("1e-500000000000000000");
+    let a = Decimal::from(2);
+    let mut c = Context::new(2).unwrap();
+    for mode in MODES {
+        c.rounding = mode;
+        let p = c.gamma_p(&a, &x);
+        let positive = matches!(
+            mode,
+            Rounding::Up | Rounding::Ceiling | Rounding::ZeroFiveUp
+        );
+        assert_eq!(p.coefficient(), BigUint::from(u8::from(positive)));
+        assert_eq!(p.exponent(), c.etiny());
+        assert!(!p.is_sign_negative());
+        let mut expected =
+            Status::INEXACT | Status::ROUNDED | Status::SUBNORMAL | Status::UNDERFLOW;
+        if !positive {
+            expected |= Status::CLAMPED;
+        }
+        assert_eq!(c.clear_status(), expected);
+    }
+}
+
+#[test]
+fn integer_shape_restores_underflowed_exponential() {
+    // Arb, 205 decimal places. The polynomial rescales exp(−x) from
+    // below the context's exponent range to a normal probability.
+    let x = Decimal::from(2_302_585_092_994_046_200u64);
+    let q = decimal("2.71776807092690357469129826555634449215442098247786e-999999999999999155");
+    for mode in MODES {
+        let mut c = Context::new(34).unwrap().with_rounding(mode);
+        let expected = c.round(&q);
+        c.clear_status();
+        assert_eq!(c.gamma_q(&Decimal::from(64), &x), expected);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+}
+
+#[test]
+fn integer_shape_beyond_guarded_precision_limit() {
+    // Q(2, 1) = 2/e. Compare independently rounded bounds on this
+    // expression above the previous precision limit.
+    let mut lower = Context::new(550).unwrap().with_rounding(Rounding::Floor);
+    let mut upper = lower.with_rounding(Rounding::Ceiling);
+    let e_lo = lower.exp_certified(&Decimal::ONE);
+    let e_hi = upper.exp_certified(&Decimal::ONE);
+    let lo = lower.div(&Decimal::from(2), &e_hi);
+    let hi = upper.div(&Decimal::from(2), &e_lo);
+    for mode in MODES {
+        let mut c = Context::new(513).unwrap().with_rounding(mode);
+        let expected = c.round(&lo);
+        assert!(c.round(&hi).total_cmp(&expected).is_eq());
+        c.clear_status();
+        assert!(
+            c.gamma_q(&Decimal::from(2), &Decimal::ONE)
+                .total_cmp(&expected)
+                .is_eq()
+        );
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+}
+
+#[test]
+fn integer_shape_at_series_cutoff() {
+    // Independently rounded Arb values on both sides of the series cutoff.
+    let a = Decimal::from(64);
+    for mode in MODES {
+        let mut c = Context::new(1).unwrap().with_rounding(mode);
+        let p = c.round(&decimal("0.51662398750382649816821529"));
+        let q = c.round(&decimal("0.48337601249617350183178471"));
+        c.clear_status();
+        assert_eq!(c.gamma_p(&a, &a), p);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        assert_eq!(c.gamma_q(&a, &a), q);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
 }
