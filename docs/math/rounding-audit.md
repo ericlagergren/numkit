@@ -71,7 +71,7 @@ A hard exact boundary that lacks a symbolic rule may require prohibitive
 work. There is no guaranteed time bound for a refinement pass.
 
 Several special-function methods retain domain restrictions, including
-Airy arguments, Bessel orders and arguments, hypergeometric parameters,
+Airy arguments, Bessel orders and arguments, the Gauss series argument,
 polygamma orders and Hurwitz zeta shifts. Recurrence indices have finite
 machine widths. Multivariate methods retain dimension, input and moment
 limits. Solver precision, external input size, polynomial order, panel

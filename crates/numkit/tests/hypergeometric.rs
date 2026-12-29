@@ -136,18 +136,16 @@ fn range_precision_and_budget() -> Test {
         }
     }
     let mut c = Context::new(16)?;
-    for x in [
-        "-16.001",
-        "1e-65",
-        "1e999999999999999999",
-        "1.0000000000000000000000000000000000000000000000000000000000000001",
-    ] {
+    for x in ["1e-999999999999999999", "1e999999999999999999"] {
         assert!(c.hyp0f1(&o, &x.parse::<Decimal>()?).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    assert!(c.hyp1f1(&Decimal::from(-65), &o, &o).is_nan());
+    assert!(
+        c.hyp1f1(&Decimal::from(-4_294_967_296_i64), &o, &o)
+            .is_nan()
+    );
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(c.hyp2f1(&o, &o, &o, &Decimal::new(5001, 4)).is_nan());
+    assert!(c.hyp2f1(&o, &o, &o, &o).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut tiny = Context::new(4)?.with_exponents(-2, 2)?;
     assert_eq!(tiny.hyp1f1(&o, &o, &Decimal::from(16)), Decimal::INFINITY);
@@ -171,5 +169,50 @@ fn logarithmic_identity_and_very_small_corrections() -> Test {
     assert_eq!(c.hyp2f1(&x, &x, &o, &x), c.next_plus(&o));
     c.rounding = Rounding::Floor;
     assert_eq!(c.hyp2f1(&x, &x, &o, &(-&x)), c.next_minus(&o));
+    Ok(())
+}
+
+#[test]
+fn general_tail_and_wide_inputs() -> Test {
+    let o = Decimal::ONE;
+    let t = Decimal::from(2);
+    let x = Decimal::new(75, 2);
+    let mut c = Context::new(16)?;
+    // Independent mpmath values at 80 decimal digits.
+    assert_eq!(
+        c.hyp0f1(&o, &Decimal::new(-16001, 3)),
+        "0.1715921445206073".parse::<Decimal>()?
+    );
+    assert_eq!(
+        c.hyp1f1(&Decimal::from(100), &Decimal::from(100), &Decimal::from(17)),
+        "24154952.75357530".parse::<Decimal>()?
+    );
+    assert_eq!(
+        c.hyp1f1(&Decimal::from(-65), &o, &o),
+        "-0.3100904450234702".parse::<Decimal>()?
+    );
+    assert_eq!(
+        c.hyp2f1(&o, &o, &t, &x),
+        "1.848392481493187".parse::<Decimal>()?
+    );
+    // Term 128 is below 5e-55, yet the sum exceeds 1e87 in magnitude.
+    // Cross-checked with 6,000 decimal recurrence steps at 140 digits.
+    assert_eq!(
+        c.hyp2f1(&o, &t, &Decimal::new(-1705, 1), &x),
+        "-9.968234900883991e87".parse::<Decimal>()?
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let wide: Decimal = format!("1.{}1", "0".repeat(70)).parse()?;
+    assert_eq!(c.hyp0f1(&o, &wide), "2.279585302336067".parse::<Decimal>()?);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.hyp0f1(&o, &"1e-65".parse::<Decimal>()?), c.next_plus(&o));
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.hyp2f1(&o, &o, &o, &x), Decimal::from(4));
+    assert_eq!(exact.hyp1f1(&(-&o), &wide, &wide), Decimal::ZERO);
+    assert_eq!(
+        exact.hyp1f1(&(-&o), &o, &Decimal::from(100)),
+        Decimal::from(-99)
+    );
+    assert!(exact.status().is_empty());
     Ok(())
 }

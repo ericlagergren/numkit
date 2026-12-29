@@ -2,12 +2,10 @@
 
 use crate::{Context, ConversionError, Decimal, Operand, Rational, Rounding, Status};
 
-/// Maximum requested precision for nonterminating series.
-const PRECISION: usize = WORK - 64;
-/// Maximum precision after cancellation retries.
-const WORK: usize = Context::MAX_PRECISION;
-/// Number of recurrence steps per attempt.
-const STEPS: u32 = u32::MAX;
+/// Preflight dense integer arithmetic before aligning distant exponents.
+fn fits(digits: u128) -> bool {
+    digits <= Context::MAX_PRECISION as u128 && crate::coeff::fits(digits as u64)
+}
 
 /// The nonpositive integer upper parameter closest to zero determines
 /// the first term omitted from a terminating polynomial.
@@ -27,11 +25,13 @@ struct Series<'a> {
     c: &'a Decimal,
     /// Real argument.
     x: &'a Decimal,
+    /// Width on the common decimal grid, including shifts and differences.
+    width: u128,
 }
 
 impl Series<'_> {
     /// Exact signed numerator and denominator of t_(k+1) / t_k.
-    /// The input budgets bound all coefficient lengths and exponent gaps.
+    /// Each product uses at most three factors on the common decimal grid.
     fn ratio(&self, k: u32) -> (Decimal, Decimal) {
         let mut exact = Context::UNLIMITED;
         let index = Decimal::from(k);
@@ -47,6 +47,14 @@ impl Series<'_> {
 
     /// The terminating series never forms the ratio after its last term.
     fn polynomial(&self, degree: u32) -> Result<Rational, ConversionError> {
+        // Each ratio uses at most five rational factors, with each
+        // component below 10^width. All partial sums use the product
+        // of the denominators. Allow digits for degree+1 and space
+        // for intermediate cross products.
+        let digits = 5 * self.width * u128::from(degree) + 11;
+        if !fits(2 * digits) {
+            return Err(ConversionError::Range);
+        }
         let mut term = Rational::ONE;
         let mut sum = Rational::ONE;
         for k in 0..degree {
@@ -55,6 +63,34 @@ impl Series<'_> {
             sum += &term;
         }
         Ok(sum)
+    }
+
+    /// For all i >= j, bound the absolute ratio by N/D where
+    /// N = |x| ∏(j + max(a, 0)), D = j (j + min(c, 0)).
+    /// After dividing by j² each numerator factor is nonincreasing
+    /// (including missing factors 1/j), and the denominator increases.
+    /// Require positive shifts so future signs depend only on x.
+    fn geometric(&self, j: u32) -> Option<(Decimal, Decimal)> {
+        let mut exact = Context::UNLIMITED;
+        let index = Decimal::from(j);
+        let mut n = self.x.abs();
+        for a in self.upper {
+            let shift = exact.add(*a, &index);
+            if !shift.is_finite() || shift <= Decimal::ZERO {
+                return None;
+            }
+            n = exact.mul(&n, if shift > index { &shift } else { &index });
+        }
+        let shift = exact.add(self.c, &index);
+        if !shift.is_finite() || shift <= Decimal::ZERO {
+            return None;
+        }
+        let d = exact.mul(&index, if shift < index { &shift } else { &index });
+        if n.is_finite() && d.is_finite() && n < d {
+            let gap = exact.sub(&d, &n);
+            return Some((d, gap));
+        }
+        None
     }
 
     /// Bound term magnitudes by positive recurrences and add the signed
@@ -69,24 +105,33 @@ impl Series<'_> {
         let (mut lo, mut hi) = (Decimal::ONE, Decimal::ONE);
         let (mut a, mut b) = (Decimal::ONE, Decimal::ONE);
         let mut negative = false;
-        for k in 0..STEPS {
+        // Avoid a futile traversal if the index would overflow first.
+        let _ = self.geometric(u32::MAX)?;
+        for k in 0..u32::MAX {
             let (n, d) = self.ratio(k);
             negative ^= n.neg ^ d.neg;
             let n = n.with_sign(false);
             let d = d.with_sign(false);
             a = down.mul_div(&a, &n, &d);
             b = up.mul_div(&b, &n, &d);
-            if k >= 127 && b.adjusted() < -(p as i64) {
-                // For j>=128, all shifted parameters are positive and
-                // |t_(j+1)/t_j| <= 3/4 on the accepted domain. The
-                // remainder has the sign of t_(k+1) even for x<0.
-                let tail = up.mul(&b, &Decimal::from(4));
+            if !a.is_finite() || !b.is_finite() {
+                return None;
+            }
+            if b.adjusted() < -(p as i64)
+                && let Some((d, gap)) = self.geometric(k + 1)
+            {
+                // Geometric majorant b/(1−N/D). For alternating terms
+                // the tail also has the first omitted term's sign.
+                let tail = up.mul_div(&b, &d, &gap);
+                if !tail.is_finite() {
+                    return None;
+                }
                 if negative {
                     lo = down.sub(&lo, &tail);
                 } else {
                     hi = up.add(&hi, &tail);
                 }
-                return Some((lo, hi));
+                return (lo.is_finite() && hi.is_finite()).then_some((lo, hi));
             }
             if negative {
                 lo = down.sub(&lo, &b);
@@ -106,6 +151,9 @@ impl Series<'_> {
         let mut exact = Context::UNLIMITED;
         let ca = exact.sub(self.c, *a);
         let cb = exact.sub(self.c, *b);
+        if !ca.is_finite() || !cb.is_finite() {
+            return None;
+        }
         let upper = [&ca, &cb];
         let last = termination(&upper)?;
         let series = Series {
@@ -117,9 +165,6 @@ impl Series<'_> {
             return Some(poly);
         }
         // For a reduced exponent n/d, take the exact d-th root first.
-        // The base is positive and unequal to one. A rational root requires
-        // d below the bit length of the largest component, so |n| <= 48d
-        // also bounds the power even for a long decimal exponent.
         let exponent = exact.sub(&ca, *b);
         let (n, d) = exponent.to_rational().ok()?.into_parts();
         let base = exact.sub(&Decimal::ONE, self.x);
@@ -140,12 +185,9 @@ impl Series<'_> {
 /// term. In that case the finite polynomial takes precedence over
 /// parameter cancellation. Infinite operands also signal invalid operation.
 ///
-/// Nonterminating series support parameters of magnitude at most 16
-/// and the argument ranges below. Terminating
-/// polynomials allow parameters and arguments of magnitude up to 64 and
-/// use exact rational arithmetic. Nontrivial inputs allow up to 64 digits
-/// per operand and a minimum nonzero magnitude of 10⁻⁶⁴. Unsupported
-/// ranges and unresolved rounding give NaN with [`Status::INSUFFICIENT_STORAGE`].
+/// Terminating polynomials use exact rational arithmetic. The recurrence
+/// uses a 32-bit index. Unsupported ranges, insufficient storage and
+/// unresolved rounding give NaN with [`Status::INSUFFICIENT_STORAGE`].
 ///
 /// ```
 /// use numkit::{Context, Decimal};
@@ -157,19 +199,18 @@ impl Series<'_> {
 /// # Ok::<(), numkit::InvalidContext>(())
 /// ```
 impl Context {
-    /// Confluent hypergeometric limit function ₀F₁(; c; x) for |x| ≤ 16.
+    /// Confluent hypergeometric limit function ₀F₁(; c; x).
     pub fn hyp0f1(&mut self, c: &impl Operand, x: &impl Operand) -> Decimal {
         self.hypergeometric(&[&c.as_decimal(), &x.as_decimal()])
     }
 
-    /// Kummer's confluent hypergeometric function ₁F₁(a; c; x) for |x| ≤ 16
-    /// or |x| ≤ 64 for terminating polynomials.
+    /// Kummer's confluent hypergeometric function ₁F₁(a; c; x).
     pub fn hyp1f1(&mut self, a: &impl Operand, c: &impl Operand, x: &impl Operand) -> Decimal {
         self.hypergeometric(&[&a.as_decimal(), &c.as_decimal(), &x.as_decimal()])
     }
 
-    /// Gauss's hypergeometric function ₂F₁(a, b; c; x) for |x| ≤ 1/2
-    /// or |x| ≤ 64 for terminating polynomials.
+    /// Gauss's hypergeometric function ₂F₁(a, b; c; x) for |x| < 1
+    /// or any finite x for terminating polynomials.
     pub fn hyp2f1(
         &mut self,
         a: &impl Operand,
@@ -204,14 +245,20 @@ impl Context {
         if x.is_zero() || end.is_some_and(Decimal::is_zero) {
             return self.round(&Decimal::ONE);
         }
-        let limit = Decimal::from(if end.is_some() { 64 } else { 16 });
-        if args
-            .iter()
-            .any(|v| v.precision() > 64 || v.adjusted() < -64 || v.abs() > limit)
-        {
+        // Include all u32 indices, the units place and two extra
+        // digits for Euler differences and shifts. Three factors
+        // cover the largest exact ratio numerator and D − N.
+        let mut lo = 0;
+        let mut hi = 9;
+        for v in args {
+            lo = lo.min(v.exp);
+            hi = hi.max(v.adjusted());
+        }
+        let width = (hi - lo + 3) as u128;
+        if !fits(3 * width + 1) {
             return self.limit();
         }
-        let series = Series { upper, c, x };
+        let series = Series { upper, c, x, width };
         if let Some(last) = end {
             let Ok(n) = u32::try_from(&last.abs()) else {
                 return self.limit();
@@ -221,13 +268,13 @@ impl Context {
                 Err(_) => self.limit(),
             };
         }
-        if upper.len() == 2 && x.abs() > Decimal::new(5, 1) {
+        if upper.len() == 2 && x.abs() >= Decimal::ONE {
             return self.limit();
         }
         if let Some(value) = series.transformed() {
             return value.to_decimal(self);
         }
-        if self.exact || self.p > PRECISION {
+        if self.exact || !fits(self.p as u128 + 32) {
             return self.limit();
         }
         let mut p = self.p + 32;
@@ -240,14 +287,18 @@ impl Context {
             let a = out.round(&lo);
             let flags = out.clear_status();
             let b = out.round(&hi);
-            if flags.contains(Status::INEXACT) && flags == out.status() && a.total_cmp(&b).is_eq() {
+            if flags.contains(Status::INEXACT)
+                && flags == out.status()
+                && a.total_cmp(&b).is_eq()
+                && (a < lo || a > hi)
+            {
                 self.raise(flags);
                 return a;
             }
-            if p == WORK {
+            let Some(next) = super::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
     }
 }
