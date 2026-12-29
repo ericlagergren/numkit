@@ -104,6 +104,11 @@ keeps the input order fixed. Compare the two fingerprints and counts
 within each build. A timing ratio between revisions refers to the same
 width on both sides.
 
+The [nullable invoice comparison](../../docs/nullable-invoices.md) starts
+from two text columns, totals rounded cents and checks packed output
+and offsets. It measures scalar loops, valid runs and compacted columns
+at three fixed widths with allocation counters.
+
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.
