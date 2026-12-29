@@ -129,6 +129,13 @@ first error. Payment labels include the input size so a first-row failure
 identifies its batch even when the visited count is one. The initial check
 verifies exact cents and an unchanged suffix.
 
+When both revisions have `CompactBall`, the paired `workloads` run also
+saves `ball-chains-0.csv` (base) and `ball-chains-1.csv` (candidate).
+Both use the same [chain probe](../noalloc/examples/chains/mod.rs).
+These are separate nine-sample timings **with** allocation counting.
+Compare widths and retries as well as time and peak bytes per chain.
+See [decimal ball arithmetic](../../docs/ball-arithmetic.md) for the cases.
+
 ## Word kernels and caller-owned Scratch
 
 Both revisions must expose the Scratch destination methods. For a native

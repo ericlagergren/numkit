@@ -6,6 +6,7 @@ use super::{Ball, Context, ConversionError, Decimal, contains, division::broad, 
 use crate::{
     DecimalUint, MAX_EXPONENT, Small,
     bounded::compact::{POW10, compact_digits},
+    limbs::TEN,
 };
 
 /// Smallest raw exponent accepted by Decimal constructors.
@@ -37,8 +38,7 @@ impl Radius {
         }
         let digits = compact_digits(c) as i64;
         let shift = (digits - DIGITS).max(MIN - e);
-        let mut exponent = e + shift;
-        let mut coefficient = if shift >= digits {
+        let coefficient = if shift >= digits {
             // Even an arbitrarily small positive contribution must survive.
             1
         } else {
@@ -51,15 +51,20 @@ impl Radius {
                 c.div_ceil(factor)
             }
         };
-        if coefficient == 10_u128.pow(DIGITS as u32) {
-            coefficient /= 10;
-            exponent += 1;
-        }
-        Decimal::check_exponent(exponent)?;
-        Ok(Self {
-            c: coefficient as u64,
-            e: exponent,
-        })
+        Self::finish(coefficient as u64, e + shift)
+    }
+
+    /// At most one digit remains to discard. The largest intermediate,
+    /// ceil((10^18 - 1)^2 / 10^17), is 10^19 - 19, so rounding this
+    /// last digit up cannot cause another carry.
+    fn finish(c: u64, e: i64) -> Result<Self, ConversionError> {
+        let (c, e) = if c >= 10_u64.pow(18) {
+            (c.div_ceil(10), e + 1)
+        } else {
+            (c, e)
+        };
+        Decimal::check_exponent(e)?;
+        Ok(Self { c, e })
     }
 
     /// Leading magnitude, its exponent and whether to allow for an
@@ -91,17 +96,18 @@ impl Radius {
 
     /// Ceiling in units of a coarser quantum. A positive contribution
     /// smaller than this quantum costs one unit, even across enormous gaps.
-    const fn units(self, exponent: i64) -> u64 {
+    fn units(self, exponent: i64) -> Result<u64, ConversionError> {
         if self.c == 0 {
-            return 0;
+            return Ok(0);
         }
         let gap = exponent - self.e;
         debug_assert!(gap >= 0);
         if gap >= DIGITS {
-            1
-        } else {
-            self.c.div_ceil(10_u64.pow(gap as u32))
+            return Ok(1);
         }
+        Ok(self
+            .c
+            .div_ceil(*TEN.get(gap as usize).ok_or(ConversionError::Range)?))
     }
 
     /// Align upward at the coarser quantum before adding.
@@ -117,7 +123,8 @@ impl Radius {
         } else {
             (other, self)
         };
-        Self::round(u128::from(a.c + b.units(a.e)), a.e)
+        // At a common exponent only a carry can change the quantum.
+        Self::finish(a.c + b.units(a.e)?, a.e)
     }
 
     /// Bound self / (|b| − s) from above for a narrow, nonzero divisor.
@@ -141,7 +148,7 @@ impl Radius {
         // narrow s has adjusted(s) ≤ adjusted(b) − 2, hence s.e ≤ aligned.
         let aligned = e + shift;
         let lower = head
-            .checked_sub(u128::from(s.units(aligned)))
+            .checked_sub(u128::from(s.units(aligned)?))
             .filter(|&v| v != 0)
             .ok_or(ConversionError::Range)?;
 
@@ -155,7 +162,15 @@ impl Radius {
 
     /// The full product has at most 36 digits.
     fn mul(self, other: Self) -> Result<Self, ConversionError> {
-        Self::round(u128::from(self.c) * u128::from(other.c), self.e + other.e)
+        let c = u128::from(self.c) * u128::from(other.c);
+        let e = self.e + other.e;
+        // Normal inputs give 35 or 36 digits. Cut 17 with a fixed
+        // divisor, then handle a possible final digit as for addition.
+        // Short coefficients and gradual underflow need the general cut.
+        if c < 10_u128.pow(34) || e + 17 < MIN {
+            return Self::round(c, e);
+        }
+        Self::finish(c.div_ceil(10_u128.pow(17)) as u64, e + 17)
     }
 
     /// Zero spread needs no bound on the center magnitude.
