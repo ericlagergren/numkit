@@ -207,6 +207,43 @@ approximations. An unresolved evaluation gives `INSUFFICIENT_STORAGE`.
 Near a representable probability or inverse, nearest modes test the distance to a
 midpoint. Directed modes also test the distance to a grid point.
 
+### Rounding near F boundaries
+
+For equal degrees, the lower tail is 1/2 at x = 1. Its slope stays
+between 10⁻¹⁴ and 10⁶ within 10⁻⁷ of that point throughout the
+supported parameter range. The [median check](../../crates/numkit/src/math/beta/distributions/fisher.rs)
+uses the side of the exact input to round very small displacements
+from 1 for the probabilities and from 1/2 for the quantiles.
+
+For even integer degrees 2a, 2b with a+b ≤ 65, the guarded estimate
+selects a possible rounding boundary. If rounding to p+8 digits and
+removing trailing zeros gives a value c with at most p+1 significant
+digits, compare the exact result with c. With U = ax, V = b and
+n = a+b−1, the CDF is the sum of terms j ≥ a of (U+V)ⁿ divided by
+(U+V)ⁿ. The survival function sums j < a instead. For the density,
+
+```text
+x f(x) (U+V)^(n+1) = a binomial(n,a) U^a V^b.
+```
+
+Clear denominators and determine the sign of the resulting sum.
+For a quantile, compare the original probability with the appropriate
+tail evaluated at c. A direct match uses ordinary context rounding,
+including exact results and ties. Otherwise check another point
+10^(adjusted(c)−p−3) toward the answer. This lies closer than the
+next grid point or midpoint, even across a power of ten. A failed
+bracket gives `INSUFFICIENT_STORAGE`.
+
+Each comparison uses at most 131 signed terms with fewer than 18,000
+digits each. Accumulate by descending adjusted exponent. Stop when
+the current sum dominates all remaining terms, avoiding dense shifts
+across extreme exponent gaps. These checks protect selected rounding
+decisions. The initial estimate remains approximate.
+
+[Boundary tests](../../crates/numkit/tests/fisher_cuts.rs) cover the
+median, asymmetric ties, very small probabilities and their inverse
+tails, clamping and traps.
+
 [Distribution tests](../../crates/numkit/tests/beta_laws.rs) compare both
 tails and densities to [mpmath at 160 digits](../../tools/beta_laws.py),
 invert the reference probabilities and exercise endpoints and limits.
