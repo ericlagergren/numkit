@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 
 use crate::{
     ConversionError, Decimal, IntervalTarget, Rounding,
-    real::{Bounds, Evaluation, Limits, Node, Real, RealEndpoint, RealError, Stop, subtract},
+    real::{BinaryOp, Bounds, Evaluation, Limits, Node, Real, RealEndpoint, RealError, Stop},
 };
 
 /// A decision with the closed interval that established it.
@@ -175,7 +175,7 @@ impl<F: RealEndpoint> Real<F> {
         if !Rc::ptr_eq(&self.node, &rhs.node) {
             // Evaluate a temporary root. Both operands may use all 256
             // levels. The subtraction still shares the cache and budget.
-            return Node::Combine(subtract, self.clone(), rhs.clone()).decide_sign(limits);
+            return Node::Combine(BinaryOp::Sub, self.clone(), rhs.clone()).decide_sign(limits);
         }
         // Identity proves equality only after establishing that the common
         // expression is defined. Report the exact difference in that case.

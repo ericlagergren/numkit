@@ -33,7 +33,7 @@ fn ten(e: i32) -> (BigUint, BigUint) {
 
 impl Magnitude<'_> {
     /// Compare |root| with n/d and retain the signed rational in case
-    /// of equality. All comparisons obey the public endpoint limit.
+    /// of equality.
     fn compare(&self, n: BigUint, d: &BigUint) -> Result<(Ordering, Rational), ConversionError> {
         let n = BigInt::from(n);
         let q = Rational::from_ratio(if self.negative { -n } else { n }, d.clone())?;
