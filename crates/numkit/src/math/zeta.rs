@@ -2,7 +2,9 @@
 
 use alloc::vec::Vec;
 
-use crate::{BigUint, Context, Decimal, Operand, Rational, Rounding, Status, discrete};
+use crate::{
+    BigUint, Context, ConversionError, Decimal, Operand, Rational, Rounding, Status, discrete,
+};
 
 /// Limit for the positive real series.
 const PRECISION: usize = WORK - 64;
@@ -10,8 +12,18 @@ const PRECISION: usize = WORK - 64;
 const WORK: usize = Context::MAX_PRECISION;
 /// Bound the auxiliary log and exponential evaluations.
 const PLACES: usize = Context::MAX_PRECISION;
-/// Largest magnitude supported by the exact negative odd integer path.
-const NEGATIVE_ODD: u32 = 1023;
+
+/// Finite outward endpoints in the working context.
+type Bounds = (Decimal, Decimal);
+
+/// A failed endpoint evaluation cannot be retried at greater precision.
+fn finite(lower: Decimal, upper: Decimal) -> Result<Bounds, ConversionError> {
+    if lower.is_finite() && upper.is_finite() {
+        Ok((lower, upper))
+    } else {
+        Err(ConversionError::Range)
+    }
+}
 
 /// Opposite rounding directions, isolated from the destination context.
 const fn contexts(p: usize) -> (Context, Context) {
@@ -26,14 +38,14 @@ const fn contexts(p: usize) -> (Context, Context) {
 }
 
 /// Enclose k^(−s) for a prime k, using an exact denominator for integral s.
-fn power(k: usize, s: &Decimal, integer: Option<u32>, p: usize) -> Option<(Decimal, Decimal)> {
+fn power(k: usize, s: &Decimal, integer: Option<u32>, p: usize) -> Result<Bounds, ConversionError> {
     let (mut down, mut up) = contexts(p);
     if let Some(n) = integer {
         let denominator = Decimal::from(BigUint::from(k).pow(n));
-        return Some((
+        return finite(
             down.div(&Decimal::ONE, &denominator),
             up.div(&Decimal::ONE, &denominator),
-        ));
+        );
     }
     let base = Decimal::from(k);
     let l = down.ln_certified_with_limit(&base, PLACES);
@@ -44,13 +56,18 @@ fn power(k: usize, s: &Decimal, integer: Option<u32>, p: usize) -> Option<(Decim
     let y = -down.mul(&a, &l);
     let lower = down.exp_certified_with_limit(&x, PLACES);
     let upper = up.exp_certified_with_limit(&y, PLACES);
-    (lower.is_finite() && upper.is_finite()).then_some((lower, upper))
+    finite(lower, upper)
 }
 
 /// N terms of the Euler-transformed alternating series, scaled by 2^N.
 /// Combining columns gives the coefficient of (−1)^(k−1) k^(−s) as
 /// sum_{i=k}^N binomial(N,i), which can be updated with exact integers.
-fn bounds(s: &Decimal, p: usize, extra: usize) -> Option<(Decimal, Decimal)> {
+fn bounds(
+    s: &Decimal,
+    p: usize,
+    extra: usize,
+    powers: &mut Vec<Bounds>,
+) -> Result<Option<Bounds>, ConversionError> {
     let (mut down, mut up) = contexts(p);
     let integer = u32::try_from(s).ok().filter(|_| s.is_integer());
     let n = 4 * p;
@@ -59,16 +76,15 @@ fn bounds(s: &Decimal, p: usize, extra: usize) -> Option<(Decimal, Decimal)> {
     let mut choose = BigUint::from(1u8);
     let mut lo = Decimal::ZERO;
     let mut hi = Decimal::ZERO;
-    let mut powers: Vec<(Decimal, Decimal)> = Vec::with_capacity(n + 1);
     // Index powers by the base. Only primes need a logarithm.
     powers.push((Decimal::ZERO, Decimal::ZERO));
     for k in 1..=n {
         let (a, b) = if k == 1 {
             (Decimal::ONE, Decimal::ONE)
         } else if let Some(d) = (2..=k.isqrt()).find(|&d| k.is_multiple_of(d)) {
-            let (l, h) = powers.get(d)?;
-            let (x, y) = powers.get(k / d)?;
-            (down.mul(l, x), up.mul(h, y))
+            let (l, h) = powers.get(d).ok_or(ConversionError::Invalid)?;
+            let (x, y) = powers.get(k / d).ok_or(ConversionError::Invalid)?;
+            finite(down.mul(l, x), up.mul(h, y))?
         } else {
             // Only the denominator loses digits at the pole.
             power(k, s, integer, if k == 2 { p + extra } else { p })?
@@ -84,27 +100,30 @@ fn bounds(s: &Decimal, p: usize, extra: usize) -> Option<(Decimal, Decimal)> {
             lo = down.fma(&coefficient, &a, &lo);
             hi = up.fma(&coefficient, &b, &hi);
         }
+        (lo, hi) = finite(lo, hi)?;
         powers.push((a, b));
     }
     // For s>0 the kth forward difference in Euler's transform is
     // the moment of (1−exp(−t))^k under a Gamma(s,1) density. It lies
     // in [0,1], hence the scaled omitted tail lies in [0,1].
     hi = up.add(&hi, &Decimal::ONE);
-    let (a, b) = powers.get(2)?;
+    let (a, b) = powers.get(2).ok_or(ConversionError::Invalid)?;
     let minus_two = Decimal::from(-2);
     let l = down.fma(&minus_two, b, &Decimal::ONE);
     let h = up.fma(&minus_two, a, &Decimal::ONE);
     let negative = s < &Decimal::ONE;
     let (l, h) = if negative { (-h, -l) } else { (l, h) };
+    let (l, h) = finite(l, h)?;
     if l <= Decimal::ZERO || lo <= Decimal::ZERO {
-        return None;
+        return Ok(None);
     }
     let l = down.mul(&l, &scale);
     let h = up.mul(&h, &scale);
-    Some((
+    finite(
         down.div(&lo, &h).with_sign(negative),
         up.div(&hi, &l).with_sign(negative),
-    ))
+    )
+    .map(Some)
 }
 
 impl Context {
@@ -113,10 +132,10 @@ impl Context {
     /// Positive infinity gives 1. Negative infinity signals
     /// [`Status::INVALID_OPERATION`].
     ///
-    /// The series requires a finite precision. Negative even
-    /// integers give zero. Negative odd integers down to −1023 use an
-    /// exact Bernoulli ratio. Unsupported finite inputs and unresolved
-    /// rounding return quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// The series requires a finite precision. Negative even integers
+    /// give zero. Negative odd integers use an exact Bernoulli ratio
+    /// when its index and workspace fit. Unsupported finite inputs and
+    /// unresolved rounding return quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -147,9 +166,9 @@ impl Context {
             }
             if s.is_odd()
                 && let Ok(m) = u32::try_from(&s.abs())
-                && m <= NEGATIVE_ODD
-                && let Ok(b) = discrete::bernoulli(m + 1)
-                && let Ok(factor) = Rational::new(-1, u128::from(m + 1))
+                && let Some(index) = m.checked_add(1)
+                && let Ok(b) = discrete::bernoulli(index)
+                && let Ok(factor) = Rational::new(-1, u128::from(index))
             {
                 return (b * factor).to_decimal(self);
             }
@@ -159,7 +178,7 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if self.exact || self.p > PRECISION {
+        if self.p > PRECISION || !self.refinable() {
             return self.limit();
         }
         // For s>1, ζ(s)−1 ≤ 2^(−s)(1+2/(s−1)) by integral comparison.
@@ -174,8 +193,11 @@ impl Context {
 
         let (mut down, mut up) = contexts(self.p + 12);
         let delta = down.sub(&*s, &Decimal::ONE);
-        let extra = (-delta.adjusted()).max(0) as usize;
-        if extra > self.p + 24 {
+        if !delta.is_finite() {
+            return self.limit();
+        }
+        let extra = (-delta.adjusted()).max(0);
+        if extra > self.p as i64 + 24 {
             // For s>0, ζ(s) = 1/(s−1) + c(s), with 0<c(s)<1
             // by subtracting the integral on each unit interval.
             // Here the correction is below the last place of either
@@ -188,9 +210,23 @@ impl Context {
                 .unwrap_or_else(|| self.limit());
         }
 
+        let extra = extra as usize;
+        let mut powers = Vec::new();
         let mut p = self.p + 28;
         loop {
-            if let Some((lo, hi)) = bounds(&s, p, extra)
+            // Reserve the power table before forming the 2^(4p) weights.
+            // A refused workspace cannot be repaired by increasing p.
+            powers.clear();
+            if p + extra > PLACES
+                || !crate::coeff::fits((p + extra) as u64)
+                || powers.try_reserve_exact(4 * p + 1).is_err()
+            {
+                return self.limit();
+            }
+            let Ok(enclosure) = bounds(&s, p, extra, &mut powers) else {
+                return self.limit();
+            };
+            if let Some((lo, hi)) = enclosure
                 && let Some(z) = self.zeta_round(lo, hi, false)
             {
                 return z;
