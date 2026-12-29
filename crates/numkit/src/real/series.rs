@@ -487,23 +487,19 @@ mod tests {
                 let x = T::from(1.0 / f64::from(1_u32 << k));
                 let mixed = Bounds::new(-x.clone(), x.clone())?;
                 let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
-                let mut limits = Limits::new(p);
                 // n=2,3,4,5 plus the constant term.
-                limits.max_terms = i + 3;
+                let terms = i + 3;
                 for circular in [true, false] {
-                    let mut run =
-                        |y: &Bounds<T>, policy| pair(y, circular, &mut cx, &mut Meter::new(policy));
-                    let (s, c) = run(&mixed, limits)?;
+                    let mut run = |y: &Bounds<T>, max_terms| {
+                        pair(y, circular, &mut cx, &mut Meter::new(Limits { max_terms }))
+                    };
+                    let (s, c) = run(&mixed, terms)?;
                     assert!(s.contains_zero() && c.contains(T::ONE));
                     for point in [-x.clone(), x.clone()] {
-                        let (at_point, _) = run(&Bounds::singleton(point)?, limits)?;
+                        let (at_point, _) = run(&Bounds::singleton(point)?, terms)?;
                         assert!(s.encloses(at_point));
                     }
-                    let short = Limits {
-                        max_terms: limits.max_terms - 1,
-                        ..limits
-                    };
-                    assert_eq!(run(&mixed, short), Err(RealError::Limit));
+                    assert_eq!(run(&mixed, terms - 1), Err(RealError::Limit));
                 }
             }
             Ok(())
