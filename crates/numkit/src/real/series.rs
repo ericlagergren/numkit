@@ -165,13 +165,36 @@ fn halve<T: RealEndpoint>(
     let mut y = x.clone();
     let two = point(2)?;
     let limit = meter.reductions().max_halvings;
+    // If |x| ≥ 2^u32::MAX then even the largest representable count
+    // cannot reduce it to 1/2. Avoid billions of futile steps. A wide
+    // interval may need refinement before this is true of every point.
+    // Keep charging reductions when the caller set a step budget, so
+    // exhaustion still reports Stop::Work and the actual step count.
+    if limit == u32::MAX && meter.reductions().max_steps == usize::MAX {
+        let (lo, hi) = x.as_bounds();
+        let large = |z: &T| {
+            !z.is_zero()
+                && i128::from(z.adjusted()) * i128::from(T::RADIX.ilog2()) >= i128::from(limit)
+        };
+        if large(lo) || large(hi) {
+            return Err(if !x.contains_zero() && large(lo) && large(hi) {
+                RealError::Limit
+            } else {
+                RealError::Unresolved
+            });
+        }
+    }
     for n in 0..=limit {
         if reduced(&y) {
             return Ok((y, n));
         }
         if n < limit {
             meter.halving()?;
-            y = y.div_with(&two, cx)?;
+            let next = y.div_with(&two, cx)?;
+            if next == y {
+                return Err(RealError::Unresolved);
+            }
+            y = next;
         }
     }
     // Cancellation can make a coarse interval straddle an argument limit.
