@@ -232,6 +232,26 @@ fn tiny_log_density_and_exact_unit_density() -> Test {
 }
 
 #[test]
+fn rational_shape_with_exact_fourth_root() -> Test {
+    // (1/4)*(1/16)^(-3/4) = 2. Swapping the coordinates leaves it unchanged.
+    let x = D::new(625, 4);
+    let rest = D::new(9375, 4);
+    let a = D::new(25, 2);
+    for mut c in [Context::UNLIMITED, Context::new(8)?] {
+        assert_eq!(
+            c.dirichlet_pdf(&[x.clone(), rest.clone()], &[a.clone(), D::ONE]),
+            D::from(2)
+        );
+        assert_eq!(
+            c.dirichlet_pdf(&[rest.clone(), x.clone()], &[D::ONE, a.clone()]),
+            D::from(2)
+        );
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
 fn arbitrary_dimension_and_width() -> Test {
     let mut exact = Context::UNLIMITED;
     let alpha = vec![D::ONE; 200];
