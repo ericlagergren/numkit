@@ -128,7 +128,14 @@ it on a coarser grid and evaluate forward bounds at both endpoints.
 Accept a bracket only when the two inequalities follow by monotonicity.
 If necessary, increase working precision and repeat. For tiny lower
 probabilities at integral shape k, an exact leading term L satisfying
-L^k/k! = p can prove the direction from L directly.
+L^k/k! = p can prove the direction from L directly. For a scaled
+quantile, the candidate comes from the scaled rounding grid. Recover L
+by exact division before testing the leading term.
+
+The fixed-point proposal needs room for the integer digits of the shape,
+working fractional digits, and intermediate products. The context checks
+this storage before expanding a sparse shape. A proved tiny quantile can
+use the destination's underflow rule without a proposal.
 
 ## Verification
 

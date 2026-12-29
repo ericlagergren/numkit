@@ -11,7 +11,10 @@ pub(crate) use inverse::{Inverse, polar};
 
 use crate::{
     FloatContext,
-    real::{Bounds, RealEndpoint, RealError, adaptive::Meter},
+    real::{
+        Bounds, RealEndpoint, RealError,
+        adaptive::{Meter, check_overflow, closest},
+    },
 };
 
 /// Exact integer constant.
@@ -210,9 +213,8 @@ pub(crate) fn exp<T: RealEndpoint>(
             for _ in 0..halves {
                 let next = sum.square_with(cx);
                 if next.is_err() && !sum.contains_zero() {
-                    let (lo, hi) = sum.as_bounds();
-                    let near = if lo > &T::ZERO { lo } else { hi };
-                    super::adaptive::check_overflow::<T>(cx, |c| c.mul(near, near));
+                    let near = closest(&sum, false);
+                    check_overflow::<T>(cx, |c| c.mul(near, near));
                 }
                 sum = next?;
             }
@@ -340,8 +342,20 @@ pub(crate) fn pair<T: RealEndpoint>(
                 if step == halves {
                     break;
                 }
-                let sc = s.mul_with(&c, cx)?;
-                s = sc.add_with(&sc, cx)?;
+                // |sinh| bounds the magnitude of both hyperbolic
+                // results from below. A far endpoint can overflow
+                // provisionally, so test only the nearest corners.
+                let sc = s.mul_with(&c, cx).inspect_err(|_| {
+                    if !alternating && !s.contains_zero() {
+                        check_overflow::<T>(cx, |cx| cx.mul(closest(&s, false), c.as_bounds().0));
+                    }
+                })?;
+                s = sc.add_with(&sc, cx).inspect_err(|_| {
+                    if !alternating && !sc.contains_zero() {
+                        let near = closest(&sc, false);
+                        check_overflow::<T>(cx, |cx| cx.add(near, near));
+                    }
+                })?;
                 let cc = c.square_with(cx)?;
                 c = cc.add_with(&cc, cx)?.sub_with(&point(1)?, cx)?;
             }

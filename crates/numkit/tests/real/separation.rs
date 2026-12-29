@@ -159,6 +159,28 @@ fn surd_leaves_match_independent_radicals() -> Test {
 }
 
 #[test]
+fn collapsed_surd_leaves_keep_rational_degree() -> Test {
+    use numkit::QuadraticSurd;
+
+    fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
+        let q = QuadraticSurd::new(
+            Rational::new(1, 3)?,
+            Rational::ONE,
+            Rational::from_integer(4),
+        )?;
+        let sum: Real<T> = (0..64).map(|_| Real::from(q.clone())).sum();
+        let expected = Real::from(Rational::new(448, 3)?);
+        let mut evaluator = (&sum - &expected).evaluator();
+        evaluator.refine_with(&T::Context::new(256)?)?;
+        assert_eq!(evaluator.try_sign()?, Some(Equal));
+        Ok(())
+    }
+
+    check::<Decimal>()?;
+    check::<Float>()
+}
+
+#[test]
 fn surd_conjugates_certify_a_directed_rounding_boundary() -> Test {
     use numkit::{QuadraticSurd, Rounding};
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {

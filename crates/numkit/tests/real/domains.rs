@@ -169,3 +169,21 @@ fn zero_products_preserve_domain_errors_and_nearby_nonzeros() -> Test {
     check::<Decimal>()?;
     check::<Float>()
 }
+
+#[test]
+fn shared_zero_product_charges_each_node() -> Test {
+    let gap = Real::<Decimal>::from(2).sqrt() - Real::from(2).sqrt();
+    let product = -&gap * gap;
+    let mut evaluator = product.evaluator();
+    assert!(!evaluator.step_with_budget(6)?);
+    assert!(evaluator.bounds().is_none());
+    assert_eq!(evaluator.progress().nodes_evaluated, 6);
+    evaluator.step()?;
+    assert_eq!(evaluator.progress().nodes_evaluated, 7);
+    let (lo, hi) = evaluator.bounds().ok_or("zero enclosure")?.as_bounds();
+    for x in [lo, hi] {
+        assert!(x.is_zero() && !x.is_sign_negative());
+        assert_eq!(x.scale(), 0);
+    }
+    Ok(())
+}

@@ -77,10 +77,10 @@ An unsupported input or required scalar refusal gives `RealError::Limit`.
 
 The [scalar Y and K kernels](../math/bessel-second.md) allow
 up to 640 working digits and 2,016 logarithmic series steps. The
-auxiliary [J kernel](../math/bessel.md) allows up to 1,024
-working digits and 2,784 steps. These scalar kernels accept larger
-arguments than the measurement methods. The methods rely on directed
-bounds in those kernels.
+auxiliary [J kernel](../math/bessel.md) determines its series length
+from the argument and working precision. These scalar kernels accept
+larger arguments than the measurement methods. The methods rely on
+directed bounds in those kernels.
 The implementation has no formal proof of correct rounding.
 
 The [tests](../../crates/numkit/tests/real/bessel_second.rs) check [point brackets](../../crates/numkit/tests/bessel_second.txt),
