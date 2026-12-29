@@ -16,10 +16,27 @@ Both zero and one respect exponent clamping.
 See [Poisson probabilities and quantiles](poisson.md) for integer-count
 applications of the two direct tails.
 
-## Choosing a tail
+## Shape one
 
-For shape one use exp or expm1 directly. For positive finite arguments,
-factor out `F = exp(a ln(x) − x − ln Γ(a))`. In the lower tail,
+The density becomes exp(−t). Thus Q(1,x) = exp(−x) and
+P(1,x) = −expm1(−x). For positive finite x both tails use the
+[certified exponential bounds](certified-exp.md). Subtracting a
+rounded Q from one can discard the entire lower tail.
+
+The certified kernels refine within the decimal context's precision and
+storage limits. An exact context signals `INSUFFICIENT_STORAGE` for
+positive finite x. The exact endpoints need no workspace.
+
+To round P, exchange floor with ceiling and half-floor with half-ceiling
+before evaluating expm1. Negating the result then gives the requested
+direction, including positive zero when P underflows. This sign change
+preserves all range conditions and does not affect NaN propagation.
+The same bounds apply to the Poisson CDF and survival probability at
+count zero within their supported range.
+
+## Choosing a tail for other shapes
+
+For positive finite arguments, factor out `F = exp(a ln(x) − x − ln Γ(a))`. In the lower tail,
 `P = F/a` times a positive series starting at one with successive ratios
 `x/(a+n+1)`. Once the ratios fall below one, their monotonicity gives
 a geometric remainder bound.
@@ -34,7 +51,9 @@ increase the depth as needed. Subtraction from one is outward rounded.
 Both algorithms include rounding error at each operation. Narrow
 the resulting bounds until they establish rounding and flags. Extreme
 arguments can also be settled by a strict leading-term or tail inequality.
-A wider context can be expensive near cancellation.
+A wider context can be expensive near cancellation. Unrepresentable work
+signals `INSUFFICIENT_STORAGE`.
+
 ## Inverse probabilities
 
 [`Context::gamma_p_inv(a, p)` and `Context::gamma_q_inv(a, q)`](../../crates/numkit/src/math/incomplete_gamma/inverse.rs)
@@ -69,6 +88,7 @@ Accept a bracket only when the two inequalities follow by monotonicity.
 If necessary, increase working precision and repeat. For tiny lower
 probabilities at integral shape k, an exact leading term L satisfying
 L^k/k! = p can prove the direction from L directly.
+
 ## Verification
 
 The [generator](../../tools/incomplete_gamma.py) uses exact dyadic

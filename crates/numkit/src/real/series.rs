@@ -285,7 +285,17 @@ pub(crate) fn pair<T: RealEndpoint>(
             if !alternating && c.as_bounds().0 < &T::ONE {
                 c = Bounds::new(T::ONE, c.into_bounds().1)?;
             }
-            for _ in 0..halves {
+            // Every restored pair still encloses the sine and cosine of
+            // a real angle. Intersect before each doubling so excess width
+            // cannot grow through repeated squaring, then once at output.
+            for step in 0..=halves {
+                if alternating {
+                    s = circular_range(s)?;
+                    c = circular_range(c)?;
+                }
+                if step == halves {
+                    break;
+                }
                 let sc = s.mul_with(&c, cx)?;
                 s = sc.add_with(&sc, cx)?;
                 let cc = c.square_with(cx)?;
@@ -301,6 +311,12 @@ pub(crate) fn pair<T: RealEndpoint>(
         };
     }
     Err(RealError::Limit)
+}
+
+/// A disjoint interval would contradict the series enclosure.
+fn circular_range<T: RealEndpoint>(x: Bounds<T>) -> Result<Bounds<T>, RealError> {
+    x.intersection(Bounds::new(-T::ONE, T::ONE)?)
+        .ok_or(RealError::Arithmetic(crate::ConversionError::Invalid))
 }
 
 /// Enclose the sine and cosine.

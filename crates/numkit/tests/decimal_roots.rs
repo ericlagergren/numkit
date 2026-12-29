@@ -199,3 +199,29 @@ fn perfect_cubes_before_padding() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn cube_root_distinguishes_long_neighbors_of_a_tie() -> Test {
+    // 15.625 = 2.5^3. Vary a digit well beyond the rounding precision.
+    let below: Decimal = "15.62499999999999999999999999999999999999".parse()?;
+    let tie = Decimal::new(15625, 3);
+    let above: Decimal = "15.62500000000000000000000000000000000001".parse()?;
+    let mut cx = Context::new(1)?;
+    for (mode, ties) in [
+        (Rounding::HalfEven, [2, -2]),
+        (Rounding::HalfUp, [3, -3]),
+        (Rounding::HalfCeiling, [3, -2]),
+        (Rounding::HalfFloor, [2, -3]),
+    ] {
+        cx.rounding = mode;
+        for (x, expected) in [(&below, 2), (&tie, ties[0]), (&above, 3)] {
+            assert_eq!(cx.cbrt(x), Decimal::from(expected));
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+        for (x, expected) in [(-&below, -2), (-&tie, ties[1]), (-&above, -3)] {
+            assert_eq!(cx.cbrt(&x), Decimal::from(expected));
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+    }
+    Ok(())
+}

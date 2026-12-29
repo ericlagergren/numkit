@@ -14,7 +14,7 @@ accepts every pair of `u32` arguments.
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | Every `u32` index (`MAX_FIBONACCI` = `u32::MAX`) |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | Every `u32` index (`MAX_HARMONIC` = `u32::MAX`) |
-| `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
+| `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | Every odd index, available row storage for even indices |
 
 **B₁ = −1/2.** Every larger odd index gives zero without using the
 recurrence. A binomial coefficient with k > n is zero. Otherwise replace
@@ -63,6 +63,34 @@ All coefficients are nonnegative and Pᵣ has degree r+1. Thus
 Pᵣ₊₁(1) ≤ 2(r+1) Pᵣ(1), so each coefficient is bounded by 2ʳ r! for
 r ≤ n−2. These are integer size bounds. Actual allocations also include
 arithmetic scratch space.
+
+### Bernoulli storage
+
+`MAX_EVEN_BERNOULLI` retains the historical value 1,024 for compatibility.
+The exact recurrence can continue beyond it. The [Riemann zeta
+function](riemann-zeta.md) keeps its separate negative odd integer range.
+
+Let h = ⌊m/2⌋. The last h entries of the first row are each at least h!.
+For h ≥ 1 the factors from 2 through h give h! ≥ 2ʰ⁻¹. Those entries
+therefore require at least h² bits in all. The recurrence returns
+`ConversionError::Range` before allocating when even this lower bound
+exceeds the entire address space. The square and the address space in
+bits are calculated in `u128`. Failure to reserve the vector of m
+integers also returns `Range`. The later allocations for their growing
+magnitudes and temporary products can still exhaust memory. Callers
+should allow for O(n² log n) bits of row storage.
+
+On a 32-bit target the lower bound excludes every n ≥ 2²⁰. For smaller
+n the coefficient bound above and the final factor n give fewer than
+21n + 21 bits in each numerator. The denominator 2ⁿ(2ⁿ−1) takes 2n
+bits. On 64-bit targets n fits in 32 bits, so the corresponding
+numerator bound is 33n + 33 bits. The index shift for 2ⁿ uses n
+directly and the recurrence multipliers are at most m.
+
+For B₁₀₂₆ and B₁₀₂₈ the tests check the denominators by von
+Staudt–Clausen. They also use Faulhaber's formula with p = 1,031.
+Since p > n+1, none of the denominators contains p. Modulo p² only
+the linear term p Bₙ survives in the sum 1ⁿ + 2ⁿ + … + (p−1)ⁿ.
 
 The [Hurwitz zeta function](hurwitz-zeta.md) uses exact Bernoulli
 coefficients to bound its Euler–Maclaurin tail.

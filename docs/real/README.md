@@ -419,6 +419,13 @@ For the [normalized Fresnel integrals](FRESNEL.md), call
 `x.fresnel_c_at(p)` or `x.fresnel_s_at(p)` on measurements in
 [−16, 16]. The result includes stationary values between endpoints.
 
+The [circular series](../../crates/numkit/src/real/series.rs) encloses
+sin and cos after reduction to [−1/2, 1/2]. After adding the tail
+and after each doubling, intersect both components with [−1, 1].
+The exact values stay in this range at every stage, even for an
+interval of angles. This limits the growth of interval widths under
+repeated squaring without changing the reduction or term counts.
+
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
 there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
@@ -628,9 +635,24 @@ It may return a singleton or endpoints with extra digits.
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
 `sqrt`, `exp`, `ln`, `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` defer
-evaluation. Angles use radians. Tangent needs a cosine enclosure that
-excludes zero. For a computed π/2 the result can remain unresolved.
+evaluation. Angles use radians.
 
+For `sin`, `cos` and `tan`, the [operation tags](../../crates/numkit/src/real/operation.rs)
+recognize π, q × π, π × q and π / q when q is a nonzero rational leaf
+and the angle is a multiple of π/2. Write its coefficient of π in
+lowest terms as ±n/d with n and d positive. The quarter-turn count
+±2n/d is integral exactly when d divides 2. For d = 1 the residue
+modulo four is twice the signed numerator modulo four. For d = 2 it
+is the signed numerator modulo four. For π / q exchange numerator and
+denominator first. This uses only the component lengths and low limbs.
+
+The expression still evaluates its argument and charges the operation
+before using the residue. An even residue gives zero sine and tangent,
+and an odd residue gives zero cosine and a tangent domain error.
+Exact zeros round to +0. For other angles the series enclose sine and
+cosine within [−1, 1] at each doubling. Tangent needs a cosine
+enclosure excluding zero, so a possible pole can remain unresolved.
+See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
 `atanh` refine inconclusive domain tests. Inputs provably outside the
@@ -855,6 +877,27 @@ insufficient. A proven failure clears the bounds and propagates through
 subsequent calls. Progress counts work already done. One step can take
 arbitrarily long. Pause between steps, or drop the evaluator to stop.
 To reuse a comparison, evaluate `(&x - &y).evaluator()` and inspect its sign.
+
+### Exact cancellation of logarithms
+
+The [zero test](../../crates/numkit/src/real/logarithms.rs) proves
+identities such as `ln(1 + 2) − ln(3) = 0`. After checking the domains,
+the evaluator reconstructs arithmetic log arguments from rational
+leaves and exact subexpressions. Shared operands are cached during the
+proof. Reconstructed fractions are bounded by the working precision so
+repeated squaring cannot double the bit length at every node. If an
+operand cannot be reconstructed, the ordinary enclosure stays in force.
+
+The proof propagates rational weights through sums, differences,
+negations and scalings by rational leaves. It visits parents before
+their children, so every use of a shared node contributes to its weight
+before expansion. A logarithm of a ratio contributes opposite weights
+for the numerator and denominator. For integer bases u and v with
+common divisor g > 1, weights a and b become weights a, b and a+b on
+u/g, v/g and g, respectively. Each split decreases the product of the
+unweighted bases. Once all bases are pairwise coprime, the sum is zero
+exactly when all remaining weights vanish. The proof never forms the
+powers, and it keeps radix exponents separate from the stored coefficients.
 
 ### Migrating from the experimental work limits
 

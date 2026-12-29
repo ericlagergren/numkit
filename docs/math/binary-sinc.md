@@ -34,7 +34,7 @@ subnormal spacing applies. Round from strictly below one, retaining
 the direction of the correction for tiny sparse inputs.
 
 For the remaining arguments start with w = p+32 bits. At each
-precision, use [directed Machin bounds](constants.md) for π/2 at
+precision, use [directed Chudnovsky bounds](constants.md) for π/2 at
 ceil(w/3)+1 decimal digits. Since 10 > 2³ this gives at least w
 bits of fractional resolution. Convert each bound to binary in the
 same direction, multiply by f, double and square outward to bound
