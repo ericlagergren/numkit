@@ -133,3 +133,23 @@ fn remote_digits() {
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
 }
+
+#[test]
+fn log_gamma_at_scratch_underflow() -> Result<(), Box<dyn std::error::Error>> {
+    use numkit::{Decimal as D, MAX_EXPONENT as E};
+    let mut c = Context::new(6)?;
+    let x = D::from_parts(false, 1u8.into(), E - 17)?;
+    assert_eq!(c.log_gamma(&x), (D::INFINITY, 1));
+    assert!(c.status().contains(Status::OVERFLOW));
+    for j in [25, 26, 10000] {
+        let x = D::from_parts(true, 1u8.into(), -E - j)?;
+        for p in [6, 7] {
+            let mut c = Context::new(p)?;
+            let (v, s) = c.log_gamma(&x);
+            assert_eq!(s, -1);
+            assert_eq!(v, -c.ln(&x.abs()));
+            assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+        }
+    }
+    Ok(())
+}

@@ -43,6 +43,11 @@ impl Context {
         if !self.refinable() {
             return (self.limit(), 0);
         }
+        // Stirling gives ln Γ(x) > x (ln x - 2) here. At the
+        // smallest such x, ln x - 2 > 10^18.
+        if !x.neg && x.adjusted() >= crate::MAX_EXPONENT - 17 {
+            return (self.extreme(false, true), 1);
+        }
         self.directed_gamma(&x, Function::Log)
     }
 }

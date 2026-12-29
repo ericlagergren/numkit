@@ -168,6 +168,16 @@ fn attempt(c: &mut Context, x: &Decimal, f: Function) -> Result<(Bounds, bool)> 
         return Ok((pi.ln_with(c)?.div_with(&point(2)?, c)?, false));
     }
     let a = Bounds::singleton(x.abs())?;
+    // For 0 < t <= 1/4, 0 < ln Γ(1-t) < 2t by monotonicity
+    // of psi and -2 < psi(3/4) < psi(1) < 0. Factor out the pole
+    // before sin(pi*x) or a rounded input can underflow.
+    if x.neg && f != Function::Psi && x.adjusted() < -(c.p as i64) {
+        let hi = up.mul(&x.abs(), &Decimal::from(2));
+        return Ok((
+            Bounds::new(Decimal::ZERO, hi)?.sub_with(&a.ln_with(c)?, c)?,
+            true,
+        ));
+    }
     let psi = f == Function::Psi;
     let regular = positive(c, &a, &pi, psi)?;
     if !x.neg {
