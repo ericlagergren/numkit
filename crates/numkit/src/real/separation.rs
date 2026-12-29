@@ -58,7 +58,7 @@ impl Height {
     }
 
     /// Swap numerator and denominator bounds for a nonzero value.
-    pub(super) fn reciprocal(mut self) -> Self {
+    pub(super) const fn reciprocal(mut self) -> Self {
         core::mem::swap(&mut self.n, &mut self.d);
         self
     }
