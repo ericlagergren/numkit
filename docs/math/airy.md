@@ -5,7 +5,9 @@ evaluate the standard real solutions of y′′ = xy. At positive infinity Ai
 tends to zero and Bi tends to positive infinity. Both oscillate with
 vanishing amplitude toward negative infinity. NaNs follow context rules.
 
-For finite inputs, Ai supports x ≥ −32 and Bi supports |x| ≤ 32.
+The scalar Ai method tries finite arguments of either sign. The Bi
+method accepts finite x ≤ 32. Large negative inputs require resolving
+the oscillatory phase within the working precision budget.
 [`Context::airy_ai_scaled(x)`](../../crates/numkit/src/math/airy/positive.rs)
 evaluates exp(2x√x/3) Ai(x) for x ≥ 0. Negative nonzero inputs to
 the scaled function signal `INVALID_OPERATION`. Both signed zeros
@@ -92,6 +94,77 @@ Etiny is the smallest destination quantum exponent, Ai(x) is below
 When a working lower bound underflows to zero, use strict positivity
 in the destination rounding test.
 
+## Negative arguments beyond −32
+
+For x > 32 compute Ai(−x) and Bi(−x) from the same normalized integral
+F as on the positive axis. Take principal powers and put ζ = 2x√x/3,
+z = x exp(−iπ/3). Then 2z^(3/2)/3 = −iζ and z^(−1/4) =
+x^(−1/4) exp(iπ/12).
+
+### Continuation and phase
+
+The positive identity above continues to this ray without rotating
+the contour. For a complex argument w with |arg w| < π/3, write
+v = 2w^(3/2)/3. The real part of v is positive, so
+Re(1+s/(2v)) ≥ 1 for real s ≥ 0. The principal power is analytic
+there and its magnitude is at most one. The positive integrable
+gamma density dominates the integral locally uniformly. The integral
+is holomorphic in the sector, agrees with the Airy identity on the
+positive axis, and extends continuously to z by dominated convergence.
+Consequently
+
+```text
+2√π x^(1/4) Ai(z) = exp(i(ζ+π/12)) S
+S = ∫₀^∞ exp(−s) s^(−1/6) (1+i s/(2ζ))^(−1/6) ds / Γ(5/6).
+```
+
+Let ω = exp(2πi/3), so z = −ω x. The [Airy connection formulas](https://dlmf.nist.gov/9.2#v)
+and conjugate symmetry give
+
+```text
+Ai(−x) = −2 Re(ω Ai(z))
+Bi(−x) =  2 Re(exp(iπ/6) Ai(z)).
+```
+
+These identities can also be checked at zero using the initial
+values and derivatives above. Each rotated solution solves the same
+differential equation since ω³ = 1. Substitution gives
+Re(exp(iθ) S) / √(π√x) with θ = ζ − π/4 for Ai and θ = ζ + π/4
+for Bi.
+
+### Finite remainder and directed projection
+
+Expand (1+i u)^(−1/6) about zero to degree k−1 for real u ≥ 0.
+The kth derivative has magnitude at most the rising factorial (1/6)ₖ
+since |1+i u| ≥ 1. The integral form of the Taylor remainder therefore
+bounds its magnitude by (1/6)ₖ uᵏ/k!. Integrating against the
+gamma density gives
+
+```text
+| S − Σ_(j=0)^(k−1) (−i)^j aⱼ | ≤ aₖ
+```
+
+with the same positive coefficients as in the scaled expansion.
+Multiplication by exp(iθ) has unit norm, so the projected remainder
+is between −aₖ and aₖ. The real weights for consecutive terms are
+cos θ, sin θ, −cos θ, −sin θ, repeating in that order.
+
+The [implementation](../../crates/numkit/src/math/airy/negative.rs)
+encloses both the phase and normalization using directed bounds on
+τ = 2π and √x. For a phase [a,b] round sine and cosine at a with
+the certified scalar methods and widen by an upward bound on b−a.
+The derivative magnitudes are at most one even across extrema.
+A phase wider than seven radians spans a full turn and needs
+refinement. If x ≥ 10ᵖ, the spacing at ζ already exceeds a full
+turn at p working digits. Skip that grid before forming x√x.
+
+Retry with more working digits when the projection fails to resolve
+the result. At the 1,024-digit limit the Taylor solution can still
+resolve moderate inputs such as −33 when the omitted term is too
+large. Return uncertainty if neither method succeeds. Very large
+phases, unresolved zeros and the fixed precision and step budgets
+remain limitations under [#1085](https://github.com/ericlagergren/numkit/issues/1085).
+
 ## Cancellation and verification
 
 At x = 32, Ai is about 10⁻⁵⁴ while the individual series reach about
@@ -119,12 +192,24 @@ a [pair of adjacent arguments](../../crates/numkit/tests/airy_scaled_hard.txt)
 exercises unresolved rounding. Additional checks cover signed zero,
 directed corrections, extreme exponents and underflow traps.
 
-Regenerate using python-flint 0.9.0 and gmpy2 2.3.2 (MPFR 4.2.2).
+The [negative-axis tests](../../crates/numkit/tests/airy_negative.rs)
+use [strict Arb brackets](../../crates/numkit/tests/airy_negative.txt)
+on both sides of −32 and of the 120th negative zero of each function.
+The [generator](../../tools/airy_negative.py) checks Ai with MPFR through
+−256. The active MPFR 4.2.1 `tai` case uses −256 at 110 binary bits.
+The tests compare both functions in all ten modes at the 66 decimal
+digits used by the standalone adapter. They also check both functions
+at −2²⁶ as an independent stress case, where the upstream test is
+disabled. Further checks cover 512-digit answers at −256, reduction
+at −10¹²⁰ and unresolved sparse phases.
+
+Regenerate using python-flint 0.9.0, mpmath 1.3.0 and gmpy2 2.3.2 (MPFR 4.2.2).
 
 ```sh
 python3 -B tools/airy.py
 python3 -B tools/airy_positive.py
-cargo test --locked -p numkit --features alloc --test airy --test airy_positive
+python3 -B tools/airy_negative.py | diff -u crates/numkit/tests/airy_negative.txt -
+cargo test --locked -p numkit --features alloc --test airy --test airy_positive --test airy_negative
 ```
 
 ## Negative zeros
