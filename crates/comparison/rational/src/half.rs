@@ -14,8 +14,11 @@ impl Matrix {
     }
 
     fn apply(&self, a: &U, b: &U) -> (I, I) {
-        let (x, y) = (I::from(a.clone()), I::from(b.clone()));
-        (&self.0 * &x + &self.1 * &y, &self.2 * &x + &self.3 * &y)
+        let product = |v: &I, n: &U| I::from_biguint(v.sign(), v.magnitude() * n);
+        (
+            product(&self.0, a) + product(&self.1, b),
+            product(&self.2, a) + product(&self.3, b),
+        )
     }
 
     fn compose(self, r: Self) -> Self {

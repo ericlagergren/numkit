@@ -29,7 +29,7 @@ Maximum precisions are 9, 18, 38 and 76 decimal digits respectively. Arrow
 requires precision of at least one and accepts signed scales from −128
 through the declared precision. A coefficient of −3 at scale −2 means −300.
 
-`encode` takes a slice of `Option<T>` where `T` implements `DecimalOperand`.
+`encode` takes a slice of `Option<T>` where `T` implements `Operand`.
 It checks the metadata before allocating output and exactly rescales each
 present value. Nonfinite values, precision overflow and inexact rescaling
 are errors. Arrow stores both signs of zero as zero. `decode` returns
@@ -41,6 +41,13 @@ On failure, `Error.data_type` identifies the column width, precision and
 scale. `Error.row` gives the first failing zero-based row relative to the
 supplied slice, counting nulls. A metadata error has no row. `Error.source`
 preserves the scalar conversion error. Neither call returns partial output.
+
+For row-by-row processing, `decode_iter` checks the metadata up front
+and yields a result for each row. A bad coefficient leaves later rows
+available. `DecimalBuilder::with_capacity` takes the initial row capacity,
+precision and scale. Its `append` method accepts an optional reference to
+an operand and checks it immediately. A failed append leaves the builder
+unchanged. Call `finish` to obtain the array of accepted rows.
 
 ## Parquet DECIMAL columns
 

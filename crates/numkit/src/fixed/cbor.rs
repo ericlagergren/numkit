@@ -4,7 +4,7 @@ use ConversionError::{Invalid, Range};
 use ruint::aliases::U256;
 
 use super::Scaled256;
-use crate::{ConversionError, DecimalConvert, DecimalOperand};
+use crate::{ConversionError, Convert, Operand};
 
 /// Write a finite decimal into `out` and return the prefix containing the
 /// complete CBOR decimal fraction. A 42-byte buffer fits every supported value.
@@ -33,7 +33,7 @@ use crate::{ConversionError, DecimalConvert, DecimalOperand};
 /// Returns the exact conversion error or [`ConversionError::Invalid`] if
 /// the buffer is too short. Either failure leaves `out` unchanged.
 pub fn write_cbor_decimal<'a>(
-    x: &impl DecimalOperand,
+    x: &impl Operand,
     out: &'a mut [u8],
 ) -> Result<&'a [u8], ConversionError> {
     let x = Scaled256::try_from_exact(x)?;

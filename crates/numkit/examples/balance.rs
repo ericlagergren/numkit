@@ -1,7 +1,7 @@
 //! Reproduce the first rounding certificate from issue #435.
 use numkit::{
     Fixed64, Rational, Rounding,
-    real::{Limits, Real, RealError, Stop},
+    real::{DecimalReal as Real, Limits, RealError, Stop},
 };
 
 fn main() -> Result<(), RealError> {

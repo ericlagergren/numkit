@@ -2,7 +2,7 @@
 
 use core::cmp::Ordering;
 
-use crate::{Coeff, Context, Decimal, DecimalOperand, Small, Status};
+use crate::{Coeff, Context, Decimal, Operand, Small, Status};
 
 impl Context {
     /// Evaluate `x * factor / divisor`, rounding only the final quotient.
@@ -11,9 +11,9 @@ impl Context {
     /// Otherwise NaNs propagate and [`Self::div`] handles special values.
     pub fn mul_div(
         &mut self,
-        x: &impl DecimalOperand,
-        factor: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        factor: &impl Operand,
+        divisor: &impl Operand,
     ) -> Decimal {
         self.product_division(
             &x.as_decimal(),
@@ -33,8 +33,8 @@ impl Context {
     /// scale. As with [`Self::quantize`], this operation never signals underflow.
     pub fn div_to_scale(
         &mut self,
-        x: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        divisor: &impl Operand,
         scale: i64,
     ) -> Decimal {
         self.divide_at(&x.as_decimal(), &divisor.as_decimal(), scale)
@@ -54,9 +54,9 @@ impl Context {
     /// ```
     pub fn mul_div_to_scale(
         &mut self,
-        x: &impl DecimalOperand,
-        factor: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        factor: &impl Operand,
+        divisor: &impl Operand,
         scale: i64,
     ) -> Decimal {
         self.product_division(

@@ -3,7 +3,7 @@
 use alloc::{vec, vec::Vec};
 
 use super::{DIM, Minor, Model, PRECISION, eliminate, unscale};
-use crate::{BigInt, Context, Decimal, DecimalOperand};
+use crate::{BigInt, Context, Decimal, Operand};
 
 /// A minor of A+tB and its derivative at t=0, both exact integers.
 #[derive(Clone)]
@@ -190,12 +190,7 @@ fn log_density(w: &mut Context, f: &Factors, df: &Decimal) -> Decimal {
 /// ```
 impl Context {
     /// Probability density at a positive definite observation.
-    pub fn wishart_pdf(
-        &mut self,
-        x: &[Decimal],
-        scale: &[Decimal],
-        df: &impl DecimalOperand,
-    ) -> Decimal {
+    pub fn wishart_pdf(&mut self, x: &[Decimal], scale: &[Decimal], df: &impl Operand) -> Decimal {
         self.wishart_density(x, scale, &df.as_decimal(), false)
     }
     /// Natural log density, computed before applying the destination
@@ -204,7 +199,7 @@ impl Context {
         &mut self,
         x: &[Decimal],
         scale: &[Decimal],
-        df: &impl DecimalOperand,
+        df: &impl Operand,
     ) -> Decimal {
         self.wishart_density(x, scale, &df.as_decimal(), true)
     }
@@ -213,7 +208,7 @@ impl Context {
     pub fn wishart_mean(
         &mut self,
         scale: &[Decimal],
-        df: &impl DecimalOperand,
+        df: &impl Operand,
         i: usize,
         j: usize,
     ) -> Decimal {
@@ -236,7 +231,7 @@ impl Context {
     pub fn wishart_covariance(
         &mut self,
         scale: &[Decimal],
-        df: &impl DecimalOperand,
+        df: &impl Operand,
         (i, j): (usize, usize),
         (k, l): (usize, usize),
     ) -> Decimal {

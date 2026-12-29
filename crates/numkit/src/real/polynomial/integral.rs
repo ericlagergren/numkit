@@ -1,9 +1,8 @@
 //! Signed definite integrals of finite ball polynomials and models.
-
 use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context};
 use crate::{
     Context, Decimal,
-    real::{Bounds, RealError},
+    real::{Bounds, RealEndpoint, RealError},
 };
 
 impl BallPolynomial {
@@ -122,27 +121,27 @@ fn integrate(
 /// The identities hold in either order. The caller supplies a bound on
 /// u + v so that a translated sum can be rounded after cancellation.
 #[expect(clippy::indexing_slicing, reason = "chunks are never empty")]
-pub(crate) fn add_powers(
-    mut average: Bounds,
-    higher: &[Bounds],
-    u: &Bounds,
-    v: &Bounds,
-    sum: &Bounds,
-    cx: &mut Context,
-) -> Result<Bounds, RealError> {
-    let mut geometric = Bounds::singleton(Decimal::ONE)?;
+pub(crate) fn add_powers<T: RealEndpoint>(
+    mut average: Bounds<T>,
+    higher: &[Bounds<T>],
+    u: &Bounds<T>,
+    v: &Bounds<T>,
+    sum: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let mut geometric = Bounds::singleton(T::ONE)?;
     let mut power = geometric.clone();
     for (i, pair) in higher.chunks(2).enumerate() {
         if i != 0 {
             geometric = geometric.mul_with(v, cx)?.mul_add_with(v, &power, cx)?;
         }
         let odd = sum.mul_with(&geometric, cx)?;
-        let divisor = Bounds::singleton(Decimal::from(2 * i + 2))?;
+        let divisor = Bounds::singleton(T::from(2 * i + 2))?;
         average = pair[0].mul_add_with(&odd.div_with(&divisor, cx)?, &average, cx)?;
         if let Some(c) = pair.get(1) {
             power = power.mul_with(u, cx)?.mul_with(u, cx)?;
             let even = v.mul_add_with(&odd, &power, cx)?;
-            let divisor = Bounds::singleton(Decimal::from(2 * i + 3))?;
+            let divisor = Bounds::singleton(T::from(2 * i + 3))?;
             average = c.mul_add_with(&even.div_with(&divisor, cx)?, &average, cx)?;
         }
     }

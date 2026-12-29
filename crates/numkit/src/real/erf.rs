@@ -1,41 +1,39 @@
 //! Gaussian error functions with a signed alternating-series remainder.
 mod inverse;
-mod normal;
+pub(super) mod normal;
 
 pub(crate) use normal::mills_ratio;
 
 use crate::{
-    Context, ConversionError, Decimal,
-    real::{Bounds, Limits, Real, RealError, RealSet, SetImage, adaptive::Meter, series},
+    ConversionError, FloatContext,
+    real::{
+        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, UnaryOp, adaptive::Meter,
+        series,
+    },
 };
 
-/// Least supported argument.
-const MIN: Decimal = Decimal::new(-8, 0);
-/// Greatest supported argument.
-const MAX: Decimal = Decimal::new(8, 0);
-
-impl Real {
+impl<T: RealEndpoint> Real<T> {
     /// Gaussian error function. The current enclosure kernel supports
     /// arguments in [−8, 8]. Argument uncertainty across a limit may
     /// require refinement. Proven excess returns [RealError::Limit].
     ///
     /// ```
-    /// use numkit::real::Real;
-    /// assert_eq!(Real::from(1).erf().enclose(5)?.to_string(), "[0.84270, 0.84271]");
+    /// use numkit::real::DecimalReal;
+    /// assert_eq!(DecimalReal::from(1).erf().enclose(5)?.to_string(), "[0.84270, 0.84271]");
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn erf(self) -> Self {
-        self.unary(erf)
+        self.apply(UnaryOp::Erf)
     }
 
     /// Complementary error function with the limits of [Self::erf].
     /// Near 8, subtracting from one can require additional working digits.
     pub fn erfc(self) -> Self {
-        self.unary(erfc)
+        self.apply(UnaryOp::Erfc)
     }
 }
 
-impl RealSet {
+impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the Gaussian error function over the original measurement.
     /// Both interval and ball inputs use monotonicity at the endpoints.
     ///
@@ -43,8 +41,8 @@ impl RealSet {
     ///
     /// Requires 1 to 4096 output digits and an input enclosure in [−8, 8].
     /// Arithmetic and series limits also propagate.
-    pub fn erf_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &MAX, erf)
+    pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(8), erf)
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -53,49 +51,57 @@ impl RealSet {
     /// # Errors
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
-    pub fn erfc_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        self.gaussian(precision, &MAX, erfc)
+    pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
+        self.gaussian(precision, &T::from(8), erfc)
     }
 
     /// Apply a monotone function on [−`limit`, `limit`].
     fn gaussian(
         &self,
         precision: usize,
-        limit: &Decimal,
-        op: crate::real::Unary,
-    ) -> Result<SetImage, RealError> {
+        limit: &T,
+        op: crate::real::Unary<T>,
+    ) -> Result<SetImage<T>, RealError> {
         if !(1..=4096).contains(&precision) {
             return Err(RealError::Limit);
         }
         // Guard cancellation near 8 in the alternating sum and in 1 - erf.
         // Containment depends on outward rounding, never on the guard count.
-        let work = precision + 72;
-        let mut cx = Context::new(work).map_err(|_| RealError::Limit)?;
+        let work = precision + if T::RADIX == 2 { 240 } else { 72 };
+        let mut cx = T::Context::new(work).map_err(|_| RealError::Limit)?;
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        if x.as_bounds().0 < &-limit || x.as_bounds().1 > limit {
+        if x.as_bounds().0 < &-limit.clone() || x.as_bounds().1 > limit {
             return Err(RealError::Limit);
         }
         let mut meter = Meter::new(Limits::new(work));
         let result = op(&x, &mut cx, &mut meter)?;
-        let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
+        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         Ok(SetImage::Defined(result.round_with(&mut out)?))
     }
 }
 
 /// Enclose 1 − erf(x).
-fn erfc(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
-    Ok(Bounds::singleton(Decimal::ONE)?.sub_with(&erf(x, cx, meter)?, cx)?)
+pub(super) fn erfc<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    Ok(Bounds::singleton(T::ONE)?.sub_with(&erf(x, cx, meter)?, cx)?)
 }
 
 /// Enclose erf(x).
-fn erf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealError> {
+pub(super) fn erf<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
-    if lo > &MAX || hi < &MIN {
+    if lo > &T::from(8) || hi < &T::from(-8) {
         return Err(RealError::Limit);
     }
-    if lo < &MIN || hi > &MAX {
+    if lo < &T::from(-8) || hi > &T::from(8) {
         return Err(RealError::Unresolved);
     }
     if x.is_singleton() && x.contains_zero() {
@@ -105,10 +111,10 @@ fn erf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
     // The derivative is always positive. Evaluate each distinct endpoint
     // with the same outward enclosure of the normalizing constant.
     let pi = series::pi(cx, meter)?;
-    if pi.as_bounds().0 <= &Decimal::ZERO {
+    if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
-    let factor = Bounds::singleton(Decimal::from(2))?.div_with(&pi.sqrt_with(cx)?, cx)?;
+    let factor = Bounds::singleton(T::from(2))?.div_with(&pi.sqrt_with(cx)?, cx)?;
     let left = endpoint(lo, &factor, cx, meter)?;
     if lo == hi {
         return Ok(left);
@@ -118,20 +124,20 @@ fn erf(x: &Bounds, cx: &mut Context, meter: &mut Meter) -> Result<Bounds, RealEr
 }
 
 /// erf at one point. `factor` encloses the normalizing constant.
-fn endpoint(
-    t: &Decimal,
-    factor: &Bounds,
-    cx: &mut Context,
+fn endpoint<T: RealEndpoint>(
+    t: &T,
+    factor: &Bounds<T>,
+    cx: &mut T::Context,
     meter: &mut Meter,
-) -> Result<Bounds, RealError> {
+) -> Result<Bounds<T>, RealError> {
     if t.is_zero() {
         return Ok(Bounds::singleton(t.clone())?);
     }
-    let x = Bounds::singleton(t.abs())?;
+    let x = Bounds::singleton(t.try_abs()?)?;
     let square = x.square_with(cx)?;
-    let unit = Bounds::new(Decimal::ZERO, Decimal::ONE)?;
+    let unit = Bounds::new(T::ZERO, T::ONE)?;
     meter.term()?;
-    let mut power = Bounds::singleton(Decimal::ONE)?;
+    let mut power = Bounds::singleton(T::ONE)?;
     let mut sum = power.clone();
     // Context::MAX_PRECISION leaves room for 2*n+1 in u64.
     // The extra terms cover initial growth up to x² = 64.
@@ -139,16 +145,16 @@ fn endpoint(
         meter.term()?;
         power = power
             .mul_with(&square, cx)?
-            .div_with(&Bounds::singleton(Decimal::from(n))?, cx)?;
-        let term = power.div_with(&Bounds::singleton(Decimal::from(2 * n + 1))?, cx)?;
+            .div_with(&Bounds::singleton(T::from(n))?, cx)?;
+        let term = power.div_with(&Bounds::singleton(T::from(2 * n + 1))?, cx)?;
         let upper = term.as_bounds().1;
         // a_n = x^(2n)/(n! (2n+1)). The ratio a_(n+1)/a_n is at
         // most x²/(n+1). Prove this is <= 1 before using the alternating
         // remainder. The small-term test controls accuracy only.
         let stop = (upper.is_zero() || upper.adjusted() < -(cx.precision() as i64))
-            && square.as_bounds().1 <= &Decimal::from(n + 1);
+            && square.as_bounds().1 <= &T::from(n + 1);
         let next = if stop {
-            Bounds::new(Decimal::ZERO, upper.clone())?
+            Bounds::new(T::ZERO, upper.clone())?
         } else {
             term
         };

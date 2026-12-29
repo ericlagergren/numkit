@@ -18,7 +18,7 @@ use super::{Polynomial, PolynomialCoefficient};
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, Global};
 use crate::{
-    ConversionError, DecimalOperand, Rational,
+    ConversionError, Operand, Rational,
     operators::{check, negate, operators},
     traits::polynomial::rational_horner,
 };
@@ -395,7 +395,7 @@ impl From<Polynomial<'_, Rational>> for RationalPolynomial {
 /// Convert each decimal coefficient to its exact rational value, discarding
 /// quantum and zero signs. [`crate::Decimal::to_rational`] rejects nonfinite
 /// values and expansions outside the decimal limits.
-impl<T: DecimalOperand> TryFrom<Polynomial<'_, T>> for RationalPolynomial {
+impl<T: Operand> TryFrom<Polynomial<'_, T>> for RationalPolynomial {
     type Error = ConversionError;
 
     fn try_from(view: Polynomial<'_, T>) -> Result<Self, Self::Error> {

@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use numkit::{Complex, ConversionError, DecimalInterchange, DecimalTrig, FftDirection, PairScalar};
+use numkit::{Complex, ConversionError, DecimalInterchange, FftDirection, PairScalar, Trig};
 
 /// Batch FFT failures. The input is immutable and no partial output is returned.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,7 +115,7 @@ pub trait ParallelFft {
 
 impl<T> ParallelFft for [Complex<T>]
 where
-    T: DecimalInterchange + DecimalTrig + PairScalar + Send,
+    T: DecimalInterchange + Trig + PairScalar + Send,
 {
     type Item = Complex<T>;
 
@@ -144,7 +144,7 @@ fn transform<T>(
     scratch: Option<&mut [Complex<T>]>,
 ) -> Result<Vec<Complex<T>>, FftError>
 where
-    T: DecimalInterchange + DecimalTrig + PairScalar + Send,
+    T: DecimalInterchange + Trig + PairScalar + Send,
 {
     let length = |source| FftError::Length {
         samples: input.len(),
@@ -207,7 +207,7 @@ fn execute<T>(
     lanes: usize,
 ) -> Result<(), FftError>
 where
-    T: DecimalInterchange + DecimalTrig + PairScalar + Send,
+    T: DecimalInterchange + Trig + PairScalar + Send,
 {
     if lanes == 1 {
         for (i, frame) in output.chunks_exact_mut(frame_len).enumerate() {

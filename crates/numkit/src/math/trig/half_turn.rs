@@ -1,6 +1,6 @@
 //! Guarded trigonometric functions measured in half-turns.
 
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
 
 /// One right angle in half-turns.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -48,7 +48,7 @@ impl Context {
     /// give signed infinity with division by zero. The sign in both cases
     /// is that of x, reversed for odd integer parts of |x|. Infinite
     /// arguments signal invalid operation. Other results use guard digits.
-    pub fn tan_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn tan_pi(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(q) = self.nan(&[&x]) {
             return q;
@@ -104,7 +104,7 @@ impl Context {
     /// Normalized sinc, sin(πx)/(πx), with the removable singularity set
     /// to one. Nonzero integers give positive zero. Infinite arguments
     /// signal invalid operation. Other results use guard digits.
-    pub fn sinc_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sinc_pi(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(q) = self.nan(&[&x]) {
             return q;
@@ -167,13 +167,13 @@ impl Context {
     /// Principal inverse sine divided by π, in [−½, ½]. Both signs of
     /// zero are preserved. Magnitudes above one signal invalid operation.
     /// Inexact results use guard digits.
-    pub fn asin_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn asin_pi(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_turn(&x.as_decimal(), false)
     }
 
     /// Principal inverse cosine divided by π, in [0, 1]. Magnitudes
     /// above one signal invalid operation. Inexact results use guard digits.
-    pub fn acos_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn acos_pi(&mut self, x: &impl Operand) -> Decimal {
         self.inverse_turn(&x.as_decimal(), true)
     }
 
@@ -247,7 +247,7 @@ impl Context {
 
     /// Principal inverse tangent divided by π. Infinities give ±½.
     /// Inexact results use guard digits.
-    pub fn atan_pi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan_pi(&mut self, x: &impl Operand) -> Decimal {
         self.atan2_pi(x, &Decimal::ONE)
     }
 
@@ -264,7 +264,7 @@ impl Context {
     /// assert_eq!(cx.status(), Status::EMPTY);
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn atan2_pi(&mut self, y: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan2_pi(&mut self, y: &impl Operand, x: &impl Operand) -> Decimal {
         let (y, x) = (y.as_decimal(), x.as_decimal());
         if let Some(q) = self.nan(&[&y, &x]) {
             return q;

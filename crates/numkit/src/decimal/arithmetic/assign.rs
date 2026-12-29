@@ -4,7 +4,7 @@
 use super::{Context, Decimal, Large, RESIDUE, Small};
 #[cfg(has_allocator_api)]
 use crate::DecimalAllocator;
-use crate::{DecimalOperand, coeff::Coeff, limbs};
+use crate::{Operand, coeff::Coeff, limbs};
 
 /// Add with the operator's unlimited context.
 pub(crate) fn add_assign<

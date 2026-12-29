@@ -6,7 +6,7 @@ use super::{PairScalar, quotient_slope};
 #[cfg(feature = "alloc")]
 use crate::Rational;
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalExp, DecimalRoots, DecimalTrig,
+    Arithmetic, ConversionError, Exp, Roots, Trig,
     operators::{accumulate, negate, operators},
 };
 
@@ -186,7 +186,7 @@ impl HyperDual<Rational> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic> HyperDual<T> {
+impl<T: PairScalar + Arithmetic> HyperDual<T> {
     /// Whether the value and all three derivatives are finite.
     pub fn is_finite(&self) -> bool {
         self.value.is_finite()
@@ -196,7 +196,7 @@ impl<T: PairScalar + DecimalArithmetic> HyperDual<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalExp> HyperDual<T> {
+impl<T: PairScalar + Arithmetic + Exp> HyperDual<T> {
     /// Natural exponential and both directional derivatives.
     ///
     /// # Errors
@@ -223,7 +223,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp> HyperDual<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalRoots> HyperDual<T> {
+impl<T: PairScalar + Arithmetic + Roots> HyperDual<T> {
     /// Square root, differentiating the identity y² = x twice.
     ///
     /// # Errors
@@ -243,7 +243,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalRoots> HyperDual<T> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig> HyperDual<T> {
+impl<T: PairScalar + Arithmetic + Trig> HyperDual<T> {
     /// Sine of a radian argument.
     ///
     /// # Errors

@@ -23,7 +23,7 @@ pub enum Population {
 
 impl Population {
     /// Denominator after forming the unnormalized sum of deviations.
-    const fn divisor(self, n: u64) -> Option<u64> {
+    pub(crate) const fn divisor(self, n: u64) -> Option<u64> {
         match self {
             Self::Entire if n > 0 => Some(n),
             Self::Sample if n > 1 => Some(n - 1),
@@ -206,7 +206,7 @@ macro_rules! declare {
 /// assert_eq!(T::variance_exact(&xs, Population::Sample)?.raw(), 8);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalMoments: Sized {
+pub trait Moments: Sized {
     operations!(declare);
 }
 
@@ -430,7 +430,7 @@ macro_rules! bounded {
             }
             operations!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? DecimalMoments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Moments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             operations!(forward);
         }
     };
@@ -445,7 +445,7 @@ macro_rules! ieee {
         /// # Errors
         ///
         /// Rejects nonfinite, mismatched or insufficient observations.
-        pub fn $name<T:crate::DecimalInterchange+DecimalMoments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
+        pub fn $name<T:crate::DecimalInterchange+Moments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
             Ok(self.record(T::$tr($($xs,)+p,self.rounding)?))
         }
     };
@@ -492,7 +492,7 @@ impl Decimal {
     operations!(decimal);
 }
 #[cfg(feature = "alloc")]
-impl DecimalMoments for Decimal {
+impl Moments for Decimal {
     operations!(forward);
 }
 

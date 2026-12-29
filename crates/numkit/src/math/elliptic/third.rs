@@ -1,7 +1,7 @@
 //! Complete Legendre integral of the third kind by positive duplication.
 
 use super::{PRECISION, STEPS, WORK};
-use crate::{Context, ConversionError, Decimal, DecimalOperand, Interval, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 /// Evaluate Π(n|m) without subtracting two large symmetric integrals.
 /// The invariant in the integration variable t is
@@ -77,7 +77,7 @@ impl Context {
     /// assert_eq!(cx.elliptic_pi(&n, &m).to_string(), "2.092956583");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn elliptic_pi(&mut self, n: &impl DecimalOperand, m: &impl DecimalOperand) -> Decimal {
+    pub fn elliptic_pi(&mut self, n: &impl Operand, m: &impl Operand) -> Decimal {
         let n = n.as_decimal();
         let m = m.as_decimal();
         if let Some(nan) = self.nan(&[&n, &m]) {

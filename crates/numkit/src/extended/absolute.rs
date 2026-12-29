@@ -1,15 +1,15 @@
 //! Reverse absolute value by exact reflection and intersection.
 
 use super::{ConversionError, Decoration, ExtendedInterval};
+use crate::{Arithmetic, Convert};
 #[cfg(feature = "alloc")]
 use crate::{
     Context, Decimal,
     Rounding::{Ceiling, Floor},
     interval::directed,
 };
-use crate::{DecimalArithmetic, DecimalConvert};
 
-impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Exact hull of all real x whose absolute values belong to `self`.
     /// Every valid result has [`Decoration::Trv`].
     ///
@@ -83,7 +83,7 @@ impl<T: DecimalArithmetic + DecimalConvert> ExtendedInterval<T> {
             Some(h) if h.is_sign_negative() => Some(h.try_neg()?),
             other => other,
         };
-        let reflected = hi.as_ref().map(DecimalArithmetic::try_neg).transpose()?;
+        let reflected = hi.as_ref().map(Arithmetic::try_neg).transpose()?;
         let domain = domain.capped(Decoration::Trv);
         let Some(l) = lo.filter(|x| !x.is_sign_negative() && !x.is_zero()) else {
             let single = domain.intersection(Self::new(reflected, hi));

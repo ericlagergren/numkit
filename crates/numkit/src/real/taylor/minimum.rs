@@ -57,7 +57,7 @@ pub fn minimize_taylor(
     max_splits: usize,
     model: impl Fn(&TaylorModel) -> Result<TaylorModel, RealError>,
 ) -> Result<Report<1>, RealError> {
-    model_context(order, precision)?;
+    model_context::<Decimal>(order, precision)?;
     let local = |input: &Bounds| {
         let seed = RealSet::from(input.clone())
             .taylor(order, precision)?

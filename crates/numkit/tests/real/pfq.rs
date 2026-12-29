@@ -2,7 +2,7 @@
 
 use numkit::{
     Ball, Context, Decimal as D, Rational, Rounding,
-    real::{Bounds, RealError, RealSet, SetImage},
+    real::{Bounds, DecimalSet as RealSet, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -47,7 +47,7 @@ fn arb_brackets_across_orders_and_signs() -> Result {
         }
         count += 1;
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 22);
     Ok(())
 }
 
@@ -55,7 +55,12 @@ fn arb_brackets_across_orders_and_signs() -> Result {
 fn geometric_series_at_full_precision() -> Result {
     let quarter = D::new(25, 2);
     let reference = Context::new(280)?;
-    for (x, denominator) in [(-&quarter, 5), (quarter, 3)] {
+    for (x, denominator) in [
+        (-&quarter, 5),
+        (quarter, 3),
+        (D::new(-75, 2), 7),
+        (D::new(75, 2), 1),
+    ] {
         let value = Rational::new(4, denominator)?;
         let target = Bounds::new(
             value.to_decimal(&mut reference.with_rounding(Rounding::Floor)),
@@ -66,9 +71,11 @@ fn geometric_series_at_full_precision() -> Result {
         assert!(got.encloses(target));
         assert!(got.width_with(&mut Context::new(256)?)? <= D::new(2, 255));
     }
-    let interval = RealSet::from(Bounds::new(D::new(-25, 2), D::new(25, 2))?);
+    let interval = RealSet::from(Bounds::new(D::new(-75, 2), D::new(75, 2))?);
+    let ball = RealSet::from(Ball::new(D::ZERO, D::new(75, 2))?);
     let mixed = defined(interval.hyp_pfq_at(&[1], &[], 16)?)?;
-    for k in -5..=5 {
+    assert_eq!(mixed, defined(ball.hyp_pfq_at(&[1], &[], 16)?)?);
+    for k in -15..=15 {
         let y = Rational::new(20, (20 - k) as u128)?.to_decimal(&mut Context::new(80)?);
         assert!(mixed.contains(y));
     }
@@ -132,8 +139,8 @@ fn limits_include_the_entire_original_measurement() -> Result {
         assert!(defined(edge.hyp_pfq_at(&[], &[], 1)?)?.contains(D::ONE));
         let beyond = RealSet::from(Ball::new(D::from(16 * sign), D::new(1, 320))?);
         assert_eq!(beyond.hyp_pfq_at(&[0], &[], 1), Err(RealError::Limit));
-        let quarter = D::new(25 * i128::from(sign), 2);
-        let near = RealSet::from(Ball::new(quarter, D::new(1, 320))?);
+        let boundary = D::new(75 * i128::from(sign), 2);
+        let near = RealSet::from(Ball::new(boundary, D::new(1, 320))?);
         assert_eq!(near.hyp_pfq_at(&[1], &[], 1), Err(RealError::Limit));
     }
     Ok(())

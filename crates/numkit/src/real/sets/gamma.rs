@@ -2,49 +2,11 @@
 
 use crate::{
     Context, Decimal, Rounding, Status,
+    math::integer_gamma::{finite, series},
     real::{Bounds, PartialRange, RealError, RealSet, SetImage},
 };
 
 mod inverse;
-
-/// Sum x^j/j! for 0 ≤ j < n by Horner's rule.
-fn finite(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
-    let mut sum = Decimal::ONE;
-    for j in (1..n).rev() {
-        let product = cx.mul(&sum, x);
-        let term = cx.div(&product, &Decimal::from(j));
-        sum = cx.add(&Decimal::ONE, &term);
-    }
-    sum
-}
-
-/// Sum x^j/j! for j ≥ n with x ≤ n. Once j ≥ 2n the omitted
-/// terms starting at j sum to at most twice the first omitted term.
-/// The early exit only controls width, never validity.
-fn series(n: u32, x: &Decimal, cx: &mut Context) -> Decimal {
-    let mut term = Decimal::ONE;
-    let mut sum = Decimal::ZERO;
-    let limit = 2 * n + 4 * cx.precision() as u32;
-    for j in 1..=limit {
-        let product = cx.mul(&term, x);
-        term = cx.div(&product, &Decimal::from(j));
-        if j < n {
-            continue;
-        }
-        if j >= 2 * n {
-            let small = term.adjusted() < sum.adjusted() - cx.precision() as i64;
-            if small || j == limit || cx.status().contains(Status::UNDERFLOW) {
-                if cx.rounding == Rounding::Ceiling {
-                    let remainder = cx.mul(&term, &Decimal::from(2));
-                    sum = cx.add(&sum, &remainder);
-                }
-                break;
-            }
-        }
-        sum = cx.add(&sum, &term);
-    }
-    sum
-}
 
 /// Evaluate one directed endpoint. Beyond 10^19 the bound
 /// Q ≤ 2^(n−1) exp(−x/2) is below the smallest positive working decimal.
@@ -84,7 +46,7 @@ fn endpoint(
     let factor = if upper || subtract {
         finite(n, x, &mut cx)
     } else {
-        series(n, x, &mut cx)
+        series(n, x, &mut cx).0
     };
     let mut value = cx.mul(&weight, &factor);
     if value > Decimal::ONE {

@@ -1,6 +1,6 @@
 //! Log-normal, Weibull and Dirichlet distributions at the caller's precision.
 
-use crate::{Context, Decimal, DecimalOperand, Status};
+use crate::{Context, Decimal, Operand, Status};
 
 mod dirichlet;
 
@@ -47,9 +47,9 @@ macro_rules! distribution {
         $(#[$doc])*
         pub fn $name(
             &mut self,
-            $arg: &impl DecimalOperand,
-            $a: &impl DecimalOperand,
-            $b: &impl DecimalOperand,
+            $arg: &impl Operand,
+            $a: &impl Operand,
+            $b: &impl Operand,
         ) -> Decimal {
             self.distribution(
                 Law::$law, Request::$request, &$arg.as_decimal(), &$a.as_decimal(), &$b.as_decimal(),

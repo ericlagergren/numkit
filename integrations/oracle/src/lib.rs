@@ -23,7 +23,7 @@
 
 use std::fmt;
 
-use numkit::{ConversionError, Decimal, DecimalOperand, Fixed128};
+use numkit::{ConversionError, Decimal, Fixed128, Operand};
 use oracle::{
     Connection, Error, ErrorKind, SqlValue,
     sql_type::{FromSql, InnerValue, OracleType, ToSql, ToSqlNull},
@@ -54,7 +54,7 @@ impl<const P: i16, const S: i16> OracleNumber<P, S> {
     ///
     /// Rejects invalid type parameters, nonfinite operands, loss of
     /// nonzero digits and coefficients requiring more than P digits.
-    pub fn new(value: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn new(value: &impl Operand) -> Result<Self, ConversionError> {
         Self::validate()?;
         let fixed = Fixed128::<S>::try_from(value.as_decimal().as_ref())?;
         if fixed.raw().unsigned_abs() >= 10_u128.pow(P as u32) {

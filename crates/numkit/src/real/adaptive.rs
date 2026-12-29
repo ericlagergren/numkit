@@ -3,39 +3,39 @@
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 
 use crate::{
-    Context, ConversionError, Decimal, Rounding, Status,
-    real::{Bounds, Node, Real, RealError, series},
+    ConversionError, Decimal, FloatContext, Rounding, Status,
+    real::{BinaryOp, Bounds, Node, Real, RealEndpoint, RealError, UnaryOp, series},
 };
 
 /// A bound on the full width of an enclosure, with finite nonnegative
 /// tolerances. Two zero tolerances request an exact singleton.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Accuracy {
+pub struct Accuracy<T = Decimal> {
     /// Largest width accepted on its own, whatever the value.
-    absolute: Decimal,
+    absolute: T,
     /// Largest width as a fraction of the value's magnitude.
-    relative: Decimal,
+    relative: T,
 }
 
-impl Accuracy {
+impl<T: RealEndpoint> Accuracy<T> {
     /// Require width at most `tolerance`.
-    pub const fn absolute(tolerance: Decimal) -> Self {
-        Self::mixed(tolerance, Decimal::ZERO)
+    pub const fn absolute(tolerance: T) -> Self {
+        Self::mixed(tolerance, T::ZERO)
     }
 
     /// Require width at most `tolerance` times the least possible magnitude.
     /// An enclosure containing zero must therefore be a singleton.
-    pub const fn relative(tolerance: Decimal) -> Self {
-        Self::mixed(Decimal::ZERO, tolerance)
+    pub const fn relative(tolerance: T) -> Self {
+        Self::mixed(T::ZERO, tolerance)
     }
 
     /// Require width at most `absolute + relative * min_abs(bounds)`.
-    pub const fn mixed(absolute: Decimal, relative: Decimal) -> Self {
+    pub const fn mixed(absolute: T, relative: T) -> Self {
         Self { absolute, relative }
     }
 
     /// Whether `bounds` is narrow enough. Rounding can only reject it.
-    fn satisfied(&self, bounds: &Bounds, cx: &mut Context) -> Result<bool, RealError> {
+    fn satisfied(&self, bounds: &Bounds<T>, cx: &mut T::Context) -> Result<bool, RealError> {
         if bounds.is_singleton() {
             return Ok(true);
         }
@@ -48,7 +48,7 @@ impl Accuracy {
         // allowance are nonnegative, so rounding down twice is sufficient.
         let (lo, hi) = bounds.as_bounds();
         let least = if lo.is_sign_negative() {
-            hi.abs()
+            hi.try_abs()?
         } else {
             lo.clone()
         };
@@ -63,12 +63,13 @@ impl Accuracy {
 }
 
 /// Independent resource ceilings for one evaluation, across all passes.
+/// Precision counts bits for binary bounds and decimal digits for decimal bounds.
 /// Cache space counts retained enclosures, whose sizes depend on precision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Significant digits to try first, capped at `max_precision`.
     pub initial_precision: usize,
-    /// Last precision to try, in `1..=Context::MAX_PRECISION`.
+    /// Last precision to try, within the selected context’s precision range.
     pub max_precision: usize,
     /// Maximum number of expression nodes computed.
     pub max_nodes: usize,
@@ -121,7 +122,11 @@ impl Default for ReductionLimits {
 
 /// Evaluation costs. These counters describe algorithmic work, not time
 /// or allocator bytes. Arithmetic inside a single operation can grow with
-/// the size of the inputs and the working precision.
+/// the size of the inputs and the working precision. The algebraic
+/// zero and rounding boundary tests on the final result each use O(nodes)
+/// temporary records at most once per evaluation. Intermediate domain
+/// checks share O(nodes) such records per pass. They hold integer bounds,
+/// so they do not count as enclosures.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Work {
     /// Node evaluations started, excluding cache hits.
@@ -154,10 +159,10 @@ pub enum Stop {
 /// Outcome and diagnostics for adaptive evaluation. Only [`Stop::Satisfied`]
 /// certifies the requested accuracy.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Evaluation {
-    /// Intersection of successful passes, before decimal grid formatting.
+pub struct Evaluation<T = Decimal> {
+    /// Intersection of successful passes, before grid formatting.
     /// May be present even when the tolerance was missed.
-    pub bounds: Option<Bounds>,
+    pub bounds: Option<Bounds<T>>,
     /// Significant digits in the last attempted pass, or zero before any pass.
     pub precision: usize,
     /// Number of attempted passes, including an interrupted final pass.
@@ -168,7 +173,7 @@ pub struct Evaluation {
     pub stop: Stop,
 }
 
-impl Evaluation {
+impl<T: RealEndpoint> Evaluation<T> {
     /// Extract bounds only when the requested condition was proved.
     ///
     /// # Errors
@@ -176,7 +181,7 @@ impl Evaluation {
     /// An unmet precision goal gives [`RealError::Unresolved`], exhausted
     /// work gives [`RealError::Limit`] and disjoint bounds give an invalid
     /// arithmetic error. Other errors pass through unchanged.
-    pub fn result(self) -> Result<Bounds, RealError> {
+    pub fn result(self) -> Result<Bounds<T>, RealError> {
         match self.stop {
             Stop::Satisfied => self.bounds.ok_or(RealError::Unresolved),
             Stop::Precision => Err(RealError::Unresolved),
@@ -198,7 +203,7 @@ impl Evaluation {
     }
 
     /// Tighten the retained bounds by those of the current pass.
-    fn intersect(&mut self, current: Bounds) -> Result<&Bounds, Stop> {
+    fn intersect(&mut self, current: Bounds<T>) -> Result<&Bounds<T>, Stop> {
         self.bounds = match self.bounds.take() {
             Some(previous) => previous.intersection(current),
             None => Some(current),
@@ -211,9 +216,9 @@ impl Evaluation {
 /// interrupted final pass. Cache hits consume no steps.
 #[derive(Debug, Clone, PartialEq)]
 #[must_use]
-pub struct ReductionEvaluation {
+pub struct ReductionEvaluation<T = Decimal> {
     /// Usual accuracy, stopping reason and work diagnostics.
-    pub evaluation: Evaluation,
+    pub evaluation: Evaluation<T>,
     /// Halvings started by exponential and paired series.
     pub halvings: usize,
     /// Square roots started by logarithm reduction.
@@ -222,7 +227,8 @@ pub struct ReductionEvaluation {
 
 /// Counters are charged before starting each unit of work. A budget
 /// failure must remain distinct from a kernel's own implementation limit.
-pub(crate) struct Meter {
+#[derive(Debug)]
+pub struct Meter {
     /// Budgets for nodes, terms and scratch space.
     limits: Limits,
     /// Budgets for argument reduction.
@@ -305,21 +311,72 @@ impl Meter {
     }
 }
 
-impl Real {
+impl<T: RealEndpoint> Real<T> {
+    /// Evaluate the expression once at the supplied precision. Return
+    /// directed bounds, including when they leave the sign undecided.
+    /// No precision doubling or width target is used. Known identities and
+    /// the algebraic zero test apply to the result. A proved zero can
+    /// also settle a root, logarithm or division domain check.
+    ///
+    /// Intermediate bounds use the full exponent range at this precision.
+    /// The final projection uses the supplied exponent limits. Flags and
+    /// traps stay local. An unlimited context requests exact arithmetic,
+    /// which can reject repeating fractions and irrational roots.
+    ///
+    /// The reduction counters may reach their type limits. Choose input
+    /// sizes carefully, since even one pass can exhaust time or memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for a proved domain error and
+    /// [`RealError::Unresolved`] when an intermediate domain cannot be
+    /// decided at this precision. Propagates arithmetic and kernel limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, real::DecimalReal};
+    /// let x = DecimalReal::from(2).sqrt();
+    /// let bounds = x.bounds_with(&Context::new(3)?)?;
+    /// let (lo, hi) = bounds.as_bounds();
+    /// assert_eq!(lo, &Decimal::new(141, 2));
+    /// assert_eq!(hi, &Decimal::new(142, 2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn bounds_with(&self, cx: &T::Context) -> Result<Bounds<T>, RealError> {
+        let mut work = if cx.is_unlimited() {
+            T::Context::UNLIMITED
+        } else {
+            T::Context::new(cx.precision()).map_err(|_| RealError::Limit)?
+        };
+        let mut meter = Meter::with_reductions(
+            Limits::new(cx.precision()),
+            ReductionLimits {
+                max_halvings: u32::MAX,
+                max_square_roots: u32::MAX,
+                max_steps: usize::MAX,
+            },
+        );
+        let ordinary = self
+            .node
+            .pass(&mut work, &mut meter, &mut BTreeMap::new(), 0)?;
+        let result = super::separation::zero_test(&self.node)(ordinary);
+        let mut output = *cx;
+        Ok(result.round_with(&mut output)?)
+    }
+
     /// Refine unformatted bounds until the accuracy goal is proved or a
     /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
     /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit::real::{Accuracy, Limits, Real, Stop};
+    /// use numkit::real::{Accuracy, Limits, DecimalReal, Stop};
     ///
     /// let goal = Accuracy::mixed(Decimal::new(1, 30), Decimal::new(1, 20));
-    /// let report = Real::from(2).sqrt().evaluate(goal, Limits::new(64));
+    /// let report = DecimalReal::from(2).sqrt().evaluate(goal, Limits::new(64));
     /// assert_eq!(report.stop, Stop::Satisfied);
     /// assert!(report.passes > 1);
     /// ```
-    pub fn evaluate(&self, goal: Accuracy, limits: Limits) -> Evaluation {
+    pub fn evaluate(&self, goal: Accuracy<T>, limits: Limits) -> Evaluation<T> {
         self.evaluate_with_reductions(goal, limits, ReductionLimits::default())
             .evaluation
     }
@@ -333,9 +390,9 @@ impl Real {
     ///
     /// ```
     /// use numkit::Decimal;
-    /// use numkit::real::{Accuracy, Limits, Real, ReductionLimits, Stop};
+    /// use numkit::real::{Accuracy, Limits, DecimalReal, ReductionLimits, Stop};
     ///
-    /// let angle = Real::try_from(Decimal::from(1u64 << 32))?;
+    /// let angle = DecimalReal::try_from(Decimal::from(1u64 << 32))?;
     /// let goal = Accuracy::absolute(Decimal::new(1, 12));
     /// let limits = Limits { initial_precision: 64, ..Limits::new(64) };
     /// let policy = ReductionLimits {
@@ -348,14 +405,14 @@ impl Real {
     /// ```
     pub fn evaluate_with_reductions(
         &self,
-        goal: Accuracy,
+        goal: Accuracy<T>,
         limits: Limits,
         reductions: ReductionLimits,
-    ) -> ReductionEvaluation {
+    ) -> ReductionEvaluation<T> {
         let mut meter = Meter::with_reductions(limits, reductions);
         let evaluation = if [&goal.absolute, &goal.relative]
             .into_iter()
-            .any(|x| !x.is_finite() || x < &Decimal::ZERO)
+            .any(|x| !x.is_finite() || x < &T::ZERO)
         {
             Evaluation::empty(Stop::Error(RealError::Arithmetic(ConversionError::Invalid)))
         } else {
@@ -370,13 +427,29 @@ impl Real {
     }
 }
 
-impl Node {
+/// The zero sign of a shared square, possibly with one explicit negation.
+/// Equal interval endpoints alone do not establish this relationship.
+fn square_zero_is_negative<T: RealEndpoint>(a: &Real<T>, b: &Real<T>) -> Option<bool> {
+    if Rc::ptr_eq(&a.node, &b.node) {
+        return Some(false);
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if let Node::Apply(UnaryOp::Neg, v) = &*x.node
+            && Rc::ptr_eq(&v.node, &y.node)
+        {
+            return Some(true);
+        }
+    }
+    None
+}
+
+impl<T: RealEndpoint> Node<T> {
     /// Stop as soon as a decision is certified on the unformatted bounds.
     pub(crate) fn refine(
         &self,
         limits: Limits,
-        mut accept: impl FnMut(&Bounds) -> Result<bool, RealError>,
-    ) -> Evaluation {
+        mut accept: impl FnMut(&Bounds<T>) -> Result<bool, RealError>,
+    ) -> Evaluation<T> {
         self.drive(&mut Meter::new(limits), |bounds, _| accept(bounds))
     }
 
@@ -384,17 +457,18 @@ impl Node {
     fn drive(
         &self,
         meter: &mut Meter,
-        mut accept: impl FnMut(&Bounds, &mut Context) -> Result<bool, RealError>,
-    ) -> Evaluation {
+        mut accept: impl FnMut(&Bounds<T>, &mut T::Context) -> Result<bool, RealError>,
+    ) -> Evaluation<T> {
         let limits = meter.limits;
-        if limits.initial_precision == 0 || Context::new(limits.max_precision).is_err() {
+        if limits.initial_precision == 0 || T::Context::new(limits.max_precision).is_err() {
             return Evaluation::empty(Stop::Error(RealError::Limit));
         }
         let mut p = limits.initial_precision.min(limits.max_precision);
         let mut report = Evaluation::empty(Stop::Precision);
         let mut cache = BTreeMap::new();
+        let mut narrow = super::separation::zero_test(self);
         report.stop = loop {
-            let Ok(mut cx) = Context::new(p) else {
+            let Ok(mut cx) = T::Context::new(p) else {
                 break Stop::Error(RealError::Limit);
             };
             report.precision = p;
@@ -406,7 +480,7 @@ impl Node {
                 usize::from(report.bounds.is_some()),
             ) {
                 Ok(current) => match report
-                    .intersect(current)
+                    .intersect(narrow(current))
                     .and_then(|bounds| accept(bounds, &mut cx).map_err(Stop::Error))
                 {
                     Ok(true) => break Stop::Satisfied,
@@ -438,19 +512,41 @@ impl Node {
     /// evaluation, so pointer identity suffices for the cache.
     fn pass(
         &self,
-        cx: &mut Context,
+        cx: &mut T::Context,
         meter: &mut Meter,
-        cache: &mut BTreeMap<*const Node, Bounds>,
+        cache: &mut BTreeMap<*const Node<T>, Bounds<T>>,
         previous: usize,
-    ) -> Result<Bounds, RealError> {
+    ) -> Result<Bounds<T>, RealError> {
+        let mut domain_zero = super::separation::domain_test();
         let mut stack = vec![self];
+        // Remember the cache key only for this precision pass.
+        let mut pi = None;
         while let Some(x) = stack.pop() {
-            let key = core::ptr::from_ref(x);
+            let mut key = core::ptr::from_ref(x);
             if cache.contains_key(&key) {
                 continue;
             }
-            let mut charge = || meter.node(cache.len() + previous);
+            let scratch = cache.len() + previous;
+            let mut charge = || meter.node(scratch);
             let result = match x {
+                // A domain check can tighten the cached operand. Other
+                // unary operations need only an immutable borrow.
+                Node::Apply(
+                    op @ (UnaryOp::Sqrt | UnaryOp::Ln | UnaryOp::ExpLn | UnaryOp::NthRoot(1..)),
+                    a,
+                ) => {
+                    let Some(y) = cache.get_mut(&Rc::as_ptr(&a.node)) else {
+                        stack.extend([x, &a.node]);
+                        continue;
+                    };
+                    charge()?;
+                    if domain_zero(&a.node, y) {
+                        // The shared-square shortcut consults the original
+                        // radicand too. Preserve both possible signs of zero.
+                        *y = Bounds::new(-T::ZERO, T::ZERO)?;
+                    }
+                    op.evaluate(y, cx, meter)?
+                }
                 Node::Number(r) => {
                     charge()?;
                     Bounds::from_rational(r, cx)?
@@ -469,7 +565,12 @@ impl Node {
                 }
                 Node::Pi => {
                     charge()?;
-                    series::pi(cx, meter)?
+                    if let Some(first) = pi.and_then(|ptr| cache.get(&ptr)) {
+                        first.clone()
+                    } else {
+                        pi = Some(key);
+                        series::pi(cx, meter)?
+                    }
                 }
                 Node::Apply(op, a) => {
                     let Some(y) = cache.get(&Rc::as_ptr(&a.node)) else {
@@ -477,7 +578,28 @@ impl Node {
                         continue;
                     };
                     charge()?;
-                    op(y, cx, meter)?
+                    let offset = op.offset(&a.node, |node| cache.get(&core::ptr::from_ref(node)));
+                    // A binary node schedules its left and right operands
+                    // consecutively. Only reuse the other component for the
+                    // very next node, after their shared input succeeded.
+                    if let Some(next) = stack.last().copied()
+                        && let Node::Apply(peer, b) = next
+                        && Rc::ptr_eq(&a.node, &b.node)
+                        && !cache.contains_key(&core::ptr::from_ref(next))
+                        && let Some((left, right)) =
+                            op.paired(*peer, y, offset.as_ref(), cx, meter)?
+                    {
+                        // Store and charge in ordinary postorder. If there is
+                        // no room for the second result, the first still counts.
+                        cache.insert(key, left);
+                        let retained = cache.len() + previous;
+                        meter.work.scratch = meter.work.scratch.max(retained);
+                        meter.node(retained)?;
+                        key = core::ptr::from_ref(next);
+                        right
+                    } else {
+                        op.evaluate_at(y, offset.as_ref(), cx, meter)?
+                    }
                 }
                 Node::Combine(op, a, b) => {
                     let (Some(y), Some(z)) = (
@@ -488,15 +610,56 @@ impl Node {
                         continue;
                     };
                     charge()?;
-                    op(y, z, cx, meter)?
+                    if matches!(op, BinaryOp::Div) && domain_zero(&b.node, z) {
+                        return Err(RealError::Domain);
+                    }
+                    if matches!(op, BinaryOp::Mul)
+                        && let (Node::Apply(UnaryOp::Sqrt, u), Node::Apply(UnaryOp::Sqrt, v)) =
+                            (&*a.node, &*b.node)
+                        && Rc::ptr_eq(&u.node, &v.node)
+                        && let Some(radicand) = cache.get(&Rc::as_ptr(&u.node))
+                    {
+                        // Both square roots succeeded, proving the domain.
+                        // Either sign of zero squares to positive zero.
+                        let (lo, hi) = radicand.as_bounds();
+                        Bounds::new(lo.abs(), hi.abs())?
+                    } else if matches!(op, BinaryOp::Mul)
+                        && y.contains_zero()
+                        && z.contains_zero()
+                        && let Some(negative) = square_zero_is_negative(a, b)
+                        && (y.is_singleton() || z.is_singleton() || domain_zero(&a.node, y))
+                    {
+                        // Both children succeeded. Use the ordinary product's
+                        // quanta for zero points, and leave the operands alone:
+                        // another use of x may still need either zero sign.
+                        let square = if y.is_singleton() && z.is_singleton() {
+                            let (lo, hi) = y.mul_with(z, cx)?.into_bounds();
+                            Bounds::new(lo.abs(), hi.abs())?
+                        } else {
+                            Bounds::singleton(T::ZERO)?
+                        };
+                        if negative { square.try_neg()? } else { square }
+                    } else {
+                        op.evaluate(y, z, cx, meter)?
+                    }
                 }
             };
             cache.insert(key, result);
             meter.work.scratch = meter.work.scratch.max(cache.len() + previous);
         }
-        cache
+        let ordinary = cache
             .remove(&core::ptr::from_ref(self))
-            .ok_or(RealError::Unresolved)
+            .ok_or(RealError::Unresolved)?;
+        // The symbolic test depends only on the original expression.
+        // Try it once at the root, after the first successful pass.
+        if previous == 0
+            && !ordinary.is_singleton()
+            && ordinary.contains_zero()
+            && super::log_sum::cancels(self)
+        {
+            return Ok(Bounds::new(-T::ZERO, T::ZERO).unwrap_or(ordinary));
+        }
+        Ok(ordinary)
     }
 }
 

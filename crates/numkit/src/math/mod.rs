@@ -10,9 +10,9 @@ mod bessel;
 mod beta;
 mod elliptic;
 
-use self::work::Work;
+pub(crate) use self::{constants::binary_pi_bounds, gamma::factorial, work::Work};
 use crate::{
-    BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Rounding, Small, Status,
+    BigUint, Coeff, Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status,
     elementary::approx::{Arg, Exp, Log, Op, Rounded, angle},
 };
 
@@ -62,6 +62,18 @@ mod certified_log;
 // Entire real solutions of the Airy equation.
 mod airy;
 
+/// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
+/// also depend on the sign, including when the result is a signed zero.
+const fn reflected(mode: Rounding) -> Rounding {
+    match mode {
+        Rounding::Ceiling => Rounding::Floor,
+        Rounding::Floor => Rounding::Ceiling,
+        Rounding::HalfCeiling => Rounding::HalfFloor,
+        Rounding::HalfFloor => Rounding::HalfCeiling,
+        other => other,
+    }
+}
+
 impl Context {
     /// Computes the square root, rounded to nearest with ties
     /// to even, independently of [`Context::rounding`].
@@ -78,7 +90,7 @@ impl Context {
     /// assert_eq!(ctx.sqrt(&Decimal::new(400, 2)).to_string(), "2.0");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn sqrt(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sqrt(&mut self, x: &impl Operand) -> Decimal {
         self.sqrt_with(&x.as_decimal(), Rounding::HalfEven)
     }
 
@@ -153,6 +165,7 @@ impl Context {
 
 mod dirichlet;
 mod incomplete_gamma;
+pub(crate) use incomplete_gamma::integer as integer_gamma;
 mod weierstrass;
 
 /// Largest workspace, in decimal places including guard digits.
@@ -302,8 +315,8 @@ impl Context {
     ///
     /// The functions rounded to nearest are irrational after their exact
     /// cases, so more places eventually separate them from a midpoint. At
-    /// the workspace limit the last approximation is used, which is within
-    /// one unit in the last place. Other functions can be exact here.
+    /// the workspace limit we use the last approximation. Agreement between
+    /// passes does not establish a worst-case error bound.
     fn refined(
         &mut self,
         extra: usize,
@@ -378,8 +391,12 @@ impl Context {
         }
     }
 
-    /// Natural exponential, rounded to nearest with even ties.
-    pub fn exp(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// Natural exponential using guarded half-even arithmetic.
+    ///
+    /// At the workspace limit the general path can return its last
+    /// approximation. For a directed enclosure check with explicit exhaustion
+    /// use [`Self::exp_certified`] with the desired rounding mode.
+    pub fn exp(&mut self, x: &impl Operand) -> Decimal {
         self.exponential(&x.as_decimal())
     }
 
@@ -466,12 +483,12 @@ impl Context {
     /// Both signs of zero yield negative infinity. A negative
     /// nonzero operand signals [`Status::INVALID_OPERATION`].
     /// The result for one is exactly zero.
-    pub fn ln(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn ln(&mut self, x: &impl Operand) -> Decimal {
         self.logarithm(&x.as_decimal(), false)
     }
 
     /// Logarithm to base ten, exact for powers of ten when representable.
-    pub fn log10(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log10(&mut self, x: &impl Operand) -> Decimal {
         self.logarithm(&x.as_decimal(), true)
     }
 
@@ -529,7 +546,7 @@ impl Context {
     ///
     /// Zero to the power zero and a negative finite nonzero base
     /// with a fractional exponent signal [`Status::INVALID_OPERATION`].
-    pub fn pow(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn pow(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.power(&x.as_decimal(), &y.as_decimal())
     }
 
@@ -729,7 +746,7 @@ impl Context {
     /// assert_eq!(ctx.sqrt(&Decimal::from(2)), Decimal::new(141, 2));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hypot(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn hypot(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
 

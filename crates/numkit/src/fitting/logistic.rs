@@ -94,9 +94,9 @@ impl<const N: usize> Report<N> {
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
 ///
-/// Supports 1 to 64 columns and at most [`MAX_ROWS`] observations. Each
-/// predictor, weight, penalty and coefficient is limited to 4,096 digits
-/// and [`MAX_ADJUSTED`] in absolute adjusted exponent. Scores must
+/// Supports 1 to 64 columns. Each predictor, weight, penalty and
+/// coefficient is limited to 4,096 digits and [`MAX_ADJUSTED`] in
+/// absolute adjusted exponent. Scores must
 /// not exceed [`MAX_SCORE`] in magnitude. Likelihood calculations use
 /// 12 guard digits. A final evaluation to report deviance and penalty
 /// is additional to the optimizer's evaluation count. Both diagnostics
@@ -106,9 +106,10 @@ impl<const N: usize> Report<N> {
 ///
 /// Returns [`ConversionError::Invalid`] for negative weights or
 /// penalties, no positive-weight row or zero columns. Nonfinite data
-/// give [`ConversionError::NonFinite`]. Size limits, arithmetic failures
-/// at the start or an inner product spanning over 65,536 places give
-/// [`ConversionError::Range`]. A later unsupported model evaluation
+/// give [`ConversionError::NonFinite`]. Returns [`ConversionError::Range`]
+/// if reserving space for active rows fails, a size limit is exceeded,
+/// arithmetic fails at the start or an inner product spans over 65,536
+/// places. A later unsupported model evaluation
 /// rejects that trial in the line search. Optimizer errors propagate.
 pub fn fit<const N: usize>(
     rows: &[Observation<N>],

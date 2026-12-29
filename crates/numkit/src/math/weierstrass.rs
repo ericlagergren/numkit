@@ -1,6 +1,6 @@
 //! Real Weierstrass elliptic function, normalized at the double pole.
 
-use crate::{BigUint, Context, ConversionError, Decimal, DecimalOperand, Interval, Status};
+use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Status};
 
 /// Maximum requested digits outside the exact and degenerate cases.
 const PRECISION: usize = 96;
@@ -109,9 +109,9 @@ impl Context {
     /// ```
     pub fn weierstrass_p(
         &mut self,
-        x: &impl DecimalOperand,
-        g2: &impl DecimalOperand,
-        g3: &impl DecimalOperand,
+        x: &impl Operand,
+        g2: &impl Operand,
+        g3: &impl Operand,
     ) -> Decimal {
         let (x, g2, g3) = (x.as_decimal(), g2.as_decimal(), g3.as_decimal());
         if let Some(nan) = self.nan(&[&x, &g2, &g3]) {

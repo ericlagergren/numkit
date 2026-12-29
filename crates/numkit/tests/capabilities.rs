@@ -4,24 +4,24 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, DecimalArithmetic, DecimalClassify, DecimalFixed,
-    DecimalFloat, DecimalInterchange, DecimalMath, DecimalRoots, DotNetDecimal, Dpd32, Dpd64,
-    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding, Scaled96, Scaled128, Status,
+    Arithmetic, Bid32, Bid64, Bid128, Classify, ConversionError, DecimalFixed, DecimalInterchange,
+    DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Math,
+    Neighbors, Roots, Rounding, Scaled96, Scaled128, Status,
 };
 
-fn square<T: DecimalArithmetic>(x: &T) -> Result<T, ConversionError> {
+fn square<T: Arithmetic>(x: &T) -> Result<T, ConversionError> {
     x.try_mul(x)
 }
 
-fn norm<T: DecimalRoots>(x: &T, y: &T, z: &T) -> Result<T, ConversionError> {
+fn norm<T: Roots>(x: &T, y: &T, z: &T) -> Result<T, ConversionError> {
     x.try_hypot3(y, z)
 }
 
-fn neighbors<T: DecimalFloat>(x: &T) -> (T, T) {
+fn neighbors<T: Neighbors>(x: &T) -> (T, T) {
     (x.next_down(), x.next_up())
 }
 
-fn common<T: DecimalMath + FromStr + Debug>()
+fn common<T: Math + FromStr + Debug>()
 where
     T::Err: Debug,
 {
@@ -132,7 +132,7 @@ fn ieee_boundaries() {
                 one.quantize_round(i64::MIN, Rounding::HalfEven).1,
                 Status::INVALID_OPERATION
             );
-            assert!(DecimalClassify::same_quantum(&one, &zero));
+            assert!(Classify::same_quantum(&one, &zero));
             assert!(!one.same_quantum(&"1.00".parse().unwrap()));
             assert!(one.try_log(&one).unwrap().is_nan());
             assert_eq!(one.try_atanh(), Ok(<$t>::INFINITY));

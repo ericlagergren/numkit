@@ -1,7 +1,7 @@
 //! Guarded shifted logarithms, exponentials and log-sum-exp.
 //! Accuracy, limits and independent checks are in docs/math/stable-logs.md.
 
-use crate::{Context, Decimal, DecimalOperand, MAX_EXPONENT, Small, Status, math::Work};
+use crate::{Context, Decimal, MAX_EXPONENT, Operand, Small, Status, math::Work};
 
 /// Preserve the sign and evaluate only the significant digits when the
 /// first nonlinear term lies beyond the working precision.
@@ -36,13 +36,13 @@ impl Context {
 
     /// Guarded base-two logarithm of 1 + x. Preserves signed zero.
     /// At −1 signals division by zero. Smaller inputs are invalid.
-    pub fn log2p1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log2p1(&mut self, x: &impl Operand) -> Decimal {
         self.shifted_log(&x.as_decimal(), false)
     }
 
     /// Guarded base-ten logarithm of 1 + x, using the context rounding
     /// mode. Domain and signed zero follow [`Self::log2p1`].
-    pub fn log10p1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn log10p1(&mut self, x: &impl Operand) -> Decimal {
         self.shifted_log(&x.as_decimal(), true)
     }
 
@@ -91,18 +91,18 @@ impl Context {
     }
 
     /// Guarded 2^x − 1 with the context rounding mode. Preserves signed zero.
-    pub fn exp2m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp2m1(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), false, true)
     }
 
     /// Guarded 10^x with the context rounding mode. Integer exponents
     /// use a direct decimal exponent shift.
-    pub fn exp10(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp10(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), true, false)
     }
 
     /// Guarded 10^x − 1, preserving signed zero and tiny results.
-    pub fn exp10m1(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn exp10m1(&mut self, x: &impl Operand) -> Decimal {
         self.scaled_exp(&x.as_decimal(), true, true)
     }
 
@@ -214,7 +214,7 @@ impl Context {
     /// assert_eq!(cx.logaddexp(&x, &x).to_string(), "10000.693");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn logaddexp(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn logaddexp(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         let (x, y) = (x.as_decimal(), y.as_decimal());
         if let Some(nan) = self.nan(&[&x, &y]) {
             return nan;

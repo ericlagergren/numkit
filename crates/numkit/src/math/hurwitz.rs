@@ -1,8 +1,6 @@
 //! Real Hurwitz zeta from a finite sum and an Euler–Maclaurin tail.
 
-use crate::{
-    Context, ConversionError, Decimal, DecimalOperand, Interval, Rounding, Status, discrete,
-};
+use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, discrete};
 
 /// Upper limit on requested significant digits.
 const PRECISION: usize = 96;
@@ -256,7 +254,7 @@ impl Context {
     /// assert_eq!(c.hurwitz_zeta(&Decimal::from(2), &half).to_string(), "4.934802201");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn hurwitz_zeta(&mut self, s: &impl DecimalOperand, a: &impl DecimalOperand) -> Decimal {
+    pub fn hurwitz_zeta(&mut self, s: &impl Operand, a: &impl Operand) -> Decimal {
         let s = s.as_decimal();
         let a = a.as_decimal();
         if let Some(nan) = self.nan(&[&s, &a]) {

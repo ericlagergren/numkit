@@ -2,7 +2,7 @@
 
 use numkit::{
     Ball, Context, Decimal as D, Rounding,
-    real::{Bounds, PartialRange, RealError, RealSet, SetImage},
+    real::{Bounds, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -34,7 +34,8 @@ fn arb_bounds_through_the_argument_limit() -> Result {
             .collect::<core::result::Result<Vec<_>, _>>()?
             .try_into()
             .map_err(|_| "reference")?;
-        let p = if x.abs() == D::from(128) { 256 } else { 40 };
+        let p = if x.abs() >= D::from(128) { 256 } else { 40 };
+        let positive = x > D::ZERO;
         let input = interval(x.clone(), x)?;
         let y = if name == "ei" {
             input.ei_at(p)?
@@ -44,13 +45,68 @@ fn arb_bounds_through_the_argument_limit() -> Result {
         let got = defined(y)?;
         let target = Bounds::new(low, high)?.round_with(&mut Context::new(p)?)?;
         assert_eq!(got, target, "{line}");
-        if name == "ei" && target.as_bounds().0.adjusted() < -100 {
+        if name == "ei" && positive && target.as_bounds().0.adjusted() < -100 {
             assert!(!got.contains_zero());
             roots += 1;
         }
         count += 1;
     }
-    assert_eq!((count, roots), (30, 2));
+    assert_eq!((count, roots), (56, 2));
+    Ok(())
+}
+
+#[test]
+fn large_positive_balls_and_overflow() -> Result {
+    let p = 40;
+    let wide = ball(D::from(480), D::from(224))?;
+    assert_eq!(
+        wide.ei_at(p)?,
+        interval(D::from(256), D::from(704))?.ei_at(p)?
+    );
+    let touch = ball(D::from(256), D::from(256))?;
+    let upper = Context::new(p)?
+        .with_rounding(Rounding::Ceiling)
+        .ei(&D::from(512));
+    assert_eq!(
+        touch.ei_at(p)?,
+        SetImage::Partial(PartialRange::AtMost(upper))
+    );
+    let huge: D = "1e999999999999999999".parse()?;
+    for input in [
+        interval(D::ONE, D::from(3_000_000_000_000_000_000i64))?,
+        ball(huge.clone(), D::ONE)?,
+        ball(D::ONE, huge)?,
+    ] {
+        assert_eq!(input.ei_at(p), Err(RealError::Limit));
+    }
+    Ok(())
+}
+
+#[test]
+fn decaying_ranges_and_reflection() -> Result {
+    let positive = ball(D::from(256), D::from(128))?;
+    let negative = ball(D::from(-256), D::from(128))?;
+    assert_eq!(
+        defined(negative.ei_at(40)?)?,
+        defined(positive.expint_at(1, 40)?)?.try_neg()?
+    );
+    let partial = interval(-D::ONE, D::from(256))?;
+    let lower = Context::new(40)?
+        .with_rounding(Rounding::Floor)
+        .expint(64, &D::from(256));
+    let upper = Context::new(40)?
+        .with_rounding(Rounding::Ceiling)
+        .div(&D::ONE, &D::from(63));
+    assert_eq!(
+        partial.expint_at(64, 40)?,
+        SetImage::Partial(PartialRange::Bounded(Bounds::new(lower, upper)?))
+    );
+    let huge: D = "1e999999999999999999".parse()?;
+    let ray = ball(-&huge, huge)?;
+    assert_eq!(
+        ray.ei_at(40)?,
+        SetImage::Partial(PartialRange::AtMost(-D::ZERO))
+    );
     Ok(())
 }
 
@@ -133,8 +189,10 @@ fn gaps_underflow_and_limits() -> Result {
     assert_eq!(rounded.ei_at(16), Err(RealError::Unresolved));
     assert_eq!(rounded.expint_at(1, 16), Err(RealError::Unresolved));
     let edge = ball(D::from(128), D::new(1, 320))?;
-    assert_eq!(edge.ei_at(1), Err(RealError::Limit));
-    assert_eq!(edge.expint_at(2, 1), Err(RealError::Limit));
+    assert!(defined(edge.ei_at(1)?)?.contains(Context::new(40)?.ei(&D::from(128))));
+    let negative = ball(D::from(-128), D::new(1, 320))?;
+    assert!(defined(negative.ei_at(1)?)?.contains(Context::new(40)?.ei(&D::from(-128))));
+    assert!(defined(edge.expint_at(2, 1)?)?.contains(Context::new(40)?.expint(2, &D::from(128))));
     let hard: D = format!("0.{}e-900", "9".repeat(800)).parse()?;
     assert_eq!(ball(hard, D::ZERO)?.expint_at(0, 20), Err(RealError::Limit));
     assert_eq!(RealSet::Empty.ei_at(8)?, SetImage::Empty);

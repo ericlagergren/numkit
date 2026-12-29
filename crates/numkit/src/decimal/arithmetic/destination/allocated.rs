@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, DecimalOperand, Kind, Status, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.

@@ -1,6 +1,6 @@
 //! Cauchy location-scale law, with direct small tails.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Symmetry probability.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -83,9 +83,9 @@ macro_rules! method {
         #[doc=$doc]
         pub fn $name(
             &mut self,
-            $arg: &impl DecimalOperand,
-            location: &impl DecimalOperand,
-            scale: &impl DecimalOperand,
+            $arg: &impl Operand,
+            location: &impl Operand,
+            scale: &impl Operand,
         ) -> Decimal {
             self.cauchy(
                 Request::$op,

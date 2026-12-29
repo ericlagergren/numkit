@@ -1,9 +1,11 @@
 //! Exact conversions between radical expressions and isolated real roots.
 
-use core::ops::Bound::Included;
+use core::{cmp::Ordering, ops::Bound::Included};
 
-use super::{AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial};
-use crate::{Biquadratic, QuadraticSurd, RealRootRegion};
+use super::{
+    AlgebraicReal, BigInt, ConversionError, Rational, RationalPolynomial, arithmetic::Bounds,
+};
+use crate::{Biquadratic, QuadraticSurd};
 
 impl TryFrom<&QuadraticSurd> for AlgebraicReal {
     type Error = ConversionError;
@@ -14,20 +16,14 @@ impl TryFrom<&QuadraticSurd> for AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for components above
-    /// [`AlgebraicReal::MAX_ENDPOINT_BITS`] or if the monic polynomial
-    /// or isolator exceeds the limits of [`AlgebraicReal::new`].
+    /// Propagates errors from computing the Cauchy bound or isolating the root.
     fn try_from(value: &QuadraticSurd) -> Result<Self, Self::Error> {
         let (a, q, subtract) = value.parts();
-        a.check_bits(Self::MAX_ENDPOINT_BITS)?;
-        q.check_bits(Self::MAX_ENDPOINT_BITS)?;
         if *q == Rational::ZERO {
             return Self::try_from(a.clone());
         }
         let linear = -a * Rational::from_integer(2);
-        linear.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         let constant = a * a - q;
-        constant.check_bits(Self::MAX_COEFFICIENT_BITS)?;
         let polynomial = RationalPolynomial::new([Rational::ONE, linear, constant]);
         // The two distinct real roots lie on opposite sides of a.
         let radius = polynomial.cauchy_radius()?;
@@ -48,11 +44,52 @@ impl TryFrom<QuadraticSurd> for AlgebraicReal {
     }
 }
 
+/// Enclose each nonzero radical term independently. For a magnitude
+/// x ≥ 1, floor(sqrt(floor(x²))) equals floor(x). For x < 1 apply
+/// this to 1/x, then invert and reverse the bounds. This keeps tiny
+/// terms close to zero and the rational translation exact.
+fn radical_bounds(value: &Biquadratic, quadratic: bool) -> Result<Bounds, ConversionError> {
+    let [a, b, c, f] = value.coefficients();
+    let [d, e] = value.basis();
+    let (mut lower, mut upper) = (a.clone(), a.clone());
+    for (u, r) in [(b, d), (c, e), (f, &(d * e))] {
+        if *u == Rational::ZERO {
+            continue;
+        }
+        let square = u * u * r;
+        let invert = square < Rational::ONE;
+        let square = if invert {
+            square.checked_recip()?
+        } else {
+            square
+        };
+        let floor = square.floor().numerator().sqrt();
+        let lo = Rational::from_ratio(floor, 1u8.into())?;
+        let hi = &lo + Rational::ONE;
+        let (lo, hi) = if invert {
+            (hi.checked_recip()?, lo.checked_recip()?)
+        } else {
+            (lo, hi)
+        };
+        // A single radical and its conjugate lie on opposite sides
+        // of the rational part. Retain that vertex as one endpoint.
+        let lo = if quadratic { Rational::ZERO } else { lo };
+        if *u < Rational::ZERO {
+            lower -= hi;
+            upper -= lo;
+        } else {
+            lower += lo;
+            upper += hi;
+        }
+    }
+    Ok((lower, upper))
+}
+
 impl TryFrom<&Biquadratic> for AlgebraicReal {
     type Error = ConversionError;
 
-    /// Select the exact conjugate of the minimal polynomial using
-    /// [`Biquadratic::isolates`]. The rational and quadratic subfields
+    /// Select the conjugate of the minimal polynomial by exact rational
+    /// comparisons and Sturm counts. The rational and quadratic subfields
     /// give polynomials of degrees one and two.
     ///
     /// ```
@@ -67,9 +104,8 @@ impl TryFrom<&Biquadratic> for AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if the minimal polynomial
-    /// exceeds the limits of [`AlgebraicReal::new`] or the selected
-    /// conjugate is unresolved after 3,583 interval splits.
+    /// Propagates errors from [`Biquadratic::minimal_polynomial`]
+    /// and the exact isolation of its selected root.
     fn try_from(value: &Biquadratic) -> Result<Self, Self::Error> {
         let polynomial = RationalPolynomial::new(value.minimal_polynomial()?);
         match polynomial.degree() {
@@ -81,34 +117,32 @@ impl TryFrom<&Biquadratic> for AlgebraicReal {
             _ => return Err(ConversionError::Invalid),
         }
         let counter = Self::checked_counter(&polynomial)?;
-        let radius = polynomial.cauchy_radius()?;
-        let width = &radius + &radius;
-        // A monic polynomial gives a radius of at most 513 bits per
-        // component. A depth-k cut is j·radius/2^k with |j| ≤ 2^k.
-        // Stop each search as soon as there is one root per region.
-        let depth = Self::MAX_ENDPOINT_BITS - Self::MAX_COEFFICIENT_BITS - 1;
-        let limit = Self::MAX_STEPS.min(depth as u32);
-        let isolation = counter.isolate(-&radius..=radius, &width, limit)?;
-        for region in isolation.regions {
-            if let RealRootRegion::Isolated { lower, upper, .. } = region
-                && value.isolates(&lower, &upper)?
-            {
-                // Nonlinear minimal polynomials have no rational
-                // roots. Check the closed interval before storing it.
-                let count = counter.count((Included(&lower), Included(&upper)));
-                if count.distinct != 1 {
-                    return Err(ConversionError::Invalid);
+        let (mut lower, mut upper) = radical_bounds(value, polynomial.degree() == Some(2))?;
+        // Keep the half containing the selected value. Its distance to
+        // every other distinct conjugate is positive. Once the width
+        // is smaller than all such distances, only this root remains.
+        loop {
+            let count = counter.count((Included(&lower), Included(&upper)));
+            match count.distinct {
+                0 => return Err(ConversionError::Invalid),
+                1 => {
+                    return Self::from_isolator(
+                        polynomial,
+                        counter,
+                        lower,
+                        upper,
+                        count.with_multiplicity,
+                    );
                 }
-                return Self::from_isolator(
-                    polynomial,
-                    counter,
-                    lower,
-                    upper,
-                    count.with_multiplicity,
-                );
+                _ => {}
+            }
+            let mid = Self::midpoint(&lower, &upper)?;
+            match value.cmp_rational(&mid) {
+                Ordering::Less => upper = mid,
+                Ordering::Greater => lower = mid,
+                Ordering::Equal => (lower, upper) = (mid.clone(), mid),
             }
         }
-        Err(ConversionError::Range)
     }
 }
 
@@ -132,8 +166,8 @@ impl AlgebraicReal {
     ///
     /// # Errors
     ///
-    /// [`ConversionError::Range`] reports an integer quadratic factor
-    /// component above 2,046 bits or an oversized rational cut.
+    /// Propagates errors from constructing the rational vertex and
+    /// radicand or the resulting [`QuadraticSurd`].
     pub fn to_quadratic_surd(&self) -> Result<Option<QuadraticSurd>, ConversionError> {
         if let Some(x) = self.known_point()? {
             return Ok(Some(QuadraticSurd::from(x)));
@@ -142,12 +176,6 @@ impl AlgebraicReal {
             return Ok(None);
         };
         let a = &self.factor.lead;
-        // Keep b²−4ac and (2a)² within the rational comparison budget.
-        for x in [a, b, c] {
-            if x.magnitude().bits() > Self::MAX_ENDPOINT_BITS / 2 - 2 {
-                return Err(ConversionError::Range);
-            }
-        }
         let twice = a * 2u8;
         let vertex = Rational::from_ratio(
             if twice < BigInt::ZERO { b.clone() } else { -b },

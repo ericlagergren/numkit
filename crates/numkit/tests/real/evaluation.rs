@@ -2,7 +2,7 @@
 
 use numkit::{
     Context, Decimal, QuadraticSurd, Rational,
-    real::{ComputableReal, Real, RealError},
+    real::{ComputableReal, DecimalReal as Real, RealError},
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
@@ -22,6 +22,9 @@ fn roots_and_exact_inputs() -> Result {
     assert_eq!(third.enclose(3)?.to_string(), "[0.333, 0.334]");
     assert!((third * Real::from(3)).enclose(4)?.contains(Decimal::ONE));
     assert!(Real::try_from(Decimal::NAN).is_err());
+    let binary = Real::try_from(numkit::binary::Float::from(2.25))?;
+    assert!(binary.sqrt().enclose(40)?.contains(Decimal::new(15, 1)));
+    assert!(Real::try_from(numkit::binary::Float::INFINITY).is_err());
     Ok(())
 }
 
@@ -42,7 +45,7 @@ fn widths_meet_the_requested_tolerance() -> Result {
     // The first two straddle a grid point, so rounding them to the grid
     // would double the width. The last needs more than the initial precision.
     for (x, digits) in [
-        (root.clone() * root.clone(), 3),
+        (root.clone() * Real::from(2).sqrt(), 3),
         (Real::from(1).exp().ln(), 20),
         (huge * root, 5),
     ] {

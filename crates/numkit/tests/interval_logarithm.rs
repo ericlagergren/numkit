@@ -2,16 +2,16 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalArithmetic, DecimalConvert,
-    DecimalExpRound, DecimalMean, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExtendedInterval as E, Fixed64, Interval, IntervalEndpoint, Rounding,
+    Arithmetic, Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Convert,
+    DecimalExpRound, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E,
+    Fixed64, Interval, IntervalEndpoint, Mean, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 // A positive input 2^k gives k or −k. Include zero, a negative point and
 // both missing bounds to distinguish unbounded images from clipped ones.
-fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
+fn grid<T: Arithmetic + Convert + Debug>(
     mut evaluate: impl FnMut(E<T>, T) -> Result<E<T>, ConversionError>,
 ) -> Test {
     let number = |raw| T::try_from_rounded(&Fixed64::<2>::from_raw(raw), Rounding::HalfEven);
@@ -52,7 +52,7 @@ fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
     Ok(())
 }
 
-fn word<T: DecimalExpRound + DecimalMean + IntervalEndpoint + Debug>() -> Test {
+fn word<T: DecimalExpRound + Mean + IntervalEndpoint + Debug>() -> Test {
     grid(E::<T>::try_log_base)?;
     let one = Interval::singleton(T::ONE)?;
     let zero = Interval::singleton(T::ZERO)?;

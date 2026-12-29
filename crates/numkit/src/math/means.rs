@@ -1,6 +1,6 @@
 //! Pairwise means with no intermediate context rounding.
 
-use crate::{Context, Decimal, DecimalOperand, Small};
+use crate::{Context, Decimal, Operand, Small};
 
 mod agm;
 
@@ -23,7 +23,7 @@ impl Context {
     /// assert_eq!(g, Decimal::from(600));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn geometric_mean(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn geometric_mean(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         let (x, y) = (x.as_decimal(), y.as_decimal());
         if let Some(z) = self.mean_special(&x, &y) {
             return z;
@@ -48,7 +48,7 @@ impl Context {
     /// assert_eq!(h, Decimal::new(32, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn harmonic_mean(&mut self, x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+    pub fn harmonic_mean(&mut self, x: &impl Operand, y: &impl Operand) -> Decimal {
         let (x, y) = (x.as_decimal(), y.as_decimal());
         if let Some(z) = self.mean_special(&x, &y) {
             return z;

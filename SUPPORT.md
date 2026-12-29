@@ -1,6 +1,8 @@
 # numkit reference
 
 Start with the [guides](docs/guides/README.md) for worked examples.
+See the [evidence matrix](docs/roadmap/evidence.md) for the scope of proofs and tests.
+
 A *bounded* decimal uses a fixed amount of storage. This includes decimal
 floating-point words. *Scale* counts decimal places. *Precision* limits
 the number of coefficient digits. For example, 12.300 has scale 3,
@@ -48,6 +50,16 @@ types from `num-bigint` 0.5 for conversions and ratios.
 All decimal floats admit signed zero, infinities and quiet or signaling
 NaNs. Numerical comparison ignores trailing zeros and leaves NaNs unordered.
 Use `total_cmp` to distinguish signs of zero, exponents and NaN diagnostics.
+
+With the `num-traits` feature, BID and DPD implement
+`num_traits::float::TotalOrder`. With `alloc`, this also covers `Decimal`,
+including custom allocators. For positive representations, equal finite
+values sort by increasing exponent, including zeros. Infinity precedes
+signaling NaNs, then quiet NaNs. Within each NaN kind the smaller payload
+comes first. Negative representations precede positive ones and reverse
+these comparisons. Redundant encodings tie with their canonical forms.
+Generic code that requires both `Classify` and `TotalOrder` can
+disambiguate the two methods with `TotalOrder::total_cmp(&x, &y)`.
 
 On BID and DPD words, `payload()` returns the NaN diagnostic as an unsigned
 integer in the format's native word type, including `Bits96` and `Bits256`.
@@ -105,7 +117,7 @@ a `u64` or `u128` in units of `10^(-S)`.
 [`UFixed256<S>`](crates/numkit/src/fixed/unsigned/wide.rs) uses four
 unsigned `u64` words, least significant first. The top bit contributes to
 the magnitude at every width. All three support checked arithmetic,
-mixed scales, `DecimalConvert`, integer conversion,
+mixed scales, `Convert`, integer conversion,
 parsing and display in `core`. Negative nonzero inputs and subtraction
 below zero return `Range`. Ordinary conversion accepts negative zero.
 `parse_quantum` requires the stored sign and exponent to match.
@@ -145,7 +157,7 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 | `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
-| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD |
+| `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD and `TotalOrder` for decimal floats |
 | `arbitrary`, `proptest` | Input generators for fuzzing and property tests |
 | `rand` | Uniform unit intervals for BID/DPD and rationals, ranges for `Fixed*` and `Numeric`, [`Pcg32` adapter](#reproducible-simulation-sampling) |
 | `bytemuck`, `ctutils`, `zeroize` | Layout, selection and clearing traits for [specific formats](#integrations) |
@@ -293,7 +305,10 @@ consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
-Request 1–96 significant digits. Nonzero parameters have at most
+Use positive precision. Normal and exponential draws require room for
+at least 24 guard digits in the underlying inverse or logarithm.
+Gamma and beta draws accept the precision supported by the corresponding
+inverse for the supplied inputs. Nonzero parameters have at most
 128 digits and absolute adjusted exponent at most 128. Gamma and beta
 shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
 use the exact smaller probability U or 1−U with the corresponding
@@ -320,8 +335,10 @@ of the regularized integrals.
 ### Dirichlet sampling
 
 With `alloc`, [`dirichlet(shapes, places)`](crates/numkit/src/sampling/continuous/dirichlet.rs)
-samples a **quantized** simplex vector. Supply 2–64 shapes satisfying
-the gamma limits and request 1–72 fractional places. A successful
+samples a **quantized** simplex vector. Supply at least two shapes satisfying
+the gamma limits and request a number of fractional places that
+leaves room for 24 guard digits in the gamma inverse. At zero places
+the entire unit goes to the largest weight. A successful
 d-dimensional draw consumes 2d words in coordinate order. An error
 leaves the stream at its original position, even if the final
 normalization fails.
@@ -329,13 +346,17 @@ normalization fails.
 The ideal distribution normalizes independent positive gamma variables.
 This simulation draws unit-scale gamma weights at `places + 24`
 significant digits, subject to the same discrete probabilities and
-approximate inversions as scalar draws. If the largest and smallest
-coefficient exponents differ by more than 4,096, it returns `Range`
-before expanding the large shift.
+approximate inversions as scalar draws.
 
-The normalization uses exact integer weights. Take the floor of
-each share of 10^places units, then assign leftover units to the
-largest remainders in descending order. Earlier components win ties.
+The normalization builds one integer total in descending exponent
+order. At a sufficiently large gap the remaining weights cannot
+receive a grid unit. Their combined positive contribution can still
+break a tie, so the total retains a small positive term. The
+[comparison proof](crates/numkit/src/sampling/continuous/dirichlet.rs)
+bounds that term. The algorithm keeps the floor counts and recomputes
+remainders during selection, avoiding a full-width integer for each
+component. The largest remainders receive the leftover units. Earlier
+components win ties.
 Every result has exponent `-places`, and the sum is exactly one.
 Each coordinate is within one grid unit of its share of the computed
 weights. That bound accounts only for quantization. Even with positive
@@ -429,9 +450,9 @@ It preserves digits and ignores the formatter's precision.
 
 The last stored place and the distance to the next value can differ.
 For `1.00` in `d64`, `quantum()` gives 0.01, `spacing_up()` gives 10⁻¹⁵
-and `spacing_down()` gives 10⁻¹⁶. [`DecimalSpacing`](crates/numkit/src/traits/spacing.rs)
+and `spacing_down()` gives 10⁻¹⁶. [`Spacing`](crates/numkit/src/traits/spacing.rs)
 counts equal values once, including both zero signs. `Decimal` uses the
-default context grid for spacing. [`DecimalInspect`](crates/numkit/src/traits/inspect.rs)
+default context grid for spacing. [`Inspect`](crates/numkit/src/traits/inspect.rs)
 counts all stored digits in `coefficient_digits()` and removes trailing
 zeros in `significant_digits()`.
 
@@ -443,7 +464,7 @@ preserves the quantum. Widening preserves signed zeros, signaling NaNs
 and diagnostic digits. It canonicalizes redundant encodings. For
 narrowing, choose the exact or rounded conversion below.
 
-Import `DecimalConvert`. `D::try_from_exact(&x)` allows changes in scale,
+Import `Convert`. `D::try_from_exact(&x)` allows changes in scale,
 zero sign and redundant bits when they preserve the value. It rejects
 unsupported special values, lost significant digits and oversized NaN
 payloads. `D::try_from_rounded(&x, mode)` rounds directly to the destination.
@@ -452,7 +473,7 @@ infinite input. Rounded NaNs retain their signaling kind and the low
 diagnostic digits that fit.
 
 ```rust
-use numkit::{DecimalConvert, Dpd64, Fixed64, Rounding, d64, dec};
+use numkit::{Convert, Dpd64, Fixed64, Rounding, d64, dec};
 
 let length = dec!(2.5 as Dpd64);
 let cost: d64 = dec!(1.25 as d64) * length;
@@ -607,8 +628,8 @@ assert_eq!(Cents::from_f64_shortest(0.1)?, Cents::from_raw(10));
 # Ok::<(), numkit::ConversionError>(())
 ```
 
-For generic decimal code, `DecimalConvert::to_f32(&x)` and
-`DecimalConvert::to_f64(&x)` retain the exactness information.
+For generic decimal code, `Convert::to_f32(&x)` and
+`Convert::to_f64(&x)` retain the exactness information.
 The optional `num-traits` interfaces return `Option` as required by that crate.
 Use `ToPrimitive::to_f64(&x)` or `<Bid64 as FromPrimitive>::from_f64(x)`
 to call those adapters explicitly.
@@ -1061,6 +1082,105 @@ unsigned or fixed-point weights. The largest discarded fractions receive
 the leftover units, with earlier entries winning ties. With `alloc`,
 `allocate` returns a vector. See [split_bill](crates/numkit/examples/split_bill.rs).
 
+## Binary floating point
+
+The [`binary::Float` type](crates/numkit/src/binary/float/mod.rs) requires `alloc`. It stores
+a sign, an odd `BigUint` significand for nonzero finite values and an
+`i64` exponent. Both zeros compare equal. NaNs are unordered and have no
+payload. `Float::from_parts` removes trailing zero bits without changing
+the value. `precision()` counts the remaining bits.
+
+- `binary::Context::new(p)` accepts 1 through `MAX_PRECISION` bits. The
+  default is 53 bits with normal exponents from `-MAX_EXPONENT` through
+  `MAX_EXPONENT`. `BINARY32`, `BINARY64` and `BINARY128` also set the
+  corresponding IEEE exponent bounds.
+- `round`, `add`, `sub`, `mul`, `div`, `rem`, `fma` and `sqrt` round once.
+  `HalfEven` is the default. `ZeroFiveUp` increments an inexact magnitude
+  when its last retained bit is zero. `SUBNORMAL` tests tininess before
+  rounding. Tiny inexact results also raise `UNDERFLOW`. `ROUNDED` and
+  `INEXACT` are raised together. Use `check()` for deferred traps. See
+  the [MPFR comparisons](docs/math/binary-mpfr.md) for exact subnormals
+  and tiny values that round to the smallest normal magnitude.
+- `UNLIMITED` returns NaN and signals `INVALID_OPERATION` for a repeating
+  binary quotient or irrational square root. Exact results beyond resource
+  limits signal `INSUFFICIENT_STORAGE`. Large gaps in exact sums can
+  require up to `MAX_PRECISION` bits. A finite precision bounds this work.
+- `Float::try_from` accepts a borrowed `Decimal` or `Rational` exactly.
+  For rounding, use the context's `from_decimal` or `from_rational`.
+  `to_ratio`, `to_rational` and `to_decimal_exact` expand powers up to
+  `MAX_PRECISION`. Decimal input uses the same limits as `Decimal::to_ratio`.
+  `to_f32` and `to_f64` return the nearest value with its `Conversion` status.
+- Default display uses exact decimal text for absolute binary exponents
+  through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
+  Both spellings parse exactly. Use `Context::parse` for inexact decimals.
+
+Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
+for real roots and rational powers rounded directly to a binary context.
+The denominator is reduced before testing the sign domain.
+
+[Binary `log_base`](docs/math/binary-log-base.md) identifies rational
+answers by exact integer arithmetic and rounds the quotient once.
+For example, `cx.log_base(&Float::from(3), &Float::from(9))` returns
+one half without raising `INEXACT`.
+
+Binary floats implement `Math` and its constituent traits.
+Digits, precision, `quantize` and `scaleb` use base two. Spacing and
+neighbor operations on values use the default 53-bit grid.
+`binary::Context` supports `checked`, `eval` and `eval_with` for binary
+calculations. The decimal context accepts binary inputs through
+`Operand` and returns decimal results. If the exact expansion
+exceeds the conversion budget, `try_as_decimal` returns a range error
+and `as_decimal` supplies a signaling NaN.
+
+Use [binary `log2p1` and `log10p1`](docs/math/binary-shifted-logs.md)
+to round the logarithm of one plus a dyadic input directly. They
+preserve signed zeros and detect exact powers before refinement.
+
+Use [binary `exp2m1` and `exp10m1`](docs/math/binary-shifted-exps.md)
+to round a power of two or ten minus one in a single step. The methods
+preserve signed zeros and handle exact results and midpoints directly.
+Use [binary `exp10`](docs/math/binary-shifted-exps.md#direct-power-of-ten)
+to round 10^x directly, including tiny values below the normal range.
+
+Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
+ln(exp(x)+exp(y)) without forming the individual exponentials.
+It preserves the direction of a correction too small to represent.
+
+Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
+includes elementary functions, `gamma`, `erf` and `erfc`. Binary
+transcendentals use the shared fixed-point kernels with guard bits.
+Correct rounding for every input is unproven. The workspace allows up
+to 299,904 bits including extra bits for cancellation and argument
+reduction. The gamma series allows 13,000 bits of result precision.
+Exceeding a workspace limit or requesting a series in `UNLIMITED`
+raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
+bypass these limits.
+
+For [binary sine and cosine in half-turns](docs/math/binary-tan-pi.md#sine-and-cosine),
+use `cx.sin_pi(&x)`, `cx.cos_pi(&x)`, `x.sin_pi()` or `x.cos_pi()`.
+Both refine directed bounds after exact reduction. Sine at integers
+returns zero with the sign of x. Cosine at half-integers returns
+positive zero.
+
+For [binary tangent in half-turns](docs/math/binary-tan-pi.md), use
+`cx.tan_pi(&x)` or `x.tan_pi()`. Exact quarter turns and pole signs
+match the decimal convention. Other finite results use directed
+series bounds and a single final projection.
+
+For [binary normalized sinc](docs/math/binary-sinc.md), use
+`cx.sinc_pi(&x)` or `x.sinc_pi()`. It reduces the argument exactly
+and refines directed bounds until the rounded value and flags agree.
+Both signed zeros give one and nonzero integers give positive zero.
+
+Use [binary `asin_pi`, `acos_pi`, `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse circular functions directly in half-turns. They handle
+signed axes, exact diagonals and the rational cases before refinement.
+
+Both contexts evaluate generalized continued fractions with `wallis`
+and `lentz` and factored series with `binary_split` and
+`binary_split_dynamic`. Use `Term<binary::Float>` and
+`Factors<binary::Float>` for binary calculations. Both types default
+to `Decimal` when the type parameter is omitted.
 ### Currency tags and minor units
 
 [`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
@@ -1077,7 +1197,7 @@ The module has no currency table, exchange rates or date dependency.
 
 Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
 selects the precision, exponent bounds, rounding, clamping and trap mask for
-each operation. Arithmetic accepts mixed `DecimalOperand` inputs and returns
+each operation. Arithmetic accepts mixed `Operand` inputs and returns
 `Decimal`. Each operator inside `eval` or `eval_with` uses that context.
 
 ```rust
@@ -1102,7 +1222,14 @@ assert!(cx.clear_status().contains(Status::INEXACT));
   digits. Set a finite precision with `Context::new`. `DECIMAL32` through
   `DECIMAL256` apply the corresponding interchange limits and clamping.
 - For floating words, `InterchangeContext` gets precision from the type
-  and needs no allocator. Both context types accumulate conditions until
+  and needs no allocator. For all signed `DecimalFixed` types use
+  [`fixed_add` and `fixed_sub`](docs/math/fixed-sums.md),
+  [`fixed_mul`, `fixed_div`, `fixed_mul_div` and `fixed_rem`](docs/math/fixed-products.md),
+  [`fixed_fma`, `fixed_mul_add_mul` and `fixed_mul_sub_mul`](docs/math/fixed-fma.md),
+  [`fixed_scaleb`, `fixed_quantize` and `fixed_round_to_int`](docs/math/fixed-rounding.md) or
+  [`fixed_sqrt`](docs/math/roots.md#square-roots-with-context-flags).
+  These methods record rounding conditions and preserve checked
+  errors. Both context types accumulate conditions until
   `clear_status`. `check` inspects all accumulated traps. `checked` and
   `eval` report only conditions from the current block that intersect the
   parent's trap mask, then retain the flags in the parent.
@@ -1183,6 +1310,18 @@ defaults. It does not measure bytes, elapsed time or total allocations.
 For example, `Context::new(99_969)?.with_work_limit(100_001)` allows π to
 use 32 guard places. A shortfall can signal `INSUFFICIENT_STORAGE` or
 return `ConversionError::Range` on a fallible conversion or reduction.
+
+A quiet NaN alone cannot identify a budget failure. Use a trap to distinguish
+exhaustion from a mathematical domain error. The resulting flags remain
+available on the parent context.
+
+```rust
+# #[cfg(feature = "alloc")] {
+use numkit::{Context, Status};
+let mut cx = Context::new(99_969).unwrap().with_traps(Status::INSUFFICIENT_STORAGE);
+assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
+# }
+```
 
 | Operation | Default budget | How to change it |
 | --- | --- | --- |
@@ -1576,7 +1715,7 @@ and `try_mignitude` return the largest and smallest absolute values.
   six hyperbolic and inverse hyperbolic functions. [Ball methods](crates/numkit/src/ball/functions.rs)
   enclose the [interval image](docs/interval-trig.md) before recentering.
   A tangent pole in the outward input interval gives `Invalid`. For a
-  split result from a decimal measurement, use [RealSet](docs/real/README.md#measured-sets).
+  split result from a decimal or binary measurement, use [RealSet](docs/real/README.md#measured-sets).
 - `Interval` over BID and DPD words also provides `try_exp2`, `try_exp10`, `try_exp_m1`,
   `try_log2`, `try_log10`, `try_ln_1p` and `try_powi`. Each bound is a directed
   word kernel, [checked against MPFR](crates/numkit/tests/interval_functions.rs).
@@ -1626,8 +1765,8 @@ and `try_mignitude` return the largest and smallest absolute values.
 
 ### Complex enclosures
 
-With `alloc`, [`Complex<Ball<Decimal>>`](docs/complex-boxes.md) represents
-a closed Cartesian box. Use `contains` for a complex point, `contains_box`
+With `alloc`, [`Complex<Ball<T>>`](docs/complex-boxes.md) represents
+a closed Cartesian box for `Decimal` or `binary::Float`. Use `contains` for a complex point, `contains_box`
 for another box and `conj` for reflection. The context methods `add_with`,
 `sub_with`, `mul_with` and `div_with` enclose independent operands.
 A divisor containing the origin gives `DivisionByZero`. The methods
@@ -1858,6 +1997,26 @@ error, including intermediate overflow.
 
 ## Composite types
 
+With `alloc`, [`Quaternion`](crates/numkit/src/quaternion.rs) stores four
+exact `Rational` components in real, i, j, k order. The Hamilton product
+is associative and order matters. For example, `I * J = K` and `J * I = −K`.
+Iterator products preserve factor order. For nonzero `q`, `checked_recip`
+returns `q.conj()` scaled by the reciprocal of `q.norm_sqr()`. Multiplying
+by this inverse on the left or right solves different equations. Zero
+returns `DivisionByZero`. Large components and repeated products can
+exhaust memory. The [tests](crates/numkit/tests/quaternion.rs) compare
+products against exact complex matrices and check two-sided inverses.
+
+[`Octonion`](crates/numkit/src/octonion.rs) stores `a + bℓ` as two
+rational quaternions with `alloc`. It uses the Cayley–Dickson product
+`(a,b)(c,d) = (ac − conj(d)b, da + b conj(c))`. Parenthesize products
+explicitly. For example, `(I * J) * L = KL` and `I * (J * L) = −KL`.
+Only addition has an iterator reduction. The squared norm is the sum
+of both quaternion squared norms. Every nonzero value has a two-sided
+inverse and `checked_recip` returns `DivisionByZero` for zero.
+The [tests](crates/numkit/tests/octonion.rs) check the oriented Fano
+triples, alternativity, Moufang identities and cancellation.
+
 With `alloc`, [`Complex<Decimal>`](crates/numkit/src/pairs/decimal.rs)
 accepts a mutable `Context` as the final argument to `add_with`,
 `sub_with`, `mul_with`, `div_with`, `norm_sqr_with` and `abs_with`. Each
@@ -1950,7 +2109,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Real and imaginary parts | `Complex<T>` uses principal branches for square root and logarithm. Both pair types support decimal floats and, with `alloc`, `Rational`. Use `checked_div` for rational components. |
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
-| Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. Each stored numerator and denominator is limited to 4,096 bits. Requires `alloc`. |
+| Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. The rational components have no fixed bit limit. Limit sizes for untrusted inputs. Requires `alloc`. |
 | A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
@@ -2016,16 +2175,19 @@ Use `checked_div` to reject a zero denominator without panicking.
 
 ## Shared arithmetic
 
+The crate root and `numkit::prelude` export the same shared traits for
+fixed-point, decimal and binary arithmetic.
+
 Use the defining trait for a concrete method call. A generic function
-can require one trait, several bounds, or [`DecimalMath`](crates/numkit/src/traits/number.rs)
+can require one trait, several bounds, or [`Math`](crates/numkit/src/traits/number.rs)
 for the common groups. Arithmetic on `T` normally returns `T` and
 `try_*` reports `ConversionError`. Check floating-point results for special
 values separately.
 
 ```rust
-use numkit::{ConversionError, DecimalRoots, Fixed64, d64, dec};
+use numkit::{ConversionError, Fixed64, d64, dec};
 
-fn distance<T: DecimalRoots>(dx: &T, dy: &T) -> Result<T, ConversionError> {
+fn distance<T: numkit::Roots>(dx: &T, dy: &T) -> Result<T, ConversionError> {
     dx.try_hypot(dy)
 }
 
@@ -2037,36 +2199,37 @@ assert_eq!(distance(&dec!(3 as d64), &dec!(4 as d64))?, dec!(5 as d64));
 
 | Trait | Methods |
 |---|---|
-| `DecimalConvert` | `try_from_exact` and `try_from_rounded` from any `DecimalOperand` |
-| `DecimalClassify` | `is_sign_negative`, `is_finite`, `is_infinite`, `is_nan`, `is_signaling`, `is_zero`, `is_integer`, `exponent`, `precision`, `adjusted`, `same_quantum`, `total_cmp`, `total_cmp_abs` |
-| `DecimalInspect` | `digits`, `coefficient_digits`, `integer_digits`, `fractional_digits`, `significant_digits`, `trailing_zeros`, `digit_at`, `is_power_of_ten`, `is_even`, `is_odd`, `fits_precision_scale` |
-| `DecimalDecompose` | `try_split`, `try_fract`, `try_reduce`, `try_significand`, `try_to_ratio` |
-| `DecimalSpacing` | `try_quantum`, `try_ulp`, `try_spacing_up`, `try_spacing_down`, `try_ulp_distance`, `try_next_up_by`, `try_next_down_by`, `try_next_up_by_wide`, `try_next_down_by_wide` |
-| `DecimalArithmetic` | `try_abs`, `try_neg`, `try_copy_sign`, `try_add`, `try_sub`, `try_mul`, `try_div`, `try_rem`, `try_mul_add` |
-| `DecimalRound` | `try_quantize`, `try_scaleb`, `try_round_to_int`, `try_floor`, `try_ceil`, `try_trunc` |
-| `DecimalDivRem` | `try_div_rem`, `try_div_int`, `try_div_floor`, `try_div_ceil`, `try_div_euclid`, `try_rem_euclid`, `try_div_rem_euclid`, `try_rem_near`, `try_is_multiple_of` |
-| `DecimalFused` | `cmp_products`, `try_mul_add_mul`, `try_mul_sub_mul` and both arithmetic methods with a `_round` suffix |
-| `DecimalFraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
-| `DecimalPolynomial` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
-| `DecimalQuantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
-| `DecimalQuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
-| `DecimalWeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
-| `DecimalMean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
-| `DecimalMoments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
-| `DecimalWeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
-| `DecimalPolynomialRoot` | `try_polyroot` |
-| `DecimalQuadrature` | `try_integrate`, `try_integrate_round`, `try_integrate_exact` |
-| `DecimalInterpolate` | `try_interpolate`, `try_interpolate_round`, `try_interpolate_exact` |
-| `DecimalSpecial` | `try_erf`, `try_erfc`, `try_gamma` |
-| `DecimalNorm` | `try_norm_l1`, `try_norm_l2`, `try_norm_inf`, `try_sum_squares`, `try_mean_square`, `try_rms`, each with `_round` and `_exact` variants |
-| `DecimalRoots` | `try_sqrt`, `try_cbrt`, `try_hypot`, `try_hypot3` |
-| `DecimalExp` | `try_e`, `try_pow`, `try_powi`, `try_exp`, `try_exp2`, `try_exp_m1`, `try_ln`, `try_ln_1p`, `try_log2`, `try_log10`, `try_log` |
-| `DecimalTrig` | `try_pi`, `try_sin`, `try_cos`, `try_sin_cos`, `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` in radians. `try_sin_pi` and `try_cos_pi` in half-turns |
-| `DecimalHyperbolic` | `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh`, `try_atanh` |
+| `Convert` | `try_from_exact` and `try_from_rounded` from any `Operand` |
+| `Classify` | `is_sign_negative`, `is_finite`, `is_infinite`, `is_nan`, `is_signaling`, `is_zero`, `is_integer`, `exponent`, `precision`, `adjusted`, `same_quantum`, `total_cmp`, `total_cmp_abs` |
+| `Inspect` | `digits`, `coefficient_digits`, `integer_digits`, `fractional_digits`, `significant_digits`, `trailing_zeros`, `digit_at`, `is_power_of_ten`, `is_even`, `is_odd`, `fits_precision_scale` |
+| `Decompose` | `try_split`, `try_fract`, `try_reduce`, `try_significand`, `try_to_ratio` |
+| `Spacing` | `try_quantum`, `try_ulp`, `try_spacing_up`, `try_spacing_down`, `try_ulp_distance`, `try_next_up_by`, `try_next_down_by`, `try_next_up_by_wide`, `try_next_down_by_wide` |
+| `Arithmetic` | `try_abs`, `try_neg`, `try_copy_sign`, `try_add`, `try_sub`, `try_mul`, `try_div`, `try_rem`, `try_mul_add` |
+| `Round` | `try_quantize`, `try_scaleb`, `try_round_to_int`, `try_floor`, `try_ceil`, `try_trunc` |
+| `DivRem` | `try_div_rem`, `try_div_int`, `try_div_floor`, `try_div_ceil`, `try_div_euclid`, `try_rem_euclid`, `try_div_rem_euclid`, `try_rem_near`, `try_is_multiple_of` |
+| `Fused` | `cmp_products`, `try_mul_add_mul`, `try_mul_sub_mul` and both arithmetic methods with a `_round` suffix |
+| `Fraction` | `try_continued_fraction`, `try_convergents`, `try_limit_denominator` |
+| `PolynomialEval` | `try_polyval`, `try_polyval_with_derivative` and both methods with a `_round` suffix |
+| `Quantile` | `try_median` and `try_quantile`, with `_round` and `_exact` variants |
+| `QuantileMethods` | `try_quantile_with`, with `_round` and `_exact` variants |
+| `WeightedQuantile` | `try_weighted_quantile`, with `_round` and `_exact` variants |
+| `Mean` | `try_mean`, `try_mean_round`, `try_mean_exact` |
+| `Moments` | `try_variance`, `try_std_dev` and `try_covariance`, with `_round` and `_exact` variants |
+| `WeightedMean` | `try_weighted_mean`, `try_weighted_mean_round`, `try_weighted_mean_exact` |
+| `PolynomialRoot` | `try_polyroot` |
+| `Integrate` | `try_integrate`, `try_integrate_round`, `try_integrate_exact` |
+| `Interpolate` | `try_interpolate`, `try_interpolate_round`, `try_interpolate_exact` |
+| `Special` | `try_erf`, `try_erfc`, `try_gamma` |
+| `Norm` | `try_norm_l1`, `try_norm_l2`, `try_norm_inf`, `try_sum_squares`, `try_mean_square`, `try_rms`, each with `_round` and `_exact` variants |
+| `Roots` | `try_sqrt`, `try_cbrt`, `try_hypot`, `try_hypot3` |
+| `Exp` | `try_e`, `try_pow`, `try_powi`, `try_exp`, `try_exp2`, `try_exp_m1`, `try_ln`, `try_ln_1p`, `try_log2`, `try_log10`, `try_log` |
+| `Trig` | `try_pi`, `try_sin`, `try_cos`, `try_sin_cos`, `try_tan`, `try_asin`, `try_acos`, `try_atan`, `try_atan2` in radians. `try_sin_pi` and `try_cos_pi` in half-turns |
+| `Hyperbolic` | `try_sinh`, `try_cosh`, `try_tanh`, `try_asinh`, `try_acosh`, `try_atanh` |
 
 [Format-specific bounds](crates/numkit/src/traits/capabilities.rs) add capabilities.
-`DecimalFloat` supplies neighbors. `DecimalEncoding` exposes `Bits` and
-`Bytes`. `DecimalInterchange` adds format limits and operations with flags.
+`Neighbors` provides `next_up`, `next_down`, and `next_toward`.
+`DecimalEncoding` exposes `Bits` and `Bytes`. `DecimalInterchange` adds
+format limits and operations with flags.
 `DecimalFixed` exposes a signed scale and explicitly rounded arithmetic.
 
 ## Finite slice reductions
@@ -2445,8 +2608,8 @@ moment would round to zero or infinity.
 ### Logistic regression
 
 With `alloc`, use [weighted Bernoulli logistic regression](docs/math/logistic.md)
-for up to 64 predictors and 4,096 observations. Specify any intercept and
-per-column quadratic penalties explicitly. The fit reports the last
+for up to 64 predictors. Specify any intercept and per-column quadratic
+penalties explicitly. The fit reports the last
 accepted coefficients, gradient, deviance, penalty and L-BFGS stopping
 reason. Request both probabilities directly to retain small tails.
 
@@ -2551,9 +2714,13 @@ ties.
   each untied sign is independent and equally likely. `Greater` uses the
   upper tail of the positive count. No untied pairs gives `Invalid`.
 
-The limit is 20,000 observations in a table or 20,000 untied pairs.
+The table total or number of untied pairs must fit in `u32`. For
+untrusted inputs, choose application limits on the margins and sample
+lengths. Even a four-cell table can require a long support sweep and
+large integer allocations. See the [work bounds](docs/math/discrete.md#exact-hypothesis-tests).
 The [tests](crates/numkit/tests/inference.rs) include exhaustive small
-samples and exact reference fractions checked against SciPy.
+samples, exact reference fractions checked against SciPy and tables
+whose total equals `u32::MAX`.
 
 ### Rank correlation
 
@@ -2712,9 +2879,11 @@ heuristic.
   `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
   two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
   Lagrange inversion takes at most cubic work in rational operations
-  and linear scratch space up to order 256. Higher orders give `Range`.
-  Limit coefficient sizes separately. These formal identities give no
-  analytic remainder bound.
+  and linear scratch space. A linear input needs no order-sized storage.
+  Otherwise, failure to reserve the coefficient buffers gives `Range`.
+  Limit the order and coefficient sizes for untrusted inputs. Arithmetic
+  can still exhaust memory. These formal identities give no analytic
+  remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit
@@ -3072,7 +3241,7 @@ Separate packages hold [adapters with their own types](integrations/README.md).
   and must fit fixed point exactly. Binary float input rounds the exact
   binary value to nearest even. Rationals accept integers and binary floats
   only if they fit exactly. For decimal-to-decimal conversion use
-  `DecimalConvert`.
+  `Convert`.
 - `num-traits` arithmetic matches the operators. `CheckedMul` and
   `CheckedDiv` on fixed point round to nearest even and return `None` where
   `*` and `/` panic. `Pow<i32>` and `Inv` on floats return IEEE results, and
@@ -3247,6 +3416,19 @@ bytes and minimal unsigned magnitude bytes. Zero needs no bytes. For
 example, `Fixed64<2>` stores 123.45 as `01 fe 30 39`. Readers in this group
 can change scale or type if the destination fits exactly.
 
+The fixed-point readers accept up to 32 coefficient bytes before
+rescaling. For example, the value 1 with 78 decimal places has a
+coefficient of 10⁷⁸, which needs 33 bytes. Reading this `Decimal`
+payload directly as `Fixed64<2>` fails even though the value fits.
+Read it as `Decimal` and use `Fixed64::<2>::try_from_exact` instead.
+
+A nonzero coefficient can absorb a shift at either runtime scale
+limit if the result fits exactly. A `Decimal` encoding of
+`1e2147483649` decodes as a `Scaled128` with coefficient 10 at scale
+`i32::MIN`.
+A fractional remainder or overflow fails decoding. Zero payloads still
+require a stored exponent of magnitude at most 2³¹.
+
 `Decimal` reads and writes at most `MAX_PRECISION` digits in a coefficient
 or NaN payload. The reader rejects more than 4,152,411 coefficient bytes
 before constructing an integer. Set a message size limit in the outer format
@@ -3276,7 +3458,13 @@ and `JsonNumber<T>` for elements of a collection. Writing NaN or infinity
 fails. With `alloc` alone, `Decimal::from_json` reads a number, quoted
 decimal or null.
 
-Deserialize from the original JSON bytes. `serde_json::Value`, flattened
-fields and untagged enums can buffer fractions as binary floats. The
-adapter rejects buffered floats by default. `json_number::shortest` accepts
+Deserialize directly from the original JSON text or bytes to preserve
+the input digits. Going through `serde_json::Value` can round a fraction
+to a binary float and pass newly formatted text to the adapter.
+For example, `0.10000000000000000001` can arrive as `0.1`. Even the
+default adapter cannot detect a loss that occurred before it received
+the text.
+
+Flattened fields and untagged enums can pass binary floats directly.
+The adapter rejects those by default. `json_number::shortest` accepts
 their shortest round-trip decimal, which may lose digits or trailing zeros.

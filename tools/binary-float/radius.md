@@ -216,6 +216,48 @@ against MPFR rounded down at the lower endpoint and up at the upper
 endpoint. The 19 cases span four midpoint precisions and all five
 rounding modes for 380 enclosure checks.
 
+### Independent boundary checks
+
+The default tests exercise all five rounding modes without MPFR. For
+k = 29, 30, 31, 96 and 256 they check the following cases.
+
+- The [fused tests](tests/ball/roots.rs) evaluate (1+t)(1−t)−1+2^(−3k)
+  for t = 3 × 2^(−k), with independent radii 2^(−3k) on all three
+  operands. All eight rational corners must lie inside the result, which
+  must remain strictly negative. Replacing the first two radii by one
+  puts zero inside just the second interval. Squaring the output bounds
+  checks the square root on the first interval and the nearest and
+  farthest distances of the rectangle for both hypot and complex magnitude.
+- The [quotient tests](tests/ball/division.rs) use radius one and
+  absolute midpoint 1+g with g = (1+2⁻³¹) × 2^(−k). At k = 29 the
+  compact subtraction retains a positive gap. At k ≥ 30 it loses the
+  gap, whose low bit also falls outside a 30-bit significand. Exact
+  rational corners check division and reciprocals on both sides of zero.
+  For the positive interval, 2^(−k) < x < 5/2 implies
+  −7k/10 < ln(x) < 1, since the cubic exponential sums at 7/10 and 1
+  exceed 2 and 5/2. Moving the absolute midpoint to 1 or 1−g tests
+  contact and crossing.
+
+The [maximum-precision test](tests/ball/transcendental.rs) evaluates
+exp(t) and ln(1+t) on balls centered at t = n × 2⁻⁸¹⁹¹ for n = ±1, ±3
+with radius 2⁻¹⁶³⁹⁰. At each exact rational endpoint it checks |t| ≤ 1/2.
+The quadratic approximations are 1+t+t²/2 and t−t²/2. The absolute
+coefficients of both series are at most one, so either remainder is
+bounded by |t|³/(1−|t|) ≤ 2|t|³. Monotonicity then gives bounds over
+the whole input. Each returned ball must contain both outer bounds.
+
+At 8,192 output bits the 8,192-bit work grid leaves all 40 cases
+undecided. The 16,448-bit grid resolves 37. For ln at n = −1 the
+cubic term breaks a nearest-even tie. For n = 1 it moves the result
+above a grid point for upward and away-from-zero rounding. Those
+three cases still return `Ok(None)`. The maximum-precision test took
+0.18–0.20 seconds in three runs on a shared AMD EPYC 9V74 under Linux
+with Rust 1.94.0 in the unoptimized test profile, excluding compilation.
+
+```sh
+cargo test --locked --manifest-path tools/binary-float/Cargo.toml --test ball
+```
+
 ## Radius update comparison
 
 The [host example](examples/radius_cost.rs) starts at one and multiplies

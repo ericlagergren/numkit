@@ -1,4 +1,4 @@
-//! Exact Padé equations, singular systems and degree budgets.
+//! Exact Padé equations, singular systems and degree bounds.
 #![cfg(feature = "alloc")]
 
 use numkit::{ConversionError, Rational as Q, RationalPolynomial as P};
@@ -111,12 +111,36 @@ fn singular_and_regular_two_by_two_systems() {
 }
 
 #[test]
-fn maximum_and_overflowing_orders() -> Test {
-    let size = P::MAX_PADE_ORDER;
-    let f = P::new(vec![Q::ONE; size]);
-    assert_eq!(f.pade(0, size - 1)?, (integers([1]), integers([-1, 1])));
-    for (m, n) in [(0, size), (size, 0), (usize::MAX, 1), (1, usize::MAX)] {
+fn large_matching_orders() -> Test {
+    // Truncations of 1/(1−x) have the same reduced approximant.
+    let f = P::new(vec![Q::ONE; 513]);
+    for (m, n) in [(0, 256), (128, 128), (256, 256)] {
+        let (p, q) = f.pade(m, n)?;
+        assert_eq!(p, integers([1]));
+        assert_eq!(q, integers([-1, 1]));
+        verify(&f, &p, &q, m, n);
+    }
+    // For x^256, Q(0) = 1 forces a nonzero term just beyond m.
+    let mut coefficients = vec![Q::ZERO; 257];
+    coefficients[0] = Q::ONE;
+    assert_eq!(
+        P::new(coefficients).pade(255, 1),
+        Err(ConversionError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn matched_length_and_monomial_storage() -> Test {
+    for (m, n) in [(usize::MAX, 0), (1, usize::MAX), (usize::MAX - 1, 1)] {
         assert_eq!(P::ZERO.pade(m, n), Err(ConversionError::Range));
+    }
+    let x = integers([1, 0]);
+    // This exact answer needs no monomial, even at the largest matched length.
+    assert_eq!(x.pade(1, usize::MAX - 2)?, (x.clone(), integers([1])));
+    // Here x^(n+1) is required. Its length overflows or cannot fit a Vec.
+    for n in [usize::MAX - 1, isize::MAX as usize] {
+        assert_eq!(x.pade(0, n), Err(ConversionError::Range));
     }
     Ok(())
 }

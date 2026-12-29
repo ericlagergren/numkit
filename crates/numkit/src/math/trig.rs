@@ -5,7 +5,7 @@ use num_traits::Signed;
 
 use super::Work;
 use crate::{
-    BigInt, BigUint, Context, Decimal, DecimalOperand, Small, Status,
+    BigInt, BigUint, Context, Decimal, Operand, Small, Status,
     coeff::ten,
     elementary::{
         Trig as Component,
@@ -156,6 +156,19 @@ pub(super) enum Trig {
 
 impl Context {
     /// The circle constant at the configured precision.
+    ///
+    /// The general path needs 32 guard places in addition to the requested
+    /// precision. The default 100,000 working places allow 99,968 requested
+    /// digits on the first pass. Use [`Self::with_work_limit`] to change the
+    /// budget. If even the initial pass cannot fit, this returns a quiet NaN
+    /// and signals [`Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::{Context, Status};
+    /// let mut cx = Context::new(99_969)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    /// assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
     pub fn pi(&mut self) -> Decimal {
         if let Some(z) = self.quick(Some(Op::Pi), false) {
             return z;
@@ -165,25 +178,25 @@ impl Context {
 
     /// Sine of an angle in radians. See [`Self::sin_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn sin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn sin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Sin)
     }
 
     /// Cosine of an angle in radians. See [`Self::cos_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn cos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn cos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Cos)
     }
 
     /// Tangent of an angle in radians. See [`Self::tan_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn tan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn tan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<true>(&x.as_decimal(), Trig::Tan)
     }
 
     /// Sine and cosine in radians with the conditions of both calls.
     /// See [`Self::sin_cos_certified`] for joint certification.
-    pub fn sin_cos(&mut self, x: &impl DecimalOperand) -> (Decimal, Decimal) {
+    pub fn sin_cos(&mut self, x: &impl Operand) -> (Decimal, Decimal) {
         let x = x.as_decimal();
         if x.is_finite() && !x.is_zero() && x.adjusted() >= 1024 {
             let Some(pair) = self.reduce_large(&x) else {
@@ -263,19 +276,19 @@ impl Context {
 
     /// Inverse sine in radians. See [`Self::asin_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn asin(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn asin(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Asin)
     }
 
     /// Inverse cosine in radians. See [`Self::acos_certified`] for a
     /// directed check in the destination rounding mode.
-    pub fn acos(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn acos(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Acos)
     }
 
     /// Inverse tangent in radians. See [`Self::atan_certified`] for a
     /// directed enclosure check in the destination rounding mode.
-    pub fn atan(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan(&mut self, x: &impl Operand) -> Decimal {
         self.trig::<false>(&x.as_decimal(), Trig::Atan)
     }
 
@@ -456,7 +469,7 @@ impl Context {
     /// of `y` distinguishes the two sides of the negative real
     /// axis, even when `y` is zero. See [`Self::atan2_certified`] for
     /// a directed check in the destination rounding mode.
-    pub fn atan2(&mut self, y: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn atan2(&mut self, y: &impl Operand, x: &impl Operand) -> Decimal {
         self.polar_angle(&y.as_decimal(), &x.as_decimal())
     }
 

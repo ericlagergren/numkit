@@ -17,7 +17,7 @@ fn independent_quantiles_and_stream_positions() -> Test {
         let start = raw.clone();
         let word = u64::from_str_radix(fields[0], 16)?;
         assert_eq!(raw.next_u64(), word);
-        for precision in [1, 16, 96] {
+        for precision in [1, 16, 96, 97] {
             let mut c = Context::new(precision)?;
             let mut gamma = start.clone();
             let mut beta = start.clone();
@@ -80,10 +80,15 @@ fn elementary_laws_and_rounded_endpoint() -> Test {
 fn parameters_and_inverse_rejections_are_atomic() -> Test {
     let initial = Pcg32::new(42, 54)?;
     let mut g = initial.clone();
-    for p in [0, 97, usize::MAX] {
+    for p in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(g.gamma(&D::ONE, &D::ONE, p), Err(Range));
-        assert_eq!(g.beta(&D::ONE, &D::ONE, p), Err(Range));
+        assert_eq!(g.beta(&D::from(2), &D::from(2), p), Err(Range));
     }
+    // The uniform beta quantile requires no iterative inversion.
+    assert_eq!(
+        g.clone().beta(&D::ONE, &D::ONE, 129)?,
+        g.clone().unit_open()
+    );
     for (x, error) in [
         (D::NAN, NonFinite),
         (D::INFINITY, NonFinite),

@@ -100,9 +100,9 @@ fn computed(which: Constant, bits: usize) -> BigUint {
 /// Integer fixed-point workspace. One unit is 2^-bits. Only the final
 /// conversion back to Decimal uses the caller's exponent limits or flags.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Work {
+pub(crate) struct Work {
     /// Fractional decimal digits promised to the caller.
-    pub(super) places: usize,
+    pub(crate) places: usize,
     /// Fractional bits carried by every scaled integer. There are at least
     /// 64 more than the decimal places need.
     bits: usize,
@@ -110,7 +110,7 @@ pub(super) struct Work {
 
 impl Work {
     /// Choose a common scale once for all intermediate results.
-    pub(super) const fn new(places: usize) -> Self {
+    pub(crate) const fn new(places: usize) -> Self {
         Self {
             // 3402/1024 exceeds log2(10).
             bits: (places as u128 * 3402 / 1024) as usize + 65,
@@ -124,12 +124,12 @@ impl Work {
     }
 
     /// Fractional bits of the scale.
-    pub(super) const fn bits(&self) -> usize {
+    pub(crate) const fn bits(&self) -> usize {
         self.bits
     }
 
     /// Unit value one.
-    pub(super) fn one(&self) -> BigInt {
+    pub(crate) fn one(&self) -> BigInt {
         BigInt::one() << self.bits
     }
 
@@ -179,7 +179,7 @@ impl Work {
     }
 
     /// Multiply two scaled integers and restore the original scale.
-    pub(super) fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    pub(crate) fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
         self.rescale(a * b)
     }
 
@@ -189,12 +189,12 @@ impl Work {
     }
 
     /// Divide by a nonzero scaled integer, truncating toward zero.
-    pub(super) fn div(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    pub(crate) fn div(&self, a: &BigInt, b: &BigInt) -> BigInt {
         (a << self.bits) / b
     }
 
     /// Compute the nonnegative root of a nonnegative scaled integer.
-    pub(super) fn sqrt(&self, a: &BigInt) -> BigInt {
+    pub(crate) fn sqrt(&self, a: &BigInt) -> BigInt {
         root(&(a.magnitude() << self.bits)).0.into()
     }
 
@@ -207,17 +207,17 @@ impl Work {
     }
 
     /// Natural logarithm of ten.
-    pub(super) fn ln10(&self) -> BigInt {
+    pub(crate) fn ln10(&self) -> BigInt {
         self.constant(Constant::Ln10, 2)
     }
 
     /// Natural logarithm of two.
-    pub(super) fn ln2(&self) -> BigInt {
+    pub(crate) fn ln2(&self) -> BigInt {
         self.constant(Constant::Ln2, 0)
     }
 
     /// Circle constant.
-    pub(super) fn pi(&self) -> BigInt {
+    pub(crate) fn pi(&self) -> BigInt {
         self.constant(Constant::Pi, 2)
     }
 
@@ -244,7 +244,9 @@ impl Work {
         let m = (n.isqrt().max(1)) as usize;
         let mut powers = Vec::with_capacity(m + 1);
         powers.push(self.one());
-        for i in 0..m {
+        // Multiplication by the exact fixed-point unit just copies z.
+        powers.push(z.clone());
+        for i in 1..m {
             let next = powers.get(i).map(|p| self.mul(p, z)).unwrap_or_default();
             powers.push(next);
         }
@@ -281,7 +283,7 @@ impl Work {
     }
 
     /// exp(r) - 1 for 0 <= r < 4.
-    fn exp_m1(&self, r: &BigInt) -> BigInt {
+    pub(crate) fn exp_m1(&self, r: &BigInt) -> BigInt {
         // u -> u (2 + u) doubles the argument of exp - 1 and at most
         // doubles its relative error. Sixteen bits cover the series.
         let k = self.halvings();
@@ -290,7 +292,9 @@ impl Work {
         let sum = w.series(&t, false, |j| j);
         let mut u = sum - w.one();
         for _ in 0..k {
-            u = (&u << 1usize) + w.mul(&u, &u);
+            let square = w.mul(&u, &u);
+            u <<= 1usize;
+            u += square;
         }
         u >> (k + 16)
     }
@@ -364,7 +368,7 @@ impl Work {
     ///
     /// With E = exp(y), y + 2 (m - E)/(m + E) leaves a twelfth of the
     /// cubed error, so each step triples the number of correct bits.
-    pub(super) fn ln_mantissa(&self, m: &BigInt) -> BigInt {
+    pub(crate) fn ln_mantissa(&self, m: &BigInt) -> BigInt {
         let (lead, e) = self.lead(m);
         let mut y = self.plant(seed::ln(lead, e));
         for bits in self.schedule().into_iter().rev() {
@@ -419,7 +423,7 @@ impl Work {
 
     /// Evaluate both functions at a reduced angle |r| < 1 and restore the
     /// quadrant.
-    pub(super) fn quadrant(&self, r: &BigInt, quadrant: u8) -> (BigInt, BigInt) {
+    pub(crate) fn quadrant(&self, r: &BigInt, quadrant: u8) -> (BigInt, BigInt) {
         let (s, c) = self.sin_cos_fraction(&r.abs());
         let s = if r.is_negative() { -s } else { s };
         match quadrant {
@@ -431,7 +435,7 @@ impl Work {
     }
 
     /// Compute both functions after a single quadrant reduction.
-    pub(super) fn sin_cos(&self, x: &BigInt) -> (BigInt, BigInt) {
+    pub(crate) fn sin_cos(&self, x: &BigInt) -> (BigInt, BigInt) {
         let half = self.pi() >> 1usize;
         // Choose the nearest multiple of pi/2. Keep the quotient as a
         // BigInt until the quadrant is known, even for large arguments.
@@ -444,7 +448,7 @@ impl Work {
     ///
     /// For an estimate y with sine s and cosine c, the remaining angle has
     /// tangent (z c - s) / (c + z s). Its cube is the error of one step.
-    pub(super) fn atan_pos(&self, z: &BigInt) -> BigInt {
+    pub(crate) fn atan_pos(&self, z: &BigInt) -> BigInt {
         if z.is_zero() {
             return BigInt::ZERO;
         }

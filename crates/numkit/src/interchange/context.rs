@@ -1,10 +1,16 @@
-//! Allocation-free control of the native IEEE word operations.
+//! Allocation-free control of IEEE word and fixed-point operations.
 
 use crate::{DecimalInterchange, Rounding, Status};
 
-/// Rounding direction, deferred traps and sticky status for BID and DPD.
-/// The operand type supplies precision and exponent bounds. Operations
-/// return their ordinary IEEE result even when the trap mask matches.
+/// Rounding direction, deferred traps and sticky status for BID, DPD
+/// and signed fixed-point operations. The operand type supplies the
+/// format. IEEE operations return their ordinary result even when the
+/// trap mask matches. [`Self::fixed_add`], [`Self::fixed_sub`],
+/// [`Self::fixed_mul`], [`Self::fixed_fma`], [`Self::fixed_mul_add_mul`],
+/// [`Self::fixed_mul_sub_mul`], [`Self::fixed_div`], [`Self::fixed_mul_div`]
+/// [`Self::fixed_rem`], [`Self::fixed_sqrt`], [`Self::fixed_scaleb`],
+/// [`Self::fixed_quantize`] and [`Self::fixed_round_to_int`] report
+/// checked fixed-point errors.
 /// Use [`Self::checked`] for an automatic trap check at the end of a block.
 /// Use [`Self::record`] to include a result from a directed math operation.
 ///

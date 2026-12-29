@@ -2,11 +2,11 @@
 
 use super::{Bounds, RealError, TaylorModel, midpoint};
 use crate::{
-    Context, Decimal,
-    real::{Limits, adaptive::Meter, series},
+    FloatContext,
+    real::{Limits, RealEndpoint, adaptive::Meter, series},
 };
 
-impl TaylorModel {
+impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the sine and cosine of this model in radians, in that order.
     ///
     /// Both outputs share the input seed. One certified point evaluation
@@ -93,7 +93,7 @@ impl TaylorModel {
         let mut cx = self.axis.cx;
         let a = midpoint(&self.terms[0], &mut cx)?;
         let delta = self.sub(&self.constant_interval(a.clone())?)?;
-        let mut work = Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let m = self.terms.len();
         let (sin, cos) = if hyperbolic {
@@ -106,7 +106,7 @@ impl TaylorModel {
             let pair = (sin.clone(), cos.clone());
             derivatives(hull, &a, pair, m, &mut work, &mut meter)?
         } else {
-            let unit = Bounds::new(-Decimal::ONE, Decimal::ONE)?;
+            let unit = Bounds::new(-T::ONE, T::ONE)?;
             (unit.clone(), unit)
         };
         let s0 = self.constant_interval(sin.round_with(&mut cx)?)?;
@@ -116,7 +116,7 @@ impl TaylorModel {
         // Form Y(a) + (delta/k) J Y using the old pair at each step.
         // J(s, c) is (c, s) for hyperbolic and (c, −s) for circular.
         for k in (1..m).rev() {
-            let divisor = Bounds::singleton(Decimal::from(k))?;
+            let divisor = Bounds::singleton(T::from(k))?;
             let mut scaled = |model: &Self| -> Result<Self, RealError> {
                 let mut p = delta.mul(model)?;
                 for t in p.terms.iter_mut().chain(core::iter::once(&mut p.remainder)) {
@@ -137,7 +137,7 @@ impl TaylorModel {
         // The displacement includes the full error of the input model.
         let power = delta.range()?.powi_with(m as i32, &mut work)?;
         let factorial = (1..=m as i128).product::<i128>();
-        let divisor = Bounds::singleton(Decimal::from(factorial))?;
+        let divisor = Bounds::singleton(T::from(factorial))?;
         let tail = power.div_with(&divisor, &mut work)?;
         s.remainder = ds.mul_add_with(&tail, &s.remainder, &mut cx)?;
         c.remainder = dc.mul_add_with(&tail, &c.remainder, &mut cx)?;
@@ -166,17 +166,17 @@ impl TaylorModel {
 /// Enclose sinh and cosh over `hull`.
 /// Sinh is increasing. Cosh has a unique minimum at zero. The center and
 /// each distinct endpoint require at most one paired evaluation apiece.
-fn derivatives(
-    hull: Bounds,
-    center: &Bounds,
-    pair: (Bounds, Bounds),
+fn derivatives<T: RealEndpoint>(
+    hull: Bounds<T>,
+    center: &Bounds<T>,
+    pair: (Bounds<T>, Bounds<T>),
     order: usize,
-    work: &mut Context,
+    work: &mut T::Context,
     meter: &mut Meter,
-) -> Result<(Bounds, Bounds), RealError> {
+) -> Result<(Bounds<T>, Bounds<T>), RealError> {
     let (mut s, mut c) = pair;
     if hull.contains_zero() {
-        c = c.hull(Bounds::singleton(Decimal::ONE)?);
+        c = c.hull(Bounds::singleton(T::ONE)?);
     }
     let (lo, hi) = hull.into_bounds();
     for x in [lo, hi] {

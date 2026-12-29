@@ -171,10 +171,12 @@ fn tiny_correction_and_narrow_context() -> Test {
 fn limits_and_unresolved_rounding() -> Test {
     let mut c = Context::DEFAULT;
     for n in [65, -65, i32::MIN] {
+        assert!(c.bessel_y(n, &Decimal::from(70000)).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
         assert!(c.bessel_k(n, &Decimal::ONE).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for x in [Decimal::new(6401, 2), "1e-1001".parse()?] {
+    for x in ["1e1572865".parse::<Decimal>()?, "1e-1001".parse()?] {
         assert!(c.bessel_y(1, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }

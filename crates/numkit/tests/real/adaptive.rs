@@ -1,7 +1,7 @@
 //! Stopping tests, resource accounting and compatibility with grid output.
 use numkit::{
     Context, ConversionError, Decimal, Rational,
-    real::{Accuracy, Limits, Real, RealError, ReductionLimits, Stop},
+    real::{Accuracy, DecimalReal as Real, Limits, RealError, ReductionLimits, Stop},
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
@@ -45,7 +45,8 @@ fn relative_near_zero_needs_an_absolute_fallback() -> Result {
     assert_eq!(zero.passes, 1);
     assert!(zero.result()?.is_singleton());
 
-    let x = Real::from(Rational::new(1, 3)?) * Real::from(3) - Real::from(1);
+    // Independent π leaves lie outside the algebraic zero test.
+    let x = Real::pi() - Real::pi();
     let pure = x.evaluate(Accuracy::relative(relative.clone()), limits);
     assert_eq!(pure.stop, Stop::Precision);
     assert_eq!(pure.passes, 2);
@@ -211,4 +212,151 @@ fn wide_term_cap_respects_zero_work() {
         tail.evaluate(Accuracy::absolute(Decimal::ONE), limits).stop,
         Stop::Work
     );
+}
+
+fn paired_costs<T: numkit::real::RealEndpoint + core::fmt::Debug>() {
+    use numkit::real::Real as Expr;
+    let p = Limits::new(16);
+    let run = |expr: Expr<T>| {
+        expr.evaluate_with_reductions(Accuracy::absolute(T::ONE), p, ReductionLimits::default())
+    };
+    for hyperbolic in [false, true] {
+        let sine = |x: Expr<T>| if hyperbolic { x.sinh() } else { x.sin() };
+        let cosine = |x: Expr<T>| if hyperbolic { x.cosh() } else { x.cos() };
+        let x = Expr::from(2);
+        let one = run(sine(x.clone()));
+        for reverse in [false, true] {
+            let difference = |a, b| {
+                if reverse {
+                    cosine(b) - sine(a)
+                } else {
+                    sine(a) - cosine(b)
+                }
+            };
+            let shared = run(difference(x.clone(), x.clone()));
+            let separate = run(difference(Expr::from(2), Expr::from(2)));
+            assert_eq!(shared.evaluation.stop, Stop::Satisfied);
+            assert_eq!(shared.evaluation.bounds, separate.evaluation.bounds);
+            assert_eq!((shared.halvings, separate.halvings), (2, 4));
+            let work = shared.evaluation.work;
+            assert_eq!((work.nodes, work.scratch), (4, 4));
+            assert_eq!(work.terms, one.evaluation.work.terms);
+            assert_eq!(separate.evaluation.work.terms, 2 * work.terms);
+        }
+    }
+
+    // Mixed families need both reductions. A right operand already in
+    // the cache needs no additional node or scratch charge.
+    let x = Expr::from(2);
+    let mixed = run(x.clone().sin() + x.clone().cosh());
+    assert_eq!(mixed.halvings, 4);
+    let c = x.clone().cos();
+    let cached = run(c.clone() + (x.sin() + c));
+    assert_eq!((cached.evaluation.work.nodes, cached.halvings), (5, 4));
+
+    // Distinct π nodes retain independent node and scratch charges.
+    let pi = Expr::pi();
+    let shared = run(pi.clone() + pi);
+    let separate = run(Expr::pi() + Expr::pi());
+    assert_eq!(shared.evaluation.bounds, separate.evaluation.bounds);
+    let work = separate.evaluation.work;
+    assert_eq!(work.terms, shared.evaluation.work.terms);
+    assert_eq!((work.nodes, work.scratch), (3, 3));
+}
+
+#[test]
+fn paired_series_and_pi_in_both_radices() {
+    paired_costs::<Decimal>();
+    paired_costs::<numkit::binary::Float>();
+}
+
+#[test]
+fn paired_limits_and_retries() {
+    let x = Real::from(2);
+    let pair = x.clone().sin() + x.cos();
+    let first = pair.evaluate(exact(), Limits::new(16));
+    assert_eq!(first.stop, Stop::Precision);
+    let terms = first.work.terms;
+    let limits = Limits {
+        max_terms: terms,
+        max_nodes: 4,
+        max_scratch: 4,
+        ..Limits::new(16)
+    };
+    let policy = ReductionLimits {
+        max_steps: 2,
+        ..ReductionLimits::default()
+    };
+    let fits = pair.evaluate_with_reductions(exact(), limits, policy);
+    assert_eq!(fits.evaluation, first);
+    assert_eq!(fits.halvings, 2);
+    for short in [
+        Limits {
+            max_nodes: 2,
+            ..limits
+        },
+        Limits {
+            max_scratch: 2,
+            ..limits
+        },
+        Limits {
+            max_terms: terms - 1,
+            ..limits
+        },
+    ] {
+        let stopped = pair.evaluate(exact(), short);
+        assert_eq!(stopped.stop, Stop::Work);
+        assert_eq!(stopped.bounds, None);
+        assert_eq!(stopped.work.nodes, 2);
+        assert_eq!(stopped.work.terms, short.max_terms);
+        assert_eq!(
+            stopped.work.scratch,
+            if short.max_terms == terms { 2 } else { 1 }
+        );
+    }
+    let steps = ReductionLimits {
+        max_steps: 3,
+        ..policy
+    };
+    let retry = pair.evaluate_with_reductions(exact(), Limits::new(32), steps);
+    assert_eq!(retry.halvings, 3);
+    assert_eq!(retry.evaluation.stop, Stop::Work);
+    assert_eq!(retry.evaluation.bounds, first.bounds);
+
+    let twice = Real::pi() + Real::pi();
+    let initial = twice.evaluate(exact(), Limits::new(16));
+    let capped = Limits {
+        max_terms: initial.work.terms,
+        ..Limits::new(32)
+    };
+    let retry = twice.evaluate(exact(), capped);
+    assert_eq!(retry.stop, Stop::Work);
+    assert_eq!(retry.bounds, initial.bounds);
+    assert_eq!(retry.passes, 2);
+
+    let invalid = Real::from(-1).sqrt();
+    let failed = (invalid.clone().sinh() + invalid.cosh()).evaluate(exact(), limits);
+    assert_eq!(failed.stop, Stop::Error(RealError::Domain));
+    assert_eq!((failed.work.nodes, failed.work.terms), (2, 0));
+}
+
+#[test]
+fn paired_zero_signs_and_denominator_domain() -> Result {
+    for sign in [false, true] {
+        let x = Real::try_from(if sign { -Decimal::ZERO } else { Decimal::ZERO })?;
+        for (s, c) in [
+            (x.clone().sin(), x.clone().cos()),
+            (x.clone().sinh(), x.clone().cosh()),
+        ] {
+            let quotient = (s.clone() / c.clone()).evaluate(exact(), Limits::new(16));
+            let (a, b) = quotient.result()?.into_bounds();
+            for bound in [a, b] {
+                assert!(bound.is_zero());
+                assert_eq!(bound.is_sign_negative(), sign);
+            }
+            let inverse = (c / s).evaluate(exact(), Limits::new(16));
+            assert_eq!(inverse.stop, Stop::Error(RealError::Domain));
+        }
+    }
+    Ok(())
 }

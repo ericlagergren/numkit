@@ -123,6 +123,7 @@ mod big;
 pub use big::BigFixed;
 mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
+mod context;
 mod dotnet;
 mod dotnet_convenience;
 mod exponentials;

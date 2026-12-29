@@ -1,6 +1,6 @@
 //! Real Airy functions from the two independent Taylor solutions of y′′=xy.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
 /// Largest requested precision for the series.
 const PRECISION: usize = 512;
@@ -129,13 +129,28 @@ fn bounds(
     None
 }
 
+/// A necessary condition for the Taylor tail test at the last step.
+/// Test a downward approximation so a close case can still be tried.
+fn can_expand(x: &Decimal) -> bool {
+    let j = 3 * STEPS;
+    let mut down = Context::DEFAULT.with_rounding(Rounding::Floor);
+    let square = down.mul(x, x);
+    let cube = down.mul(&square, x);
+    cube <= Decimal::from(j * (j - 1) / 2)
+}
+
+mod negative;
+mod positive;
 mod roots;
 
 impl Context {
     /// Real Airy function Ai(x), the solution of y′′=xy that decays
     /// at positive infinity. Both infinite limits are zero.
     ///
-    /// Finite arguments require |x| ≤ 32 and at most 512 requested digits.
+    /// Finite arguments allow up to 512 requested digits. Large negative
+    /// arguments require resolving an oscillatory phase within 1,024
+    /// working digits.
+    /// For large positive x see also [`Self::airy_ai_scaled`].
     /// Exceeding a work limit or failing to resolve cancellation or
     /// rounding returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -146,14 +161,15 @@ impl Context {
     /// assert_eq!(cx.airy_bi(&Decimal::ZERO).to_string(), "0.6149266274");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn airy_ai(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn airy_ai(&mut self, x: &impl Operand) -> Decimal {
         self.airy(&x.as_decimal(), false)
     }
 
     /// Real Airy function Bi(x). The limit at negative infinity is zero
-    /// and at positive infinity is positive infinity. The same work limits
-    /// apply as for [`Self::airy_ai`].
-    pub fn airy_bi(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// and at positive infinity is positive infinity. Finite arguments
+    /// require x ≤ 32 and at most 512 requested digits. Unresolved
+    /// rounding or exceeded limits give [`Status::INSUFFICIENT_STORAGE`].
+    pub fn airy_bi(&mut self, x: &impl Operand) -> Decimal {
         self.airy(&x.as_decimal(), true)
     }
 
@@ -170,34 +186,65 @@ impl Context {
                 self.round(&Decimal::ZERO)
             };
         }
-        if self.exact || self.p > PRECISION || x.abs() > Decimal::from(32) {
+        if !bi && *x > Decimal::from(32) {
+            return self.positive_ai(x, false);
+        }
+        if self.exact || self.p > PRECISION || *x > Decimal::from(32) {
             return self.limit();
+        }
+        let mut p = self.p + 48;
+        if *x < Decimal::from(-32) {
+            let magnitude = x.abs();
+            if magnitude.adjusted() >= WORK as i64 {
+                return self.limit();
+            }
+            loop {
+                if let Ok(range) = negative::enclose(&magnitude, bi, p)
+                    && let Some(y) = self.airy_decision(range.into_bounds())
+                {
+                    return y;
+                }
+                if p == WORK {
+                    break;
+                }
+                p = (2 * p).min(WORK);
+            }
+            if !can_expand(&magnitude) {
+                return self.limit();
+            }
         }
         let Some(data) = initial(bi) else {
             return self.limit();
         };
-        let mut p = self.p + 48;
         loop {
-            let Some((lo, hi)) = bounds(x, bi, p, &data) else {
+            let Some(range) = bounds(x, bi, p, &data) else {
                 return self.limit();
             };
-            let mut out = *self;
-            out.clear_status();
-            let a = out.round(&lo);
-            let flags = out.clear_status();
-            let b = out.round(&hi);
-            if flags.contains(Status::INEXACT)
-                && flags == out.status()
-                && a.total_cmp(&b).is_eq()
-                && (a < lo || a > hi)
-            {
-                self.raise(flags);
-                return a;
+            if let Some(y) = self.airy_decision(range) {
+                return y;
             }
             if p == WORK {
                 return self.limit();
             }
             p = (2 * p).min(WORK);
         }
+    }
+
+    /// Accept only an unambiguous representation and inexact conditions.
+    fn airy_decision(&mut self, (lo, hi): (Decimal, Decimal)) -> Option<Decimal> {
+        let mut out = *self;
+        out.clear_status();
+        let a = out.round(&lo);
+        let flags = out.clear_status();
+        let b = out.round(&hi);
+        if flags.contains(Status::INEXACT)
+            && flags == out.status()
+            && a.total_cmp(&b).is_eq()
+            && (a < lo || a > hi)
+        {
+            self.raise(flags);
+            return Some(a);
+        }
+        None
     }
 }

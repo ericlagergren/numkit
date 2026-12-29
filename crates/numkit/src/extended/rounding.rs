@@ -3,12 +3,12 @@
 use super::{
     Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, IntervalEndpoint, Rounding,
 };
-use crate::DecimalRound;
+use crate::Round;
 
 /// Test whether the endpoint could be a jump. Two opposite nearest tie
 /// rules disagree only at half integers. If the other choice overflows,
 /// conservatively weaken the guarantee without rejecting the requested one.
-fn boundary<T: IntervalEndpoint + DecimalRound>(x: T, rounded: T, mode: Rounding) -> bool {
+fn boundary<T: IntervalEndpoint + Round>(x: T, rounded: T, mode: Rounding) -> bool {
     match mode {
         Rounding::HalfEven
         | Rounding::HalfDown
@@ -30,7 +30,7 @@ fn boundary<T: IntervalEndpoint + DecimalRound>(x: T, rounded: T, mode: Rounding
     }
 }
 
-impl<T: IntervalEndpoint + DecimalRound> ExtendedInterval<T> {
+impl<T: IntervalEndpoint + Round> ExtendedInterval<T> {
     /// Enclose the integers obtained by rounding every member of the input.
     /// An image spanning several integers is at most [`Decoration::Def`].
     /// A constant image touching a potential jump is at most

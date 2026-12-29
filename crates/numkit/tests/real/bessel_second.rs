@@ -2,7 +2,7 @@
 
 use numkit::{
     Ball, Complex, Context, Decimal as D,
-    real::{Bounds, ComplexSetImage, PartialRange, RealError, RealSet, SetImage},
+    real::{Bounds, ComplexSetImage, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -209,10 +209,18 @@ fn hankel_singletons_match_complex_k() -> Result {
             .try_into()
             .map_err(|_| "expected five columns")?;
         let p = if x == D::from(64) { 256 } else { 40 };
+        let outside = x > D::from(64);
+        let arg = ball(x, D::ZERO)?;
+        if outside {
+            // The measured domain still ends at 64.
+            assert_eq!(arg.hankel_1_at(n, p), Err(RealError::Limit));
+            assert_eq!(arg.hankel_2_at(n, p), Err(RealError::Limit));
+            count += 2;
+            continue;
+        }
         let mut cx = Context::new(p)?;
         let re = Bounds::new(rl, rh)?.round_with(&mut cx)?;
         let im = Bounds::new(il, ih)?;
-        let arg = ball(x, D::ZERO)?;
         let first = rectangle(arg.hankel_1_at(n, p)?)?;
         let second = rectangle(arg.hankel_2_at(n, p)?)?;
         assert_eq!(first.re, re);
@@ -221,7 +229,7 @@ fn hankel_singletons_match_complex_k() -> Result {
         assert_eq!(second.im, im.try_neg()?.round_with(&mut cx)?);
         count += 2;
     }
-    assert_eq!(count, 40);
+    assert_eq!(count, 48);
     Ok(())
 }
 

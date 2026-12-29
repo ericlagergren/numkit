@@ -1,0 +1,513 @@
+//! Elementary functions and shared arithmetic on binary and decimal floats.
+#![cfg(feature = "alloc")]
+
+use numkit::{
+    Ball, BigInt, BigUint, Complex, ConversionError, Convert, Decimal, DivRem, Dual, Factors,
+    Fixed64, Integrate, Interval, LinearTable, MAX_EXPONENT, Math, Neighbors, Polynomial,
+    Population, QuadraticSurd, Quadrature, Rational, RootStop, Round, Rounding, Spacing, Status,
+    Term,
+    binary::{Context, Float},
+};
+
+#[test]
+fn reference_values() {
+    // MPFR 4.2 rounded to 160 significant bits with nearest-even ties.
+    let mut c = Context::new(160).unwrap();
+    let x = Float::from(0.75);
+    let y = Float::from(1.5);
+    for (actual, expected) in [
+        (c.exp(&x), "0x877ceda33ee7bdea61ab771f73b887c95882356bp-158"),
+        (
+            c.exp2(&x),
+            "0xd744fccad69d6af439a68bb9902d3fde1d733af5p-159",
+        ),
+        (
+            c.exp_m1(&x),
+            "0x8ef9db467dcf7bd4c356ee3ee7710f92b1046ad5p-159",
+        ),
+        (c.ln(&x), "-0x934b1089a6dc93c1df5bb3b60554e15187a486e6p-161"),
+        (
+            c.log2(&x),
+            "-0xd47fcb8c0852f0c0bfe9dbebf2e8a45db61832b9p-161",
+        ),
+        (
+            c.log10(&x),
+            "-0xffdfe15de3c01bac1be2585c279c50a512b0b092p-163",
+        ),
+        (
+            c.ln_1p(&x),
+            "0x8f42faf3820681ef62cd2f9f1e35f2e7ca4f4817p-160",
+        ),
+        (c.sin(&x), "0xae7fe0b5fc786b2d966e1d6af140a488476747c2p-160"),
+        (c.cos(&x), "0xbb4ff632a908f73ec151839cb9d993b4e0bfb8f2p-160"),
+        (c.tan(&x), "0xee7d1b0887775f06184cd76c016f1b8cf16b6c47p-160"),
+        (
+            c.asin(&x),
+            "0xd91a98ae3406e040ac1ed9b06af0fd0c48db6a12p-160",
+        ),
+        (
+            c.acos(&x),
+            "0xb9051c960ecaa428dd6deb6696c73c96092931ffp-160",
+        ),
+        (
+            c.atan(&x),
+            "0xa4bc7d1934f7092419a87f2a457dac9ee3f0868ap-160",
+        ),
+        (
+            c.sin_pi(&x),
+            "0xb504f333f9de6484597d89b3754abe9f1d6f60bbp-160",
+        ),
+        (
+            c.cos_pi(&x),
+            "-0xb504f333f9de6484597d89b3754abe9f1d6f60bbp-160",
+        ),
+        (
+            c.sinh(&x),
+            "0xd283596e9e347f2ee3cf47bf04aff55af5a1eda8p-160",
+        ),
+        (
+            c.cosh(&x),
+            "0xa5b82e8f2eb53c3d516f4a5f651914e536337401p-159",
+        ),
+        (
+            c.tanh(&x),
+            "0xa2991f2a97914139d5832bf78fb11448060b1352p-160",
+        ),
+        (
+            c.asinh(&x),
+            "0xb17217f7d1cf79abc9e3b39803f2f6af40f34326p-160",
+        ),
+        (
+            c.acosh(&y),
+            "0xf661657628b04ca5f0210254b4638106993d6466p-160",
+        ),
+        (
+            c.atanh(&x),
+            "0xf913957192d2baa37b4a4b67930df023261ae732p-160",
+        ),
+        (
+            c.sqrt(&x),
+            "0xddb3d742c265539d92ba16b83c5c1dc492ec1a66p-160",
+        ),
+        (
+            c.cbrt(&x),
+            "0xe89768578d13f79ed5d709a616d17f8b80da99a0p-160",
+        ),
+        (c.erf(&x), "0xb60e4bace872fb62865e59788aa6cee29a94f914p-160"),
+        (
+            c.erfc(&x),
+            "0x93e368a62f1a093af3434d0eeab2623acad60dd8p-161",
+        ),
+        (
+            c.gamma(&x),
+            "0x9cda745a87b16013d7a9256698c602bbb7a79f92p-159",
+        ),
+        (
+            c.pow(&x, &y),
+            "0xa646e17211cbfeb62e0b910a2d4516536e3113cdp-160",
+        ),
+        (
+            c.hypot(&x, &y),
+            "0xd6a99b4b1f77dd1076b5904845b256270c619d91p-159",
+        ),
+        (
+            c.atan2(&x, &y),
+            "0xed63382b0dda7b456fe445ecbc3a8d036e141587p-161",
+        ),
+        (c.pi(), "0xc90fdaa22168c234c4c6628b80dc1cd129024e09p-158"),
+        (c.e(), "0xadf85458a2bb4a9aafdc5620273d3cf1d8b9c584p-158"),
+    ] {
+        assert_eq!(actual, expected.parse().unwrap(), "{expected}");
+    }
+    assert_eq!(c.sin_cos(&x), (c.sin(&x), c.cos(&x)));
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
+fn exact_and_special() {
+    let mut c = Context::UNLIMITED;
+    assert_eq!(c.exp2(&Float::from(-2)), Float::from(0.25));
+    assert_eq!(c.log2(&Float::from(0.125)), Float::from(-3));
+    assert_eq!(c.log10(&Float::from(1000)), Float::from(3));
+    assert_eq!(
+        c.log_base(&Float::from(81), &Float::from(3)),
+        Float::from(4)
+    );
+    assert_eq!(
+        c.pow(&Float::from(16), &Float::from(-0.25)),
+        Float::from(0.5)
+    );
+    assert_eq!(c.pow(&Float::from(9), &Float::from(1.5)), Float::from(27));
+    assert_eq!(c.powi(&Float::from(-3), 5), Float::from(-243));
+    assert_eq!(c.cbrt(&Float::from(-3.375)), Float::from(-1.5));
+    assert_eq!(
+        c.hypot3(&Float::ONE, &Float::from(2), &Float::from(2)),
+        Float::from(3)
+    );
+    assert_eq!(c.gamma(&Float::from(10)), Float::from(362880));
+    assert_eq!(c.cos_pi(&Float::from(11)), -Float::ONE);
+    assert_eq!(c.sin_pi(&Float::from(-1.5)), Float::ONE);
+    assert_eq!(c.cos_pi(&Float::from(-0.5)), Float::ZERO);
+    assert_eq!(c.erfc(&-Float::INFINITY), Float::from(2));
+    assert!(c.status().is_empty());
+    assert!(c.cbrt(&Float::from(3)).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+
+    let mut c = Context::default();
+    assert!(c.sin(&-Float::ZERO).is_sign_negative());
+    assert_eq!(c.atan2(&-Float::ZERO, &-Float::ZERO), -c.pi());
+    assert_eq!(c.ln(&Float::ZERO), -Float::INFINITY);
+    assert_eq!(c.gamma(&-Float::ZERO), -Float::INFINITY);
+    assert!(c.status().contains(Status::DIVISION_BY_ZERO));
+    for z in [
+        c.asin(&Float::from(2)),
+        c.acosh(&Float::ZERO),
+        c.sin(&Float::INFINITY),
+        c.pow(&Float::ZERO, &Float::ZERO),
+        c.gamma(&Float::from(-2)),
+        c.ln(&-Float::ONE),
+    ] {
+        assert!(z.is_nan());
+    }
+    assert!(c.status().contains(Status::INVALID_OPERATION));
+}
+
+#[test]
+fn extreme_exponents_and_directions() {
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    let tiny = Float::from_parts(false, BigUint::ONE, -MAX_EXPONENT).unwrap();
+    let mut c = Context::new(128).unwrap();
+    assert_eq!(c.log2(&huge), Float::from(MAX_EXPONENT));
+    assert_eq!(huge.try_div_int(&Float::ONE), Ok(huge.clone()));
+    let three_quarters = c.mul(&huge, &Float::from(0.75));
+    assert_eq!(c.rem_near(&three_quarters, &huge), &three_quarters - &huge);
+    assert_eq!(c.exp2(&Float::from(-MAX_EXPONENT)), tiny);
+    assert_eq!(c.sin_pi(&huge), Float::ZERO);
+    assert_eq!(c.cos_pi(&huge), Float::ONE);
+    assert_eq!(c.exp_m1(&tiny), tiny);
+    assert_eq!(c.ln_1p(&tiny), tiny);
+    assert_eq!(c.hypot(&huge, &tiny), huge);
+    let samples = [huge.clone(), huge.clone()];
+    assert_eq!(c.mean(&samples).unwrap(), huge);
+    assert_eq!(Float::rms_exact(&samples).unwrap(), huge);
+    assert_eq!(c.weighted_mean(&samples, &samples).unwrap(), huge);
+    assert_eq!(
+        c.variance(&samples, Population::Sample).unwrap(),
+        Float::ZERO
+    );
+    assert!(c.sin(&huge).is_nan());
+    assert!(c.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    c.rounding = Rounding::Floor;
+    assert!(c.sin(&tiny) < tiny);
+    assert!(c.ln_1p(&tiny) < tiny);
+    assert!(c.gamma(&tiny) < huge);
+    let mut wide = Context::new(512).unwrap().with_rounding(Rounding::Floor);
+    assert!(wide.tanh(&Float::from(300)) < Float::ONE);
+    let lo = c.pi();
+    c.rounding = Rounding::Ceiling;
+    assert!(c.exp_m1(&tiny) > tiny);
+    assert!(c.tan(&tiny) > tiny);
+    assert_eq!(
+        c.pi() - lo,
+        Float::from_parts(false, BigUint::ONE, -126).unwrap()
+    );
+    assert!(c.hypot(&huge, &tiny) > huge);
+    let a = Float::from_parts(false, (BigUint::ONE << 2048usize) + 1u8, -1).unwrap();
+    assert_eq!(c.sin_pi(&a), Float::ONE);
+}
+
+#[test]
+fn shared_math() {
+    fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
+        let (a, b, c) = (T::from(3), T::from(4), T::from(5));
+        assert_eq!(a.try_hypot(&b).unwrap(), c);
+        assert_eq!(b.try_gamma().unwrap(), T::from(6));
+        assert_eq!(a.try_pow(&b).unwrap(), T::from(81));
+        assert_eq!(T::try_mean_exact(&[a.clone(), c]).unwrap(), b);
+        assert_eq!(T::try_norm_l2_exact(&[a, b]).unwrap(), T::from(5));
+        let coefficients = [T::from(1), T::from(0), T::from(-4)];
+        let p = Polynomial::new(&coefficients);
+        assert_eq!(
+            p.evaluate_with_derivative(&T::from(2)).unwrap(),
+            (T::from(0), T::from(4))
+        );
+        assert_eq!(
+            p.root(T::from(0), T::from(4), 20).unwrap().stop,
+            RootStop::Exact
+        );
+    }
+    calculation::<Float>();
+    calculation::<Decimal>();
+    let f = Float::from(1.25);
+    let mut decimal = numkit::Context::new(30).unwrap();
+    assert_eq!(decimal.add(&Decimal::ONE, &f), Decimal::new(225, 2));
+    assert_eq!(decimal.gamma(&Float::from(4)), Decimal::from(6));
+    assert_eq!(
+        decimal
+            .eval_with((&f, &Decimal::ONE), |(x, y)| x + y)
+            .unwrap(),
+        Decimal::new(225, 2)
+    );
+    assert_eq!(Fixed64::<2>::try_from_exact(&f).unwrap().raw(), 125);
+    assert_eq!(Float::try_from_exact(&Decimal::new(125, 2)), Ok(f.clone()));
+    assert_eq!(
+        Float::try_from_exact(&Decimal::new(1, 1)),
+        Err(ConversionError::Inexact)
+    );
+    let huge = Float::from_parts(false, BigUint::ONE, MAX_EXPONENT).unwrap();
+    assert_eq!(Decimal::try_from_exact(&huge), Err(ConversionError::Range));
+    let z = Complex::new(Float::from(3), Float::from(4));
+    assert_eq!(z.try_abs().unwrap(), Float::from(5));
+    assert_eq!(
+        Dual::variable(Float::ZERO).try_sin().unwrap().derivative,
+        Float::ONE
+    );
+}
+
+#[test]
+fn fractions_and_series() {
+    fn finite_fraction<C: numkit::FloatContext>(cx: &mut C) -> Option<C::Value> {
+        let terms = core::iter::repeat_n(
+            Term {
+                a: C::ONE,
+                b: C::ONE,
+            },
+            3,
+        );
+        cx.wallis(terms)
+    }
+    let mut c = Context::new(150).unwrap();
+    assert_eq!(finite_fraction(&mut c), Some(Float::from(1.5)));
+    assert_eq!(
+        finite_fraction(&mut numkit::Context::default()),
+        Some(Decimal::new(15, 1))
+    );
+    let x = Float::from(-1.25);
+    assert!(
+        x.continued_fraction()
+            .unwrap()
+            .eq([-2, 1, 3].map(BigInt::from))
+    );
+    assert_eq!(x.convergents().unwrap().last(), Some(x.to_ratio().unwrap()));
+    assert_eq!(
+        c.pi().limit_denominator(113).unwrap(),
+        (355.into(), 113u8.into())
+    );
+    let ones = core::iter::repeat_n(
+        Term {
+            a: Float::ONE,
+            b: Float::ONE,
+        },
+        240,
+    );
+    let wallis = c.wallis(ones.clone()).unwrap();
+    assert_eq!(c.lentz(ones).unwrap(), wallis);
+    assert_eq!(wallis.to_f64().value(), (1.0 + 5.0_f64.sqrt()) / 2.0);
+    let terms = |i: u64| Factors {
+        a: Float::ONE,
+        b: Float::ONE,
+        p: Float::ONE,
+        q: Float::from(i.max(1)),
+    };
+    assert_eq!(c.binary_split(0..64, terms), c.e());
+    assert_eq!(c.binary_split_dynamic(128, terms), Some(c.e()));
+}
+
+#[test]
+fn reductions_and_enclosures() {
+    let xs = [1, 3, 5].map(Float::from);
+    let mut sample = xs.clone();
+    assert_eq!(Float::median_exact(&mut sample), Ok(Float::from(3)));
+    assert_eq!(Float::quantile_exact(&mut sample, 1, 4), Ok(Float::from(2)));
+    let mut weighted = [(Float::from(1), 2), (Float::from(3), 2)];
+    assert_eq!(
+        Float::weighted_quantile_exact(&mut weighted, 1, 2, numkit::QuantileMethod::Type7),
+        Ok(Float::from(2))
+    );
+    let mut c = Context::new(125).unwrap();
+    assert_eq!(c.variance(&xs, Population::Sample).unwrap(), Float::from(4));
+    assert_eq!(c.std_dev(&xs, Population::Sample).unwrap(), Float::from(2));
+    assert_eq!(
+        c.covariance(&xs, &xs, Population::Sample).unwrap(),
+        Float::from(4)
+    );
+    assert_eq!(
+        c.rms(&[Float::from(3), Float::from(-3)]).unwrap(),
+        Float::from(3)
+    );
+    assert_eq!(
+        Float::try_integrate_exact(&xs, Float::ONE, Quadrature::Simpson).unwrap(),
+        Float::from(6)
+    );
+    assert_eq!(
+        Float::mean_exact(&[1, 1, 2].map(Float::from)),
+        Err(ConversionError::Inexact)
+    );
+    let points = [(Float::ZERO, Float::ONE), (Float::from(2), Float::from(3))];
+    assert_eq!(
+        LinearTable::new(&points).unwrap().at(&Float::ONE).unwrap(),
+        Float::from(2)
+    );
+    let bounds = Interval::from_rational(&Rational::new(1, 3).unwrap(), &mut c).unwrap();
+    let ball = Ball::from_interval_with(bounds.clone(), &mut c).unwrap();
+    assert!(ball.interval_with(&mut c).unwrap().encloses(bounds));
+    let root = QuadraticSurd::sqrt(Rational::from_integer(2))
+        .unwrap()
+        .enclose(&mut c)
+        .unwrap();
+    assert!(root.square_with(&mut c).unwrap().contains(Float::from(2)));
+}
+
+#[test]
+fn integer_and_spacing() {
+    let x = Float::from(-7.5);
+    let y = Float::from(2);
+    assert_eq!(
+        x.try_div_rem_euclid(&y).unwrap(),
+        (Float::from(-4), Float::from(0.5))
+    );
+    assert_eq!(x.try_rem_near(&y).unwrap(), Float::from(0.5));
+    assert_eq!(x.try_floor().unwrap(), Float::from(-8));
+    assert_eq!(x.try_ceil().unwrap(), Float::from(-7));
+    let mut c = Context::BINARY32;
+    assert_eq!(c.min_mag(&x, &y), y);
+    assert_eq!(c.logb(&x), Float::from(2));
+    assert!(c.is_subnormal(&Float::from(f32::from_bits(1))));
+    assert!(c.min(&Float::ZERO, &-Float::ZERO).is_sign_negative());
+    assert_eq!(c.div_rem(&x, &y), (Float::from(-3), Float::from(-1.5)));
+    assert_eq!(c.rem_near(&x, &y), Float::from(0.5));
+    assert_eq!(c.floor(&x), Float::from(-8));
+    assert_eq!(c.ceil(&x), Float::from(-7));
+    c.clear_status();
+    for z in [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        f32::MAX,
+        f32::MIN_POSITIVE,
+        f32::from_bits(1),
+        f32::INFINITY,
+    ] {
+        let x = Float::from(z);
+        assert_eq!(
+            c.next_plus(&x).to_f32().value().to_bits(),
+            z.next_up().to_bits()
+        );
+        assert_eq!(
+            c.next_minus(&x).to_f32().value().to_bits(),
+            z.next_down().to_bits()
+        );
+    }
+    assert!(c.status().is_empty());
+    let up = Float::ONE.next_up();
+    assert_eq!(up.to_f64(), numkit::Conversion::Exact(1.0f64.next_up()));
+    assert_eq!(up.try_spacing_down().unwrap(), &up - Float::ONE);
+    let d = x.try_ulp_distance(&up).unwrap();
+    assert_eq!(x.try_next_up_by_wide(d).unwrap(), up);
+    assert_eq!(up.try_next_down_by_wide(d).unwrap(), x);
+}
+
+#[test]
+fn binary_expressions() {
+    let mut c = Context::new(160)
+        .unwrap()
+        .with_traps(Status::DIVISION_BY_ZERO);
+    let x = Float::from(0.5);
+    let g = c.gamma(&x);
+    let pi = Context::new(200).unwrap().pi();
+    assert_eq!(g, c.sqrt(&pi));
+    let third = c.eval(|f| f(&Float::ONE) / 3).unwrap();
+    assert_eq!(third.precision(), 160);
+    assert_eq!(
+        c.eval_with((&third, &third), |(a, b)| a + b * 2),
+        Ok(Float::ONE)
+    );
+    assert_eq!(
+        c.eval_with([&third, &x], |[a, b]| -b.mul_add(&a, &a)),
+        Ok(-x)
+    );
+    assert_eq!(c.eval(|f| f(&third) / 0), Err(Status::DIVISION_BY_ZERO));
+    assert_eq!(c.eval(|f| f(&Float::ONE).sqrt()), Ok(Float::ONE));
+    assert!(
+        c.status()
+            .contains(Status::DIVISION_BY_ZERO | Status::INEXACT)
+    );
+}
+
+#[test]
+fn directed_rounding_near_integers() {
+    let delta = Float::from_parts(false, BigUint::ONE, -500).unwrap();
+    let below = Float::ONE - &delta;
+    let above = Float::ONE + &delta;
+    let mut c = Context::DEFAULT.with_rounding(Rounding::Floor);
+    assert_eq!(c.exp2(&below), Float::from(2).next_down());
+    assert_eq!(c.gamma(&above), Float::ONE.next_down());
+    assert_eq!(c.ln(&below), (-&delta).next_down());
+    assert_eq!(
+        c.log2(&(Float::from(4) - &delta)),
+        Float::from(2).next_down()
+    );
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.exp2(&above), Float::from(2).next_up());
+    assert_eq!(c.gamma(&below), Float::ONE.next_up());
+    assert_eq!(c.log2(&(Float::from(4) + delta)), Float::from(2).next_up());
+}
+
+#[test]
+fn odd_powers_near_negative_one() {
+    let delta: Float = "0x1p-160".parse().unwrap();
+    let x = -(Float::ONE + delta);
+    let mut c = Context::DEFAULT;
+    let minus_one = -Float::ONE;
+    assert_eq!(c.powi(&x, 1001), minus_one);
+    assert_eq!(c.powi(&x, -1001), minus_one);
+    c.rounding = Rounding::Floor;
+    assert_eq!(c.powi(&x, 1001), minus_one.next_down());
+    assert_eq!(c.powi(&x, -1001), minus_one);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.powi(&x, 1001), minus_one);
+    assert_eq!(c.powi(&x, -1001), minus_one.next_up());
+}
+
+#[test]
+fn binary_quotient_at_the_precision_boundary() {
+    let x = Float::from_parts(false, BigUint::ONE, numkit::MAX_PRECISION as i64 + 1).unwrap();
+    let three = Float::from(3);
+    assert_eq!(x.try_rem_near(&three).unwrap(), -Float::ONE);
+    let (q, r) = x.try_div_rem_euclid(&three).unwrap();
+    // The even quotient has one trailing bit removed during normalization.
+    assert_eq!(q.precision(), numkit::MAX_PRECISION - 1);
+    assert_eq!(q.exponent(), 1);
+    assert_eq!(r, Float::from(2));
+}
+
+#[test]
+fn mixed_destination_preserves_long_binary_input() {
+    let x = Float::from_parts(false, BigUint::ONE, -500).unwrap();
+    let mut cx = numkit::Context::UNLIMITED;
+    let mut dst = Decimal::ZERO;
+    cx.add_into(&mut dst, &x, &Decimal::ZERO);
+    assert_eq!(dst, x.to_decimal_exact().unwrap());
+}
+
+#[test]
+fn small_angles_from_long_operands() {
+    // y/x lies just above a rounding boundary and atan(y/x) just below.
+    let y = Float::from_parts(false, BigUint::ONE, -15).unwrap();
+    let x = Float::from(2) - Float::from_parts(false, 7u8.into(), -53).unwrap();
+    let mut c = Context::new(1).unwrap().with_rounding(Rounding::Down);
+    assert_eq!(
+        c.atan2(&y, &x),
+        Float::from_parts(false, BigUint::ONE, -17).unwrap()
+    );
+    assert_eq!(
+        c.atan2(&-&y, &x),
+        Float::from_parts(true, BigUint::ONE, -17).unwrap()
+    );
+    c.rounding = Rounding::Up;
+    assert_eq!(
+        c.atan2(&y, &x),
+        Float::from_parts(false, BigUint::ONE, -16).unwrap()
+    );
+}

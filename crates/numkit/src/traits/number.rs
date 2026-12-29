@@ -1,22 +1,21 @@
-//! Arithmetic across decimal representations.
+//! Arithmetic across numeric representations.
 
 #[cfg(feature = "alloc")]
 use alloc::borrow::Cow;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalClassify, DecimalRound,
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128,
-    UFixed256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, ConversionError, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
+    Numeric, Round, Rounding, Scaled96, Scaled128, Scaled256, UFixed64, UFixed128, UFixed256,
     bounded::Value,
     elementary::{self, Output},
     fixed::UScaled128,
     interchange::Decoded,
 };
 #[cfg(feature = "alloc")]
-use crate::{Context, Decimal};
+use crate::{Context, Decimal, binary::Float};
 
-/// Keep the scale query internal even through a generic `T: DecimalOperand`
+/// Keep the scale query internal even through a generic `T: Operand`
 /// bound, which otherwise exposes methods of the private supertrait.
 #[derive(Debug)]
 pub struct BatchFormat;
@@ -87,7 +86,7 @@ pub trait SealedOperand {
     }
 }
 
-/// A decimal operand that can be expanded exactly, without rounding.
+/// An operand for mixed arithmetic and conversions.
 ///
 /// Borrowing a `Decimal` leaves even a heap-backed coefficient in
 /// place. The compact types expand into a stack value. Use this trait
@@ -95,9 +94,9 @@ pub trait SealedOperand {
 ///
 /// ```
 /// # #[cfg(feature = "alloc")] {
-/// use numkit::{Context, Decimal, DecimalOperand, Fixed64, d32};
+/// use numkit::{Context, Decimal, Operand, Fixed64, d32};
 ///
-/// fn norm(x: &impl DecimalOperand, y: &impl DecimalOperand) -> Decimal {
+/// fn norm(x: &impl Operand, y: &impl Operand) -> Decimal {
 ///     let mut ctx = Context::DECIMAL128;
 ///     ctx.hypot(x, y)
 /// }
@@ -111,20 +110,20 @@ pub trait SealedOperand {
 ///
 /// This trait is sealed. Downstream code can use it as a generic bound.
 /// Convert a custom type into a supported representation before passing
-/// it to decimal operations. An external implementation would have to
+/// it to numeric operations. An external implementation would have to
 /// support both the core-only and allocating conversion paths.
 ///
 /// ```compile_fail,E0277
 /// # extern crate alloc;
 /// struct External;
-/// impl numkit::DecimalOperand for External {
+/// impl numkit::Operand for External {
 ///     # #[cfg(feature = "alloc")]
 ///     # fn as_decimal(&self) -> alloc::borrow::Cow<'_, numkit::Decimal> {
 ///     #     alloc::borrow::Cow::Owned(numkit::Decimal::ZERO)
 ///     # }
 /// }
 /// ```
-pub trait DecimalOperand: SealedOperand {
+pub trait Operand: SealedOperand {
     /// Full IEEE fields, including a diagnostic wider than u128.
     #[doc(hidden)]
     fn wide_word(&self) -> Option<crate::interchange::Fields> {
@@ -144,7 +143,9 @@ pub trait DecimalOperand: SealedOperand {
     }
 
     #[cfg(feature = "alloc")]
-    /// Borrows or expands an operand, preserving its sign and exponent.
+    /// Borrow or expand exactly. A binary input whose expansion exceeds
+    /// the conversion budget supplies a signaling NaN. Use [`Self::try_as_decimal`]
+    /// to distinguish this case from an actual NaN.
     fn as_decimal(&self) -> Cow<'_, Decimal>;
 
     /// Copy a finite operand with an inline coefficient, without splitting
@@ -196,6 +197,23 @@ pub trait DecimalOperand: SealedOperand {
     fn decimal_allocator(&self) -> Option<&dyn core::alloc::Allocator> {
         None
     }
+
+    /// Expand exactly, reporting a binary exponent beyond the conversion budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Range`] for excessive expansions.
+    #[cfg(feature = "alloc")]
+    fn try_as_decimal(&self) -> Result<Cow<'_, Decimal>, ConversionError> {
+        Ok(self.as_decimal())
+    }
+
+    /// Access a binary input without expanding it as a decimal.
+    #[cfg(feature = "alloc")]
+    #[doc(hidden)]
+    fn as_binary(&self) -> Option<&Float> {
+        None
+    }
 }
 
 #[cfg(feature = "alloc")]
@@ -205,9 +223,7 @@ impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> SealedOperand
 }
 
 #[cfg(feature = "alloc")]
-impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> DecimalOperand
-    for allocated!(A, Decimal)
-{
+impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> Operand for allocated!(A, Decimal) {
     fn bounded(&self) -> Option<Decoded> {
         Decoded::from_rounded(self)
     }
@@ -280,8 +296,8 @@ macro_rules! functions {
 ///
 /// IEEE results use the format precision and nearest-even rounding.
 /// Infinities and NaNs are valid floating-point results. Call the
-/// methods on `Context` directly when conditions or a different
-/// precision matter.
+/// methods on `Context` or `binary::Context` directly to choose the
+/// precision and inspect arithmetic conditions.
 ///
 /// Fixed-point arithmetic checks overflow and division by zero.
 /// Multiplication and division use nearest-even rounding. The math
@@ -289,9 +305,9 @@ macro_rules! functions {
 /// scale. Guard digits do not guarantee correct rounding near a tie.
 ///
 /// ```
-/// use numkit::{ConversionError, DecimalMath, Fixed64, d64};
+/// use numkit::{ConversionError, Math, Fixed64, d64};
 ///
-/// fn diagonal<T: DecimalMath>(a: &T, b: &T) -> Result<T, ConversionError> {
+/// fn diagonal<T: Math>(a: &T, b: &T) -> Result<T, ConversionError> {
 ///     a.try_hypot(b)
 /// }
 ///
@@ -302,63 +318,63 @@ macro_rules! functions {
 /// assert_eq!(diagonal(&d64::ONE, &d64::ZERO)?, d64::ONE);
 /// # Ok::<(), ConversionError>(())
 /// ```
-pub trait DecimalMath:
-    DecimalConvert
-    + DecimalArithmetic
-    + crate::DecimalFused
-    + crate::DecimalDivRem
-    + crate::DecimalInspect
-    + crate::DecimalDecompose
-    + crate::DecimalFraction
-    + crate::DecimalPolynomialRoot
-    + crate::DecimalPolynomial
-    + crate::DecimalSpacing
-    + crate::DecimalQuadrature
-    + crate::DecimalInterpolate
-    + crate::DecimalQuantileMethods
-    + crate::DecimalWeightedQuantile
-    + crate::DecimalMean
-    + crate::DecimalWeightedMean
-    + DecimalSpecial
-    + crate::DecimalMoments
-    + crate::DecimalNorm
-    + DecimalRoots
-    + DecimalExp
-    + DecimalTrig
-    + DecimalHyperbolic
-    + DecimalRound
+pub trait Math:
+    Convert
+    + Arithmetic
+    + crate::Fused
+    + crate::DivRem
+    + crate::Inspect
+    + crate::Decompose
+    + crate::Fraction
+    + crate::PolynomialRoot
+    + crate::PolynomialEval
+    + crate::Spacing
+    + crate::Integrate
+    + crate::Interpolate
+    + crate::QuantileMethods
+    + crate::WeightedQuantile
+    + crate::Mean
+    + crate::WeightedMean
+    + Special
+    + crate::Moments
+    + crate::Norm
+    + Roots
+    + Exp
+    + Trig
+    + Hyperbolic
+    + Round
 {
 }
-impl<T> DecimalMath for T where
-    T: DecimalConvert
-        + DecimalArithmetic
-        + crate::DecimalFused
-        + crate::DecimalDivRem
-        + crate::DecimalInspect
-        + crate::DecimalDecompose
-        + crate::DecimalFraction
-        + crate::DecimalPolynomialRoot
-        + crate::DecimalPolynomial
-        + crate::DecimalSpacing
-        + crate::DecimalQuadrature
-        + crate::DecimalInterpolate
-        + crate::DecimalQuantileMethods
-        + crate::DecimalWeightedQuantile
-        + crate::DecimalMean
-        + crate::DecimalWeightedMean
-        + DecimalSpecial
-        + crate::DecimalMoments
-        + crate::DecimalNorm
-        + DecimalRoots
-        + DecimalExp
-        + DecimalTrig
-        + DecimalHyperbolic
-        + DecimalRound
+impl<T> Math for T where
+    T: Convert
+        + Arithmetic
+        + crate::Fused
+        + crate::DivRem
+        + crate::Inspect
+        + crate::Decompose
+        + crate::Fraction
+        + crate::PolynomialRoot
+        + crate::PolynomialEval
+        + crate::Spacing
+        + crate::Integrate
+        + crate::Interpolate
+        + crate::QuantileMethods
+        + crate::WeightedQuantile
+        + crate::Mean
+        + crate::WeightedMean
+        + Special
+        + crate::Moments
+        + crate::Norm
+        + Roots
+        + Exp
+        + Trig
+        + Hyperbolic
+        + Round
 {
 }
 
 /// Exact and rounded conversion from any supported representation.
-pub trait DecimalConvert: DecimalOperand + Sized {
+pub trait Convert: Operand + Sized {
     /// Round to the nearest binary32 value, breaking ties to even.
     /// Signed zeros and infinities are exact.
     /// NaNs always yield [`crate::Conversion::Inexact`].
@@ -381,18 +397,19 @@ pub trait DecimalConvert: DecimalOperand + Sized {
     /// and NaN payloads too wide for the destination.
     ///
     /// ```
-    /// use numkit::{ConversionError, DecimalConvert, Fixed64, d32};
+    /// use numkit::{ConversionError, Convert, Fixed64, d32};
     ///
     /// let x = "1.25".parse::<d32>()?;
     /// assert_eq!(Fixed64::<2>::try_from_exact(&x)?.raw(), 125);
     /// assert_eq!(Fixed64::<1>::try_from_exact(&x), Err(ConversionError::Inexact));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError>;
+    fn try_from_exact(x: &impl Operand) -> Result<Self, ConversionError>;
 
     /// Round once to the destination precision and scale. IEEE destinations
     /// preserve signaling NaNs and keep the low digits of oversized payloads.
-    /// An unbounded destination preserves the input exactly.
+    /// The `Decimal` destination preserves the input exactly. The binary
+    /// destination uses the default precision of 53 bits.
     ///
     /// # Errors
     ///
@@ -400,14 +417,14 @@ pub trait DecimalConvert: DecimalOperand + Sized {
     /// must provide a representation available in the current build.
     ///
     /// ```
-    /// use numkit::{DecimalConvert, Dpd64, Fixed64, Rounding};
+    /// use numkit::{Convert, Dpd64, Fixed64, Rounding};
     ///
     /// let price = "1.245".parse::<Dpd64>()?;
     /// let cents = Fixed64::<2>::try_from_rounded(&price, Rounding::HalfEven)?;
     /// assert_eq!(cents.raw(), 124);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    fn try_from_rounded(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError>;
+    fn try_from_rounded(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError>;
 }
 
 /// Checked arithmetic with the same representation for inputs and output.
@@ -417,7 +434,7 @@ pub trait DecimalConvert: DecimalOperand + Sized {
 /// With `alloc`, the arbitrary-precision `Decimal` uses exact basic
 /// arithmetic up to the library limits, except that division rounds to
 /// 16 significant digits. Use a `Context` to choose a different precision.
-pub trait DecimalArithmetic: DecimalClassify + Clone {
+pub trait Arithmetic: Classify + Clone {
     /// Return the magnitude without rounding or quieting signaling NaNs.
     /// Both signs of zero give positive zero.
     ///
@@ -426,7 +443,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Signed fixed-point types reject the minimum coefficient.
     ///
     /// ```
-    /// use numkit::{ConversionError, DecimalArithmetic, Fixed32, d64};
+    /// use numkit::{ConversionError, Arithmetic, Fixed32, d64};
     ///
     /// assert!(!(-d64::ZERO).try_abs()?.is_sign_negative());
     /// assert_eq!(Fixed32::<2>::MIN.try_abs(), Err(ConversionError::Range));
@@ -448,7 +465,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// A signed fixed-point minimum has no positive counterpart.
     ///
     /// ```
-    /// use numkit::{DecimalArithmetic, d64};
+    /// use numkit::{Arithmetic, d64};
     ///
     /// assert_eq!(d64::ONE.try_copy_sign(&-d64::ZERO)?, -d64::ONE);
     /// # Ok::<(), numkit::ConversionError>(())
@@ -469,7 +486,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Signed fixed-point types reject the minimum coefficient.
     ///
     /// ```
-    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64};
+    /// use numkit::{ConversionError, Arithmetic, Fixed64};
     ///
     /// let credit = Fixed64::<2>::from_raw(125);
     /// assert_eq!(credit.try_neg()?.raw(), -125);
@@ -486,7 +503,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
     ///
     /// ```
-    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64};
+    /// use numkit::{ConversionError, Arithmetic, Fixed64};
     ///
     /// let cent = Fixed64::<2>::from_raw(1);
     /// assert_eq!(cent.try_add(&cent)?.raw(), 2);
@@ -503,7 +520,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
     ///
     /// ```
-    /// use numkit::{DecimalArithmetic, Fixed32};
+    /// use numkit::{Arithmetic, Fixed32};
     ///
     /// let min = Fixed32::<0>::MIN;
     /// assert_eq!(min.try_sub(&min)?, Fixed32::ZERO);
@@ -519,7 +536,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Returns [`ConversionError::Range`] on fixed-point overflow.
     ///
     /// ```
-    /// use numkit::{DecimalArithmetic, Fixed64};
+    /// use numkit::{Arithmetic, Fixed64};
     ///
     /// let half = Fixed64::<2>::from_raw(50);
     /// let price = Fixed64::<2>::from_raw(125);
@@ -537,7 +554,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// Fixed-point types reject zero divisors and overflow.
     ///
     /// ```
-    /// use numkit::{ConversionError, DecimalArithmetic, Fixed64, d64};
+    /// use numkit::{ConversionError, Arithmetic, Fixed64, d64};
     ///
     /// let dollar = Fixed64::<2>::from_raw(100);
     /// assert_eq!(dollar.try_div(&Fixed64::from_raw(300))?.raw(), 33);
@@ -549,14 +566,14 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
 
     /// Return the remainder after truncating the quotient toward zero.
     /// For finite inputs a nonzero remainder has the dividend's sign.
-    /// Use [`crate::DecimalDivRem::try_rem_euclid`] for a nonnegative result.
+    /// Use [`crate::DivRem::try_rem_euclid`] for a nonnegative result.
     ///
     /// # Errors
     ///
     /// Fixed-point types reject zero divisors.
     ///
     /// ```
-    /// use numkit::{DecimalArithmetic, DecimalDivRem, Fixed64};
+    /// use numkit::{Arithmetic, DivRem, Fixed64};
     ///
     /// let debt = Fixed64::<2>::from_raw(-105);
     /// let quarter = Fixed64::from_raw(25);
@@ -575,7 +592,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
     /// [`ConversionError::Range`].
     ///
     /// ```
-    /// use numkit::{DecimalArithmetic, Fixed64};
+    /// use numkit::{Arithmetic, Fixed64};
     ///
     /// let cent = Fixed64::<2>::from_raw(1);
     /// let half = Fixed64::from_raw(50);
@@ -587,7 +604,7 @@ pub trait DecimalArithmetic: DecimalClassify + Clone {
 }
 
 /// Roots and Euclidean norms.
-pub trait DecimalRoots: Sized {
+pub trait Roots: Sized {
     /// Return the length of the vector `(self, y, z)`. Round once after
     /// taking the square root of the sum of all three squares.
     ///
@@ -596,10 +613,10 @@ pub trait DecimalRoots: Sized {
     /// A fixed-point result can exceed the coefficient range.
     ///
     /// ```
-    /// use numkit::{DecimalRoots, Fixed64};
+    /// use numkit::{Roots, Fixed64};
     ///
     /// let [x, y, z] = [2, 3, 6].map(Fixed64::<0>::from_raw);
-    /// assert_eq!(DecimalRoots::try_hypot3(&x, &y, &z)?.raw(), 7);
+    /// assert_eq!(Roots::try_hypot3(&x, &y, &z)?.raw(), 7);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_hypot3(&self, y: &Self, z: &Self) -> Result<Self, ConversionError>;
@@ -609,11 +626,11 @@ pub trait DecimalRoots: Sized {
         /// a NaN on floating-point types and an error on fixed-point types.
         ///
         /// ```
-        /// use numkit::{DecimalRoots, Fixed64, d64};
+        /// use numkit::{Roots, Fixed64, d64};
         ///
         /// let x = Fixed64::<2>::from_raw(225);
-        /// assert_eq!(DecimalRoots::try_sqrt(&x)?.raw(), 150);
-        /// assert!(DecimalRoots::try_sqrt(&-d64::ONE)?.is_nan());
+        /// assert_eq!(Roots::try_sqrt(&x)?.raw(), 150);
+        /// assert!(Roots::try_sqrt(&-d64::ONE)?.is_nan());
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_sqrt;
@@ -621,9 +638,9 @@ pub trait DecimalRoots: Sized {
         /// This also works for negative values.
         ///
         /// ```
-        /// use numkit::{DecimalRoots, d64, dec};
+        /// use numkit::{Roots, d64, dec};
         ///
-        /// assert_eq!(DecimalRoots::try_cbrt(&dec!(-8 as d64))?, dec!(-2 as d64));
+        /// assert_eq!(Roots::try_cbrt(&dec!(-8 as d64))?, dec!(-2 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_cbrt;
@@ -631,10 +648,10 @@ pub trait DecimalRoots: Sized {
         /// squares need not fit the destination if the length does.
         ///
         /// ```
-        /// use numkit::{DecimalRoots, Fixed32};
+        /// use numkit::{Roots, Fixed32};
         ///
         /// let [x, y] = [60_000, 80_000].map(Fixed32::<0>::from_raw);
-        /// assert_eq!(DecimalRoots::try_hypot(&x, &y)?.raw(), 100_000);
+        /// assert_eq!(Roots::try_hypot(&x, &y)?.raw(), 100_000);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_hypot(other);
@@ -644,7 +661,7 @@ pub trait DecimalRoots: Sized {
 /// Exponentials, logarithms and powers. The IEEE exponential and
 /// fixed-base logarithm methods return [`ConversionError::Range`] if
 /// the available precision cannot settle the rounding.
-pub trait DecimalExp: Sized {
+pub trait Exp: Sized {
     /// Return Euler's number e, the base of the natural logarithm.
     /// A fixed scale determines how many fractional digits are kept.
     ///
@@ -653,9 +670,9 @@ pub trait DecimalExp: Sized {
     /// A fixed-point scale may leave too few integer digits to hold e.
     ///
     /// ```
-    /// use numkit::{DecimalExp, Fixed64};
+    /// use numkit::{Exp, Fixed64};
     ///
-    /// let e: Fixed64<4> = DecimalExp::try_e()?;
+    /// let e: Fixed64<4> = Exp::try_e()?;
     /// assert_eq!(e.to_string(), "2.7183");
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -669,9 +686,9 @@ pub trait DecimalExp: Sized {
     /// Fixed-point types reject overflow and nonfinite results.
     ///
     /// ```
-    /// use numkit::{DecimalExp, d64, dec};
+    /// use numkit::{Exp, d64, dec};
     ///
-    /// assert_eq!(DecimalExp::try_powi(&dec!(2 as d64), -3)?, dec!(0.125 as d64));
+    /// assert_eq!(Exp::try_powi(&dec!(2 as d64), -3)?, dec!(0.125 as d64));
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_powi(&self, exponent: i32) -> Result<Self, ConversionError>;
@@ -681,10 +698,10 @@ pub trait DecimalExp: Sized {
         /// at a small continuous rate, use [`Self::try_exp_m1`].
         ///
         /// ```
-        /// use numkit::{DecimalExp, Fixed64};
+        /// use numkit::{Exp, Fixed64};
         ///
         /// let rate = Fixed64::<4>::from_raw(500); // 5% continuous growth
-        /// assert_eq!(DecimalExp::try_exp(&rate)?.to_string(), "1.0513");
+        /// assert_eq!(Exp::try_exp(&rate)?.to_string(), "1.0513");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_exp;
@@ -692,9 +709,9 @@ pub trait DecimalExp: Sized {
         /// fractions of a doubling period.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
-        /// assert_eq!(DecimalExp::try_exp2(&dec!(10 as d64))?, dec!(1024 as d64));
+        /// assert_eq!(Exp::try_exp2(&dec!(10 as d64))?, dec!(1024 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_exp2;
@@ -703,11 +720,11 @@ pub trait DecimalExp: Sized {
         /// the entire change.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
         /// let x = dec!(1e-20 as d64);
         /// assert_eq!(x.exp() - d64::ONE, d64::ZERO);
-        /// assert_eq!(DecimalExp::try_exp_m1(&x)?, x);
+        /// assert_eq!(Exp::try_exp_m1(&x)?, x);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_exp_m1;
@@ -716,10 +733,10 @@ pub trait DecimalExp: Sized {
         /// negative finite argument gives NaN.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64};
+        /// use numkit::{Exp, d64};
         ///
-        /// assert_eq!(DecimalExp::try_ln(&d64::ONE)?, d64::ZERO);
-        /// assert_eq!(DecimalExp::try_ln(&d64::ZERO)?, d64::NEG_INFINITY);
+        /// assert_eq!(Exp::try_ln(&d64::ONE)?, d64::ZERO);
+        /// assert_eq!(Exp::try_ln(&d64::ZERO)?, d64::NEG_INFINITY);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_ln;
@@ -728,11 +745,11 @@ pub trait DecimalExp: Sized {
         /// round the sum back to one.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
         /// let x = dec!(1e-20 as d64);
         /// assert_eq!(d64::ONE + x, d64::ONE);
-        /// assert_eq!(DecimalExp::try_ln_1p(&x)?, x);
+        /// assert_eq!(Exp::try_ln_1p(&x)?, x);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_ln_1p;
@@ -740,9 +757,9 @@ pub trait DecimalExp: Sized {
         /// of doublings needed to reach it from one.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
-        /// assert_eq!(DecimalExp::try_log2(&dec!(0.125 as d64))?, dec!(-3 as d64));
+        /// assert_eq!(Exp::try_log2(&dec!(0.125 as d64))?, dec!(-3 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_log2;
@@ -751,10 +768,10 @@ pub trait DecimalExp: Sized {
         /// from one. Bases between zero and one are allowed.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
         /// let base = dec!(0.5 as d64);
-        /// assert_eq!(DecimalExp::try_log(&dec!(8 as d64), &base)?, dec!(-3 as d64));
+        /// assert_eq!(Exp::try_log(&dec!(8 as d64), &base)?, dec!(-3 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_log(base);
@@ -762,21 +779,21 @@ pub trait DecimalExp: Sized {
         /// exact power of ten this is the exponent of its leading digit.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
-        /// assert_eq!(DecimalExp::try_log10(&dec!(0.001 as d64))?, dec!(-3 as d64));
+        /// assert_eq!(Exp::try_log10(&dec!(0.001 as d64))?, dec!(-3 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_log10;
-        /// Raise `self` to a decimal exponent. A negative finite base
+        /// Raise `self` to a real exponent. A negative finite base
         /// requires an integral exponent for a real result here. Use
-        /// [`DecimalRoots::try_cbrt`] for a real cube root of a negative number.
+        /// [`Roots::try_cbrt`] for a real cube root of a negative number.
         ///
         /// ```
-        /// use numkit::{DecimalExp, d64, dec};
+        /// use numkit::{Exp, d64, dec};
         ///
         /// let x = dec!(16 as d64);
-        /// assert_eq!(DecimalExp::try_pow(&x, &dec!(0.25 as d64))?, dec!(2 as d64));
+        /// assert_eq!(Exp::try_pow(&x, &dec!(0.25 as d64))?, dec!(2 as d64));
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_pow(exponent);
@@ -787,7 +804,7 @@ pub trait DecimalExp: Sized {
 /// and [`Self::try_cos_pi`], which take half-turns. An IEEE format
 /// returns [`ConversionError::Range`] if argument reduction or rounding
 /// needs more precision than is available.
-pub trait DecimalTrig: Sized {
+pub trait Trig: Sized {
     /// Return the ratio of a circle's circumference to its diameter,
     /// rounded to the destination. Use [`Self::try_sin_pi`] or
     /// [`Self::try_cos_pi`] for angles given in multiples of π.
@@ -797,9 +814,9 @@ pub trait DecimalTrig: Sized {
     /// A fixed-point scale may leave too few integer digits to hold pi.
     ///
     /// ```
-    /// use numkit::{DecimalTrig, Fixed64};
+    /// use numkit::{Trig, Fixed64};
     ///
-    /// let pi: Fixed64<4> = DecimalTrig::try_pi()?;
+    /// let pi: Fixed64<4> = Trig::try_pi()?;
     /// assert_eq!(pi.to_string(), "3.1416");
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -813,9 +830,9 @@ pub trait DecimalTrig: Sized {
     /// Returns the first error if either result cannot fit.
     ///
     /// ```
-    /// use numkit::{DecimalTrig, d64};
+    /// use numkit::{Trig, d64};
     ///
-    /// let (sin, cos) = DecimalTrig::try_sin_cos(&d64::ZERO)?;
+    /// let (sin, cos) = Trig::try_sin_cos(&d64::ZERO)?;
     /// assert_eq!((sin, cos), (d64::ZERO, d64::ONE));
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -828,10 +845,10 @@ pub trait DecimalTrig: Sized {
         /// expressed in half-turns, use [`Self::try_sin_pi`].
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let angle = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_sin(&angle)?.to_string(), "0.8415");
+        /// assert_eq!(Trig::try_sin(&angle)?.to_string(), "0.8415");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_sin;
@@ -839,10 +856,10 @@ pub trait DecimalTrig: Sized {
         /// when both coordinates of a point on the unit circle are needed.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let angle = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_cos(&angle)?.to_string(), "0.5403");
+        /// assert_eq!(Trig::try_cos(&angle)?.to_string(), "0.5403");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_cos;
@@ -851,10 +868,10 @@ pub trait DecimalTrig: Sized {
         /// at integer arguments.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, d64, dec};
+        /// use numkit::{Trig, d64, dec};
         ///
-        /// assert_eq!(DecimalTrig::try_sin_pi(&dec!(0.5 as d64))?, d64::ONE);
-        /// assert_eq!(DecimalTrig::try_sin_pi(&d64::ONE)?, d64::ZERO);
+        /// assert_eq!(Trig::try_sin_pi(&dec!(0.5 as d64))?, d64::ONE);
+        /// assert_eq!(Trig::try_sin_pi(&d64::ONE)?, d64::ZERO);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_sin_pi;
@@ -862,10 +879,10 @@ pub trait DecimalTrig: Sized {
         /// half-turns first avoids rounding π at the destination precision.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, d64, dec};
+        /// use numkit::{Trig, d64, dec};
         ///
-        /// assert_eq!(DecimalTrig::try_cos_pi(&dec!(0.5 as d64))?, d64::ZERO);
-        /// assert_eq!(DecimalTrig::try_cos_pi(&d64::ONE)?, -d64::ONE);
+        /// assert_eq!(Trig::try_cos_pi(&dec!(0.5 as d64))?, d64::ZERO);
+        /// assert_eq!(Trig::try_cos_pi(&d64::ONE)?, -d64::ONE);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_cos_pi;
@@ -873,10 +890,10 @@ pub trait DecimalTrig: Sized {
         /// without bound near odd multiples of π/2.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let angle = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_tan(&angle)?.to_string(), "1.5574");
+        /// assert_eq!(Trig::try_tan(&angle)?.to_string(), "1.5574");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_tan;
@@ -884,10 +901,10 @@ pub trait DecimalTrig: Sized {
         /// and π/2. The real domain is `[-1, 1]`.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let x = dec!(0.5 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_asin(&x)?.to_string(), "0.5236");
+        /// assert_eq!(Trig::try_asin(&x)?.to_string(), "0.5236");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_asin;
@@ -895,10 +912,10 @@ pub trait DecimalTrig: Sized {
         /// and π. The real domain is `[-1, 1]`.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let x = dec!(0.5 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_acos(&x)?.to_string(), "1.0472");
+        /// assert_eq!(Trig::try_acos(&x)?.to_string(), "1.0472");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_acos;
@@ -907,10 +924,10 @@ pub trait DecimalTrig: Sized {
         /// quadrant use [`Self::try_atan2`].
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let slope = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_atan(&slope)?.to_string(), "0.7854");
+        /// assert_eq!(Trig::try_atan(&slope)?.to_string(), "0.7854");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_atan;
@@ -919,11 +936,11 @@ pub trait DecimalTrig: Sized {
         /// opposite quadrants with the same slope.
         ///
         /// ```
-        /// use numkit::{DecimalTrig, Fixed64, dec};
+        /// use numkit::{Trig, Fixed64, dec};
         ///
         /// let y = dec!(1 as Fixed64<4>);
         /// let x = dec!(-1 as Fixed64<4>);
-        /// assert_eq!(DecimalTrig::try_atan2(&y, &x)?.to_string(), "2.3562");
+        /// assert_eq!(Trig::try_atan2(&y, &x)?.to_string(), "2.3562");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_atan2(x);
@@ -931,17 +948,17 @@ pub trait DecimalTrig: Sized {
 }
 
 /// Special functions computed with guard digits. Correct rounding is not guaranteed.
-pub trait DecimalSpecial: Sized {
+pub trait Special: Sized {
     functions! {
         /// Return the Gaussian error function, the integral of
         /// `2 exp(-t²) / √π` from zero to `self`. For a small positive
         /// tail, use [`Self::try_erfc`].
         ///
         /// ```
-        /// use numkit::{DecimalSpecial, Fixed64, dec};
+        /// use numkit::{Special, Fixed64, dec};
         ///
         /// let x = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalSpecial::try_erf(&x)?.to_string(), "0.8427");
+        /// assert_eq!(Special::try_erf(&x)?.to_string(), "0.8427");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_erf;
@@ -950,11 +967,11 @@ pub trait DecimalSpecial: Sized {
         /// when the rounded error function is already one.
         ///
         /// ```
-        /// use numkit::{DecimalSpecial, d64, dec};
+        /// use numkit::{Special, d64, dec};
         ///
         /// let x = dec!(8 as d64);
-        /// assert_eq!(DecimalSpecial::try_erf(&x)?, d64::ONE);
-        /// assert!(DecimalSpecial::try_erfc(&x)? > d64::ZERO);
+        /// assert_eq!(Special::try_erf(&x)?, d64::ONE);
+        /// assert!(Special::try_erfc(&x)? > d64::ZERO);
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_erfc;
@@ -962,10 +979,10 @@ pub trait DecimalSpecial: Sized {
         /// `Γ(n) = (n - 1)!`. Negative integer arguments are poles.
         ///
         /// ```
-        /// use numkit::{DecimalSpecial, d64, dec};
+        /// use numkit::{Special, d64, dec};
         ///
-        /// assert_eq!(DecimalSpecial::try_gamma(&dec!(6 as d64))?, dec!(120 as d64));
-        /// assert!(DecimalSpecial::try_gamma(&-d64::ONE)?.is_nan());
+        /// assert_eq!(Special::try_gamma(&dec!(6 as d64))?, dec!(120 as d64));
+        /// assert!(Special::try_gamma(&-d64::ONE)?.is_nan());
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_gamma;
@@ -975,16 +992,16 @@ pub trait DecimalSpecial: Sized {
 /// Hyperbolic functions and their real inverses. An IEEE format returns
 /// [`ConversionError::Range`] if the available precision cannot settle
 /// the rounding.
-pub trait DecimalHyperbolic: Sized {
+pub trait Hyperbolic: Sized {
     functions! {
         /// Return the hyperbolic sine, `(exp(x) - exp(-x)) / 2`.
         /// The result has the sign of the argument.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(-1 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_sinh(&x)?.to_string(), "-1.1752");
+        /// assert_eq!(Hyperbolic::try_sinh(&x)?.to_string(), "-1.1752");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_sinh;
@@ -992,10 +1009,10 @@ pub trait DecimalHyperbolic: Sized {
         /// For real arguments the result is at least one.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(-1 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_cosh(&x)?.to_string(), "1.5431");
+        /// assert_eq!(Hyperbolic::try_cosh(&x)?.to_string(), "1.5431");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_cosh;
@@ -1003,10 +1020,10 @@ pub trait DecimalHyperbolic: Sized {
         /// The result approaches ±1 as the magnitude of the input grows.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(1 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_tanh(&x)?.to_string(), "0.7616");
+        /// assert_eq!(Hyperbolic::try_tanh(&x)?.to_string(), "0.7616");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_tanh;
@@ -1014,10 +1031,10 @@ pub trait DecimalHyperbolic: Sized {
         /// The inverse is defined for every finite input.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(-1 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_asinh(&x)?.to_string(), "-0.8814");
+        /// assert_eq!(Hyperbolic::try_asinh(&x)?.to_string(), "-0.8814");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_asinh;
@@ -1025,10 +1042,10 @@ pub trait DecimalHyperbolic: Sized {
         /// `self`. The real domain starts at one.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(2 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_acosh(&x)?.to_string(), "1.3170");
+        /// assert_eq!(Hyperbolic::try_acosh(&x)?.to_string(), "1.3170");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_acosh;
@@ -1036,10 +1053,10 @@ pub trait DecimalHyperbolic: Sized {
         /// A finite real result requires `-1 < self < 1`.
         ///
         /// ```
-        /// use numkit::{DecimalHyperbolic, Fixed64, dec};
+        /// use numkit::{Hyperbolic, Fixed64, dec};
         ///
         /// let x = dec!(0.5 as Fixed64<4>);
-        /// assert_eq!(DecimalHyperbolic::try_atanh(&x)?.to_string(), "0.5493");
+        /// assert_eq!(Hyperbolic::try_atanh(&x)?.to_string(), "0.5493");
         /// # Ok::<(), numkit::ConversionError>(())
         /// ```
         try_atanh;
@@ -1047,7 +1064,7 @@ pub trait DecimalHyperbolic: Sized {
 }
 
 /// Decode a wide signed coefficient for allocation-free cross-format conversions.
-pub(crate) fn extended(x: &impl DecimalOperand) -> Option<Value> {
+pub(crate) fn extended(x: &impl Operand) -> Option<Value> {
     let (words, scale) = x.extended()?;
     let mut v = Fixed256::<0>::from_raw(words).fields();
     v.e = -i64::from(scale);
@@ -1108,6 +1125,16 @@ macro_rules! math {
     (bounded, hypot, $x:ident, $y:ident) => { $x.try_hypot($y) };
     (bounded, hypot3, $x:ident, $y:ident, $z:ident) => { $x.try_hypot3($y,$z) };
     (ieee_root, $x:ident) => { Ok($x.sqrt()) };
+    (binary_root, $x:ident) => { math!(binary, sqrt, $x) };
+    (binary, $op:ident $(, $arg:ident)*) => {{
+        let mut ctx = crate::binary::Context::DEFAULT;
+        let value = ctx.$op($($arg),*);
+        if ctx.status().contains(crate::Status::INSUFFICIENT_STORAGE) {
+            Err(ConversionError::Range)
+        } else {
+            Ok(value)
+        }
+    }};
     (context_root, $x:ident) => { math!(context, sqrt, $x) };
     (fixed_root, $x:ident) => { crate::DecimalFixed::try_sqrt_round($x, Rounding::HalfEven) };
     (context, $op:ident $(, $arg:ident)*) => {{
@@ -1155,9 +1182,8 @@ macro_rules! math {
     (ieee, $op:ident $(, $arg:ident)*) => {
         math!(bounded, $op $(, $arg)*)
     };
-    // These have no fast kernel.
-    (bounded, erf, $x:ident) => { math!(@wide erf, $x) };
-    (bounded, erfc, $x:ident) => { math!(@wide erfc, $x) };
+    (bounded, erf, $x:ident) => { $x.try_erf() };
+    (bounded, erfc, $x:ident) => { $x.try_erfc() };
     (bounded, gamma, $x:ident) => { math!(@wide gamma, $x) };
     (@wide $op:ident, $x:ident) => {
         Self::finish_math(elementary::$op($x.fields().into()), Rounding::HalfEven)
@@ -1179,7 +1205,7 @@ macro_rules! math {
         Self::finish_math(elementary::$op($($arg),+), Rounding::HalfEven)
     }};
     (@impl $backend:ident, $root:ident, $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
-        impl$(<$(const $scale: i16),+>)? DecimalRoots for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Roots for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_sqrt(&self) -> Result<Self, ConversionError> {
                 math!($root, self)
             }
@@ -1194,7 +1220,7 @@ macro_rules! math {
             );
         }
 
-        impl$(<$(const $scale: i16),+>)? DecimalExp for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Exp for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_e() -> Result<Self, ConversionError> {
                 math!($backend, e)
             }
@@ -1216,7 +1242,7 @@ macro_rules! math {
             );
         }
 
-        impl$(<$(const $scale: i16),+>)? DecimalTrig for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Trig for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_pi() -> Result<Self, ConversionError> {
                 math!($backend, pi)
             }
@@ -1247,7 +1273,7 @@ macro_rules! math {
             );
         }
 
-        impl$(<$(const $scale: i16),+>)? DecimalSpecial for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Special for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             math!(@methods $backend;
                 try_erf => erf;
                 try_erfc => erfc;
@@ -1255,7 +1281,7 @@ macro_rules! math {
             );
         }
 
-        impl$(<$(const $scale: i16),+>)? DecimalHyperbolic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Hyperbolic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             math!(@methods $backend;
                 try_sinh => sinh;
                 try_cosh => cosh;
@@ -1280,7 +1306,7 @@ macro_rules! floating {
     ($t:ident) => {
         math!(@impl ieee, ieee_root, $t);
 
-        impl DecimalConvert for $t {
+        impl Convert for $t {
             fn to_f32(&self) -> crate::Conversion<f32> {
                 Self::to_f32(self)
             }
@@ -1289,7 +1315,7 @@ macro_rules! floating {
                 Self::to_f64(self)
             }
 
-            fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
+            fn try_from_exact(x: &impl Operand) -> Result<Self, ConversionError> {
                 if let Some(v) = x.bounded() {
                     return Self::exact(v);
                 }
@@ -1299,7 +1325,7 @@ macro_rules! floating {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    Self::try_from(x.as_decimal().as_ref())
+                    Self::try_from(x.try_as_decimal()?.as_ref())
                 }
                 #[cfg(not(feature = "alloc"))]
                 {
@@ -1307,12 +1333,12 @@ macro_rules! floating {
                 }
             }
 
-            fn try_from_rounded(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError> {
+            fn try_from_rounded(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
                 Self::try_from_with_status(x, mode).map(|(z, _)| z)
             }
         }
 
-        impl DecimalArithmetic for $t {
+        impl Arithmetic for $t {
             fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
                 Ok(self.mul_add(*b, *c))
             }
@@ -1350,7 +1376,7 @@ macro_rules! interchange {
     ($t:ident $(,$wide:ident)?) => {
         impl SealedOperand for $t {}
 
-        impl DecimalOperand for $t {
+        impl Operand for $t {
             fn bounded(&self) -> Option<Decoded> {
                 interchange!(@inline self $(,$wide)?)
             }
@@ -1404,9 +1430,11 @@ macro_rules! interchange {
 
 #[cfg(feature = "alloc")]
 math!(@impl context, context_root, Decimal);
+#[cfg(feature = "alloc")]
+math!(@impl binary, binary_root, Float);
 
 #[cfg(feature = "alloc")]
-impl DecimalConvert for Decimal {
+impl Convert for Decimal {
     fn to_f32(&self) -> crate::Conversion<f32> {
         Self::to_f32(self)
     }
@@ -1415,46 +1443,106 @@ impl DecimalConvert for Decimal {
         Self::to_f64(self)
     }
 
-    fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
-        Ok(x.as_decimal().into_owned())
+    fn try_from_exact(x: &impl Operand) -> Result<Self, ConversionError> {
+        Ok(x.try_as_decimal()?.into_owned())
     }
 
-    fn try_from_rounded(x: &impl DecimalOperand, _: Rounding) -> Result<Self, ConversionError> {
+    fn try_from_rounded(x: &impl Operand, _: Rounding) -> Result<Self, ConversionError> {
         Self::try_from_exact(x)
     }
 }
 
 #[cfg(feature = "alloc")]
-impl DecimalArithmetic for Decimal {
-    fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
-        let mut ctx = Context::UNLIMITED;
-        Ok(ctx.fma(self, b, c))
+impl SealedOperand for Float {}
+
+#[cfg(feature = "alloc")]
+impl Operand for Float {
+    fn as_decimal(&self) -> Cow<'_, Decimal> {
+        self.try_as_decimal().unwrap_or(Cow::Owned(Decimal::SNAN))
     }
 
-    fn try_neg(&self) -> Result<Self, ConversionError> {
-        Ok(-self)
+    fn try_as_decimal(&self) -> Result<Cow<'_, Decimal>, ConversionError> {
+        self.to_decimal_exact().map(Cow::Owned)
     }
 
-    fn try_add(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self + rhs)
-    }
-
-    fn try_sub(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self - rhs)
-    }
-
-    fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self * rhs)
-    }
-
-    fn try_div(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self / rhs)
-    }
-
-    fn try_rem(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        Ok(self % rhs)
+    fn as_binary(&self) -> Option<&Float> {
+        Some(self)
     }
 }
+
+#[cfg(feature = "alloc")]
+impl Convert for Float {
+    fn to_f32(&self) -> crate::Conversion<f32> {
+        self.to_f32()
+    }
+    fn to_f64(&self) -> crate::Conversion<f64> {
+        self.to_f64()
+    }
+
+    fn try_from_exact(x: &impl Operand) -> Result<Self, ConversionError> {
+        if let Some(f) = x.as_binary() {
+            return Ok(f.clone());
+        }
+        let d = x.try_as_decimal()?;
+        if d.is_nan() && d.coeff != crate::Small(0) {
+            return Err(ConversionError::Inexact);
+        }
+        Self::try_from(d.as_ref())
+    }
+
+    fn try_from_rounded(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
+        let mut cx = crate::binary::Context::DEFAULT.with_rounding(mode);
+        if let Some(f) = x.as_binary() {
+            return Ok(cx.round(f));
+        }
+        let z = cx.from_decimal(x.try_as_decimal()?.as_ref());
+        if cx.status().contains(crate::Status::INSUFFICIENT_STORAGE) {
+            return Err(ConversionError::Range);
+        }
+        Ok(z)
+    }
+}
+
+/// Both heap-backed floats use exact products and sums by default.
+#[cfg(feature = "alloc")]
+macro_rules! arbitrary_arithmetic {
+    ($ty:ident, $cx:path) => {
+        impl Arithmetic for $ty {
+            fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
+                let mut ctx = <$cx>::UNLIMITED;
+                Ok(ctx.fma(self, b, c))
+            }
+
+            fn try_neg(&self) -> Result<Self, ConversionError> {
+                Ok(-self)
+            }
+
+            fn try_add(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self + rhs)
+            }
+
+            fn try_sub(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self - rhs)
+            }
+
+            fn try_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self * rhs)
+            }
+
+            fn try_div(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self / rhs)
+            }
+
+            fn try_rem(&self, rhs: &Self) -> Result<Self, ConversionError> {
+                Ok(self % rhs)
+            }
+        }
+    };
+}
+#[cfg(feature = "alloc")]
+arbitrary_arithmetic!(Decimal, Context);
+#[cfg(feature = "alloc")]
+arbitrary_arithmetic!(Float, crate::binary::Context);
 
 interchange!(Bid32);
 interchange!(Bid64);
@@ -1473,7 +1561,7 @@ impl<const S: i16> SealedOperand for Fixed256<S> {
     }
 }
 impl SealedOperand for Scaled256 {}
-impl DecimalOperand for Scaled256 {
+impl Operand for Scaled256 {
     fn extended(&self) -> Option<([u64; 4], i32)> {
         Some((self.raw(), self.scale()))
     }
@@ -1491,7 +1579,7 @@ where
         Some(S)
     }
 }
-impl<const P: i16, const S: i16> DecimalOperand for Numeric<P, S>
+impl<const P: i16, const S: i16> Operand for Numeric<P, S>
 where
     (): crate::NumericPrecision<P>,
 {
@@ -1507,7 +1595,7 @@ where
 
 impl<const S: i16> SealedOperand for UFixed256<S> {}
 
-impl<const S: i16> DecimalOperand for UFixed256<S> {
+impl<const S: i16> Operand for UFixed256<S> {
     fn wide_word(&self) -> Option<crate::interchange::Fields> {
         // The top bit is an unsigned magnitude, not a two's-complement sign.
         Some(self.fields())
@@ -1519,7 +1607,7 @@ impl<const S: i16> DecimalOperand for UFixed256<S> {
     }
 }
 
-impl<const S: i16> DecimalOperand for Fixed256<S> {
+impl<const S: i16> Operand for Fixed256<S> {
     fn extended(&self) -> Option<([u64; 4], i32)> {
         Some((self.raw(), i32::from(S)))
     }
@@ -1553,7 +1641,7 @@ macro_rules! fixed {
             )?
         }
 
-        impl$(<const $scale: i16>)? DecimalOperand for $t$(<$scale>)? {
+        impl$(<const $scale: i16>)? Operand for $t$(<$scale>)? {
             fn bounded(&self) -> Option<Decoded> {
                 Some(self.fields())
             }
@@ -1652,7 +1740,7 @@ macro_rules! fixed {
     (@convert $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?) => {
         fixed!(@operand $t$(<$($scale),+>)?);
 
-        impl$(<$(const $scale: i16),+>)? DecimalConvert for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Convert for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn to_f32(&self) -> crate::Conversion<f32> {
                 Self::to_f32(self)
             }
@@ -1661,11 +1749,11 @@ macro_rules! fixed {
                 Self::to_f64(self)
             }
 
-            fn try_from_exact(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
+            fn try_from_exact(x: &impl Operand) -> Result<Self, ConversionError> {
                 Self::from_operand(x, None)
             }
 
-            fn try_from_rounded(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError> {
+            fn try_from_rounded(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
                 Self::from_operand(x, Some(mode))
             }
         }
@@ -1673,7 +1761,7 @@ macro_rules! fixed {
         impl$(<$(const $scale: i16),+>)? $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             /// Keep the original coefficient until the destination has chosen
             /// a scale. In particular, a Fixed256 input may need all four limbs.
-            fn from_operand(x: &impl DecimalOperand, mode: Option<Rounding>) -> Result<Self, ConversionError> {
+            fn from_operand(x: &impl Operand, mode: Option<Rounding>) -> Result<Self, ConversionError> {
                 if let Some(v) = x.bounded() {
                     if v.kind != Kind::Finite {
                         return Err(ConversionError::NonFinite);
@@ -1689,7 +1777,7 @@ macro_rules! fixed {
                 }
                 #[cfg(feature = "alloc")]
                 {
-                    let value = x.as_decimal();
+                    let value = x.try_as_decimal()?;
                     match mode {
                         Some(r) => Self::round_from(value.as_ref(), r),
                         None => Self::try_from(value.as_ref()),
@@ -1703,7 +1791,7 @@ macro_rules! fixed {
         }
     };
     (@arithmetic $t:ident $(<$($scale:ident),+>)? $(where $prec:ident)?, $neg:expr $(, $round:expr)?) => {
-        impl$(<$(const $scale: i16),+>)? DecimalArithmetic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $scale: i16),+>)? Arithmetic for $t$(<$($scale),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_mul_add(&self, b: &Self, c: &Self) -> Result<Self, ConversionError> {
                 crate::DecimalFixed::try_mul_add_round(self, b, c, Rounding::HalfEven)
             }

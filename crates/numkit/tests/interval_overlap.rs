@@ -1,10 +1,10 @@
 //! All endpoint patterns, including singleton ties and unbounded sides.
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalArithmetic,
-    DecimalConvert, Decoration, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExtendedInterval as E, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Interval, Numeric,
-    Overlap as O, Rounding, Scaled96, Scaled128, Scaled256,
+    Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Convert,
+    Decoration, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E, Fixed32,
+    Fixed64, Fixed96, Fixed128, Fixed256, Interval, Numeric, Overlap as O, Rounding, Scaled96,
+    Scaled128, Scaled256,
 };
 
 type Bounds = Option<(i32, i32)>;
@@ -42,7 +42,7 @@ fn reference(x: Bounds, y: Bounds) -> Option<O> {
     state
 }
 
-fn grid<T: DecimalArithmetic + DecimalConvert>() -> Result<(), ConversionError> {
+fn grid<T: Arithmetic + Convert>() -> Result<(), ConversionError> {
     let mut sets = vec![(None, E::<T>::empty(), None)];
     let n = |x| T::try_from_rounded(&Fixed32::<0>::from_raw(x), Rounding::HalfEven);
     for a in -4..=3 {

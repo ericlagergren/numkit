@@ -11,8 +11,8 @@ pub(crate) use self::{encoding::Decoded, transcendental::fixed_power_bounds};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
-    ConversionError, DecimalEncoding, DecimalOperand, Kind, ParseError, Rounding, Status,
-    limbs::Term, literal,
+    ConversionError, DecimalEncoding, Kind, Operand, ParseError, Rounding, Status, limbs::Term,
+    literal,
 };
 
 mod wide;
@@ -143,7 +143,7 @@ pub(crate) use kernel::{double, quad};
 mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
-pub(crate) use transcendental::{InverseHyperbolic, fixed_log};
+pub(crate) use transcendental::{InverseHyperbolic, fixed_log, fixed_logaddexp};
 mod neighbor;
 mod product_division;
 pub(crate) use transcendental::{fixed_inverse_angle, fixed_polar};
@@ -216,6 +216,8 @@ pair!(Bid128, Dpd128, u128, 34, 6144, DECIMAL128);
     target_feature = "neon"
 ))]
 mod neon;
+#[cfg(all(test, target_arch = "x86_64"))]
+mod products;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]

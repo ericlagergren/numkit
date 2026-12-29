@@ -1,6 +1,5 @@
 // Exact Newton inverse shared by all full Barrett windows in one division.
-// No reciprocal survives the operation. A partial leading block remains
-// with the recursive divider.
+// A partial leading block remains with the recursive divider.
 // Each backend includes this module under its own namespace. Imports bind
 // to that backend at compile time, including calls made during const evaluation.
 use super::{clear, extended, fit, len, less, long, product, update, use_inverse};
@@ -91,7 +90,6 @@ pub(super) const fn barrett(u: &mut [u64], d: &[u64], q: &mut [u64], mu: &[u64],
 /// Produce the leading word and consume partial and full quotient windows.
 pub(super) const fn blocks(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) {
     let m = v.len();
-    let mut k = q.len() - 1;
     let (mu, s) = if use_inverse(u.len(), m) {
         let (mu, t) = s.split_at_mut(m + 2);
         invert(v, mu, t);
@@ -99,6 +97,19 @@ pub(super) const fn blocks(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64
     } else {
         (None, s)
     };
+    windows(u, v, q, mu, s);
+}
+
+/// Divide using the supplied exact reciprocal only for full-width windows.
+pub(super) const fn windows(
+    u: &mut [u64],
+    v: &[u64],
+    q: &mut [u64],
+    mu: Option<&[u64]>,
+    s: &mut [u64],
+) {
+    let m = v.len();
+    let mut k = q.len() - 1;
     let top = u.split_at_mut(k).1;
     if less(top, v) {
         q[k] = 0;
