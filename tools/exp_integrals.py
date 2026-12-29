@@ -16,6 +16,23 @@ def cases():
         root + "0", root + "1", "0.5", "1", "3.75", "42", "128",
     ]:
         yield "ei", x, arb(x).ei()
+    # Adjacent grid arguments around the inverse of a 40-digit midpoint
+    # near Ei(500). The initial asymptotic interval straddles the midpoint.
+    k = int(
+        "50000000000000000000000000000000000000000000470688753633211893717887"
+        "45701171267110347150376510119382167"
+    )
+    below, above = f"{k}e-100", f"{k+1}e-100"
+    midpoint = arb("28128213978862943374749315178964386976935e174")
+    assert arb(below).ei() < midpoint < arb(above).ei()
+    assert arb(2302585092994045726).ei() < arb(10)**(10**18) < arb(2302585092994045727).ei()
+    # At 40 and 256 requested digits the asymptotic cutoffs are
+    # 468 and 1764. exp(x) itself overflows at the final argument.
+    for x in [
+        "128.000000000000000000000000000001", "256", "467.999", "468",
+        "468.001", below, above, "1763.999", "1764", "1e6", "2302585092994045726",
+    ]:
+        yield "ei", x, arb(x).ei()
     for n, x in [
         (0, "1e-60"), (0, "0.75"), (0, "128"),
         (1, "1e-100"), (1, "1"), (1, "128"), (2, "1e-100"), (2, "0.5"),
@@ -29,11 +46,16 @@ def generate():
     ctx.dps = 540
     for name, text, value in cases():
         places = 340 if text in ("-128", "128") else 240
-        scaled = value * 10**places
+        if name == "ei" and arb(text) > 128:
+            # Use a floating scale even when the exponent exceeds 10^17.
+            places = 300 - (value.log() / arb(10).log()).floor().unique_fmpz()
+            scaled = value * arb(10)**places
+        else:
+            scaled = value * 10**places
         n = scaled.floor().unique_fmpz()
         if n is None or not n < scaled < n + 1:
             raise ArithmeticError(name, text)
-        yield f"{name} {text} {n}e-{places} {n+1}e-{places}"
+        yield f"{name} {text} {n}e{-places} {n+1}e{-places}"
 
 
 if __name__ == "__main__":
