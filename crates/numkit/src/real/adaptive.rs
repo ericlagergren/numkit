@@ -311,6 +311,56 @@ impl Meter {
 }
 
 impl<T: RealEndpoint> Real<T> {
+    /// Evaluate the expression once at the supplied precision. Return
+    /// directed bounds, including when they leave the sign undecided.
+    /// No precision doubling or width target is used. Known identities and
+    /// the algebraic zero test still apply after the domain checks.
+    ///
+    /// Intermediate bounds use the full exponent range at this precision.
+    /// The final projection uses the supplied exponent limits. Flags and
+    /// traps stay local. An unlimited context requests exact arithmetic,
+    /// which can reject repeating fractions and irrational roots.
+    ///
+    /// The reduction counters may reach their type limits. Choose input
+    /// sizes carefully, since even one pass can exhaust time or memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RealError::Domain`] for a proved domain error and
+    /// [`RealError::Unresolved`] when an intermediate domain cannot be
+    /// decided at this precision. Propagates arithmetic and kernel limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, real::DecimalReal};
+    /// let x = DecimalReal::from(2).sqrt();
+    /// let bounds = x.bounds_with(&Context::new(3)?)?;
+    /// let (lo, hi) = bounds.as_bounds();
+    /// assert_eq!(lo, &Decimal::new(141, 2));
+    /// assert_eq!(hi, &Decimal::new(142, 2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn bounds_with(&self, cx: &T::Context) -> Result<Bounds<T>, RealError> {
+        let mut work = if cx.is_unlimited() {
+            T::Context::UNLIMITED
+        } else {
+            T::Context::new(cx.precision()).map_err(|_| RealError::Limit)?
+        };
+        let mut meter = Meter::with_reductions(
+            Limits::new(cx.precision()),
+            ReductionLimits {
+                max_halvings: u32::MAX,
+                max_square_roots: u32::MAX,
+                max_steps: usize::MAX,
+            },
+        );
+        let ordinary = self
+            .node
+            .pass(&mut work, &mut meter, &mut BTreeMap::new(), 0)?;
+        let result = super::separation::zero_test(&self.node)(ordinary);
+        let mut output = *cx;
+        Ok(result.round_with(&mut output)?)
+    }
+
     /// Refine unformatted bounds until the accuracy goal is proved or a
     /// limit is reached. Invalid tolerances report [`ConversionError::Invalid`]
     /// inside [`RealError::Arithmetic`]. Precision doubles up to the ceiling.

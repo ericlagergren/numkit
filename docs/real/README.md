@@ -777,6 +777,46 @@ For positive integer shapes with a + b − 1 ≤ 64, use
 and `regularized_beta_complement_at` for the upper probability. Both use
 [directed finite sums](BETA.md) over the original measurement in [0, 1].
 
+## Inspect one precision pass
+
+`Real::bounds_with(&cx)` evaluates each reachable node at most once.
+It neither doubles precision nor rounds the result to a fixed absolute
+grid. A finite-precision context supplies the precision in decimal
+digits or binary bits. The evaluator uses the full working exponent
+range at that precision and projects its result outward into the
+requested exponent range. The caller's flags and traps are unchanged.
+An unlimited context requests exact arithmetic, so even a repeating
+quotient can give an arithmetic error.
+
+```rust
+use numkit::{Context, Decimal, real::DecimalReal};
+
+let x = DecimalReal::from(2).sqrt();
+let y = DecimalReal::from(2).sqrt();
+let gap = x - y;
+let coarse = gap.bounds_with(&Context::new(1)?)?;
+assert!(coarse.contains_zero() && !coarse.is_singleton());
+let fine = gap.bounds_with(&Context::new(16)?)?;
+assert!(fine.is_singleton() && fine.contains(Decimal::ZERO));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+To compare a and b, inspect the bounds of a − b. Strictly positive
+or negative bounds prove the order. A singleton zero proves equality.
+A wider interval containing zero leaves the question open. The same
+[algebraic zero test](SEPARATION.md) and shared-expression identities
+apply as in adaptive evaluation. A domain condition that cannot be
+decided in this pass gives `RealError::Unresolved`.
+
+The one-pass API permits reduction counts through `u32::MAX` per call,
+with combined steps counted in `usize`. A halving count that cannot
+possibly suffice can be rejected early. A halving or logarithm reduction
+that makes no progress returns `Unresolved`. The existing series and
+inverse-function kernels retain their own work and argument restrictions.
+Even one pass can be expensive for large exponents or high precision.
+[Tests](../../crates/numkit/tests/real/bounds.rs) compare against an
+explicitly configured single precision pass in both radices.
+
 ## Certify a rounded result
 
 Run the [balance example](../../crates/numkit/examples/balance.rs) from the workspace root.

@@ -25,6 +25,7 @@ mod beta_quantiles;
 mod binary;
 mod binary_sets;
 mod binomial;
+mod bounds;
 mod cauchy;
 mod cauchy_inverse;
 mod chi_square;
