@@ -15,6 +15,7 @@ const WORK: usize = 640;
 /// Y's absolute series grows on the exp(x) scale. K additionally
 /// decays on the exp(-x) scale, so reserve twice as many digits.
 const K_ARGUMENT: usize = WORK - PRECISION - GUARD;
+/// Y can use two argument units per spare digit.
 const Y_ARGUMENT: usize = 2 * K_ARGUMENT;
 /// This bound also keeps 3(1+2(k+1)4001) below the tail factor.
 const TERMS: u32 = term_bound(Y_ARGUMENT, WORK);
