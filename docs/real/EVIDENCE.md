@@ -2755,3 +2755,31 @@ with its own CSV. The 368 rows include 352 bounded outcomes, four
 splits, four entire images and eight bounded-interval pole rejections.
 The table concerns measured intervals near ±π/2. Other poles and
 inputs inside the split constant's uncertainty may still need retries.
+
+### Width and cost for tiny tangents
+
+Repeat the [extended comparison](#measured-odd-functions) at dbbbdb6d4
+and with the small-argument bounds, using the same five alternating
+release runs as for the odd remainder. All 368 rows passed the directed
+MPFR 4.2.2 checks. The 24 singleton set images at ±10⁻⁽ᵖ⁄²⁾ narrowed,
+as did the six zero-crossing tanh images. Every other endpoint and
+outcome stayed unchanged. For those singleton cases, set widths now
+match interval widths at all six precisions. Previously the set widths
+were 2.1 times as large for tan and 20 times as large for tanh.
+
+On a shared x86-64 Linux host (AMD EPYC 9V74, Rust 1.94.0), the median
+ratio of new to old warm times was 0.12 across those 24 singletons
+and 1.01 across the other 68 set tangent and hyperbolic tangent cases.
+Some controls slowed down. The largest observed ratio was 1.58 for
+tan(10⁻¹³⁶⁶) at p = 4,096. Timings vary with
+load. The table uses x = 10⁻⁽ᵖ⁄²⁾ and lists baseline first in each pair.
+Calls count allocations.
+
+| p | tan warm ns | tan calls | tanh warm ns | tanh calls |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2,614 / 551 | 0 / 0 | 2,304 / 281 | 0 / 0 |
+| 34 | 3,025 / 601 | 0 / 0 | 2,564 / 301 | 0 / 0 |
+| 70 | 3,705 / 641 | 21 / 1 | 2,804 / 340 | 11 / 1 |
+| 100 | 5,949 / 681 | 24 / 2 | 4,056 / 410 | 14 / 2 |
+| 1,000 | 33,000 / 1,192 | 30 / 2 | 12,499 / 791 | 16 / 2 |
+| 4,096 | 506,455 / 1,802 | 30 / 2 | 111,007 / 1,342 | 16 / 2 |
