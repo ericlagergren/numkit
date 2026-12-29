@@ -1270,8 +1270,8 @@ Some functions still have limits of their own.
 
 | Operation | Limit |
 | --- | --- |
-| `gamma`, `ln_gamma`, `digamma` | 4,096 requested digits |
-| `erf`, `erfc` and the normal distribution | 100,000 working places, 1,024 digits for the inverses |
+| `gamma`, `ln_gamma`, `digamma` | Directed refinement up to the context's working precision capacity |
+| `erf`, `erfc` and the normal distribution | Directed refinement within context capacity or the explicit working limits of the certification methods |
 | Rates, returns and bonds | 100,000 digits |
 | Other special functions, intervals and solvers | See the documentation of each function |
 
@@ -2970,11 +2970,14 @@ within the working precision, such as 4^1.5 and 32^−0.2, round correctly
 in every mode, including midpoints. The fixed-width `pow` also resolves
 bases next to a short number with a rational power, as in 3.000…01^5
 and 3.000…01^−3. Other cases of `pow` and
-arbitrary-base `log`, arbitrary precision and special functions also
-lack a universal correct-rounding guarantee. Use `try_erfc` directly for
-small Gaussian tails. With `alloc`, [`Context::normal_sf`](docs/math/normal.md)
-computes the standard normal upper tail directly and `normal_pdf` gives
-the density. Both use guard digits and support up to 1,024 requested digits.
+arbitrary-base `log` in fixed formats can also round a guarded approximation.
+The bounded `try_gamma` method uses a guarded approximation. The bounded
+`try_erf` and `try_erfc` methods use a guarded fallback when the word
+kernel leaves the rounding undecided. Use `try_erfc` directly for small
+Gaussian tails. With `alloc`, [`Context::erf` and `Context::erfc`](docs/math/certified-erf.md)
+use directed enclosures to settle rounding and status. The
+[normal methods](docs/math/normal.md) provide the same guarantee, including
+`normal_sf` for the direct upper tail and `normal_pdf` for the density.
 
 The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
@@ -2996,8 +2999,9 @@ It checks simplex membership exactly, distinguishes path-dependent limits
 from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
-Gamma has poles at nonpositive integers. Its arbitrary
-precision series path accepts up to 4,096 requested digits.
+Gamma has poles at nonpositive integers. The arbitrary-precision
+[gamma family](docs/math/gamma.md) uses directed Stirling bounds and
+refines to settle the destination rounding and status.
 
 With `alloc`, [real Lambert W](docs/math/lambert-w.md) solves w exp(w) = x
 on the principal (`Context::lambert_w0`) and lower (`Context::lambert_wm1`)

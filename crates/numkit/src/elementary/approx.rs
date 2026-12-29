@@ -7,6 +7,13 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
+#[cfg(all(feature = "alloc", test))]
+mod gamma;
+mod gaussian;
+mod gaussian_table;
+#[cfg(feature = "alloc")]
+pub(crate) mod stirling_table;
+
 use super::{
     Trig, arith,
     kernel::{self, Real, some},
@@ -126,6 +133,8 @@ pub(crate) enum Inverse {
 /// One elementary function with its operands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
+    /// Gaussian integral or its complement.
+    Gaussian(Arg, bool),
     /// Exponential family.
     Exp(Exp, Arg),
     /// Logarithm of a positive number, or of 1 + x > 0.
@@ -153,6 +162,7 @@ impl Op {
     #[inline(never)]
     pub(crate) const fn eval<const N: usize>(self) -> Option<Approx<N>> {
         match self {
+            Self::Gaussian(x, complement) => Approx::gaussian(x, complement),
             Self::Exp(op, x) => Approx::exp(x, op),
             Self::Log(op, x) => Approx::log(x, op),
             Self::LogBase(x, b) => Approx::log_base(x, b),
@@ -832,6 +842,61 @@ mod tests {
         for (i, (t, u)) in counts.into_iter().enumerate() {
             assert!(u * 10 >= t * 9, "{N} words: function {i} applied {u}/{t}");
         }
+    }
+
+    /// Check the claimed error intervals themselves, including cells where
+    /// rounding at the target precision could hide an underestimated bound.
+    #[test]
+    fn special_enclosures() {
+        fn compare<const N: usize>() {
+            for c in [
+                1, 125, 1999, 3999, 4000, 4001, 7999, 8000, 15999, 16000, 32000, 64000,
+            ] {
+                for neg in [false, true] {
+                    let a = Arg {
+                        neg,
+                        c: [c, 0, 0, 0],
+                        exp: -3,
+                    };
+                    if c < 16000 {
+                        check(
+                            "erf",
+                            a,
+                            Approx::<N>::gaussian(a, false),
+                            elementary::erf(input(a)),
+                        );
+                    }
+                    let hit = check(
+                        "erfc",
+                        a,
+                        Approx::<N>::gaussian(a, true),
+                        elementary::erfc(input(a)),
+                    );
+                    if !neg && c >= 4000 {
+                        assert!(hit, "erfc({a:?}) at {N} words");
+                    }
+                }
+            }
+            #[cfg(feature = "alloc")]
+            for c in [
+                1, 999, 1001, 1999, 2001, 14999, 15001, 24999, 25001, 44999, 45001, 128125, 8192125,
+            ] {
+                let a = Arg {
+                    neg: false,
+                    c: [c, 0, 0, 0],
+                    exp: -3,
+                };
+                assert!(check(
+                    "gamma",
+                    a,
+                    Approx::<N>::gamma(a),
+                    elementary::gamma(input(a))
+                ));
+            }
+        }
+        compare::<2>();
+        compare::<3>();
+        compare::<5>();
     }
 
     #[test]

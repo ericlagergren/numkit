@@ -397,10 +397,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
 /// # Ok::<(), numkit::InvalidContext>(())
 /// ```
 ///
+/// Repeated large Barrett divisions can retain up to 768 KiB for one
+/// divisor and its reciprocal. Large multiplications can separately retain
+/// up to 768 KiB for three root tables, in addition to temporary storage.
 /// Dropping `Scratch` releases its buffers to their allocator.
 /// Conversions, fallback arithmetic and the result itself may still allocate
 /// through the global allocator.
 pub struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global> {
+    /// One-shot destinations do not retain precomputation.
+    retain: bool,
+    /// Canonical base-10^19 divisor followed by floor(B^(2m)/d).
+    prepared: allocated!(A, Vec, u64),
+    /// Three immutable prime tables between growth steps.
+    roots: allocated!(A, Vec, u64),
     /// Scaled dividend or modulus.
     temp: allocated!(A, Vec, u64),
     /// Recursive multiplication and division scratch.
@@ -410,6 +419,8 @@ pub struct Scratch<#[cfg(has_allocator_api)] A: Allocator = Global> {
 impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug for allocated!(A, Scratch) {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Scratch")
+            .field("roots_capacity", &self.roots.capacity())
+            .field("prepared_capacity", &self.prepared.capacity())
             .field("temp_capacity", &self.temp.capacity())
             .field("scratch_capacity", &self.scratch.0.capacity())
             .finish()
@@ -426,6 +437,9 @@ impl Scratch {
     /// Create empty scratch buffers. Storage grows on demand.
     pub const fn new() -> Self {
         Self {
+            retain: true,
+            roots: Vec::new(),
+            prepared: Vec::new(),
             temp: Vec::new(),
             scratch: LimbScratch(Vec::new()),
         }
@@ -434,10 +448,13 @@ impl Scratch {
 
 #[cfg(has_allocator_api)]
 impl<A: Allocator + Clone> Scratch<A> {
-    /// Use `allocator` for both temporary buffers. Available since Rust 1.100.
+    /// Use `allocator` for all temporary buffers. Available since Rust 1.100.
     /// Pass a shared reference to borrow an arena without cloning the arena.
     pub fn new_in(allocator: A) -> Self {
         Self {
+            retain: true,
+            roots: Vec::new_in(allocator.clone()),
+            prepared: Vec::new_in(allocator.clone()),
             temp: Vec::new_in(allocator.clone()),
             scratch: LimbScratch(Vec::new_in(allocator)),
         }
@@ -450,6 +467,35 @@ impl<A: Allocator + Clone> Scratch<A> {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+    /// Disable retention on temporary workspaces used inside one-shot APIs.
+    pub(crate) const fn transient(mut self) -> Self {
+        self.retain = false;
+        self
+    }
+
+    /// Reuse a plan only for a product already eligible for the transform.
+    fn plan(&mut self, m: usize, n: usize) -> bool {
+        let m = if m == n {
+            super::ntt::prefix(m)
+        } else {
+            m.min(n)
+        };
+        if !self.retain || !super::use_transform(m) {
+            return false;
+        }
+        let length = super::transform_len(m);
+        if length > super::ntt::MAX_PLAN {
+            return false;
+        }
+        if self.roots.len() < 3 * length {
+            let mut roots = vec_in!(3 * length, self.temp.allocator().clone());
+            roots.resize(3 * length, 0);
+            super::ntt::prepare(&mut roots);
+            self.roots = roots;
+        }
+        true
+    }
+
     /// Keep a product that will round inline in scratch, including one
     /// explicit guard digit. Discard only digits below that guard.
     pub(crate) fn short_product(
@@ -461,7 +507,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         debug_assert!((1..=38).contains(&keep));
         self.temp.clear();
         self.temp.resize(a.len() + b.len(), 0);
-        write_product(&mut self.temp, a, b, &mut self.scratch);
+        let planned = self.plan(a.len(), b.len());
+        super::write_planned(
+            &mut self.temp,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.
@@ -485,7 +538,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        write_product(words, a, b, &mut self.scratch);
+        let planned = self.plan(a.len(), b.len());
+        super::write_planned(
+            words,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
     }
 }
 
@@ -581,8 +641,29 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if let &[word] = d {
             sticky |= short(&self.temp, word, words) != 0;
         } else {
-            let s = self.scratch.words(super::division_space(k, d.len()));
-            super::divide_many(&mut self.temp, d, words, s);
+            let m = d.len();
+            let space = super::division_space(k, m);
+            if self.retain
+                && m <= (768 * 1024 / 8 - 2) / 2
+                && super::use_inverse(self.temp.len(), m)
+            {
+                // The full coefficient (including low zero limbs) is the key.
+                // Sign, scale and precision only affect the caller's reduction.
+                let s = self.scratch.words(space - (m + 2));
+                let size = 2 * m + 2;
+                if self.prepared.len() != size || self.prepared[..m] != *d {
+                    self.prepared.clear();
+                    if self.prepared.capacity() < size {
+                        self.prepared = vec_in!(size, self.temp.allocator().clone());
+                    }
+                    self.prepared.resize(size, 0);
+                    super::inverse::invert(d, &mut self.prepared[m..], s);
+                    self.prepared[..m].copy_from_slice(d);
+                }
+                super::inverse::windows(&mut self.temp, d, words, Some(&self.prepared[m..]), s);
+            } else {
+                super::divide_many(&mut self.temp, d, words, self.scratch.words(space));
+            }
             sticky |= len(&self.temp[..d.len()]) != 0;
         }
         if k < small.len() {
@@ -701,4 +782,23 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) 
         }
         q
     }
+}
+
+/// A larger table must serve smaller transforms and survive oversized
+/// operations without an unbounded allocation or a change in its stride.
+#[test]
+fn plan_retention() {
+    let mut s = Scratch::new();
+    assert!(!s.plan(32, 32));
+    assert!(s.roots.is_empty());
+    assert!(s.plan(16384, 16384));
+    assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
+    let ptr = s.roots.as_ptr();
+    assert!(!s.plan(20485, 20485));
+    assert!(s.plan(1024, 3072));
+    assert_eq!(s.roots.as_ptr(), ptr);
+    assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
+    let mut once = Scratch::new().transient();
+    assert!(!once.plan(1024, 3072));
+    assert!(once.roots.is_empty());
 }

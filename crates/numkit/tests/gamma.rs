@@ -239,3 +239,35 @@ fn below_halfway_after_a_long_common_prefix() -> Result {
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
+
+#[cfg(feature = "alloc")]
+#[test]
+fn shifted_stirling_rounding() -> Result {
+    use numkit::{Context, Decimal, Rounding};
+    for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
+        let (arg, value) = line.split_once(' ').ok_or("row")?;
+        let x: Decimal = arg.parse()?;
+        if arg.starts_with('-') || !arg.contains('.') {
+            continue;
+        }
+        let want: Decimal = value.parse()?;
+        for p in [16, 17, 34, 35, 70] {
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Ceiling,
+                Rounding::Floor,
+                Rounding::ZeroFiveUp,
+            ] {
+                let mut cx = Context::new(p)?.with_rounding(mode);
+                assert_eq!(cx.gamma(&x), cx.round(&want), "gamma({arg}) p{p} {mode:?}");
+            }
+        }
+    }
+    Ok(())
+}
