@@ -2,7 +2,7 @@
 
 use num_traits::ToPrimitive;
 
-use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Status};
+use super::{BigUint, BinaryReal, Context, Float, MAX_EXPONENT, Rounding, Status};
 
 /// An upper bound on ln(2) in units of 2^-128. Sum the first 40 terms
 /// of 2 atanh(1/3), then bound the tail by 9/8 times its first term.
@@ -299,7 +299,7 @@ impl Context {
         // |log2(a)| >= 2^log_bound_exp. Compare |y| with the range cutoff
         // scaled by that power of two, without forming a product or power.
         let limit = self.log2_range_limit(grows);
-        let threshold = Float::finite(false, BigUint::from(limit as u64), -log_bound_exp);
+        let mut threshold = Float::finite(false, BigUint::from(limit as u64), -log_bound_exp);
         let order = y.cmp_abs(&threshold);
         if order.is_gt() || (grows && order.is_eq()) {
             return self.extreme(neg, grows);
@@ -338,6 +338,12 @@ impl Context {
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
             return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);
         }
+        // |log2(a)| < 16 * 2^log_bound_exp, using ln(2) > 1/2 and
+        // |ln(a)| <= 2|a - 1| near one. Probe only near the range limit.
+        threshold.exp -= 4;
+        if !y.cmp_abs(&threshold).is_lt() && self.power_outside_range(&a, y, grows) {
+            return self.extreme(neg, grows);
+        }
         let Ok(exponent) = BinaryReal::from_exact(y.clone()) else {
             return self.invalid();
         };
@@ -345,5 +351,21 @@ impl Context {
             let z = (base.ln() * exponent).exp();
             if neg { -z } else { z }
         })
+    }
+
+    /// Find a lower bound on the magnitude of the exponent passed to exp.
+    /// Round the base toward one before the logarithm and the product toward zero.
+    fn power_outside_range(&self, base: &Float, exponent: &Float, grows: bool) -> bool {
+        let mut probe = Self::new(128).unwrap().with_rounding(Rounding::Down);
+        let toward_one = if base < &Float::ONE {
+            Rounding::Ceiling
+        } else {
+            Rounding::Floor
+        };
+        let base = probe.with_rounding(toward_one).round(base);
+        let log = probe.ln(&base);
+        let exponent = probe.round(exponent);
+        let scaled_log = probe.mul(&log, &exponent);
+        scaled_log.is_finite() && self.exp_outside_range(&scaled_log, grows, 0, false)
     }
 }

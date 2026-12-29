@@ -329,6 +329,32 @@ fn exponentials_at_wide_range_limits() {
 }
 
 #[test]
+fn large_powers_refine_the_range_bound() {
+    let mut c = Context::DEFAULT.with_rounding(Rounding::Floor);
+    let power = Float::from(700_000_000_000_000_000i64);
+    let odd = &power + Float::ONE;
+    let three = Float::from(3);
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED;
+    assert_eq!(c.pow(&three, &power), c.next_minus(&Float::INFINITY));
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.pow(&-&three, &odd), -Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+
+    let min = Float::from_parts(false, BigUint::ONE, c.etiny()).unwrap();
+    let zero = c.pow(&three, &-&power);
+    assert!(zero.is_zero() && !zero.is_sign_negative());
+    assert_eq!(c.clear_status(), underflow);
+    assert_eq!(c.pow(&-three, &-odd), -min);
+    assert_eq!(c.clear_status(), underflow);
+
+    // The coarse bound also admits large powers that stay in range.
+    let result = c.pow(&Float::from(3), &Float::from(500_000_000_000_000_000i64));
+    assert!(result.is_finite() && result > Float::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
 fn shared_math() {
     fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
         let (a, b, c) = (T::from(3), T::from(4), T::from(5));
