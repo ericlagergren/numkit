@@ -428,8 +428,11 @@ repeated squaring without changing the reduction or term counts.
 
 For a measured angle in radians, use `sin_at(p)`, `cos_at(p)` and
 `tan_at(p)`. On [1, 2], sine reaches 1 at π/2. Tangent has a pole
-there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞). If rounding
-obscures the pole test, retry the original measurement at higher precision.
+there, so the result encloses (−∞, tan(2)] ∪ [tan(1), +∞).
+Near ±π/2 an interval can use its original endpoints for an additional
+[pole test](EVIDENCE.md#ranges-of-measured-inputs) at the same precision.
+If the result remains unresolved, retry the original measurement at
+higher precision.
 The [range tests](../../crates/numkit/tests/real/measured_functions.rs) cover both intervals and
 balls. For [Jacobi elliptic functions](JACOBI.md), use
 `u.jacobi_sn_at(&m, p)`, `u.jacobi_cn_at(&m, p)` or
@@ -652,9 +655,22 @@ denominator first. This uses only the component lengths and low limbs.
 The expression still evaluates its argument and charges the operation
 before using the residue. An even residue gives zero sine and tangent,
 and an odd residue gives zero cosine and a tangent domain error.
-Exact zeros round to +0. For other angles the series enclose sine and
-cosine within [−1, 1] at each doubling. Tangent needs a cosine
-enclosure excluding zero, so a possible pole can remain unresolved.
+Exact zeros round to +0. A zero coefficient uses ordinary arithmetic.
+
+For a single sum or difference of a recognized quarter turn and a nonzero
+rational leaf x in either order, the evaluator also checks the cached
+enclosure of x. If it lies in [−1/2, 1/2], the [offset reduction](../../crates/numkit/src/real/operation/offset.rs)
+uses the ordinary paired series on x. In x − kπ/2 negate k, and in
+kπ/2 − x negate the sine of x. With the resulting sine s and cosine c,
+the angle addition laws give (s, c), (c, −s), (−s, −c), (−c, s)
+for residues 0, 1, 2, 3 respectively. This retains x even when kπ/2 is
+too large for the evaluated sum to distinguish its offset. The full angle
+still consumes its usual nodes and terms. The series on x needs no
+halvings and reuses the cached leaf.
+
+For other angles the series enclose sine and cosine within [−1, 1]
+at each doubling. Tangent needs a cosine enclosure excluding zero,
+so a possible pole can remain unresolved.
 See the [tests](../../crates/numkit/tests/real/quarter_turns.rs).
 
 The [lazy inverses](../../crates/numkit/src/real/inverse_hyperbolic.rs) `asinh`, `acosh` and
@@ -813,6 +829,42 @@ For positive integer shapes with a + b − 1 ≤ 64, use
 and `regularized_beta_complement_at` for the upper probability. Both use
 [directed finite sums](BETA.md) over the original measurement in [0, 1].
 
+## Inspect one precision pass
+
+`Real::bounds_with(&cx)` evaluates each reachable node at most once.
+A finite-precision context supplies the precision for that pass in decimal
+digits or binary bits. The evaluator uses the full working exponent
+range at that precision and projects its result outward into the
+requested exponent range. The caller's flags and traps are unchanged.
+An unlimited context requests exact arithmetic, so even a repeating
+quotient can give an arithmetic error.
+
+```rust
+use numkit::{Context, Decimal, real::DecimalReal};
+
+let x = DecimalReal::from(2).sqrt();
+let y = DecimalReal::from(2).sqrt();
+let gap = x - y;
+let coarse = gap.bounds_with(&Context::new(1)?)?;
+assert!(coarse.contains_zero() && !coarse.is_singleton());
+let fine = gap.bounds_with(&Context::new(16)?)?;
+assert!(fine.is_singleton() && fine.contains(Decimal::ZERO));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+To compare a and b, inspect the bounds of a − b. Strictly positive
+or negative bounds prove the order. A singleton zero proves equality.
+A wider interval containing zero leaves the question open. The same
+[algebraic zero test](SEPARATION.md) and shared-expression identities
+apply as in adaptive evaluation. A domain condition that cannot be
+decided in this pass gives `RealError::Unresolved`.
+
+A halving or logarithm reduction that makes no progress gives
+`RealError::Unresolved`. The kernels retain their work and argument
+restrictions. The [tests](../../crates/numkit/tests/real/bounds.rs)
+compare the result against an evaluator configured for one pass in both
+radices.
+
 ## Certify a rounded result
 
 Run the [balance example](../../crates/numkit/examples/balance.rs) from the workspace root.
@@ -843,7 +895,9 @@ when no logarithm series is needed. Other uses of the logarithm still
 evaluate it. The evaluator can also prove cancellation of rational
 multiples of logarithms by splitting their bases into coprime factors
 after establishing the logarithms' domains. A [separation bound](SEPARATION.md)
-can prove equality of independently constructed algebraic expressions.
+can prove equality of independently constructed algebraic expressions,
+including nth roots. The same proof can settle a nonzero destination grid
+point or rounding midpoint even if the ordinary enclosure straddles it.
 
 Exact zero rounds to +0, including after cancellation. On the negative x
 axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
@@ -1044,32 +1098,6 @@ disk. The common degree follows from the normalized coefficient count.
 A zero polynomial or an uncertified leading coefficient gives `None`.
 Choosing a center near a cluster can give a much smaller disk.
 
-## Check a lazy point at one precision
-
-`x.bounds_with(&cx)` makes one pass at the precision of a finite decimal
-or binary context. It rounds the endpoints outward into the requested
-exponent range. For a difference, an interval above or below zero proves
-the ordering. A singleton zero proves equality. A wider interval containing
-zero leaves the order open.
-
-The evaluator cancels a shared expression subtracted from itself, recovers
-the radicand in a product of matching square roots, and recovers the
-positive argument of `exp(ln(x))`. It checks the original domains before
-returning a simplified value. An uncertain domain can require a finer pass.
-
-For arithmetic and radicals, a [separation bound](../../crates/numkit/src/real/separation.rs)
-can also prove that a narrow interval contains an exact zero or a short
-radix fraction. The proof applies to the difference from the candidate,
-including a rounding midpoint. The bound counts each shared radical once and uses arbitrary-size
-integers for degree and heights. It can still be too weak to decide.
-
-For a sum of rational multiples of logarithms, the
-[logarithm rule](../../crates/numkit/src/real/logarithms.rs) splits common
-factors of the positive arguments and checks whether their weights cancel.
-It covers rational leaves and finite endpoint arguments. For example,
-`ln(2) + ln(3) − ln(6)` has singleton zero bounds. Expressions with
-transcendental functions can still straddle a boundary at every precision.
-
 ## Handle an unsuccessful evaluation
 
 | `RealError` | What to check |
@@ -1100,3 +1128,5 @@ cached operands and interrupted retries.
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,
 rounding examples, coverage limits and a reproducible cost report.
+See [rounding witnesses](WITNESS.md) for independently checkable
+records of individual rounding decisions.

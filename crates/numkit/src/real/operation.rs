@@ -1,6 +1,8 @@
 //! Named operations on lazy points. Domain checks are part of evaluation,
 //! including for identities that no longer need the original kernel.
 
+mod offset;
+
 use super::{
     Bounds, Node, RealEndpoint, RealError, adaptive::Meter, erf, inverse_hyperbolic, quotient,
     series, shifted,
@@ -84,11 +86,15 @@ impl UnaryOp {
         self,
         other: Self,
         x: &Bounds<T>,
+        offset: Option<&offset::Offset<'_, T>>,
         cx: &mut T::Context,
         meter: &mut Meter,
     ) -> Result<Option<Pair<T>>, RealError> {
         let (s, c) = match (self, other) {
-            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => series::sin_cos(x, cx, meter)?,
+            (Self::Sin, Self::Cos) | (Self::Cos, Self::Sin) => match offset {
+                Some(arg) => arg.pair(cx, meter)?,
+                None => series::sin_cos(x, cx, meter)?,
+            },
             (Self::Sinh, Self::Cosh) | (Self::Cosh, Self::Sinh) => series::sinh_cosh(x, cx, meter)?,
             _ => return Ok(None),
         };
@@ -125,7 +131,7 @@ impl UnaryOp {
                 if n % 2 == 0 && lo < &T::ZERO {
                     return Err(RealError::Unresolved);
                 }
-                T::root_bounds(x, n, cx, meter)
+                nth_root(x, n, cx)
             }
             Self::Neg => Ok(x.clone().try_neg()?),
             // The evaluator has already established that x is defined.
@@ -177,6 +183,42 @@ impl UnaryOp {
             Self::Ln1p => shifted::ln_1p(x, cx, meter),
         }
     }
+}
+
+/// Enclose an increasing root after the caller checks its domain.
+fn nth_root<T: RealEndpoint>(
+    x: &Bounds<T>,
+    n: u32,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    use crate::{Rounding, interval::directed};
+
+    let (lo, hi) = x.as_bounds();
+    let mut root = |value: &T, mode| {
+        if value.is_zero() {
+            return Ok(value.clone());
+        }
+        // A pure radix power with divisible exponent needs no scaled
+        // radicand. This includes ±1 at every valid degree.
+        let e = value.adjusted();
+        if e % i64::from(n) == 0
+            && let Some(places) = e.checked_neg()
+            && let Ok(power) = T::unit(places)
+            && value.abs() == power
+        {
+            let unit = T::unit(places / i64::from(n))?;
+            return Ok(if value.is_sign_negative() {
+                -unit
+            } else {
+                unit
+            });
+        }
+        directed(cx, mode, |work| value.root_in(n, work))
+    };
+    Ok(Bounds::new(
+        root(lo, Rounding::Floor)?,
+        root(hi, Rounding::Ceiling)?,
+    )?)
 }
 
 /// A function of two lazy points.

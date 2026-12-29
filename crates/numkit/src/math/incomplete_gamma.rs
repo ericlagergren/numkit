@@ -5,6 +5,7 @@ use super::{Work, reflected};
 use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
+pub(crate) mod integer;
 mod inverse;
 mod poisson;
 
@@ -164,8 +165,8 @@ impl Context {
     /// Regularized lower incomplete gamma P(a,x), the integral of
     /// t^(a−1) exp(−t) from zero to x divided by Γ(a).
     ///
-    /// Requires finite a > 0 and x ≥ 0, including +∞. At a = 1, round
-    /// −expm1(−x) with certified bounds. Other shapes use guard digits.
+    /// Requires finite a > 0 and x ≥ 0, including +∞. Integer shapes
+    /// 1 through 64 use certified bounds. Other shapes use guard digits.
     /// See [`Self::gamma_q`] for work limits.
     ///
     /// ```
@@ -184,9 +185,10 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Other
-    /// shapes use guarded approximations with limits of 512 requested
-    /// digits, a shape of one million and 65,536 steps per attempt.
+    /// For integer shapes 1 through 64 both tails refine certified bounds
+    /// within the context's working precision capacity. Other shapes use
+    /// guarded approximations with limits of 512 requested digits, a shape
+    /// of one million and 65,536 steps per attempt.
     /// After endpoint handling, an exact context or unresolved rounding
     /// within the applicable limits signals [`Status::INSUFFICIENT_STORAGE`].
     pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
@@ -244,17 +246,15 @@ impl Context {
             self.raise(work.status());
             return if y.is_nan() { y } else { -y };
         }
+        if let Ok(n @ 2..=64) = u32::try_from(a) {
+            return self.integer_gamma(n, x, want);
+        }
         if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) {
             return self.limit();
         }
-        if x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
+        if want == Tail::Upper && x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
             // P ≤ x^a/Γ(a+1) ≤ x, strictly positive even after underflow.
-            if want == Tail::Upper {
-                return self.near(&Decimal::ONE, true);
-            }
-            if let Some(lead) = self.gamma_leading_term(a, x) {
-                return self.near(&lead, true);
-            }
+            return self.near(&Decimal::ONE, true);
         }
         if x.adjusted() >= 19 {
             // Markov's inequality gives Q ≤ 2^a exp(−x/2).

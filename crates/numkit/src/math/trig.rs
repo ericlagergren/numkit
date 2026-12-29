@@ -73,7 +73,7 @@ impl Reduced {
     }
 
     /// Round as `decide` for fixed-width formats. Uncertainty raises
-    /// [`Status::INSUFFICIENT_STORAGE`].
+    /// [`crate::Status::INSUFFICIENT_STORAGE`].
     pub(crate) fn round(&self, ctx: &mut Context, op: Component) -> Decimal {
         self.decide(ctx, op).unwrap_or_else(|| ctx.limit())
     }
@@ -93,6 +93,10 @@ impl Reduced {
 
 impl Context {
     /// Pi rounded to the current context.
+    ///
+    /// The general path starts with 16 guard places. An exact context or
+    /// unresolved rounding within working precision and storage capacity
+    /// signals [`crate::Status::INSUFFICIENT_STORAGE`].
     pub fn pi(&mut self) -> Decimal {
         self.constant(|p| circle(p, 1, 1))
     }

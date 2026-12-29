@@ -98,6 +98,52 @@ fn provable_overflow_does_not_retry() -> Test {
 }
 
 #[test]
+fn sum_and_hyperbolic_overflow_are_terminal() -> Test {
+    let y = Real::try_from(Decimal::from_parts(false, 9_u8.into(), MAX_EXPONENT)?)?;
+    let t = Real::from(numkit::Rational::from_integer(
+        3_000_000_000_000_000_000_i128,
+    ));
+    let range = Err(RealError::Arithmetic(ConversionError::Range));
+    for x in [
+        &y + &y,
+        &y - -&y,
+        -&y + -&y,
+        -&y - &y,
+        t.clone().sinh(),
+        (-&t).sinh(),
+        t.cosh(),
+    ] {
+        let mut evaluator = x.evaluator();
+        assert_eq!(evaluator.step(), range);
+        assert_eq!(evaluator.step(), range);
+        assert_eq!(evaluator.progress().passes, 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn sum_overflow_from_a_far_endpoint_can_refine() -> Test {
+    let exponent = MAX_EXPONENT - 16;
+    let value = Decimal::from_parts(false, 49_999_999_999_999_999_u64.into(), exponent)?;
+    let expected = Decimal::from_parts(false, 99_999_999_999_999_998_u64.into(), exponent)?;
+    let point = Real::try_from(value)?;
+    let cx = Context::new(18)?;
+    for (x, expected) in [
+        (&point + &point, expected.clone()),
+        (&point - -&point, expected.clone()),
+        (-&point + -&point, -&expected),
+        (-&point - &point, -expected),
+    ] {
+        let mut evaluator = x.evaluator();
+        evaluator.step()?;
+        assert!(evaluator.bounds().is_none());
+        evaluator.refine_with(&cx)?;
+        assert_eq!(evaluator.try_round_with(&cx)?, Some(expected));
+    }
+    Ok(())
+}
+
+#[test]
 fn refine_after_unresolved_log_reduction() -> Test {
     let x = Real::from(2).ln();
     let mut e = x.evaluator();
@@ -170,6 +216,19 @@ fn shared_differences_prove_zero_after_domain_checks() -> Test {
 
         let invalid = Real::<T>::from(-1).sqrt();
         assert_eq!((&invalid - &invalid).sign(), Err(RealError::Domain));
+        let third = Real::<T>::from(Rational::new(1, 3)?);
+        let product = third * Real::from(3);
+        let gap = product - Real::from(1);
+        let proven = gap.clone().sqrt();
+        assert_eq!((&proven - &proven).sign()?, Ordering::Equal);
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let positive = (gap + &epsilon).sqrt();
+        assert_eq!((&positive - &positive).sign()?, Ordering::Equal);
+        let uncertain = (&root - (&root - epsilon)).sqrt();
+        assert_eq!(
+            (&uncertain - &uncertain).bounds_with(&T::Context::new(16)?),
+            Err(RealError::Unresolved)
+        );
         let mut deep = root;
         for _ in 0..1024 {
             deep = -deep;

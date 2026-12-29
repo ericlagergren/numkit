@@ -4,15 +4,15 @@ use super::{Bounds, RealError, Report, bounded, magnitude, matrix_norm, validate
 use crate::{Context, Decimal};
 
 /// Upper limit on the number of equal time increments.
-pub const MAX_STEPS: usize = 128;
+pub const MAX_STEPS: usize = usize::MAX;
 /// Maximum total number of retained vectors, counting degree zero
 /// and both the endpoint and whole segment when requested.
-pub const MAX_TERMS: usize = 4096;
+pub const MAX_TERMS: usize = usize::MAX;
 
 /// Equal-step controls for [`enclose_subdivided`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Subdivision {
-    /// Number of equal increments, in 1 through 128.
+    /// Positive number of equal increments.
     pub steps: usize,
     /// Highest retained Taylor degree in each increment.
     pub order: usize,
@@ -75,8 +75,9 @@ pub struct Subdivided<const N: usize> {
 /// # Errors
 ///
 /// As for [`super::enclose_affine`] at each step. [`RealError::Limit`]
-/// also covers step counts outside 1 through 128 and a total of more
-/// than 4,096 retained vectors. Count (order + 1) times steps, doubled
+/// also covers precision too high to reserve 32 guard digits in
+/// [`Context::MAX_PRECISION`], zero steps and a total of more
+/// than [`MAX_TERMS`] retained vectors. Count (order + 1) times steps, doubled
 /// for the optional path. Errors in any segment or in the propagated tail
 /// bound abort the whole evaluation.
 pub fn enclose_subdivided<const N: usize>(
@@ -93,10 +94,14 @@ pub fn enclose_subdivided<const N: usize>(
         include_path,
     } = *options;
     validate(matrix, forcing, initial, elapsed, order, precision)?;
+    // The inter-step context and each local series both add 16 digits.
+    if precision > super::MAX_PRECISION - 16 {
+        return Err(RealError::Limit);
+    }
     let terms = (order + 1)
         .checked_mul(steps)
         .and_then(|n| n.checked_mul(if include_path { 2 } else { 1 }));
-    if !(1..=MAX_STEPS).contains(&steps) || terms.is_none_or(|n| n > MAX_TERMS) {
+    if steps == 0 || terms.is_none() {
         return Err(RealError::Limit);
     }
     integrate(matrix, forcing, initial, elapsed, options)

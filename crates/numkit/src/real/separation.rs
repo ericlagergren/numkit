@@ -9,9 +9,11 @@
 //! graph stays alive for the lifetime of the evaluator. Thus the node
 //! address identifies the same extension even across refinement passes.
 
+mod rounding;
 use alloc::collections::BTreeMap;
 
 use num_traits::ToPrimitive;
+pub(super) use rounding::rounding_test;
 
 use super::{BinaryOp, Bounds, RealEndpoint, UnaryOp};
 use crate::{BigUint, FloatContext, QuadraticSurd, Rational};
@@ -59,8 +61,12 @@ impl Height {
     /// Apply the arithmetic rules to the rational and radical parts.
     pub(super) fn surd(x: &QuadraticSurd, key: usize) -> Option<Self> {
         let (part, square, _) = x.parts();
+        let rational = Self::rational(part);
+        if *square == Rational::ZERO {
+            return Some(rational);
+        }
         let root = Self::rational(square).apply(UnaryOp::Sqrt, key)?;
-        Self::rational(part).combine(BinaryOp::Add, root)
+        rational.combine(BinaryOp::Add, root)
     }
 
     /// Every conjugate bound raises to the same positive power.
@@ -139,9 +145,7 @@ impl Height {
         let (lo, hi) = bounds.as_bounds();
         if bounds.contains_zero() {
             let cut = self.cut()?;
-            let inside = |v: &T| v.is_zero() || i128::from(v.adjusted()) < -i128::from(cut);
-            // The norm proves the value, leaving the zero sign open.
-            if inside(lo) && inside(hi) {
+            if inside(bounds, cut) {
                 return Bounds::new(-T::ZERO, T::ZERO).ok();
             }
             return None;
@@ -167,4 +171,11 @@ impl Height {
         }
         None
     }
+}
+
+/// The strict radix threshold excludes every nonzero value in the interval.
+fn inside<T: RealEndpoint>(bounds: &Bounds<T>, cut: u64) -> bool {
+    let small = |v: &T| v.is_zero() || i128::from(v.adjusted()) < -i128::from(cut);
+    let (lo, hi) = bounds.as_bounds();
+    small(lo) && small(hi)
 }

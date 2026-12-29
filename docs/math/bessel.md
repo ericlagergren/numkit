@@ -6,8 +6,11 @@ Both take a signed 32-bit integer order followed by a real decimal operand.
 For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 1.266065878 respectively.
 
-For nonzero finite x the supported range is |n| ≤ 256, |x| ≤ 928 and
-1 through 512 requested digits. Inputs beyond this range, unlimited precision
+For nonzero finite x both functions support 1 through 512 requested digits.
+The power series supports |x| ≤ 928 and |n| ≤ 1,539,948. Above that
+argument limit J uses a [Hankel expansion](bessel-wave.md) for |n| ≤ 256
+and adjusted exponents through 1,572,864. I retains the power series limit.
+Inputs beyond these ranges, unlimited precision
 and unresolved rounding all return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are
 handled before the work limits.
@@ -89,6 +92,72 @@ to select the close arguments and Arb to verify the sign changes.
 ```sh
 python3 -B tools/bessel_large.py | diff -u crates/numkit/tests/bessel_large.txt -
 cargo test --locked -p numkit --features alloc --test bessel --test bessel_second --test bessel_large
+```
+
+## Large orders in the power series
+
+For 0 < |x| ≤ 928 the order bound follows from the index budget.
+The largest denominator in the term recurrence is 2784(2784+m).
+Requiring that product to fit `u32` gives
+
+```text
+m ≤ floor((2³²−1)/2784) − 2784 = 1,539,948.
+```
+
+Take the unsigned magnitude before testing the order, including for
+the most negative `i32`. This bound applies to the power series only.
+The large-argument recurrence still stops at 256, and the indexed
+search uses its own order table.
+
+Let a be the adjusted exponent of |x| and u = |x| · 10^(−a), with
+1 ≤ u < 10. Keep am outside the computation. Above order 256 evaluate
+(u/2)ᵐ by squaring and m! in consecutive blocks of exact `u128`
+products. Multiply each block into a running decimal product. For
+the lower bound round numerator operations down, denominator products
+up and the final division down. Reverse all directions for the upper
+bound. Every quantity here is positive.
+
+At p working digits the retained coefficients have at most p digits.
+A block has at most 39 digits, so its exact product with the running
+coefficient has at most p+39 digits. The exact product in a squaring
+or numerator multiplication has at most 2p digits. The leading term
+therefore never needs a full factorial coefficient. The upper bound on
+order limits each side to fewer than 1,540,000 checked integer products
+per attempt and at most 21 bits of exponentiation. Each block except
+possibly the last holds at least six factors because 1,540,000⁶ < 2¹²⁸.
+
+There is ample room for the working exponents. The exact numerator lies
+between 2^(−m) and 5^m, and m! ≤ m^m < 10^(7m). For the effect of
+rounding, let ε = 10^(1−p). Each directed rounding of a positive
+normal value gives a factor in [1−ε, 1/(1−ε)]. Unroll the power into
+a product tree, counting a reused square twice. At most 2m factors
+come from rounding u and u/2, 2m from numerator multiplications,
+m from factorial blocks and one from division. Since p ≥ 50,
+
+```text
+(1−ε)^(5m+1) ≥ 1 − (5m+1)ε > 1 − 10^(8−p).
+```
+
+This also bounds the partial products and their reciprocals, keeping
+them far inside the default exponent range. The 48 guard digits cover
+this initial loss. The final endpoint check is still required after
+series cancellation.
+
+Compute am in `i128`. For |x| < 1 the whole series has magnitude below
+2|x|ᵐ ≤ 2 · 10^(am+m). When am+m < etiny−2, use the signed underflow
+path before forming the leading term. Otherwise am ≥ etiny−2−m and
+am ≤ 2m. These fit in `i64` with room to restore the factored scale.
+
+The [large-order tests](../../crates/numkit/tests/bessel_large.rs)
+use [strict Arb brackets](../../crates/numkit/tests/bessel_orders.txt)
+at the new endpoints and orders 65,536 through 524,288 at x = 17.
+They also check the 512-digit result for J₆₅₅₃₆(928) and two adjacent
+80-place inputs where J₂₅₇ straddles half the minimum subnormal.
+Regenerate with [python-flint 0.9.0](../../tools/bessel_orders.py).
+
+```sh
+python3 -B tools/bessel_orders.py | diff -u crates/numkit/tests/bessel_orders.txt -
+cargo test --locked -p numkit --features alloc --test bessel_large large_order
 ```
 
 ## Strictly positive zeros

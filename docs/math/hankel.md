@@ -27,11 +27,13 @@ If either evaluation returns a NaN, both components receive that NaN.
 
 ## Domain and limits
 
-Positive finite inputs require 10⁻¹⁰⁰⁰ ≤ x ≤ 672, |n| ≤ 64 and 1 through
-256 significant digits. The [Y recurrence](bessel-second.md) sets these
-limits and allows 2,016 series steps per attempt with up to 640 working
-digits and eight additional places for constants. The [J series](bessel.md)
-allows 2,784 steps and up to 1,024 working digits. Exceeded limits,
+Positive finite inputs require x ≥ 10⁻¹⁰⁰⁰, adjusted exponent at most
+1,572,864, |n| ≤ 64 and 1 through 256 significant digits. The
+[Y recurrence](bessel-second.md) allows 2,016 series steps per attempt
+with up to 640 working digits and eight additional places for constants.
+The [J series](bessel.md) allows 2,784 steps and up to 1,024 working digits.
+Above 672 for Y and 928 for J use a [Hankel expansion](bessel-wave.md)
+with up to 2,016 terms and the same working precisions. Exceeded limits,
 unlimited precision on this domain and unresolved rounding give quiet
 NaNs with `INSUFFICIENT_STORAGE`. No formal proof of correct rounding
 is claimed.
@@ -63,7 +65,7 @@ first case and u = +i in the second, the identity is
 Hₙ(x) = (2/π) u^(n+1) Kₙ(ux).
 ```
 
-The generator uses 720 digits at x = 672 to accommodate cancellation,
+The generator uses 720 digits at x = 672 and 672.01 for cancellation,
 2,250 at x = 10⁻¹⁰⁰⁰ and 560 elsewhere. It checks that the enclosures
 agree under conjugation and stores
 [bounds for both components](../../crates/numkit/tests/hankel.txt) strictly
@@ -72,9 +74,11 @@ the 256-digit tests and for the correction just below one at x = 10⁻¹⁰⁰�
 
 The [tests](../../crates/numkit/tests/hankel.rs) round both endpoints of
 each component, reversing and negating the imaginary bounds for Hₙ⁽²⁾.
-They compare values and flags for 22 cases in ten modes, including
+They compare values and flags for 24 cases in ten modes, including
 negative orders, both sides of zeros of J₀ and Y₀, x = 64.01 just above
-the former limit and x = 672 at order −64.
+the former limit and x = 672 at order −64. At x = 672.01 the two
+components use different series. At 70000 both use the large-argument
+expansion.
 
 ```sh
 python3 -B tools/hankel.py

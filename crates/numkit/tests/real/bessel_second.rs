@@ -229,7 +229,7 @@ fn hankel_singletons_match_complex_k() -> Result {
         assert_eq!(second.im, im.try_neg()?.round_with(&mut cx)?);
         count += 2;
     }
-    assert_eq!(count, 44);
+    assert_eq!(count, 48);
     Ok(())
 }
 

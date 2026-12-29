@@ -1,4 +1,6 @@
-//! Directed binary logarithms of one plus a dyadic number.
+//! Directed binary shifted logarithms and exponentials.
+
+mod exponential;
 
 use super::{
     BigUint, Context, Float, Rounding, Status,
@@ -8,7 +10,11 @@ use super::{
 /// Test a normalized significand against 5^k. The bit length rules
 /// out sparse exponents before exponentiation.
 fn power_of_five(m: &BigUint, k: i64) -> bool {
-    k > 0 && 2 * k < m.bits() as i64 && BigUint::from(5u8).pow(k as u32) == *m
+    if k <= 0 || 2 * k >= m.bits() as i64 {
+        return false;
+    }
+    let mut m = m.clone();
+    crate::coeff::fives(&mut m, k as u64) == k as u64 && m == BigUint::ONE
 }
 
 /// For a nonzero dyadic x, 1+x can equal 10^k only at a positive
@@ -95,16 +101,26 @@ fn bounds(x: &Float, decimal: bool, bits: usize) -> Option<(Float, Float, i64)> 
         let (al, ah) = if k < 0 { (&h2, &l2) } else { (&l2, &h2) };
         (down.fma(&n, al, &l), up.fma(&n, ah, &h), 0)
     };
-    let (a, b) = if decimal {
-        let quarter = Float::finite(false, BigUint::ONE, -2);
-        let (l, h) = correction(&quarter, &quarter, &mut down, &mut up)?;
-        let three = Float::from(3);
-        (down.fma(&three, &l2, &l), up.fma(&three, &h2, &h))
-    } else {
-        (l2, h2)
-    };
+    let (a, b) = base_log(l2, h2, decimal, &mut down, &mut up)?;
     let (left, right) = if x.neg { (a, b) } else { (b, a) };
     Some((down.div(&lo, &left), up.div(&hi, &right), scale))
+}
+
+/// Convert the enclosure of ln 2 to ln 10 when requested.
+fn base_log(
+    l2: Float,
+    h2: Float,
+    decimal: bool,
+    down: &mut Context,
+    up: &mut Context,
+) -> Option<(Float, Float)> {
+    if !decimal {
+        return Some((l2, h2));
+    }
+    let quarter = Float::finite(false, BigUint::ONE, -2);
+    let (l, h) = correction(&quarter, &quarter, down, up)?;
+    let three = Float::from(3);
+    Some((down.fma(&three, &l2, &l), up.fma(&three, &h2, &h)))
 }
 
 impl Context {
@@ -160,12 +176,23 @@ impl Context {
                 return self.near(&Float::from(x.exp), false);
             }
         }
+        self.refine_shifted(|bits| bounds(x, decimal, bits), Self::round)
+    }
+
+    /// Project both endpoints, including any final subtraction, to
+    /// independent copies of the destination. All exact cases and
+    /// midpoints must have been handled before entering this loop.
+    fn refine_shifted(
+        &mut self,
+        enclose: impl Fn(usize) -> Option<(Float, Float, i64)>,
+        project: fn(&mut Self, &Float) -> Float,
+    ) -> Float {
         let precision = self.precision();
         for bits in self.refinement_bits().filter(|&bits| bits > precision) {
             if !Self::fits_bits(2 * bits + 1) {
-                return self.storage();
+                break;
             }
-            let Some((mut lo, mut hi, shift)) = bounds(x, decimal, bits) else {
+            let Some((mut lo, mut hi, shift)) = enclose(bits) else {
                 break;
             };
             lo.exp += shift;
@@ -174,8 +201,8 @@ impl Context {
             let mut right = *self;
             left.clear_status();
             right.clear_status();
-            let a = left.round(&lo);
-            let b = right.round(&hi);
+            let a = project(&mut left, &lo);
+            let b = project(&mut right, &hi);
             if a.total_cmp(&b).is_eq()
                 && left.status() == right.status()
                 && left.status().contains(Status::INEXACT)

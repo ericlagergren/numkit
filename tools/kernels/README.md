@@ -14,7 +14,11 @@ python3 tools/kernels/run.py BASE HEAD scalar numeric wide moments ntt scratch d
 Select only relevant suites. `storage` requests both core and `alloc`
 builds. The
 [workflow](../../.github/workflows/kernels.yml) compares the tested
-merge and its base on pull requests labeled `full-ci`.
+merge and its base on pull requests labeled `full-ci`. The weekly run uses
+the newest first-parent commit at least seven days old, falling back to
+the previous commit for younger histories. Compare each architecture
+separately. The x86-64 job also exports public signatures for core,
+`alloc` and all features.
 
 ## Read the output
 
@@ -104,6 +108,11 @@ keeps the input order fixed. Compare the two fingerprints and counts
 within each build. A timing ratio between revisions refers to the same
 width on both sides.
 
+The [nullable invoice comparison](../../docs/nullable-invoices.md) starts
+from two text columns, totals rounded cents and checks packed output
+and offsets. It measures scalar loops, valid runs and compacted columns
+at three fixed widths with allocation counters.
+
 The paired run records compiler, host, flags and input hashes in
 `environment.txt`. The last column reports the median absolute deviation
 of paired speed ratios. A same-revision run measures host noise.
@@ -119,6 +128,13 @@ uses whole units. Failure timings divide by rows visited through the
 first error. Payment labels include the input size so a first-row failure
 identifies its batch even when the visited count is one. The initial check
 verifies exact cents and an unchanged suffix.
+
+When both revisions have `CompactBall`, the paired `workloads` run also
+saves `ball-chains-0.csv` (base) and `ball-chains-1.csv` (candidate).
+Both use the same [chain probe](../noalloc/examples/chains/mod.rs).
+These are separate nine-sample timings **with** allocation counting.
+Compare widths and retries as well as time and peak bytes per chain.
+See [decimal ball arithmetic](../../docs/ball-arithmetic.md) for the cases.
 
 ## Word kernels and caller-owned Scratch
 

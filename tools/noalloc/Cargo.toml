@@ -49,3 +49,7 @@ crate-type = ["cdylib"]
 [[example]]
 name = "refinement_cost"
 required-features = ["count"]
+
+[[example]]
+name = "measured_odd"
+required-features = ["count"]

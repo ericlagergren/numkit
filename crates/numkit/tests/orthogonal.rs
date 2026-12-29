@@ -80,9 +80,17 @@ fn exact_low_degree_and_large_denominator() -> Test {
 }
 
 #[test]
-fn domain_and_budget() -> Test {
+fn domain_before_endpoint_shortcuts() -> Test {
     for a in [-R::ONE, R::new(-3, 2)?] {
-        for n in [0, 3] {
+        for n in [0, 3, u32::MAX] {
+            for x in [R::ONE, -R::ONE] {
+                assert_eq!(jacobi(n, &a, &R::ZERO, &x), Err(ConversionError::Invalid));
+                assert_eq!(jacobi(n, &R::ZERO, &a, &x), Err(ConversionError::Invalid));
+            }
+            assert_eq!(
+                generalized_laguerre(n, &a, &R::ZERO),
+                Err(ConversionError::Invalid)
+            );
             assert_eq!(
                 jacobi(n, &a, &R::ZERO, &R::ZERO),
                 Err(ConversionError::Invalid)
@@ -96,16 +104,6 @@ fn domain_and_budget() -> Test {
                 Err(ConversionError::Invalid)
             );
         }
-    }
-    assert_eq!(chebyshev_t(MAX_DEGREE, &R::ONE)?, R::ONE);
-    for n in [MAX_DEGREE + 1, u32::MAX] {
-        for f in [legendre, laguerre, hermite_h, hermite_he] {
-            assert_eq!(f(n, &R::ZERO), Err(ConversionError::Range));
-        }
-        assert_eq!(
-            jacobi(n, &R::ZERO, &R::ONE, &R::ONE),
-            Err(ConversionError::Range)
-        );
     }
     Ok(())
 }
@@ -170,4 +168,64 @@ fn chebyshev_sparse_basis_at_old_limit() -> Test {
         (chebyshev_t(n, &x)?, slope)
     );
     Ok(())
+}
+
+#[test]
+fn parity_and_endpoints_at_maximum_degree() -> Test {
+    let n = u32::MAX;
+    let two = R::from_integer(2);
+    let a = R::new(-1, 3)?;
+    for f in [legendre, hermite_h, hermite_he] {
+        assert_eq!(f(n, &R::ZERO)?, R::ZERO);
+    }
+    assert_eq!(jacobi(n, &a, &a, &R::ZERO)?, R::ZERO);
+    assert_eq!(legendre(n, &R::ONE)?, R::ONE);
+    assert_eq!(legendre(n, &-R::ONE)?, -R::ONE);
+    assert_eq!(legendre(n - 1, &-R::ONE)?, R::ONE);
+    assert_eq!(laguerre(n, &R::ZERO)?, R::ONE);
+    // Binomial(n+2, 2) requires both n+1 and n+2 to exceed u32.
+    let k = i128::from(n);
+    let expected = R::from_integer((k + 1) * (k + 2) / 2);
+    assert_eq!(generalized_laguerre(n, &two, &R::ZERO)?, expected);
+    assert_eq!(jacobi(n, &two, &a, &R::ONE)?, expected);
+    assert_eq!(jacobi(n, &a, &two, &-R::ONE)?, -expected);
+    assert_eq!(jacobi(n - 1, &a, &R::ONE, &-R::ONE)?, R::from_integer(k));
+    Ok(())
+}
+
+#[test]
+fn endpoint_with_wide_parameter() -> Test {
+    let a = R::from_integer(i128::MAX);
+    let expected = &a + R::ONE;
+    assert_eq!(generalized_laguerre(1, &a, &R::ZERO)?, expected);
+    assert_eq!(jacobi(1, &R::ZERO, &a, &-R::ONE)?, -expected);
+    Ok(())
+}
+
+#[test]
+fn hermite_even_beyond_old_limit() -> Test {
+    // He₂ₘ(0) = (−1)ᵐ (2m−1)!! and H₂ₘ(0) = 2ᵐ He₂ₘ(0).
+    let n = MAX_DEGREE + 2;
+    let mut odds = numkit::BigUint::ONE;
+    for k in (1..n).step_by(2) {
+        odds *= k;
+    }
+    let signed = -numkit::BigInt::from(odds);
+    assert_eq!(
+        hermite_he(n, &R::ZERO)?.into_parts(),
+        (signed.clone(), numkit::BigUint::ONE)
+    );
+    assert_eq!(
+        hermite_h(n, &R::ZERO)?.into_parts(),
+        (signed << (n / 2), numkit::BigUint::ONE)
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "32")]
+fn hermite_even_storage_limit() {
+    for f in [hermite_h, hermite_he] {
+        assert_eq!(f(u32::MAX - 1, &R::ZERO), Err(ConversionError::Range));
+    }
 }

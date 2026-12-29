@@ -1,7 +1,7 @@
 //! Exact values of classical orthogonal polynomials at rational arguments.
 //!
-//! The scalar Chebyshev functions use binary doubling for any `u32` degree.
-//! The other families use three-term recurrences through [`MAX_DEGREE`].
+//! All scalar functions take a `u32` degree. Chebyshev uses binary doubling,
+//! while the other families can require linearly many recurrence steps.
 //! Limit degrees and input bit lengths for untrusted data. Even a few
 //! exact rational operations can exhaust memory.
 //!
@@ -21,8 +21,8 @@ mod series;
 pub use minimax::ChebyshevMinimaxBounds;
 pub use series::{ChebyshevSeries, ChebyshevTruncation};
 
-/// Largest degree for the rolling recurrences. The scalar Chebyshev
-/// functions [`chebyshev_t`] and [`chebyshev_u`] accept larger indices.
+/// Historical degree limit retained for callers sizing work. The scalar
+/// functions no longer enforce this limit.
 pub const MAX_DEGREE: u32 = 10_000;
 
 /// Start with P₀ = 1. Each step receives k, Pₖ₋₁ and Pₖ₋₂.
@@ -31,13 +31,12 @@ fn recurrence(
     first: impl FnOnce() -> Rational,
     step: impl Fn(i128, &Rational, &Rational) -> Result<Rational, ConversionError>,
 ) -> Result<Rational, ConversionError> {
-    if n > MAX_DEGREE {
-        return Err(ConversionError::Range);
-    }
     if n == 0 {
         return Ok(Rational::ONE);
     }
     let (mut previous, mut current) = (Rational::ONE, first());
+    // The inclusive iterator ends without forming n + 1. Widen before
+    // coefficient arithmetic, including 2k at the last step.
     for k in 2..=n {
         let next = step(i128::from(k), &current, &previous)?;
         previous = current;
@@ -122,8 +121,18 @@ pub fn chebyshev_u(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// The result type is retained for compatibility. All degrees are accepted.
 pub fn legendre(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
+    if *x == Rational::ONE || *x == -Rational::ONE {
+        return Ok(if n.is_multiple_of(2) {
+            Rational::ONE
+        } else {
+            x.clone()
+        });
+    }
+    if !n.is_multiple_of(2) && *x == Rational::ZERO {
+        return Ok(Rational::ZERO);
+    }
     recurrence(
         n,
         || x.clone(),
@@ -134,13 +143,32 @@ pub fn legendre(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
     )
 }
 
+/// Both Hermite families vanish at zero for odd degree. For degree 2m
+/// their magnitudes at zero are at least (2m−1)!! ≥ m!.
+const fn hermite_at_zero(n: u32) -> Result<Option<Rational>, ConversionError> {
+    if !n.is_multiple_of(2) {
+        return Ok(Some(Rational::ZERO));
+    }
+    #[cfg(target_pointer_width = "32")]
+    if n / 2 > crate::discrete::MAX_FACTORIAL {
+        return Err(ConversionError::Range);
+    }
+    Ok(None)
+}
+
 /// Physicists' Hermite polynomial Hₙ for the weight exp(−x²).
 /// H₀ = 1, H₁ = 2x.
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// On 32-bit targets returns [`ConversionError::Range`] when the factorial
+/// lower bound at zero exceeds integer storage.
 pub fn hermite_h(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
+    if *x == Rational::ZERO
+        && let Some(value) = hermite_at_zero(n)?
+    {
+        return Ok(value);
+    }
     let twice = x + x;
     recurrence(
         n,
@@ -154,8 +182,14 @@ pub fn hermite_h(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// On 32-bit targets returns [`ConversionError::Range`] when the factorial
+/// lower bound at zero exceeds integer storage.
 pub fn hermite_he(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
+    if *x == Rational::ZERO
+        && let Some(value) = hermite_at_zero(n)?
+    {
+        return Ok(value);
+    }
     recurrence(
         n,
         || x.clone(),
@@ -167,9 +201,27 @@ pub fn hermite_he(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// The result type is retained for compatibility. All degrees are accepted.
 pub fn laguerre(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
     generalized_laguerre(n, &Rational::ZERO, x)
+}
+
+/// Binomial(n + a, n) for a > −1. Symmetry makes a small integral
+/// parameter cheap even at maximum degree. Never form n + a in u32.
+fn endpoint(n: u32, a: &Rational) -> Result<Rational, ConversionError> {
+    let degree = Rational::from_integer(i128::from(n));
+    let (terms, base) = if a.is_integer() && a < &degree {
+        // Validation and integrality give 0 ≤ a < n, hence one word at most.
+        (a.numerator_limbs().next().unwrap_or(0) as u32, &degree)
+    } else {
+        (n, a)
+    };
+    let mut value = Rational::ONE;
+    for k in 1..=terms {
+        let index = Rational::from_integer(i128::from(k));
+        value = (value * (base + &index)).checked_div(&index)?;
+    }
+    Ok(value)
 }
 
 /// Generalized Laguerre polynomial Lₙ⁽ᵅ⁾ for α > −1.
@@ -177,8 +229,7 @@ pub fn laguerre(n: u32, x: &Rational) -> Result<Rational, ConversionError> {
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Invalid`] for α ≤ −1 and
-/// [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// Returns [`ConversionError::Invalid`] for α ≤ −1.
 pub fn generalized_laguerre(
     n: u32,
     alpha: &Rational,
@@ -186,6 +237,9 @@ pub fn generalized_laguerre(
 ) -> Result<Rational, ConversionError> {
     if *alpha <= -Rational::ONE {
         return Err(ConversionError::Invalid);
+    }
+    if *x == Rational::ZERO {
+        return endpoint(n, alpha);
     }
     recurrence(
         n,
@@ -204,8 +258,7 @@ pub fn generalized_laguerre(
 ///
 /// # Errors
 ///
-/// Returns [`ConversionError::Invalid`] for either parameter ≤ −1 and
-/// [`ConversionError::Range`] above [`MAX_DEGREE`].
+/// Returns [`ConversionError::Invalid`] for either parameter ≤ −1.
 pub fn jacobi(
     n: u32,
     alpha: &Rational,
@@ -215,12 +268,18 @@ pub fn jacobi(
     if *alpha <= -Rational::ONE || *beta <= -Rational::ONE {
         return Err(ConversionError::Invalid);
     }
-    if n == 0 || n > MAX_DEGREE {
-        return if n == 0 {
-            Ok(Rational::ONE)
-        } else {
-            Err(ConversionError::Range)
-        };
+    if n == 0 {
+        return Ok(Rational::ONE);
+    }
+    if *x == Rational::ONE {
+        return endpoint(n, alpha);
+    }
+    if *x == -Rational::ONE {
+        let value = endpoint(n, beta)?;
+        return Ok(if n.is_multiple_of(2) { value } else { -value });
+    }
+    if !n.is_multiple_of(2) && *x == Rational::ZERO && alpha == beta {
+        return Ok(Rational::ZERO);
     }
     let sum = alpha + beta;
     let difference = alpha - beta;

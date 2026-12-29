@@ -1,5 +1,7 @@
 //! Integer-order Bessel functions of the second kind on the positive real axis.
 
+mod wave;
+
 use super::{
     bessel::{GUARD, argument_ceiling, term_bound},
     certified_log, constants,
@@ -10,8 +12,10 @@ use crate::{BigInt, Context, ConversionError, Decimal, Interval, Operand, Status
 const ORDER: u32 = 64;
 /// Maximum requested significant digits.
 const PRECISION: usize = 256;
-/// Maximum working precision after cancellation retries.
+/// Maximum working precision after second-kind cancellation retries.
 const WORK: usize = 640;
+/// Supported phase range for the large-argument J and Y kernels.
+const WAVE_MAX_ADJUSTED: i64 = 1_572_864;
 /// Y's absolute series grows on the exp(x) scale. K additionally
 /// decays on the exp(-x) scale, so reserve twice as many digits.
 const K_ARGUMENT: usize = WORK - PRECISION - GUARD;
@@ -113,7 +117,7 @@ fn evaluate(x: &Decimal, n: u32, modified: bool, p: usize) -> Evaluation {
         return Ok(lower.hull(leading));
     }
     let (f, g) = series(x, &u, modified, c)?;
-    let (mut previous, mut current) = if modified {
+    let (previous, current) = if modified {
         (f.try_neg()?, g.div_with(&u, c)?)
     } else {
         let half = constants::circle(p + 8, 1, 2);
@@ -123,11 +127,24 @@ fn evaluate(x: &Decimal, n: u32, modified: bool, p: usize) -> Evaluation {
             g.try_neg()?.div_with(&u, c)?.div_with(&half, c)?,
         )
     };
+    recurrence(&u, n, modified, previous, current, c)
+}
+
+/// Propagate the enclosures of the first two orders through order n.
+/// J and Y share the subtraction rule. K uses addition.
+fn recurrence(
+    u: &Bounds,
+    n: u32,
+    modified: bool,
+    mut previous: Bounds,
+    mut current: Bounds,
+    c: &mut Context,
+) -> Evaluation {
     if n == 0 {
         return Ok(previous);
     }
     for j in 1..n {
-        let scaled = current.mul_with(&point(2 * j)?, c)?.div_with(&u, c)?;
+        let scaled = current.mul_with(&point(2 * j)?, c)?.div_with(u, c)?;
         let next = if modified {
             scaled.add_with(&previous, c)?
         } else {
@@ -146,8 +163,9 @@ impl Context {
     /// [`Status::DIVISION_BY_ZERO`]. At positive infinity, return zero
     /// with the sign given by the order parity rule.
     ///
-    /// For nonzero finite x the computation supports 10⁻¹⁰⁰⁰ ≤ x ≤ 672,
-    /// |n| ≤ 64 and 1 to 256 requested digits. Exceeded limits and
+    /// For positive finite x the computation supports x ≥ 10⁻¹⁰⁰⁰ with
+    /// adjusted exponent at most 1,572,864, |n| ≤ 64 and 1 to 256
+    /// requested digits. Above 672 use a Hankel expansion. Exceeded limits and
     /// unresolved evaluations give NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -191,11 +209,44 @@ impl Context {
         }
         let limit = if modified { K_ARGUMENT } else { Y_ARGUMENT };
         let Some(size) = argument_ceiling(x, limit) else {
+            if !modified {
+                return self.large_bessel(x, order, true, reflect);
+            }
             return self.limit();
         };
-        let mut p = self.p + GUARD + if modified { size } else { size.div_ceil(2) };
+        let p = self.p + GUARD + if modified { size } else { size.div_ceil(2) };
+        self.round_bessel(p, WORK, reflect, |p| evaluate(x, order, modified, p))
+    }
+
+    /// J or Y above its power series range. Resolve the original phase
+    /// with the certified trigonometric kernels at each working precision.
+    pub(super) fn large_bessel(
+        &mut self,
+        x: &Decimal,
+        n: u32,
+        second: bool,
+        reflect: bool,
+    ) -> Decimal {
+        if x.adjusted() > WAVE_MAX_ADJUSTED {
+            return self.limit();
+        }
+        let work = if second { WORK } else { super::bessel::WORK };
+        self.round_bessel(self.p + GUARD, work, reflect, |p| {
+            wave::evaluate(x, n, second, p)
+        })
+    }
+
+    /// Require both inward endpoint roundings to agree in value and
+    /// flags, excluding an exact value anywhere in the open enclosure.
+    fn round_bessel(
+        &mut self,
+        mut p: usize,
+        work: usize,
+        reflect: bool,
+        evaluate: impl Fn(usize) -> Evaluation,
+    ) -> Decimal {
         loop {
-            let Ok(bounds) = evaluate(x, order, modified, p) else {
+            let Ok(bounds) = evaluate(p) else {
                 return self.limit();
             };
             if !bounds.contains_zero() {
@@ -218,10 +269,10 @@ impl Context {
                     return a;
                 }
             }
-            if p == WORK {
+            if p == work {
                 return self.limit();
             }
-            p = (2 * p).min(WORK);
+            p = (2 * p).min(work);
         }
     }
 }

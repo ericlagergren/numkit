@@ -40,6 +40,12 @@ precision for that workload.
 | 1024d | mul | 72.34 | 92.54 | 73.25 | — | — | — |
 | 1024d | div | 67.69 | 1356.86 | 365.65 | — | — | — |
 
+In the mixed row, arbitrary-precision `Decimal` took 32.15 ns to add and
+66.45 ns to divide, compared with 10.16 and 43.47 ns for `rust_decimal`.
+The last column is numkit's `Fixed64<5>` at 0.97 and 4.32 ns. The
+`DotNetDecimal` column measures numkit's Rust implementation. This table
+contains no .NET runtime timings.
+
 The divisor matters. Dividing by eight takes a short path in numkit.
 Go led the mixed-scale and recurring divisions in this sample. Small
 fixed-scale operations have a narrower contract than arbitrary precision.

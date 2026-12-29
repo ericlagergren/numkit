@@ -196,39 +196,67 @@ fn power(n: usize) -> Result<Q, ConversionError> {
 }
 
 #[test]
-fn degree_and_coefficient_limits_allow_wide_images() -> Test {
-    let range = Err(ConversionError::Range);
+fn large_degrees_coefficients_and_images() -> Test {
     let x = root(p([1, 0, 0, 0, 0, 0, -2]), 1, 2)?;
     let y = root(p([1, 0, 0, 0, 0, 0, -3]), 1, 2)?;
-    assert_eq!(x.checked_add(&y, 8), range);
-    assert_eq!(x.checked_sub(&y, 8), range);
-    assert_eq!(x.checked_mul(&y, 8), range);
-    assert_eq!(x.checked_div(&y, 8), range);
+    // Each general operation interpolates a degree-36 resultant.
+    for (result, lo, hi) in [
+        (x.checked_add(&y, 8), 2, 3),
+        (x.checked_sub(&y, 8), -1, 0),
+        (x.checked_mul(&y, 8), 1, 2),
+        (x.checked_div(&y, 8), 0, 1),
+    ] {
+        let result = unique(result)?;
+        assert_eq!(result.polynomial().degree(), Some(36));
+        assert!(result.try_cmp_rational(&Q::from_integer(lo))?.is_gt());
+        assert!(result.try_cmp_rational(&Q::from_integer(hi))?.is_lt());
+    }
     assert_eq!(unique(x.checked_sub(&x, u32::MAX))?, A::try_from(Q::ZERO)?);
     assert_eq!(unique(x.checked_div(&x, u32::MAX))?, A::try_from(Q::ONE)?);
 
-    // All defining polynomials fit. The monic resultants would have
-    // a constant term too large for the sample numerator, the common
-    // denominator, and finally the coefficient cap respectively.
+    // The fourth powers of the product's conjugates are 3·2^1000.
+    // The resultant squares this quartic, giving a 2004-bit constant.
     let wide = A::new(
         P::new([Q::ONE, Q::ZERO, -power(500)?]),
         Q::ZERO..=power(251)?,
     )?;
     let fourth = root(p([1, 0, 0, 0, -3]), 1, 2)?;
-    assert_eq!(wide.checked_mul(&fourth, 8), range);
-    let tiny = root(
-        P::new([Q::ONE, Q::ZERO, -power(400)?.checked_recip()?]),
-        0,
-        1,
-    )?;
+    let product = unique(wide.checked_mul(&fourth, 8))?;
+    let quartic = P::new([
+        Q::ONE,
+        Q::ZERO,
+        Q::ZERO,
+        Q::ZERO,
+        -power(1000)? * Q::from_integer(3),
+    ]);
+    assert_eq!(product.polynomial(), &(&quartic * &quartic));
+    assert_eq!(product, A::new(quartic, power(250)?..=power(251)?)?);
+    assert_eq!(product.multiplicity(), 2);
+
+    // Clear the input denominator. The product satisfies t⁶ = 9/2^1200.
+    let tiny = root(P::new([power(400)?, Q::ZERO, -Q::ONE]), 0, 1)?;
     let cube = root(p([1, 0, 0, -3]), 1, 2)?;
-    assert_eq!(tiny.checked_mul(&cube, 8), range);
+    let product = unique(tiny.checked_mul(&cube, 8))?;
+    let sixth = P::new([
+        Q::ONE,
+        Q::ZERO,
+        Q::ZERO,
+        Q::ZERO,
+        Q::ZERO,
+        Q::ZERO,
+        -power(1200)?.checked_recip()? * Q::from_integer(9),
+    ]);
+    assert_eq!(product.polynomial(), &sixth);
+    assert_eq!(product, root(sixth, 0, 1)?);
     let huge = A::new(
         P::new([Q::ONE, Q::ZERO, -power(300)?]),
         Q::ZERO..=power(151)?,
     )?;
     let other = root(p([1, 0, -3]), 1, 2)?;
-    assert_eq!(huge.checked_mul(&other, 8), range);
+    let square = P::new([Q::ONE, Q::ZERO, -power(300)? * Q::from_integer(3)]);
+    let product = unique(huge.checked_mul(&other, 8))?;
+    assert_eq!(product.polynomial(), &(&square * &square));
+    assert_eq!(product, A::new(square, power(150)?..=power(151)?)?);
 
     let hi = power(4200)?;
     let span = A::new(p([1, 0, -2]), Q::ONE..=hi.clone())?;

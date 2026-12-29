@@ -11,7 +11,10 @@ pub(crate) use inverse::{Inverse, polar};
 
 use crate::{
     FloatContext,
-    real::{Bounds, RealEndpoint, RealError, adaptive::Meter},
+    real::{
+        Bounds, RealEndpoint, RealError,
+        adaptive::{Meter, check_overflow, closest},
+    },
 };
 
 /// Exact integer constant.
@@ -47,7 +50,7 @@ fn terms(cx: &impl FloatContext) -> u64 {
 }
 
 /// Whether every value has magnitude at most 1/2.
-fn reduced<T: RealEndpoint>(x: &Bounds<T>) -> bool {
+pub(super) fn reduced<T: RealEndpoint>(x: &Bounds<T>) -> bool {
     let (lo, hi) = x.as_bounds();
     *lo >= -T::from(0.5) && *hi <= T::from(0.5)
 }
@@ -124,7 +127,7 @@ pub(crate) fn ln<T: RealEndpoint>(
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
-    for n in 0usize.. {
+    for n in 0..=usize::MAX {
         let (a, b) = y.as_bounds();
         if *a >= T::from(0.5) && *b <= T::from(1.5) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
@@ -168,7 +171,11 @@ fn halve<T: RealEndpoint>(
     let mut n = 0usize;
     while !reduced(&y) {
         meter.halving()?;
-        y = y.div_with(&two, cx)?;
+        let next = y.div_with(&two, cx)?;
+        if next == y {
+            return Err(RealError::Unresolved);
+        }
+        y = next;
         n += 1;
     }
     Ok((y, n))
@@ -206,9 +213,8 @@ pub(crate) fn exp<T: RealEndpoint>(
             for _ in 0..halves {
                 let next = sum.square_with(cx);
                 if next.is_err() && !sum.contains_zero() {
-                    let (lo, hi) = sum.as_bounds();
-                    let near = if lo > &T::ZERO { lo } else { hi };
-                    super::adaptive::check_overflow::<T>(cx, |c| c.mul(near, near));
+                    let near = closest(&sum, false);
+                    check_overflow::<T>(cx, |c| c.mul(near, near));
                 }
                 sum = next?;
             }
@@ -217,6 +223,39 @@ pub(crate) fn exp<T: RealEndpoint>(
         sum = sum.add_with(&term, cx)?;
     }
     Err(RealError::Limit)
+}
+
+/// Tighten the odd component at the same stopping term n. If |t_n| ≤ r,
+/// the sum of absolute terms *after* n is at most 2r|y|. The odd
+/// subseries there starts at n+1 (even n) or n+2 (odd n). After
+/// factoring out y its sign is the first coefficient's sign, also
+/// for sine since the alternating magnitudes decrease. Multiply by
+/// the full interval y to include inputs on both sides of zero.
+fn odd_tail<T: RealEndpoint>(
+    y: &Bounds<T>,
+    term: &Bounds<T>,
+    error: &Bounds<T>,
+    n: u64,
+    alternating: bool,
+    mut cx: T::Context,
+) -> Option<Bounds<T>> {
+    let (lo, hi) = error.as_bounds();
+    // Sine has a negative coefficient at indices 3 mod 4.
+    let factor = if alternating && matches!(n % 4, 1 | 2) {
+        Bounds::new(lo.clone(), T::ZERO)
+    } else {
+        Bounds::new(T::ZERO, hi.clone())
+    }
+    .ok()?;
+    let rest = factor.mul_with(y, &mut cx).ok()?;
+    let odd = if n.is_multiple_of(2) {
+        rest
+    } else if alternating && n % 4 == 3 {
+        rest.sub_with(term, &mut cx).ok()?
+    } else {
+        rest.add_with(term, &mut cx).ok()?
+    };
+    odd.intersection(error.clone())
 }
 
 /// Split exp(i*y) or exp(y) into odd and even series. The absolute
@@ -278,7 +317,14 @@ pub(crate) fn pair<T: RealEndpoint>(
         meter.term()?;
         term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
         if let Some(error) = tail(&term, cx)? {
-            s = s.add_with(&error, cx)?;
+            // Only small arguments lose relative accuracy to a common
+            // absolute remainder. Keep the original bound as a fallback.
+            let odd = if halves == 0 {
+                odd_tail(&y, &term, &error, n, alternating, *cx)
+            } else {
+                None
+            };
+            s = s.add_with(odd.as_ref().unwrap_or(&error), cx)?;
             c = c.add_with(&error, cx)?;
             // cosh is at least one, even if the tail or interval
             // dependence would otherwise let its lower bound go below one.
@@ -296,8 +342,20 @@ pub(crate) fn pair<T: RealEndpoint>(
                 if step == halves {
                     break;
                 }
-                let sc = s.mul_with(&c, cx)?;
-                s = sc.add_with(&sc, cx)?;
+                // |sinh| bounds the magnitude of both hyperbolic
+                // results from below. A far endpoint can overflow
+                // provisionally, so test only the nearest corners.
+                let sc = s.mul_with(&c, cx).inspect_err(|_| {
+                    if !alternating && !s.contains_zero() {
+                        check_overflow::<T>(cx, |cx| cx.mul(closest(&s, false), c.as_bounds().0));
+                    }
+                })?;
+                s = sc.add_with(&sc, cx).inspect_err(|_| {
+                    if !alternating && !sc.contains_zero() {
+                        let near = closest(&sc, false);
+                        check_overflow::<T>(cx, |cx| cx.add(near, near));
+                    }
+                })?;
                 let cc = c.square_with(cx)?;
                 c = cc.add_with(&cc, cx)?.sub_with(&point(1)?, cx)?;
             }
@@ -415,4 +473,38 @@ pub(crate) fn tanh<T: RealEndpoint>(
     s.div_with(&c, cx)?
         .intersection(unit)
         .ok_or(RealError::Arithmetic(crate::ConversionError::Invalid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, FloatContext, Meter, RealEndpoint, RealError, pair};
+    use crate::{Decimal, binary::Float, real::Limits};
+
+    #[test]
+    fn stopping_parity_and_mixed_sign_inputs() -> Result<(), RealError> {
+        fn check<T: RealEndpoint + core::fmt::Debug>(p: usize) -> Result<(), RealError> {
+            for (i, k) in [27, 20, 13, 10].into_iter().enumerate() {
+                let x = T::from(1.0 / f64::from(1_u32 << k));
+                let mixed = Bounds::new(-x.clone(), x.clone())?;
+                let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
+                // n=2,3,4,5 plus the constant term.
+                let terms = i + 3;
+                for circular in [true, false] {
+                    let mut run = |y: &Bounds<T>, max_terms| {
+                        pair(y, circular, &mut cx, &mut Meter::new(Limits { max_terms }))
+                    };
+                    let (s, c) = run(&mixed, terms)?;
+                    assert!(s.contains_zero() && c.contains(T::ONE));
+                    for point in [-x.clone(), x.clone()] {
+                        let (at_point, _) = run(&Bounds::singleton(point)?, terms)?;
+                        assert!(s.encloses(at_point));
+                    }
+                    assert_eq!(run(&mixed, terms - 1), Err(RealError::Limit));
+                }
+            }
+            Ok(())
+        }
+        check::<Decimal>(16)?;
+        check::<Float>(53)
+    }
 }

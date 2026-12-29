@@ -244,19 +244,31 @@ impl<T: RealEndpoint> Real<T> {
         }
     }
 
-    /// Make one outward pass at the requested endpoint precision.
-    /// Kernels can use extra guard digits. The caller's flags are unchanged.
+    /// Make one outward pass at the requested endpoint precision. Leave
+    /// the width and sign undecided when the enclosure cannot settle them.
+    /// Intermediates use the full exponent range. The final enclosure uses
+    /// the supplied exponent limits. Flags and traps remain local.
+    /// An unlimited context requests exact arithmetic and can reject an
+    /// operation that needs rounding.
     ///
     /// # Errors
     ///
     /// An inconclusive domain test returns [RealError::Unresolved].
     /// Invalid precision, domain and arithmetic failures propagate.
     pub fn bounds_with(&self, target: &T::Context) -> Result<Bounds<T>, RealError> {
-        let mut e = self.evaluator();
-        e.refine_with(target)?;
-        Ok(e.bounds()
-            .ok_or(RealError::Unresolved)?
-            .round_with(&mut { *target })?)
+        let mut evaluator = self.evaluator();
+        let mut work = if target.is_unlimited() {
+            T::Context::UNLIMITED
+        } else {
+            T::Context::new(target.precision()).map_err(|_| RealError::Limit)?
+        };
+        let bounds = self.node.pass(
+            &mut work,
+            &mut evaluator.meter,
+            &mut evaluator.cache,
+            &mut evaluator.shared,
+        )?;
+        Ok(bounds.round_with(&mut { *target })?)
     }
 }
 
@@ -269,6 +281,14 @@ impl<T: RealEndpoint> Evaluator<T> {
     /// Work performed so far. Inspection does not advance the evaluator.
     pub const fn progress(&self) -> Progress {
         self.meter.progress
+    }
+
+    /// Algebraic proof metadata for the current result.
+    pub(super) fn height(&self) -> Option<&Height> {
+        self.cache
+            .get(&Rc::as_ptr(&self.point.node))?
+            .height
+            .as_deref()
     }
 
     /// Check for a terminal failure before inspecting cached results.
@@ -377,7 +397,7 @@ impl<T: RealEndpoint> Evaluator<T> {
 
 /// Prove an overflow from the smallest possible magnitude. A large
 /// outer endpoint alone can be an artifact of cancellation in a child.
-fn closest<T: RealEndpoint>(x: &Bounds<T>, far: bool) -> &T {
+pub(super) fn closest<T: RealEndpoint>(x: &Bounds<T>, far: bool) -> &T {
     let (a, b) = x.as_bounds();
     if a.is_sign_negative() != far { b } else { a }
 }
@@ -394,6 +414,24 @@ pub(super) fn check_overflow<T: RealEndpoint>(
         let _ = op(&mut test);
         if test.status().contains(Status::OVERFLOW) {
             cx.clear_status();
+        }
+    }
+}
+
+/// For addition and subtraction, the two extremal corners can only
+/// prove overflow on their respective sides of zero.
+fn check_sum_overflow<T: RealEndpoint>(
+    a: &Bounds<T>,
+    b: &Bounds<T>,
+    subtract: bool,
+    cx: &mut T::Context,
+) {
+    let (alo, ahi) = a.as_bounds();
+    let (blo, bhi) = b.as_bounds();
+    let (low, high) = if subtract { (bhi, blo) } else { (blo, bhi) };
+    for (x, y, negative) in [(alo, low, false), (ahi, high, true)] {
+        if x.is_sign_negative() == negative && y.is_sign_negative() == (negative ^ subtract) {
+            check_overflow::<T>(cx, |c| if subtract { c.sub(x, y) } else { c.add(x, y) });
         }
     }
 }
@@ -487,7 +525,7 @@ impl<T: RealEndpoint> Node<T> {
                     // Four bits cover one digit of either radix. Abandon
                     // only this shortcut. Directed evaluation can still
                     // settle the result, or a later pass can try again.
-                    let bits = 4 * p as u64;
+                    let bits = (p as u64).saturating_mul(4);
                     if ratio.numerator().bits() > bits || ratio.denominator().bits() > bits {
                         return None;
                     }
@@ -567,33 +605,42 @@ impl<T: RealEndpoint> Node<T> {
                         continue;
                     };
                     charge()?;
+                    let offset = op.offset(&a.node, |node| {
+                        cache
+                            .get(&core::ptr::from_ref(node))
+                            .filter(ready)
+                            .map(|e| &e.bounds)
+                    });
                     // A binary node schedules its operands consecutively.
                     // Keep a completed second component through a budget
                     // interruption so it still receives its own node charge.
-                    let bounds = if let Some((_, bounds)) =
-                        shared.peer.take_if(|(peer, _)| *peer == key)
-                    {
-                        bounds
-                    } else if let Some(next) = stack.last().copied()
-                        && let Node::Apply(peer, b) = next
-                        && Rc::ptr_eq(&a.node, &b.node)
-                        && cache
-                            .get(&core::ptr::from_ref(next))
-                            .filter(ready)
-                            .is_none()
-                        && let Some((left, right)) = op.paired(*peer, &y.bounds, cx, meter)?
-                    {
-                        shared.peer = Some((core::ptr::from_ref(next), right));
-                        left
-                    } else {
-                        op.evaluate(&y.bounds, cx, meter).inspect_err(|_| {
-                            if let UnaryOp::Powi(n) = op
-                                && !y.bounds.contains_zero()
-                            {
-                                check_overflow::<T>(cx, |c| c.powi(closest(&y.bounds, *n < 0), *n));
-                            }
-                        })?
-                    };
+                    let bounds =
+                        if let Some((_, bounds)) = shared.peer.take_if(|(peer, _)| *peer == key) {
+                            bounds
+                        } else if let Some(next) = stack.last().copied()
+                            && let Node::Apply(peer, b) = next
+                            && Rc::ptr_eq(&a.node, &b.node)
+                            && cache
+                                .get(&core::ptr::from_ref(next))
+                                .filter(ready)
+                                .is_none()
+                            && let Some((left, right)) =
+                                op.paired(*peer, &y.bounds, offset.as_ref(), cx, meter)?
+                        {
+                            shared.peer = Some((core::ptr::from_ref(next), right));
+                            left
+                        } else {
+                            op.evaluate_at(&y.bounds, offset.as_ref(), cx, meter)
+                                .inspect_err(|_| {
+                                    if let UnaryOp::Powi(n) = op
+                                        && !y.bounds.contains_zero()
+                                    {
+                                        check_overflow::<T>(cx, |c| {
+                                            c.powi(closest(&y.bounds, *n < 0), *n)
+                                        });
+                                    }
+                                })?
+                        };
                     let height = prior.unwrap_or_else(|| {
                         // Quarter turns establish an exact integer only after
                         // evaluation has checked and charged the argument.
@@ -683,22 +730,31 @@ impl<T: RealEndpoint> Node<T> {
                             prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
                         )
                     } else {
-                        let bounds =
-                            op.evaluate(&y.bounds, &z.bounds, cx, meter)
-                                .inspect_err(|_| {
-                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() {
-                                        let a = closest(&y.bounds, false);
-                                        match op {
-                                            BinaryOp::Mul => check_overflow::<T>(cx, |c| {
-                                                c.mul(a, closest(&z.bounds, false))
-                                            }),
-                                            BinaryOp::Div => check_overflow::<T>(cx, |c| {
-                                                c.div(a, closest(&z.bounds, true))
-                                            }),
-                                            _ => {}
-                                        }
+                        let bounds = op.evaluate(&y.bounds, &z.bounds, cx, meter).inspect_err(
+                            |_| match op {
+                                BinaryOp::Add | BinaryOp::Sub => check_sum_overflow(
+                                    &y.bounds,
+                                    &z.bounds,
+                                    matches!(op, BinaryOp::Sub),
+                                    cx,
+                                ),
+                                BinaryOp::Mul | BinaryOp::Div
+                                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
+                                {
+                                    let a = closest(&y.bounds, false);
+                                    if matches!(op, BinaryOp::Mul) {
+                                        check_overflow::<T>(cx, |c| {
+                                            c.mul(a, closest(&z.bounds, false))
+                                        });
+                                    } else {
+                                        check_overflow::<T>(cx, |c| {
+                                            c.div(a, closest(&z.bounds, true))
+                                        });
                                     }
-                                })?;
+                                }
+                                _ => {}
+                            },
+                        )?;
                         let height = prior.unwrap_or_else(|| {
                             y.height
                                 .as_deref()
