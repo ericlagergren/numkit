@@ -125,16 +125,46 @@ When neither argument is integral but the sum is a nonpositive integer,
 the result is +0. Comparing reduced dyadic denominators avoids expanding
 the exponent gap. This path does not call a Rust beta kernel.
 
-To repeat, run `standalone.py ROOT OUT --tests tbeta`. The program
-still exits 86 (`unsupported`) for other nonintegral pairs. With the
-default MPFR 4.2.1 test seed on x86-64 Linux, the first such call was
-B(1/2, 2⁻¹⁶) in the randomized phase with a 21-bit destination rounded
-down. The separate [regressions](regression.c) include aliases, joint
-poles, restricted ranges and sparse exponents. Compile the common cases
-against stock MPFR with `-DNUMKIT_TEST_BETA`. A separate comparison with
-stock MPFR 4.2.1 matched values, ternary signs and flags on 51,600 cases
-using quarters from −16 to 16, n from 1 to 16, precisions 1, 3, 16, 53
-and 113, and all five rounding directions.
+For 0 < a,b < 1, split the integral of t^(a−1) (1−t)^(b−1) at ½ and
+substitute 1−t on the upper half. This gives B(a,b) = H(a,b) + H(b,a).
+On the lower half the binomial series for (1−t)^(b−1) has positive
+terms. Integrating term by term gives
+
+```text
+H(a,b) = 2^(−a) Σ_{k≥0} c_k/(a+k)
+c₀ = 1
+c_k = c_{k−1} (k−b)/(2k).
+```
+
+Each coefficient ratio is below ½. Truncating after k = m leaves
+less than Σ_{k>m} 2^(−k) = 2^(−m) before scaling. Use a grid of m
+fractional bits, with integer arithmetic rounded outward at each
+division. Add one grid unit to the upper sum for the tail. To bound
+2^(−a) from below, round ln 2 and a ln 2 upward, negate and round
+the exponential downward. Reverse the directions for the upper bound.
+The [C API](../../capi/src/decimal.rs) uses certified Rust logarithms
+and exponentials for these factors. Combine the two positive halves
+before rounding to the destination.
+
+The series accepts reduced denominators through 2⁵¹² and at most
+256 result bits. Check these limits before expanding the dyadics.
+Start with m large enough to represent both inputs exactly and at
+least 32 bits above the requested precision. Double m up to 2,048,
+stopping as unsupported if the two bounds still disagree on the
+binary result, nonzero direction or new flags. Faithful rounding
+selects nearest with ties to even.
+
+To repeat, run `standalone.py ROOT OUT --tests tbeta`. With the default
+MPFR 4.2.1 test seed on x86-64 Linux, B(½, 2⁻¹⁶) now resolves at 21
+bits rounded down. The program still exits 86 on call 139, a pair of
+negative nonintegers at 21 bits rounded up. The [regressions](regression.c)
+include aliases, joint poles, restricted ranges, sparse exponents,
+neighboring inputs on opposite sides of a midpoint and arguments near
+both ends of (0,1). Compile the common cases against stock MPFR with
+`-DNUMKIT_TEST_BETA`. A separate comparison with stock MPFR 4.2.1
+matched values, ternary signs and flags on 51,600 cases using quarters
+from −16 to 16, n from 1 to 16, precisions 1, 3, 16, 53 and 113, and
+all five rounding directions.
 
 The private conversion table `__gmpfr_l2b` remains unsupported. Among
 the 198 MPFR 4.2.1 test objects and their test support archive, only

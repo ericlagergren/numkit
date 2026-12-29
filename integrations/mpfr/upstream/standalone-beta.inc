@@ -1,4 +1,4 @@
-/* Exact cases of MPFR's complete beta in the standalone test adapter. */
+/* Complete beta in the standalone test adapter. */
 static int beta_invalid(mpfr_ptr out) {
     mpfr_set_nan(out);
     return 0;
@@ -100,6 +100,107 @@ static int beta_integer(mpfr_ptr out, mpfr_srcptr x, mpfr_srcptr count, mpfr_rnd
     return t;
 }
 
+static void beta_div(mpz_ptr n, mpz_srcptr d, int upper) {
+    if (upper) mpz_cdiv_q(n, n, d);
+    else mpz_fdiv_q(n, n, d);
+}
+
+static void beta_ratio(mpz_ptr n, mpz_ptr d, numkit_decimal_result z) {
+    if (!z.value || z.flags & ~(NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED) ||
+        numkit_decimal_class(z.value) != NUMKIT_CLASS_POSITIVE_NORMAL ||
+        ratio(n, d, z.value) || mpz_sgn(n) <= 0)
+        unsupported("beta series scale");
+    numkit_decimal_free(z.value);
+}
+
+/* Integrate from 0 to 1/2. Inputs A and B represent a and b in units
+ * 1/S where S = 2^bits. With c_0 = 1 and c_k/c_(k-1) = (k-b)/(2k),
+ * the integral is 2^-a times sum c_k/(a+k). Every term is positive.
+ * The tail after k = bits is below sum_{k>bits} 2^-k = 1/S. */
+static void beta_half(mpz_ptr sum, mpz_srcptr A, mpz_srcptr B, long bits,
+                      mpz_srcptr log_n, mpz_srcptr log_d, uint32_t places, int upper) {
+    mpz_t unit, c, step, n, d;
+    mpz_inits(unit, c, step, n, d, NULL);
+    mpz_setbit(unit, bits);
+    mpz_set(c, unit);
+    mpz_mul_2exp(sum, c, bits);
+    beta_div(sum, A, upper);
+    for (long k = 1; k <= bits; ++k) {
+        mpz_add(step, step, unit);
+        mpz_sub(n, step, B);
+        mpz_mul(c, c, n);
+        mpz_mul_2exp(d, step, 1);
+        beta_div(c, d, upper);
+        mpz_mul_2exp(n, c, bits);
+        mpz_add(d, step, A);
+        beta_div(n, d, upper);
+        mpz_add(sum, sum, n);
+    }
+    if (upper) mpz_add_ui(sum, sum, 1);
+
+    /* Negation reverses the bound. Both log(2) and A log(2) use the
+     * opposite direction before exp is evaluated on the exact dyadic. */
+    mpz_mul(n, A, log_n);
+    beta_div(n, log_d, !upper);
+    numkit_decimal *arg = dyadic(n, -bits, 1);
+    beta_ratio(n, d, numkit_decimal_exp(arg, places,
+        upper ? NUMKIT_ROUNDING_CEILING : NUMKIT_ROUNDING_FLOOR));
+    numkit_decimal_free(arg);
+    mpz_mul(sum, sum, n);
+    beta_div(sum, d, upper);
+    mpz_clears(unit, c, step, n, d, NULL);
+}
+
+static int beta_unit_bound(mpfr_ptr out, mpz_srcptr A, mpz_srcptr B,
+                           long bits, int upper, mpfr_rnd_t r) {
+    uint32_t places = (uint32_t)(bits * 30103 / 100000 + 10);
+    mpz_t n, d, left, right;
+    mpz_inits(n, d, left, right, NULL);
+    numkit_decimal *two = parse("2");
+    beta_ratio(n, d, numkit_decimal_log(two, places,
+        upper ? NUMKIT_ROUNDING_FLOOR : NUMKIT_ROUNDING_CEILING));
+    numkit_decimal_free(two);
+    beta_half(left, A, B, bits, n, d, places, upper);
+    beta_half(right, B, A, bits, n, d, places, upper);
+    mpz_add(left, left, right);
+    int t = store_integer(out, left, -bits, 1, r);
+    mpz_clears(n, d, left, right, NULL);
+    return t;
+}
+
+static int beta_unit(mpfr_ptr out, mpfr_srcptr a, mpfr_srcptr b, mpfr_rnd_t r) {
+    mpz_t x, y, A, B;
+    mpz_inits(x, y, A, B, NULL);
+    long e = beta_dyadic(x, a), f = beta_dyadic(y, b);
+    if (e < -512 || f < -512 || out->_mpfr_prec > 256)
+        unsupported("beta series range");
+    long bits = out->_mpfr_prec + 32;
+    if (bits < -e) bits = -e;
+    if (bits < -f) bits = -f;
+    if (r == MPFR_RNDF) r = MPFR_RNDN;
+    mpfr_t lo;
+    mpfr_init2(lo, out->_mpfr_prec);
+    mpfr_flags_t saved = flags;
+    int right;
+    for (;;) {
+        mpz_mul_2exp(A, x, bits + e);
+        mpz_mul_2exp(B, y, bits + f);
+        flags = 0;
+        int left = beta_unit_bound(lo, A, B, bits, 0, r);
+        mpfr_flags_t status = flags;
+        flags = 0;
+        right = beta_unit_bound(out, A, B, bits, 1, r);
+        if (left && left == right && flags == status && mpfr_equal_p(lo, out)) break;
+        if (bits == 2048) unsupported("beta series refinement");
+        bits = bits < 1024 ? 2 * bits : 2048;
+    }
+    flags |= saved;
+    mpfr_clear(lo);
+    mpz_clears(x, y, A, B, NULL);
+    record_arithmetic();
+    return right;
+}
+
 int mpfr_beta(mpfr_ptr out, mpfr_srcptr a, mpfr_srcptr b, mpfr_rnd_t r) {
     if (mpfr_nan_p(a) || mpfr_nan_p(b)) return beta_invalid(out);
     if (mpfr_inf_p(a)) return beta_infinite(out, a, b);
@@ -119,6 +220,8 @@ int mpfr_beta(mpfr_ptr out, mpfr_srcptr a, mpfr_srcptr b, mpfr_rnd_t r) {
     if (ap && (!bp || mpfr_cmp(a, b) <= 0)) return beta_integer(out, b, a, r);
     if (bp) return beta_integer(out, a, b, r);
     if (ai || bi) return beta_invalid(out);
+    if (!mpfr_signbit(a) && !mpfr_signbit(b) && a->_mpfr_exp <= 0 && b->_mpfr_exp <= 0)
+        return beta_unit(out, a, b, r);
     if (beta_sum_pole(a, b)) {
         mpfr_set_zero(out, 1);
         return 0;

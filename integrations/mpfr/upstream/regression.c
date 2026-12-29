@@ -327,7 +327,70 @@ static void check_scaled_arithmetic(void) {
 }
 
 #if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_BETA)
+static void check_unit_beta(void) {
+    mpfr_t a, b, out;
+    mpfr_inits2(21, a, b, out, (mpfr_ptr)0);
+    /* First unit-square pair in the stock randomized loop. */
+    for (int reverse = 0; reverse < 2; ++reverse) {
+        assert(mpfr_set_ui_2exp(a, 1, -1, MPFR_RNDN) == 0);
+        assert(mpfr_set_ui_2exp(b, 1, -16, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        mpfr_set_erangeflag();
+        int t = reverse ? mpfr_beta(a, b, a, MPFR_RNDD) : mpfr_beta(a, a, b, MPFR_RNDD);
+        assert(t < 0 && mpfr_cmp_ui_2exp(a, 1048598, -4) == 0);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+    }
+
+    /* Arb bounds put consecutive dyadics on opposite sides of the
+     * midpoint 2684.5 × 2^-9 for B(a,1/2), which decreases with a. */
+    mpz_t m;
+    mpz_init(m);
+    assert(mpz_set_str(m, "748461663327024516888826517833036162115367910954529", 10) == 0);
+    mpfr_set_prec(a, 171);
+    mpfr_set_prec(out, 12);
+    assert(mpfr_set_ui_2exp(b, 1, -1, MPFR_RNDN) == 0);
+    for (int j = 0; j < 2; ++j) {
+        assert(mpfr_set_z_2exp(a, m, -171, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        int t = mpfr_beta(out, a, b, MPFR_RNDN);
+        assert(j ? t < 0 : t > 0);
+        assert(mpfr_cmp_ui_2exp(out, 2685 - j, -9) == 0);
+        assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+        mpz_add_ui(m, m, 1);
+    }
+    mpz_clear(m);
+
+    /* At the denominator limit, B(a,a) lies just below 2/a for tiny a,
+     * whereas B(a,1-a) is just above 1/a. Resolve the directions even
+     * when nearly all bits of the small correction disappear. */
+    mpfr_set_prec(a, 512);
+    mpfr_set_prec(b, 512);
+    mpfr_set_prec(out, 53);
+    assert(mpfr_set_ui_2exp(a, 1, -512, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(b, 1, MPFR_RNDN) == 0);
+    mpfr_nextbelow(b);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, a, MPFR_RNDN) > 0);
+    assert(mpfr_cmp_ui_2exp(out, 1, 513) == 0);
+    assert(mpfr_beta(out, a, b, MPFR_RNDN) < 0);
+    assert(mpfr_cmp_ui_2exp(out, 1, 512) == 0);
+    assert(mpfr_beta(out, b, b, MPFR_RNDN) < 0);
+    assert(mpfr_cmp_ui(out, 1) == 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+
+    mpfr_exp_t high = mpfr_get_emax();
+    assert(mpfr_set_emax(512) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, b, MPFR_RNDU) > 0 && mpfr_inf_p(out));
+    assert(!mpfr_signbit(out));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_emax(high) == 0);
+    mpfr_clear_flags();
+    mpfr_clears(a, b, out, (mpfr_ptr)0);
+}
+
 static void check_beta(void) {
+    check_unit_beta();
     mpfr_t a, b, out, expected;
     mpfr_inits2(53, a, b, out, expected, (mpfr_ptr)0);
     mpq_t q;
