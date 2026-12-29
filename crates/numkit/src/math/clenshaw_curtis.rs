@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use crate::{Context, ConversionError, Decimal, DecimalDot, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, DecimalDot, Rounding, Small, Status};
 
 /// Why [`Decimal::clenshaw_curtis`] stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +14,7 @@ pub enum ClenshawCurtisStop {
     Converged,
     /// The next complete grid would exceed the evaluation budget.
     EvaluationLimit,
-    /// The final degree of 256 was reached.
+    /// Doubling the current degree would overflow the report’s `u32` degree.
     DegreeLimit,
     /// Coordinates could not be separated, or the roundoff indicator
     /// exceeded the tolerance after the estimate stabilized.
@@ -41,6 +41,40 @@ pub struct ClenshawCurtisReport {
 
 /// Working digits beyond the requested output precision.
 const GUARD: usize = 24;
+
+/// Require a complete next grid before reserving memory or sampling.
+/// Every doubled degree is even, so the extra endpoint fits in u32.
+const fn next_grid(degree: u32, budget: u32) -> Result<u32, ClenshawCurtisStop> {
+    let Some(next) = degree.checked_mul(2) else {
+        return Err(ClenshawCurtisStop::DegreeLimit);
+    };
+    if next >= budget {
+        return Err(ClenshawCurtisStop::EvaluationLimit);
+    }
+    Ok(next + 1)
+}
+
+/// Reserve only the current grid or its work buffers.
+fn buffer<T>(count: usize) -> Result<Vec<T>, ConversionError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| ConversionError::Range)?;
+    Ok(values)
+}
+
+/// Fold cos(2kjπ/n) onto the stored half period. With n ≤ 2^31 and
+/// k,j ≤ n/2 the product fits u64, including on 32-bit targets. The
+/// folded index is at most n and fits the original grid index type.
+const fn cosine_index(n: usize, k: usize, j: usize) -> usize {
+    let period = 2 * n as u64;
+    let phase = (2 * k as u64 * j as u64) % period;
+    if phase <= n as u64 {
+        phase as usize
+    } else {
+        (period - phase) as usize
+    }
+}
 
 /// Avoid treating arithmetic failure as a small change.
 fn check(cx: &Context) -> Result<(), ConversionError> {
@@ -95,7 +129,7 @@ struct Map {
 
 impl Map {
     /// Scale before addition or subtraction to allow a full width that
-    /// would overflow. Limit extra digits when the panel is far from zero.
+    /// would overflow. Preserve the digits lost to a large translation.
     fn new(lo: &Decimal, hi: &Decimal, work: Context) -> Result<Option<Self>, ConversionError> {
         let mut cx = work;
         let scale = Decimal::new(5, 1);
@@ -111,11 +145,13 @@ impl Map {
             .max()
             .unwrap_or(0)
             .max(0);
-        if extra > 512 {
+        let Some(mut coordinates) = usize::try_from(extra)
+            .ok()
+            .and_then(|digits| work.precision().checked_add(digits))
+            .and_then(|digits| Context::new(digits).ok())
+        else {
             return Ok(None);
-        }
-        let mut coordinates =
-            Context::new(work.precision() + extra as usize).map_err(|_| ConversionError::Range)?;
+        };
         let mid = coordinates.mul_add_mul(lo, &scale, hi, &scale);
         check(&coordinates)?;
         if !(lo < &mid && &mid < hi) {
@@ -135,12 +171,13 @@ impl Map {
     fn refine(
         &self,
         grid: &mut Vec<Sample>,
+        next_count: u32,
         f: &mut impl FnMut(&mut Context, &Decimal) -> Result<Decimal, ConversionError>,
     ) -> Result<bool, ConversionError> {
         let n = grid.len() - 1;
         let mut cx = self.work;
         let mut coord = self.coordinates;
-        let mut odd: Vec<(Decimal, Decimal)> = Vec::with_capacity(n);
+        let mut odd: Vec<(Decimal, Decimal)> = buffer(n)?;
         let negative_half = -&self.half;
         for (i, pair) in grid.windows(2).enumerate() {
             let j = 2 * i + 1;
@@ -165,7 +202,7 @@ impl Map {
         }
         // No callbacks on a grid whose geometry has already failed.
         let mut old = core::mem::take(grid).into_iter();
-        grid.reserve(2 * n + 1);
+        *grid = buffer(usize::try_from(next_count).map_err(|_| ConversionError::Range)?)?;
         for (cosine, x) in odd {
             grid.push(old.next().ok_or(ConversionError::Invalid)?);
             grid.push(sample(self.work, cosine, x, f)?);
@@ -179,13 +216,20 @@ impl Map {
     fn sums(&self, grid: &[Sample]) -> Result<(DecimalDot, DecimalDot), ConversionError> {
         let n = grid.len() - 1;
         let mut cx = self.work;
-        let mut coefficients = Vec::with_capacity(n / 2);
+        // With n ≤ 2^31, all squared frequencies are at most 2^62.
+        let degree = n as u64;
+        let mut coefficients = buffer(n / 2)?;
         for k in 1..=n / 2 {
-            let top = if 2 * k == n { -1 } else { -2 };
-            coefficients.push(cx.div(&Decimal::from(top), &Decimal::from((4 * k * k - 1) as u32)));
+            let frequency = 2 * k as u64;
+            let top = if frequency == degree { -1 } else { -2 };
+            coefficients.push(cx.div(
+                &Decimal::from(top),
+                &Decimal::from(frequency * frequency - 1),
+            ));
+            check(&cx)?;
         }
-        let endpoint = cx.div(&self.half, &Decimal::from((n * n - 1) as u32));
-        let divisor = Decimal::from((n / 2) as u32);
+        let endpoint = cx.div(&self.half, &Decimal::from(degree * degree - 1));
+        let divisor = Decimal::from(degree / 2);
         let (mut area, mut norm) = (DecimalDot::new(), DecimalDot::new());
         for j in 0..=n / 2 {
             let w = if j == 0 {
@@ -193,9 +237,8 @@ impl Map {
             } else {
                 let mut sum = Decimal::ONE;
                 for (index, c) in coefficients.iter().enumerate() {
-                    let phase = (2 * (index + 1) * j) % (2 * n);
                     let cosine = &grid
-                        .get(phase.min(2 * n - phase))
+                        .get(cosine_index(n, index + 1, j))
                         .ok_or(ConversionError::Invalid)?
                         .cosine;
                     sum = cx.fma(c, cosine, &sum);
@@ -226,7 +269,7 @@ impl Decimal {
     /// sampling and reversed limits negate the estimate.
     ///
     /// Start with the two endpoints and midpoint. Double the degree from
-    /// 2 up to 256, sampling only new points after the initial three. Each
+    /// 2, sampling only new points after the initial three. Each
     /// callback gets a fresh half-even context with 24 guard digits beyond
     /// `precision`. Nodes can have extra digits on translated intervals.
     /// Use `max_evaluations` to limit the total number of samples. Only
@@ -235,7 +278,9 @@ impl Decimal {
     /// A positive absolute tolerance enables a heuristic stop after two
     /// small changes. Oscillations or narrow features can be missed.
     /// A zero tolerance disables this test, so a budget of n + 1 for
-    /// dyadic n selects a fixed degree. Inspect the report's stopping reason.
+    /// dyadic n selects a fixed degree. Choose the budget carefully, as
+    /// weight computation costs quadratic work in the degree and there
+    /// is no separate cap at degree 256. Inspect the report's stopping reason.
     ///
     /// ```
     /// use numkit::{ClenshawCurtisStop, Decimal};
@@ -252,10 +297,11 @@ impl Decimal {
     /// # Errors
     ///
     /// Rejects nonfinite limits, tolerances and samples, negative
-    /// tolerance, precision outside 1 through 4096 significant digits
-    /// and arithmetic or storage limits. Propagates callback errors.
-    /// Callback flags for overflow, underflow, invalid arithmetic,
-    /// division by zero or exhausted storage cause a range failure.
+    /// tolerance, zero precision or insufficient room for guard digits
+    /// in [`Context::MAX_PRECISION`], and arithmetic or storage limits.
+    /// Propagates callback errors. Callback flags for overflow, underflow,
+    /// invalid arithmetic, division by zero or exhausted storage cause a
+    /// range failure.
     pub fn clenshaw_curtis(
         lower: Self,
         upper: Self,
@@ -270,7 +316,7 @@ impl Decimal {
         if *tolerance < Self::ZERO {
             return Err(ConversionError::Invalid);
         }
-        if !(1..=4096).contains(&precision) {
+        if precision == 0 || precision > Context::MAX_PRECISION - GUARD {
             return Err(ConversionError::Range);
         }
         let mut report = ClenshawCurtisReport {
@@ -301,12 +347,12 @@ impl Decimal {
             report.stop = ClenshawCurtisStop::Resolution;
             return Ok(report);
         };
-        let mut grid = alloc::vec![
-            sample(work, Self::ONE, lo, &mut f)?,
-            sample(work, Self::ZERO, map.mid.clone(), &mut f)?,
-            sample(work, -Self::ONE, hi, &mut f)?,
-        ];
-        let unit = Self::new(1, precision as i32 - 1);
+        let mut grid = buffer(3)?;
+        grid.push(sample(work, Self::ONE, lo, &mut f)?);
+        grid.push(sample(work, Self::ZERO, map.mid.clone(), &mut f)?);
+        grid.push(sample(work, -Self::ONE, hi, &mut f)?);
+        // The validated context precision fits i64.
+        let unit = Self::raw(false, Small(1), 1 - precision as i64);
         let mut previous = None;
         let mut stable = false;
         report.stop = loop {
@@ -338,16 +384,34 @@ impl Decimal {
                 stable = small;
             }
             previous = Some(value);
-            if report.degree == 256 {
-                break ClenshawCurtisStop::DegreeLimit;
-            }
-            if 2 * report.degree + 1 > max_evaluations {
-                break ClenshawCurtisStop::EvaluationLimit;
-            }
-            if !map.refine(&mut grid, &mut f)? {
+            let count = match next_grid(report.degree, max_evaluations) {
+                Ok(count) => count,
+                Err(stop) => break stop,
+            };
+            if !map.refine(&mut grid, count, &mut f)? {
                 break ClenshawCurtisStop::Resolution;
             }
         };
         Ok(report)
     }
+}
+
+#[test]
+fn grid_boundaries() {
+    let n = 1_u32 << 31;
+    assert_eq!(
+        next_grid(n / 2, n),
+        Err(ClenshawCurtisStop::EvaluationLimit)
+    );
+    assert_eq!(next_grid(n / 2, n + 1), Ok(n + 1));
+    assert_eq!(next_grid(n, u32::MAX), Err(ClenshawCurtisStop::DegreeLimit));
+    if let Ok(n) = usize::try_from(n) {
+        // 2(n/2 − 1)² ≡ 2 (mod 2n).
+        assert_eq!(cosine_index(n, n / 2 - 1, n / 2 - 1), 2);
+        assert_eq!(cosine_index(n, n / 2, n / 2 - 1), n);
+    }
+    assert_eq!(
+        buffer::<Sample>(usize::MAX).err(),
+        Some(ConversionError::Range)
+    );
 }

@@ -59,8 +59,8 @@ fn exponential(
 }
 
 /// Enclose log(1+t) = 2z(1 + z²/3 + z⁴/5 + ...) for z = t/(2+t).
-/// With 0 ≤ t ≤ 1 the upper bound on z is at most 1/2.
-fn correction(
+/// With 0 ≤ t ≤ 2 the exact z is at most 1/2.
+pub(super) fn correction(
     lo: &Float,
     hi: &Float,
     down: &mut Context,
@@ -69,22 +69,34 @@ fn correction(
     let two = Float::from(2);
     let x = down.div(lo, &up.add(&two, lo));
     let y = up.div(hi, &down.add(&two, hi));
-    let l = down.mul(&x, &x);
-    let h = up.mul(&y, &y);
+    let (lower, upper) = series(&x, &y, down, up)?;
+    let left = down.mul(&two, &x);
+    let right = up.mul(&two, &y);
+    Some((down.mul(&left, &lower), up.mul(&right, &upper)))
+}
+
+/// Enclose 1 + z²/3 + z⁴/5 + ... for 0 ≤ x ≤ z ≤ y and z ≤ 1/2.
+pub(super) fn series(
+    x: &Float,
+    y: &Float,
+    down: &mut Context,
+    up: &mut Context,
+) -> Option<(Float, Float)> {
+    let two = Float::from(2);
+    let l = down.mul(x, x);
+    let h = up.mul(y, y);
     let (mut a, mut b) = (Float::ONE, Float::ONE);
     let (mut lower, mut upper) = (Float::ONE, Float::ONE);
     let bits = down.precision();
     for j in 1..=bits {
         a = down.mul(&a, &l);
         b = up.mul(&b, &h);
-        if b.adjusted() < -(bits as i64) {
+        if b.is_zero() || b.adjusted() < -(bits as i64) {
             // All omitted terms together are below twice the first
             // omitted power, even without their odd denominators.
             let tail = up.mul(&two, &b);
             upper = up.add(&upper, &tail);
-            let left = down.mul(&two, &x);
-            let right = up.mul(&two, &y);
-            return Some((down.mul(&left, &lower), up.mul(&right, &upper)));
+            return Some((lower, upper));
         }
         let d = Float::from(2 * j + 1);
         let term = down.div(&a, &d);

@@ -2496,5 +2496,86 @@ the exact singleton −2. U means `Unresolved` and includes time to failure.
 
 Peak resident memory for the whole test process reached 2,468 KiB
 (Linux `VmHWM`). The harness also measures two deliberately insufficient
-budgets. This baseline records ceilings and outcomes. Per-operation
-allocations, actual precision and pass counts still need instrumentation.
+budgets. This baseline records ceilings and outcomes. For per-operation
+allocations, attempted precision, passes and exact relative widths on
+both radices, see the [adaptive refinement study](REFINEMENT-COST.md).
+
+## Measured odd functions
+
+The [single-threaded probe](../../tools/noalloc/examples/measured_odd.rs)
+compares decimal `RealSet` and `Interval` on sine, tangent, hyperbolic
+sine and hyperbolic tangent. Both paths receive the same decimal
+endpoints and requested precision p. Their internal guard digits and
+reduction limits differ. These are one-shot calls with no adaptive
+passes. A success means containment, with no specific width promised.
+
+```sh
+rustc -Vv
+cargo run --release --locked --manifest-path tools/noalloc/Cargo.toml \
+  --features count --example measured_odd -- --extended > measured.csv
+PYTHONPATH=tools python3 -B tools/real/measured_odd.py < measured.csv
+```
+
+The default covers 16, 34, 70 and 100 digits. `--extended` also runs the
+tiny cases at 1,000 and 4,096. For each p use both signs of 10⁻ᵐ, with
+m equal to ⌈p/2⌉ and ⌈p/3⌉. The first small term in the exponential
+majorant can then be even or odd. Also cross zero symmetrically at
+m = ⌈p/2⌉. The remaining cases exercise [0.25, 0.5], a narrow interval
+just below π/2, one straddling π/2 and [−4, 4].
+
+The [checker](../../tools/real/measured_odd.py) uses GNU/Linux
+`libmpfr.so.6` at 8p + 256 bits. It brackets each exact decimal endpoint
+in binary, evaluates the required directed function bound at both ends
+of that bracket and rounds the reported decimal output bound inward for
+comparison. The high precision distinguishes a tiny x from a result
+differing by order x³. No conversion bracket touches an extremum or pole.
+The decimal inequalities 1.570796326794896619 < π/2 <
+1.570796326794896620 separate the two near-pole cases.
+
+Sine increases up to π/2 on the short arcs. Across π/2 its minimum
+comes from an endpoint and its maximum is one. The wide arc contains
+both extrema. Hyperbolic sine and hyperbolic tangent increase throughout.
+Tangent increases on each branch. When a < π/2 < b on the short arc,
+its two rays end at tan(b) and start at tan(a). The wide interval covers
+a full period. The bounded interval API rejects either pole crossing,
+while the set API can return both rays or the entire line. A low-precision
+unresolved pole test is recorded separately.
+
+The CSV reports setup (parsing, constructing the measurement or interval
+and preparing any explicit context), the first call per row, then the
+minimum, median and maximum of five more calls on that input. Times are
+nanoseconds. The first call shares process state with previous rows.
+Calls count allocations and reallocations. Bytes measure peak additional
+live requested heap storage, including the result and excluding stack
+and allocator overhead. Warm counts and peak bytes accompany the median
+sample. Every run uses the same counting allocator. Formatting, exact
+decimal width subtraction and repeat comparisons are outside the timer.
+The interval path records context flags. Set operations do not expose
+flags. For split rays `lo` and `hi` delimit the open gap. The checker
+prints the set width divided by the interval width for bounded pairs.
+
+### Baseline on df83805f1
+
+One release run on shared x86-64 Linux (AMD EPYC 9V74, Rust 1.94.0,
+MPFR 4.2.2) checked all 368 rows. The set path returned 175 bounded
+results, four entire ranges, three split ranges and two unresolved
+tangents at p = 16 (near and across π/2). The interval path returned
+176 bounded results and rejected eight pole crossings. All finite
+endpoints and ray boundaries passed. These checks cover the listed
+families only.
+
+The largest width gaps occurred at tiny arguments. For sine at
+x = 10⁻⁽ᵖ⁄²⁾, the set series used a common absolute remainder of
+order x² for both components. The first omitted odd power was x³.
+At 34 digits the widths were 2 × 10⁻³⁴ and 10⁻⁵¹. The following
+warm medians illustrate the tradeoff. Timings depend on machine load.
+Each pair lists set first and interval second.
+
+| p | Width ratio | Median ns | Calls | Peak bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2 × 10⁸ | 1,082 / 9,565 | 0 / 90 | 0 / 712 |
+| 34 | 2 × 10¹⁷ | 1,181 / 6,039 | 0 / 50 | 0 / 880 |
+| 70 | 2 × 10³⁵ | 1,212 / 4,727 | 2 / 33 | 80 / 840 |
+| 100 | 2 × 10⁵⁰ | 1,462 / 4,447 | 6 / 35 | 208 / 984 |
+| 1,000 | 2 × 10⁵⁰⁰ | 1,843 / 9,014 | 8 / 40 | 1,344 / 6,744 |
+| 4,096 | 2 × 10²⁰⁴⁸ | 5,429 / 35,904 | 8 / 40 | 5,248 / 26,304 |

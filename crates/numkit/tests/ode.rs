@@ -226,6 +226,11 @@ fn invalid_input_limits_and_callback_errors() {
         checked(controls(), &vec![D::ONE; Options::MAX_COMPONENTS + 1]),
         Err(Range)
     );
+    let large = Options {
+        max_attempts: u32::MAX,
+        ..controls()
+    };
+    assert_eq!(checked(large, &[D::ZERO]), Err(Inexact));
     let bad = [
         (
             Options {
@@ -237,13 +242,6 @@ fn invalid_input_limits_and_callback_errors() {
         (
             Options {
                 precision: Options::MAX_DIGITS + 1,
-                ..controls()
-            },
-            Range,
-        ),
-        (
-            Options {
-                max_attempts: Options::MAX_ATTEMPTS + 1,
                 ..controls()
             },
             Range,
