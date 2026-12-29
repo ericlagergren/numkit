@@ -69,11 +69,11 @@ impl AlgebraicReal {
     ///
     /// Negative powers of zero give [`ConversionError::DivisionByZero`].
     /// [`ConversionError::Range`] reports an exponent magnitude above
-    /// [`Self::MAX_POWER`], a budget above [`Self::MAX_STEPS`] or excessive
+    /// [`Self::MAX_POWER`] or excessive
     /// polynomial, sample or endpoint sizes as in [`Self::checked_add`].
     pub fn checked_powi(&self, k: i32, steps: u32) -> Result<Option<Self>, ConversionError> {
         let n = k.unsigned_abs();
-        if steps > Self::MAX_STEPS || n > Self::MAX_POWER {
+        if n > Self::MAX_POWER {
             return Err(ConversionError::Range);
         }
         match k {
@@ -122,15 +122,15 @@ impl AlgebraicReal {
     ///
     /// Degree zero and even roots of negative numbers give
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] reports
-    /// a degree above [`Self::MAX_POWER`], a budget above
-    /// [`Self::MAX_STEPS`] or excessive polynomial or comparison sizes.
+    /// a degree above [`Self::MAX_POWER`] or excessive polynomial or
+    /// powered comparison sizes.
     /// Unless a rational root is recognized, the degree of p times n
     /// must fit [`Self::MAX_DEGREE`].
     pub fn checked_nth_root(&self, n: u32, steps: u32) -> Result<Option<Self>, ConversionError> {
         if n == 0 {
             return Err(ConversionError::Invalid);
         }
-        if steps > Self::MAX_STEPS || n > Self::MAX_POWER {
+        if n > Self::MAX_POWER {
             return Err(ConversionError::Range);
         }
         if n == 1 {
