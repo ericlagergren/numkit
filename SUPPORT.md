@@ -1144,6 +1144,10 @@ For [binary normalized sinc](docs/math/binary-sinc.md), use
 and refines directed bounds until the rounded value and flags agree.
 Both signed zeros give one and nonzero integers give positive zero.
 
+Use [binary `atan_pi` and `atan2_pi`](docs/math/binary-atan-pi.md)
+to round inverse tangents directly in half-turns. They preserve signed
+axes and resolve exact diagonals before refinement.
+
 Both contexts evaluate generalized continued fractions with `wallis`
 and `lentz` and factored series with `binary_split` and
 `binary_split_dynamic`. Use `Term<binary::Float>` and
