@@ -153,11 +153,10 @@ fn finite_tail_limits_and_projected_poles() -> Result {
     assert!(expected.as_bounds().1 > &D::from(16));
     let lost = exact.sub(&D::ONE, &D::new(1, 8300));
     let [a, b] = pair(D::ZERO, lost)?;
-    assert_eq!(a.erf_inv_at(8), Err(RealError::Limit));
-    assert_eq!(b.erf_inv_at(8), Err(RealError::Unresolved));
+    assert_eq!(defined(a.erf_inv_at(8)?)?, defined(b.erf_inv_at(8)?)?);
     let tiny = point(D::new(1, 892))?;
-    assert_eq!(tiny.erfc_inv_at(8), Err(RealError::Limit));
-    for p in [0, 129, usize::MAX] {
+    assert!(defined(tiny.erfc_inv_at(8)?)?.as_bounds().0 > &D::from(45));
+    for p in [0, usize::MAX] {
         assert_eq!(a.erf_inv_at(p), Err(RealError::Limit));
         assert_eq!(a.erfc_inv_at(p), Err(RealError::Limit));
     }

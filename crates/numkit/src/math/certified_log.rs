@@ -3,6 +3,7 @@
 
 mod asinh;
 mod base;
+pub(crate) use base::common_power;
 pub(super) use base::factors;
 mod plus_one;
 

@@ -3,8 +3,10 @@
 The [host probe](../../tools/noalloc/examples/refinement_cost.rs)
 measures point expressions with decimal and binary endpoints. Each
 evaluation starts from the original expression and builds a fresh
-refinement cache. Its [stop reason](../../crates/numkit/src/real/adaptive.rs)
-distinguishes a certified width from a precision ceiling.
+refinement cache. The probe calls [`refine_with`](../../crates/numkit/src/real/adaptive.rs)
+at each scheduled precision and checks `Accuracy::satisfied` on the
+current bounds. The CSV distinguishes a certified width from a precision
+ceiling and records node evaluations, cache hits, terms and reductions.
 
 ## Inputs and checks
 
@@ -62,14 +64,14 @@ done
 Adjust the executable path and logical CPU for the host. Each process
 reports 86 configurations in six trials, reversing the order of the
 cases on alternate trials within each radix and goal. Setup builds
-the expression, accuracy request and limits from the prepared tolerance.
+the expression, accuracy request and precision schedule from the prepared tolerance.
 The first call evaluates that expression once. It can share already
 initialized process state with earlier cases. The setup and first-call
 measurements repeat unchanged on all six output rows.
 
 Each warm trial averages calls until at least 20 ms of evaluation time
 have elapsed. Timings include allocator instrumentation, result creation
-and clock overhead. Request cloning, exact checks, comparison with the
+and clock overhead. Exact checks, comparison with the
 first result, result destruction and CSV output take place outside the
 evaluation timer. Every repeat must agree with the first report,
 including bounds, work and stop reason.
@@ -80,11 +82,14 @@ measure the greatest increase in live requested heap storage over the
 start of that phase. Existing input buffers are in the baseline.
 Reallocation replaces the old size with the new size. Internal allocator
 overhead, stack frames and resident memory are outside this count.
-The scratch counter tracks retained enclosures separately. After
-dropping each warm result the probe checks that live requested bytes
+After dropping each warm result the probe checks that live requested bytes
 return to the level before cloning the request.
 
 ## Measurements
+
+These historical results used the original evaluator. Its scratch and
+reduction counters differ from those of the resumable evaluator. Run
+the probe again for measurements of the current implementation.
 
 The run used Rust 1.94.0 (LLVM 21.1.8) on x86-64 Linux 6.18.64,
 logical CPU 3 of an AMD EPYC 9V74 guest. The guest exposed five

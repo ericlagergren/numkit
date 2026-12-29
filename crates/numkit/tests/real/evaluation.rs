@@ -5,6 +5,8 @@ use numkit::{
     real::{ComputableReal, DecimalReal as Real, RealError},
 };
 
+use super::Probe;
+
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 #[test]
@@ -33,7 +35,7 @@ fn adaptive_cancellation() -> Result {
     let huge = Real::try_from(Decimal::new(1, -50))?;
     let gap = (huge.clone() + Real::from(1)) - huge;
     let x = -Real::from(2) / gap;
-    assert_eq!(x.enclose_with_limit(3, 25), Err(RealError::Unresolved));
+    assert_eq!(x.at_width(3, 25), Err(RealError::Unresolved));
     assert!(x.enclose(3)?.contains(Decimal::from(-2)));
     Ok(())
 }
@@ -45,8 +47,8 @@ fn widths_meet_the_requested_tolerance() -> Result {
     // The first two straddle a grid point, so rounding them to the grid
     // would double the width. The last needs more than the initial precision.
     for (x, digits) in [
-        (root.clone() * Real::from(2).sqrt(), 3),
-        (Real::from(1).exp().ln(), 20),
+        ((Real::pi() * (Real::from(1) + Real::from(1))).sin(), 3),
+        (Real::from(1).exp() * Real::from(-1).exp(), 20),
         (huge * root, 5),
     ] {
         let y = x.enclose(digits)?;
@@ -67,7 +69,7 @@ fn limits_and_domains() -> Result {
     assert_eq!(Real::from(2).enclose(usize::MAX), Err(RealError::Limit));
     assert!(
         Real::from(1)
-            .enclose_with_limit(1, numkit::MAX_PRECISION + 1)?
+            .at_width(1, numkit::MAX_PRECISION + 1)?
             .is_singleton()
     );
     let mut x = Real::from(1);

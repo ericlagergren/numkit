@@ -1,14 +1,6 @@
-//! Binary elementary functions. Share the integer fixed-point kernels with
-//! decimal math, keeping the floating exponent separate from the workspace.
-
-use num_integer::Integer;
-use num_traits::{Signed, ToPrimitive};
-
+//! Directed binary elementary functions and final rounding.
 use super::{Context, Float};
-use crate::{
-    BigInt, BigUint, MAX_EXPONENT, Rounding, Status,
-    math::{MATH_PLACES, Work},
-};
+use crate::{BigUint, MAX_EXPONENT, Rounding, Status, real::BinaryReal};
 
 mod atan_pi;
 mod exp;
@@ -18,75 +10,25 @@ mod shifted;
 mod special;
 mod trig;
 
-impl Work {
-    /// Magnitude of x in fixed-point units, after removing a power of two.
-    /// The caller bounds the integer part before making this shift.
-    fn scaled(&self, x: &Float, remove: i64) -> BigInt {
-        let shift = x.exp - remove + self.bits() as i64;
-        let n = if shift >= 0 {
-            &x.sig << shift
-        } else if -shift >= x.precision() as i64 {
-            BigUint::ZERO
-        } else {
-            &x.sig >> -shift
-        };
-        n.into()
+/// Shared dyadic endpoints for the circle constant. Leave room for
+/// the Chudnovsky products and the scaled integer square root.
+fn turn_pi_bounds(bits: usize) -> Option<(Float, Float)> {
+    if !Context::fits_bits(8 * bits + 1024) {
+        return None;
     }
-
-    /// Signed input in fixed-point units.
-    fn input(&self, x: &Float) -> BigInt {
-        let v = self.scaled(x, 0);
-        if x.neg { -v } else { v }
-    }
-
-    /// Restore a floating exponent without rounding to the target precision.
-    fn value(&self, n: BigInt, shift: i64) -> Float {
-        Float::finite(
-            n.is_negative(),
-            n.into_parts().1,
-            shift - self.bits() as i64,
-        )
-    }
-
-    /// Natural log of a nonzero magnitude, with a mantissa in [1, 2).
-    fn log_abs(&self, x: &Float) -> BigInt {
-        let k = x.adjusted();
-        self.ln_mantissa(&self.scaled(x, k)) + self.ln2() * k
-    }
-
-    /// Compute exp(x) as 2^k exp(r) with 0 <= r < ln(2).
-    fn exponential(&self, x: &BigInt) -> Float {
-        let (k, r) = x.div_mod_floor(&self.ln2());
-        let exp = k
-            .to_i64()
-            .unwrap_or(if k.is_negative() { i64::MIN } else { i64::MAX });
-        self.value(
-            self.one() + self.exp_m1(&r),
-            exp.clamp(-2 * MAX_EXPONENT, 2 * MAX_EXPONENT),
-        )
-    }
+    let (lo, hi) = crate::math::pi_bounds(bits);
+    let e = -(bits as i64);
+    Some((Float::finite(false, lo, e), Float::finite(false, hi, e)))
 }
 
 impl Context {
-    /// Allow for cancellation and reduction as well as the kernel guard
-    /// bits. Three bits per decimal place is a conservative lower bound.
-    fn work(&mut self, extra: i64) -> Option<Work> {
-        let bits = self.precision() as u64 + extra.max(0) as u64;
-        let places = bits.div_ceil(3) + 32;
-        if self.exact || places > MATH_PLACES as u64 {
-            self.flags |= Status::INSUFFICIENT_STORAGE;
-            return None;
-        }
-        Some(Work::new(places as usize))
-    }
-
-    /// Final rounding of a known inexact approximation.
-    fn approximate(&mut self, x: &Float) -> Float {
-        self.flags |= Status::INEXACT | Status::ROUNDED;
-        if x.adjusted() < self.exponents().0 {
-            self.flags |= Status::UNDERFLOW | Status::SUBNORMAL;
-        }
-        self.round(x)
+    /// Double the working bits through the largest supported context.
+    /// Always try the capacity itself before reporting exhaustion.
+    fn refinement_bits(self) -> impl Iterator<Item = usize> {
+        let first = (self.precision() + 32).min(Self::MAX_PRECISION);
+        core::iter::successors(Some(first), |&bits| {
+            (bits < Self::MAX_PRECISION).then(|| (bits * 2).min(Self::MAX_PRECISION))
+        })
     }
 
     /// Apply a correction too small to reach the last input bit or a
@@ -99,27 +41,86 @@ impl Context {
         self.add(x, &Float::finite(negative, BigUint::ONE, e))
     }
 
-    /// A finite nonzero result beyond even the widest exponent range.
-    fn extreme(&mut self, neg: bool, large: bool) -> Float {
-        let e = if large {
-            2 * MAX_EXPONENT
+    /// Binary logarithm magnitude at the first overflowing power of two
+    /// or at the midpoint between zero and the smallest subnormal.
+    const fn log2_range_limit(&self, large: bool) -> i64 {
+        if large {
+            self.exponents().1 + 1
         } else {
-            -2 * MAX_EXPONENT
-        };
+            1 - self.etiny()
+        }
+    }
+
+    /// A finite result at or above the first overflowing power of two,
+    /// or with magnitude strictly between zero and half the least subnormal.
+    fn extreme(&mut self, neg: bool, large: bool) -> Float {
+        let limit = self.log2_range_limit(large);
+        let e = if large { limit } else { -limit - 1 };
         self.finish(neg, BigUint::ONE, e, false)
     }
 
-    /// Evaluate a fixed-point function and round only its final result.
-    fn evaluate(&mut self, extra: i64, f: impl FnOnce(&Work) -> BigInt) -> Float {
-        let Some(w) = self.work(extra) else {
-            return Float::NAN;
-        };
-        self.approximate(&w.value(f(&w), 0))
+    /// A result must agree including direction, sign and exception flags.
+    /// For an inexact result exclude the rounded number itself as well.
+    fn agreed(&mut self, lo: &Float, hi: &Float) -> Option<Float> {
+        let mut left = *self;
+        left.clear_status();
+        let mut right = left;
+        let a = left.round(lo);
+        let b = right.round(hi);
+        if a != b
+            || a.neg != b.neg
+            || left.flags != right.flags
+            || (lo != hi && lo <= &a && &a <= hi)
+        {
+            return None;
+        }
+        self.flags |= left.flags;
+        Some(a)
+    }
+
+    /// Reuse the directed binary point kernels, which use only basic
+    /// arithmetic, square roots and rigorously bounded series.
+    fn certified(&mut self, expr: BinaryReal) -> Float {
+        self.certified_bounds(expr, Self::agreed)
+    }
+
+    /// Refine an expression until its bounds determine the final rounding.
+    fn certified_bounds(
+        &mut self,
+        expr: BinaryReal,
+        round: impl Fn(&mut Self, &Float, &Float) -> Option<Float>,
+    ) -> Float {
+        if self.exact {
+            return self.storage();
+        }
+        let mut eval = expr.evaluator();
+        let mut bits = self.precision() + 16;
+        while let Ok(work) = Self::new(bits) {
+            if eval.refine_with(&work).is_err() {
+                break;
+            }
+            if let Some(bounds) = eval.bounds() {
+                let (lo, hi) = bounds.as_bounds();
+                if let Some(y) = round(self, lo, hi) {
+                    return y;
+                }
+            }
+            bits *= 2;
+        }
+        self.storage()
+    }
+
+    /// Apply a point kernel to a finite operand without rounding it.
+    fn unary(&mut self, x: &Float, f: impl FnOnce(BinaryReal) -> BinaryReal) -> Float {
+        match BinaryReal::from_exact(x.clone()) {
+            Ok(point) => self.certified(f(point)),
+            Err(_) => self.invalid(),
+        }
     }
 
     /// Circle constant.
     pub fn pi(&mut self) -> Float {
-        self.evaluate(0, Work::pi)
+        self.certified(BinaryReal::pi())
     }
 
     /// Euler's number.
@@ -137,15 +138,6 @@ impl Context {
 }
 
 impl Float {
-    /// Extra fractional bits needed to distinguish the magnitude from one.
-    fn near_one(&self) -> i64 {
-        if (-1..=0).contains(&self.adjusted()) && self.sig != BigUint::ONE {
-            -(self.abs() - Self::ONE).adjusted()
-        } else {
-            0
-        }
-    }
-
     /// A nonzero integral part and a signed displacement so small that
     /// rounding an elementary function can depend on its direction.
     fn near_integer(&self, bits: usize) -> Option<(i64, Self)> {

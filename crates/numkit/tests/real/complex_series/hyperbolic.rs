@@ -148,11 +148,8 @@ fn exact_shortcuts_and_limits() -> Test {
         rect("0", "0", "-2147483649", "0")?,
     ] {
         let p = P::new(&[z])?;
-        assert_eq!(p.sinh_cosh_series_at(0, 20), Err(RealError::Limit));
-        assert_eq!(
-            p.truncated_sinh_cosh_on(0, &zero, 20),
-            Err(RealError::Limit)
-        );
+        assert!(p.sinh_cosh_series_at(0, 20).is_ok());
+        assert!(p.truncated_sinh_cosh_on(0, &zero, 20).is_ok());
     }
     Ok(())
 }

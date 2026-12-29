@@ -58,9 +58,15 @@ impl Context {
                 self.div(&Float::ONE.with_sign(x.neg), &Float::from(6))
             };
         }
+        if self.exact || !Self::fits_bits(2 * x.precision() + 1) {
+            return self.storage();
+        }
         self.refine_inverse_turn(|work, pi| {
             let lo = complement(x, work.with_rounding(Rounding::Floor));
             let hi = complement(x, work.with_rounding(Rounding::Ceiling));
+            if lo <= Float::ZERO || !lo.is_finite() || !hi.is_finite() {
+                return None;
+            }
             // For variable r, atan2(x,r) has derivative sign −sign(x),
             // whereas atan2(r,x) has derivative sign(x).
             let (left, right) = if x.neg == cosine { (hi, lo) } else { (lo, hi) };

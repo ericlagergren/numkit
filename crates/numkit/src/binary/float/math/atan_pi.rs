@@ -2,8 +2,7 @@
 
 mod arcs;
 
-use super::{Context, Float, Rounding, Status};
-use crate::{MAX_PRECISION, math::pi_bounds};
+use super::{Context, Float, Rounding, Status, turn_pi_bounds};
 
 /// Enclose atan(t)/t for t in [a,b] × 2^k and 0 < t ≤ 3/5.
 /// Each alternating tail lies between two consecutive partial sums.
@@ -171,16 +170,14 @@ impl Context {
         if self.exact {
             return self.storage();
         }
-        let mut bits = self.precision().saturating_add(32).min(MAX_PRECISION);
-        while bits > self.precision() {
+        let precision = self.precision();
+        for bits in self.refinement_bits().filter(|&bits| bits > precision) {
+            let Some(pi) = turn_pi_bounds(bits) else {
+                break;
+            };
             let Ok(work) = Self::new(bits) else {
                 break;
             };
-            let (pi_lo, pi_hi) = pi_bounds(bits);
-            let pi = (
-                Float::finite(false, pi_lo, -(bits as i64)),
-                Float::finite(false, pi_hi, -(bits as i64)),
-            );
             let Some((lo, hi)) = bounds(work, &pi) else {
                 break;
             };
@@ -197,10 +194,6 @@ impl Context {
                 self.flags |= left.status();
                 return a;
             }
-            if bits == MAX_PRECISION {
-                break;
-            }
-            bits = bits.saturating_mul(2).min(MAX_PRECISION);
         }
         self.storage()
     }

@@ -58,7 +58,7 @@ and its upper endpoint for a positive one.
 Round both endpoints to the destination with private flags. Accept
 only identical results and flags including `INEXACT`, since every
 remaining answer is irrational. Double the working precision from
-p + 32 bits up to `MAX_PRECISION`. A series requested in `UNLIMITED`,
+p + 32 bits up to `binary::Context::MAX_PRECISION`. A series requested in `UNLIMITED`,
 no room for a guard bit, or failure to separate a boundary within
 that budget gives NaN with `INSUFFICIENT_STORAGE`.
 

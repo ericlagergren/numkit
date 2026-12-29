@@ -3,6 +3,14 @@
 use super::{BigUint, Context, Float, Rounding, base_log, correction};
 use crate::MAX_EXPONENT;
 
+/// The exact coefficient of 10^n has at most 3n bits. Probe storage
+/// before exponentiating a compact input in a wide destination.
+fn decimal_power(n: i64) -> Option<Float> {
+    let bits = usize::try_from(3 * n).ok()?;
+    Context::fits_bits(bits)
+        .then(|| Float::finite(false, num_traits::Pow::pow(BigUint::from(5u8), n as u64), n))
+}
+
 /// Bound (exp(v)−1)/v = 1 + v/2! + v²/3! + ... for 0 ≤ v ≤ 1/4.
 /// The omitted tail is less than twice its first term.
 fn factor(a: &Float, b: &Float, down: &mut Context, up: &mut Context) -> Option<(Float, Float)> {
@@ -125,11 +133,19 @@ impl Context {
         if x.abs() >= Float::from(MAX_EXPONENT) {
             return self.extreme(false, !x.neg);
         }
-        if let Some(n) = x.integer() {
+        if let Some(n) = x.integer()
+            && n > 0
+        {
+            if 3 * n >= self.log2_range_limit(true) {
+                return self.extreme(false, true);
+            }
             // 5^n is odd and has more than 2n bits. Larger n cannot
             // give an exact result or a midpoint at precision p.
-            if n > 0 && n <= self.precision() as i64 / 2 {
-                return self.finish(false, BigUint::from(5u8).pow(n as u32), n, false);
+            if n <= self.precision() as i64 / 2 {
+                return match decimal_power(n) {
+                    Some(power) => self.round(&power),
+                    None => self.storage(),
+                };
             }
         }
         if self.exact {
@@ -171,22 +187,34 @@ impl Context {
                 self.near(&-Float::ONE, false)
             };
         }
-        // 2^(MAX_EXPONENT+1)−1 exceeds the overflow midpoint even
-        // at MAX_PRECISION. Both guards precede integer conversion.
-        if *x >= Float::from(MAX_EXPONENT + 1) {
+        // At the first overflowing power of two, subtracting one can
+        // keep the binary result in range. One extra exponent suffices
+        // to put it beyond the widest context's range under every mode.
+        let limit = MAX_EXPONENT + if decimal { 1 } else { 2 };
+        if *x >= Float::from(limit) {
             return self.extreme(false, true);
         }
         if let Some(n) = x.integer() {
             if !decimal {
+                if n > self.log2_range_limit(true) {
+                    return self.extreme(false, true);
+                }
                 // The binary adder retains a guard and sticky bit even
                 // when the exponent gap exceeds the destination width.
                 return self.sub(&Float::finite(false, BigUint::ONE, n), &Float::ONE);
             }
             // 10^n−1 is odd and has more than 3n bits. Beyond p+1
             // bits neither an exact result nor a midpoint is possible.
-            if n > 0 && n <= (self.precision() as i64 + 1) / 3 {
-                let m = BigUint::from(5u8).pow(n as u32);
-                return self.sub(&Float::finite(false, m, n), &Float::ONE);
+            if n > 0 {
+                if 3 * n >= self.log2_range_limit(true) {
+                    return self.extreme(false, true);
+                }
+                if n <= (self.precision() as i64 + 1) / 3 {
+                    return match decimal_power(n) {
+                        Some(power) => self.sub(&power, &Float::ONE),
+                        None => self.storage(),
+                    };
+                }
             }
         }
         if self.exact {

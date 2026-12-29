@@ -68,14 +68,17 @@ above, swapping sine with cosine on reflection around 1/4.
 
 For 0 < f ≤ 1/4, bound cos(t) or multiply the directed bounds for
 sin(t)/t by those for t. Both term ratios remain below 1/2 at the
-closed endpoint. In the sparse case 2a+6 ≤ −w, use
+closed endpoint. For a sparse input with 2a+6 ≤ −w, the bounds are
 
 ```text
 1 − 2^(−w) < 1 − t² < cos(t) < 1,
 1 − 2^(−w) < 1 − t² < sin(t)/t < 1.
 ```
 
-Thus one downward step from one suffices for cosine. For sine,
+For cosine, test the inequality at destination precision p. When
+2a+6 ≤ −p, the correction 1 − cos(t) is less than t²/2 and lies
+below half the spacing immediately below one. Round with the
+direction of the correction retained. For sine, test 2a+6 ≤ −w and
 normalize f by 2^(−a) before computing the two bounds for πf.
 Step down once from the lower bound b and restore both exponents.
 The spacing below a normal b in this range is at least b·2^(−w),

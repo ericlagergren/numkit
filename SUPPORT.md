@@ -745,7 +745,10 @@ negation. Integer coefficients, decimals and rationals add `%`. For types
 without infinities or NaNs, eager arithmetic operators panic where the
 checked method returns an error, even in release builds. The operators on
 [`numkit::real::Real`](crates/numkit/src/real/mod.rs) build an expression and defer
-arithmetic errors until you request an enclosure.
+arithmetic errors until evaluation. A point has one zero. Use
+`x.round_with(&cx)?`, `x.round_to::<D>(mode)?`, `x.sign()?` and
+`x.compare(&y)?` for direct decisions. [Step through an evaluation](docs/real/README.md#reuse-an-expression)
+to inspect an expression at several precisions or pause an open decision.
 
 For two BID or DPD values of the same type, `a.scaled_prod(b)` returns a
 significand and a separate decimal exponent. The represented value is
@@ -1147,14 +1150,12 @@ ln(exp(x)+exp(y)) without forming the individual exponentials.
 It preserves the direction of a correction too small to represent.
 
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
-includes elementary functions, `gamma`, `erf` and `erfc`. Binary
-transcendentals use the shared fixed-point kernels with guard bits.
-Correct rounding for every input is unproven. The workspace allows up
-to 299,904 bits including extra bits for cancellation and argument
-reduction. The gamma series allows 13,000 bits of result precision.
-Exceeding a workspace limit or requesting a series in `UNLIMITED`
-raises `INSUFFICIENT_STORAGE` and returns NaN. Exact special cases can
-bypass these limits.
+includes elementary functions, `gamma`, `erf` and `erfc`. Binary elementary functions use directed bounds and refine them until
+the rounded value and status agree. Exact identities and one-sided
+corrections can settle the result earlier. Some shortcuts still need
+independent verification, so a blanket correct-rounding guarantee
+remains open. Exhausted working storage or an unresolved series in
+`UNLIMITED` raises `INSUFFICIENT_STORAGE` and returns NaN.
 
 For [binary sine and cosine in half-turns](docs/math/binary-tan-pi.md#sine-and-cosine),
 use `cx.sin_pi(&x)`, `cx.cos_pi(&x)`, `x.sin_pi()` or `x.cos_pi()`.
@@ -1289,8 +1290,9 @@ check the length of the text before parsing it.
 `Context::new` accepts 1 through `Context::MAX_PRECISION` digits.
 The upper bound leaves room for intermediate sizes and exponent offsets
 on the target. Default adjusted exponent bounds are ±999,999,999,999,999,999.
-The module constant `numkit::MAX_PRECISION` (10,000,000) bounds only binary
-floats and `BigFixed`.
+For binary floats, `binary::Context::MAX_PRECISION` gives the maximum
+precision in bits. The module constant `numkit::MAX_PRECISION`
+(10,000,000) bounds `BigFixed` precision.
 
 Decimal arithmetic, conversions and elementary functions have no other size
 limit. They attempt whatever precision and operands you request. An exact
@@ -1313,12 +1315,15 @@ assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
 # }
 ```
 
-Some functions still have limits of their own.
+See the [numerical guarantees](docs/math/guarantees.md) for rounding
+rules, unresolved decisions and approximations. Decimal gamma and
+Gaussian functions refine within the context's working precision
+capacity. The Gaussian `*_certified_with_limit` methods accept an
+explicit limit on working precision. Some functions still have limits
+of their own.
 
 | Operation | Limit |
 | --- | --- |
-| `gamma`, `ln_gamma`, `digamma` | Directed refinement up to the context's working precision capacity |
-| `erf`, `erfc` and the normal distribution | Directed refinement within context capacity or the explicit working limits of the certification methods |
 | Rates, returns and bonds | 100,000 digits |
 | Other special functions, intervals and solvers | See the documentation of each function |
 
@@ -3028,15 +3033,19 @@ directed result alone cannot certify an enclosure. Powers that end
 within the working precision, such as 4^1.5 and 32^−0.2, round correctly
 in every mode, including midpoints. The fixed-width `pow` also resolves
 bases next to a short number with a rational power, as in 3.000…01^5
-and 3.000…01^−3. Other cases of `pow` and
-arbitrary-base `log` in fixed formats can also round a guarded approximation.
+and 3.000…01^−3. Other fixed-width powers and arbitrary-base logs can
+round guarded approximations.
 The bounded `try_gamma` method uses a guarded approximation. The bounded
 `try_erf` and `try_erfc` methods use a guarded fallback when the word
 kernel leaves the rounding undecided. Use `try_erfc` directly for small
-Gaussian tails. With `alloc`, [`Context::erf` and `Context::erfc`](docs/math/certified-erf.md)
-use directed enclosures to settle rounding and status. The
-[normal methods](docs/math/normal.md) provide the same guarantee, including
+Gaussian tails.
+
+With `alloc`, [`Context::erf` and `Context::erfc`](docs/math/certified-erf.md)
+use directed enclosures to settle rounding and status. The [normal
+methods](docs/math/normal.md) provide the same guarantee, including
 `normal_sf` for the direct upper tail and `normal_pdf` for the density.
+See the [decimal scalar rules](docs/math/guarantees.md) for the guarantees
+of other allocation-backed operations.
 
 The [multivariate normal methods](docs/math/multivariate-normal.md)
 handle dimensions 1–16 and require a positive definite covariance.
@@ -3058,7 +3067,7 @@ It checks simplex membership exactly, distinguishes path-dependent limits
 from poles, and evaluates the density and log density. Means, covariances
 and mixed moments up to total order 64 divide exact integers once.
 
-Gamma has poles at nonpositive integers. The arbitrary-precision
+Gamma has poles at nonpositive integers. The Decimal
 [gamma family](docs/math/gamma.md) uses directed Stirling bounds and
 refines to settle the destination rounding and status.
 

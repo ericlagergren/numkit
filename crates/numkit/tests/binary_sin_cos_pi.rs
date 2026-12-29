@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding, Status,
+    BigUint, MAX_EXPONENT, Rounding, Status,
     binary::{Context, Float},
 };
 
@@ -94,7 +94,11 @@ fn cubic_correction_changes_rounding_and_tininess() -> Test {
 
 #[test]
 fn sparse_exponents() -> Test {
-    let x = Float::from_parts(false, BigUint::ONE, -MAX_EXPONENT - MAX_PRECISION as i64)?;
+    let x = Float::from_parts(
+        false,
+        BigUint::ONE,
+        -MAX_EXPONENT - Context::MAX_PRECISION as i64,
+    )?;
     let mut c = Context::new(53)?.with_rounding(Rounding::Floor);
     let rounded = Status::INEXACT | Status::ROUNDED;
     let tiny = rounded | Status::SUBNORMAL | Status::UNDERFLOW;
@@ -149,7 +153,7 @@ fn axes_and_limits() -> Test {
             assert!(op(&mut c, &x).is_nan());
             assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
         }
-        for mut exhausted in [c, Context::new(MAX_PRECISION)?] {
+        for mut exhausted in [c, Context::new(Context::MAX_PRECISION)?] {
             assert!(op(&mut exhausted, &Float::from(0.25)).is_nan());
             assert_eq!(exhausted.clear_status(), Status::INSUFFICIENT_STORAGE);
         }

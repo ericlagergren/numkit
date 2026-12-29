@@ -3,10 +3,7 @@ use numkit::{
     Ball, Context, Decimal as D, Decoration, ExtendedInterval as E, FloatContext, MAX_EXPONENT,
     Rounding, Status,
     binary::{self, Float},
-    real::{
-        Accuracy, Bounds, DecimalReal, Limits, Real, RealEndpoint, RealError, RealSet,
-        ReductionLimits, SetImage, Stop,
-    },
+    real::{Bounds, DecimalReal, Real, RealEndpoint, RealError, RealSet, SetImage},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -157,17 +154,8 @@ fn symmetry_is_decided_on_outward_bounds() -> Test {
 #[test]
 fn large_tanh_needs_no_series_or_reduction() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
-        let policy = ReductionLimits {
-            max_halvings: 0,
-            max_steps: 0,
-            ..ReductionLimits::default()
-        };
         for p in [1, 8, 18, 64] {
-            let limits = Limits {
-                initial_precision: p,
-                max_terms: 0,
-                ..Limits::new(p)
-            };
+            let mut cx = T::Context::new(p)?;
             let tolerance = T::unit(i64::try_from(p)?)?;
             let huge = T::unit(-MAX_EXPONENT)?;
             for magnitude in [T::from(2 * p), huge.clone()] {
@@ -178,22 +166,17 @@ fn large_tanh_needs_no_series_or_reduction() -> Test {
                         magnitude.clone()
                     };
                     let x = Real::from_exact(input)?.tanh();
-                    let report = x.evaluate_with_reductions(
-                        Accuracy::absolute(tolerance.clone()),
-                        limits,
-                        policy,
-                    );
-                    assert_eq!(report.halvings, 0);
-                    assert_eq!(report.evaluation.work.terms, 0);
-                    let bounds = report.evaluation.result()?;
-                    let mut cx = T::Context::new(p)?;
+                    let mut eval = x.evaluator();
+                    eval.refine_with(&cx)?;
+                    assert_eq!(eval.progress().reductions, 0);
+                    assert_eq!(eval.progress().series_terms, 0);
+                    let bounds = eval.bounds().ok_or("missing tail enclosure")?;
                     assert_eq!(bounds.width_with(&mut cx)?, tolerance);
                     assert!(bounds.contains(if negative { -T::ONE } else { T::ONE }));
                     assert!(!bounds.is_singleton());
                 }
             }
             let x = Real::from_exact(huge.clone())?.tanh();
-            let mut cx = T::Context::new(p)?;
             assert!(x.enclose(p)?.width_with(&mut cx)? <= tolerance);
             let symmetric = symmetric(huge.clone(), p, "tanh")?;
             assert_eq!(symmetric, Bounds::new(-T::ONE, T::ONE)?);
@@ -202,10 +185,12 @@ fn large_tanh_needs_no_series_or_reduction() -> Test {
                 defined(asymmetric.tanh_at(p)?)?,
                 Bounds::new(T::ZERO, T::ONE)?
             );
-            let below = Real::<T>::from_exact(T::from(2 * p - 1))?.tanh();
-            let failure =
-                below.evaluate_with_reductions(Accuracy::absolute(tolerance), limits, policy);
-            assert_eq!(failure.evaluation.stop, Stop::Error(RealError::Limit));
+            let mut below = Real::<T>::from_exact(T::from(2 * p - 1))?
+                .tanh()
+                .evaluator();
+            below.refine_with(&cx)?;
+            assert!(below.progress().reductions > 0);
+            assert!(below.progress().series_terms > 0);
         }
         Ok(())
     }
@@ -214,13 +199,15 @@ fn large_tanh_needs_no_series_or_reduction() -> Test {
 }
 
 #[test]
-fn a_tail_bound_touching_one_does_not_certify_rounding_down() -> Test {
+fn rounding_toward_zero_uses_the_open_tanh_limit() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>(mut cx: T::Context) -> Test {
         cx = cx.with_rounding(Rounding::Down);
+        let expected = cx.sub(&T::ONE, &T::unit(i64::try_from(cx.precision())?)?);
         cx.raise(Status::CLAMPED);
-        for sign in [-1, 1] {
-            let x = Real::<T>::from(sign * 10_000).tanh();
-            assert_eq!(x.round_with(&cx, 32), Err(RealError::Unresolved));
+        for (argument, expected) in [(-10_000, -expected.clone()), (10_000, expected)] {
+            let mut x = Real::<T>::from(argument).tanh().evaluator();
+            x.step()?;
+            assert_eq!(x.try_round_with(&cx)?, Some(expected));
             assert_eq!(cx.status(), Status::CLAMPED);
         }
         Ok(())

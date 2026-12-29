@@ -194,11 +194,8 @@ fn constants_and_limits() -> Test {
     let too_large = Poly::new(&[Ball::new(D::new(1, -30), D::ZERO)?])?;
     assert_eq!(
         too_large.truncated_sinh_cosh_on(0, &zero, 16),
-        Err(RealError::Limit)
+        Err(RealError::Arithmetic(ConversionError::Range))
     );
-    assert_eq!(
-        too_large.truncated_sin_cos_on(0, &zero, 16),
-        Err(RealError::Limit)
-    );
+    assert!(too_large.truncated_sin_cos_on(0, &zero, 16).is_ok());
     Ok(())
 }

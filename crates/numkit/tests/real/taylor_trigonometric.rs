@@ -142,8 +142,8 @@ fn uncertain_constant_and_reduction_limit() -> Test {
         assert!(value.contains(fields.next().ok_or("bound")?.parse()?));
     }
     let too_big = a.constant(edge + D::ONE)?;
-    assert!(matches!(too_big.sin_cos(), Err(RealError::Limit)));
-    assert!(matches!(too_big.sin(), Err(RealError::Limit)));
-    assert!(matches!(too_big.cos(), Err(RealError::Limit)));
+    assert!(too_big.sin_cos().is_ok());
+    assert!(too_big.sin().is_ok());
+    assert!(too_big.cos().is_ok());
     Ok(())
 }

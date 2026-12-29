@@ -6,12 +6,15 @@ use super::{
     BigUint, Context, Float, Rounding, Status,
     logaddexp::{correction, series},
 };
-use crate::MAX_PRECISION;
 
 /// Test a normalized significand against 5^k. The bit length rules
 /// out sparse exponents before exponentiation.
 fn power_of_five(m: &BigUint, k: i64) -> bool {
-    k > 0 && 2 * k < m.bits() as i64 && BigUint::from(5u8).pow(k as u32) == *m
+    if k <= 0 || 2 * k >= m.bits() as i64 {
+        return false;
+    }
+    let mut m = m.clone();
+    crate::coeff::fives(&mut m, k as u64) == k as u64 && m == BigUint::ONE
 }
 
 /// For a nonzero dyadic x, 1+x can equal 10^k only at a positive
@@ -184,8 +187,11 @@ impl Context {
         enclose: impl Fn(usize) -> Option<(Float, Float, i64)>,
         project: fn(&mut Self, &Float) -> Float,
     ) -> Float {
-        let mut bits = self.precision().saturating_add(32).min(MAX_PRECISION);
-        while bits > self.precision() {
+        let precision = self.precision();
+        for bits in self.refinement_bits().filter(|&bits| bits > precision) {
+            if !Self::fits_bits(2 * bits + 1) {
+                break;
+            }
             let Some((mut lo, mut hi, shift)) = enclose(bits) else {
                 break;
             };
@@ -204,10 +210,6 @@ impl Context {
                 self.flags |= left.status();
                 return a;
             }
-            if bits == MAX_PRECISION {
-                break;
-            }
-            bits = bits.saturating_mul(2).min(MAX_PRECISION);
         }
         self.storage()
     }

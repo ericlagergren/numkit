@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding, Status,
+    BigUint, MAX_EXPONENT, Rounding, Status,
     binary::{Context, Float},
 };
 
@@ -178,10 +178,28 @@ fn nan_precedence_and_limits() -> Test {
     let z = c.atan2_pi(&Float::NAN, &-Float::SNAN);
     assert!(z.is_nan() && z.is_sign_negative());
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for mut c in [Context::UNLIMITED, Context::new(MAX_PRECISION)?] {
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.atan_pi(&Float::from(2)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
         assert_eq!(c.atan_pi(&Float::ONE), Float::from(0.25));
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
+fn wide_contexts_resolve_exact_axes_and_diagonals() -> Test {
+    let y = Float::from(3);
+    let x = -&y;
+    for bits in [10_000_001, Context::MAX_PRECISION] {
+        let mut c = Context::new(bits)?;
+        assert_eq!(c.atan2_pi(&y, &x), Float::from(0.75));
+        assert_eq!(c.atan2_pi(&y, &Float::ZERO), Float::from(0.5));
+        assert_eq!(c.atan_pi(&Float::ONE), Float::from(0.25));
+        assert_eq!(c.asin_pi(&Float::ONE), Float::from(0.5));
+        assert_eq!(c.acos_pi(&-Float::ONE), Float::ONE);
+        let zero = c.atan2_pi(&-Float::ZERO, &y);
+        assert!(zero.is_zero() && zero.is_sign_negative());
         assert_eq!(c.status(), Status::EMPTY);
     }
     Ok(())
@@ -214,7 +232,7 @@ fn rational_arcs_and_invalid_domains() -> Test {
                 assert!(arc(&mut exact, &input.with_sign(neg)).is_nan());
                 assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
             }
-            for mut work in [Context::UNLIMITED, Context::new(MAX_PRECISION)?] {
+            for mut work in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
                 assert!(arc(&mut work, &Float::from(0.25)).is_nan());
                 assert_eq!(work.clear_status(), Status::INSUFFICIENT_STORAGE);
             }

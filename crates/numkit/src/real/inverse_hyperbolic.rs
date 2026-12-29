@@ -3,8 +3,8 @@
 use crate::{
     Ball, FloatContext,
     real::{
-        Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, UnaryOp,
-        adaptive::Meter, series,
+        Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter,
+        series,
     },
 };
 
@@ -19,25 +19,25 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn asinh(self) -> Self {
-        self.apply(UnaryOp::Asinh)
+        self.unary(crate::real::UnaryOp::Asinh)
     }
 
     /// Inverse hyperbolic cosine on [1, +∞). A point enclosure straddling
     /// one needs refinement, even if the exact answer is zero.
     pub fn acosh(self) -> Self {
-        self.apply(UnaryOp::Acosh)
+        self.unary(crate::real::UnaryOp::Acosh)
     }
 
     /// Inverse hyperbolic tangent strictly between −1 and 1. Refinement
     /// must exclude both poles. A point proven to be at or beyond either
     /// pole gives [RealError::Domain].
     pub fn atanh(self) -> Self {
-        self.apply(UnaryOp::Atanh)
+        self.unary(crate::real::UnaryOp::Atanh)
     }
 }
 
 /// Shared by the lazy inverse hyperbolic sine and cosine.
-pub(super) fn asinh<T: RealEndpoint>(
+pub(in crate::real) fn asinh<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -117,7 +117,7 @@ impl Odd {
 }
 
 /// Inverse hyperbolic cosine on a range at or above one.
-pub(super) fn acosh<T: RealEndpoint>(
+pub(in crate::real) fn acosh<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -140,7 +140,7 @@ pub(super) fn acosh<T: RealEndpoint>(
 }
 
 /// Inverse hyperbolic tangent on a range inside (−1, 1).
-pub(super) fn atanh<T: RealEndpoint>(
+pub(in crate::real) fn atanh<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

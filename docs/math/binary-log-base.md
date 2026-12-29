@@ -5,8 +5,8 @@ recognizes rational answers before evaluating either logarithm. For
 example, log₉(3) = 1/2 is exact even when rounding toward −∞. Away
 from the special cases, one context division determines the value,
 status and traps. In an unlimited context a repeating binary quotient
-raises `INVALID_OPERATION`. Irrational answers still use the ordinary
-logarithm series, with no new guarantee of correct rounding.
+raises `INVALID_OPERATION`. Irrational answers use directed Real
+logarithm bounds to certify the rounded result or report storage exhaustion.
 
 ## Classification
 
@@ -28,31 +28,14 @@ products fit in signed 128 bits because the exponents fit in signed
 
 ## Common integer powers
 
-The [binary test](../../crates/numkit/src/binary/float/math/exp/rational_log.rs)
-batches divisions in the [common-power test for Decimal](certified-log.md#arbitrary-base).
-Keep the original odd integers as a^p b^q and a^s b^t. Start at (a,b) =
-(A,B) with the identity matrix of exponents. While a ≠ b, arrange
-a > b > 1 by swapping columns as needed. Write u and v for their bit
-lengths and set k = max(1, floor((u−1)/v)). If u = v, k = 1 and b < a.
-Otherwise
-
-```text
-b^k < 2^(kv) ≤ 2^(u−1) ≤ a.
-```
-
-A common root implies that b^k divides a exactly, since its exponent
-in the common root is strictly smaller. Reject a nonzero remainder.
-Replace a by a/b^k and add k times the first column to the second,
-preserving the original integers. At equality return m = p+q and
-n = s+t. Throughout, each row sum is below the corresponding input
-bit length since the two bases stay above one.
-
-The power fits the larger input, and neither radix exponent affects
-its size. For u > v,
-k ≥ (u−1)/(2v) and v ≥ 2, so the division removes at least
-k(v−1) ≥ (u−1)/4 bits. Equal widths cannot yield an exact division
-of distinct inputs. Thus the total bit length falls by a fixed
-fraction at every successful step.
+The [Real classifier](../../crates/numkit/src/real/logarithms.rs)
+separates the valuations of two and five. It applies the shared
+[common-power test](certified-log.md#arbitrary-base) to the residual
+integers when both are greater than one. The candidate ratio from
+the residual integers must also agree with the valuations of two
+and five. If both residual integers are one, the nonzero valuations
+of the base supply the candidate ratio. The algorithm works on the
+stored coefficients and never expands the binary exponents.
 
 ## Checks
 

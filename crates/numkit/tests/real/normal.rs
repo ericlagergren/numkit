@@ -1,11 +1,10 @@
 //! Both standard normal tails, including inputs where a rounded CDF is one.
 use numkit::{
     Ball, Context, Decimal as D,
-    real::{
-        Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, RealError, SetImage,
-        Stop,
-    },
+    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -40,8 +39,8 @@ fn arb_relative_accuracy_and_outward_grids() -> Result {
     for (t, cdf, sf) in references()? {
         let point = Real::try_from(t.clone())?;
         for (f, target) in [(point.clone().normal_cdf(), &cdf), (point.normal_sf(), &sf)] {
-            let result = f.evaluate(Accuracy::relative(D::new(1, 48)), Limits::new(160));
-            let y = result.result()?;
+            let result = f.at_accuracy(Accuracy::relative(D::new(1, 48)), 160);
+            let y = result?;
             assert!(y.encloses(target.clone()), "lazy at {t}, got {y}");
             let (a, b) = y.into_bounds();
             assert!(&b - &a <= &a * D::new(1, 48));
@@ -127,20 +126,17 @@ fn exact_center_empty_sets_and_limits() -> Result {
     }
     assert_eq!(RealSet::Empty.normal_cdf_at(5)?, SetImage::Empty);
     assert_eq!(RealSet::Empty.normal_sf_at(5)?, SetImage::Empty);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.normal_sf_at(p), Err(RealError::Limit));
     }
-    for invalid in [Real::from(65).normal_sf(), Real::from(-65).normal_cdf()] {
-        assert_eq!(invalid.enclose(5), Err(RealError::Limit));
+    for tail in [Real::from(65).normal_sf(), Real::from(-65).normal_cdf()] {
+        let b = tail.bounds_with(&Context::new(64)?)?;
+        assert!(b.as_bounds().0 > &D::ZERO && b.as_bounds().1 < &D::new(1, 919));
     }
     let outside = Real::try_from(D::from(64) + D::new(1, 40))?.normal_sf();
-    assert_eq!(
-        outside.enclose_with_limit(5, 16),
-        Err(RealError::Unresolved)
-    );
-    assert_eq!(outside.enclose_with_limit(5, 64), Err(RealError::Limit));
+    assert!(outside.at_width(5, 64)?.as_bounds().1 < &D::new(1, 891));
     let crossing = RealSet::from(Ball::new(D::from(-64), D::new(1, 20))?);
-    assert_eq!(crossing.normal_cdf_at(5), Err(RealError::Limit));
+    assert!(defined(crossing.normal_cdf_at(5)?)?.as_bounds().0 > &D::ZERO);
     Ok(())
 }
 
@@ -148,21 +144,16 @@ fn exact_center_empty_sets_and_limits() -> Result {
 fn limited_lazy_work_and_precision() -> Result {
     let tail = Real::from(40).normal_sf();
     let goal = Accuracy::relative(D::new(1, 36));
-    let coarse = tail.evaluate(goal.clone(), Limits::new(16));
-    assert_eq!(coarse.stop, Stop::Precision);
-    assert_eq!(coarse.result(), Err(RealError::Unresolved));
-    let fine = tail.evaluate(goal.clone(), Limits::new(128));
-    assert_eq!(fine.stop, Stop::Satisfied);
-    assert!(fine.passes > 1);
-    for max_terms in [0, 1, 7, 9, 12] {
-        let limits = Limits {
-            max_terms,
-            ..Limits::new(128)
-        };
-        let partial = tail.evaluate(goal.clone(), limits);
-        assert_eq!(partial.stop, Stop::Work);
-        assert_eq!(partial.work.terms, max_terms);
-        assert_eq!(partial.bounds, None);
+    let mut eval = tail.evaluator();
+    eval.step()?;
+    let mut cx = Context::new(128)?;
+    if let Some(b) = eval.bounds() {
+        assert!(!goal.satisfied(b, &mut cx)?);
     }
+    let work = eval.progress().series_terms;
+    eval.refine_with(&cx)?;
+    let fine = eval.bounds().ok_or("inconclusive")?;
+    assert!(goal.satisfied(fine, &mut cx)?);
+    assert!(eval.progress().series_terms > work);
     Ok(())
 }

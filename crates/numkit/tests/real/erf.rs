@@ -1,11 +1,10 @@
 //! Gaussian error functions on lazy points and uncertain inputs.
 use numkit::{
     Ball, Bid64, Context, Decimal, Rounding,
-    real::{
-        Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, RealError, SetImage,
-        Stop,
-    },
+    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -98,20 +97,16 @@ fn monotone_images_of_intervals_and_balls() -> Result {
 fn signed_zero_tiny_argument_and_empty() -> Result {
     for zero in [Decimal::ZERO, -Decimal::ZERO] {
         let x = Real::try_from(zero.clone())?;
-        let y = x
-            .clone()
-            .erf()
-            .round_to::<Bid64>(Rounding::HalfEven, 8)?
-            .value;
+        let y = x.clone().erf().round_to::<Bid64>(Rounding::HalfEven)?;
         assert!(y.is_zero());
-        assert_eq!(y.is_sign_negative(), zero.is_sign_negative());
+        assert!(!y.is_sign_negative());
         assert_eq!(x.erfc().enclose(10)?, Bounds::singleton(Decimal::ONE)?);
     }
     let t = Decimal::new(-1, 200_000);
     let report = Real::try_from(t.clone())?
         .erf()
-        .evaluate(Accuracy::relative(Decimal::new(1, 12)), Limits::new(32));
-    let y = report.result()?;
+        .at_accuracy(Accuracy::relative(Decimal::new(1, 12)), 32);
+    let y = report?;
     let (lo, hi) = y.into_bounds();
     assert!(lo > &t + &t && hi < t);
     assert_eq!(RealSet::Empty.erf_at(8)?, SetImage::Empty);
@@ -123,33 +118,32 @@ fn signed_zero_tiny_argument_and_empty() -> Result {
 fn limits_and_cancellation() -> Result {
     let tail = Real::from(8).erfc();
     let goal = Accuracy::relative(Decimal::new(1, 20));
-    let coarse = tail.evaluate(goal.clone(), Limits::new(16));
-    assert_eq!(coarse.stop, Stop::Precision);
-    assert_eq!(coarse.result(), Err(RealError::Unresolved));
-    let fine = tail.evaluate(goal.clone(), Limits::new(128));
-    assert_eq!(fine.stop, Stop::Satisfied);
-    assert!(fine.passes > 1);
-    let (lo, hi) = fine.result()?.into_bounds();
+    let mut eval = tail.evaluator();
+    eval.step()?;
+    let mut cx = Context::new(128)?;
+    if let Some(b) = eval.bounds() {
+        assert!(!goal.satisfied(b, &mut cx)?);
+    }
+    let work = eval.progress().series_terms;
+    eval.refine_with(&cx)?;
+    let fine = eval.bounds().ok_or("inconclusive")?;
+    assert!(goal.satisfied(fine, &mut cx)?);
+    assert!(eval.progress().series_terms > work);
+    let (lo, hi) = fine.clone().into_bounds();
     assert!(lo > Decimal::new(1, 29) && hi < Decimal::new(12, 30));
-    let limits = Limits {
-        max_terms: 40,
-        ..Limits::new(128)
-    };
-    let interrupted = tail.evaluate(goal, limits);
-    assert_eq!(interrupted.stop, Stop::Work);
-    assert_eq!(interrupted.work.terms, 40);
-    assert_eq!(interrupted.bounds, None);
-    assert_eq!(Real::from(-9).erf().enclose(5), Err(RealError::Limit));
-    assert_eq!(Real::from(9).erfc().enclose(5), Err(RealError::Limit));
+    let tail = Real::from(9).erfc().bounds_with(&Context::new(64)?)?;
+    let (lo, hi) = tail.as_bounds();
+    assert!(lo > &Decimal::new(4, 37) && hi < &Decimal::new(5, 37));
+    assert!(Real::from(-9).erf().enclose(5)?.contains(-Decimal::ONE));
     let outside = Real::try_from(Decimal::from(8) + Decimal::new(1, 40))?.erf();
-    assert_eq!(
-        outside.enclose_with_limit(5, 16),
-        Err(RealError::Unresolved)
+    assert!(
+        !outside
+            .bounds_with(&Context::new(64)?)?
+            .contains(Decimal::ONE)
     );
-    assert_eq!(outside.enclose_with_limit(5, 64), Err(RealError::Limit));
     let x = RealSet::from(Bounds::new(Decimal::ZERO, Decimal::from(9))?);
-    assert_eq!(x.erfc_at(20), Err(RealError::Limit));
-    for p in [0, 4097, usize::MAX] {
+    assert!(defined(x.erfc_at(20)?)?.encloses(tail));
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.erf_at(p), Err(RealError::Limit));
     }
     Ok(())

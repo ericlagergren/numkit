@@ -193,12 +193,6 @@ pub(crate) mod seed {
         let (neg, z) = Real::<5>::integer(c)?.scale(e).ln(0);
         (!neg).then_some((z.m, z.e))
     }
-
-    /// atan(c 2^e) for a positive argument.
-    pub(crate) fn atan(c: [u64; 4], e: i64) -> Seed {
-        let z = Real::<5>::integer(c)?.scale(e).atan2(Real::ONE);
-        Some((z.m, z.e))
-    }
 }
 
 impl Arg {

@@ -1,7 +1,7 @@
 //! Reference values generated independently with mpmath at 120 digits.
 
 use numkit::{
-    Decimal,
+    Context, Decimal,
     real::{DecimalReal as Real, RealError},
 };
 
@@ -68,8 +68,16 @@ fn limits_and_domains() -> Result<(), Box<dyn std::error::Error>> {
     let y = edge.clone().sin().enclose(20)?;
     assert!(y.contains("-0.97131017579293924282514516".parse()?));
     let large = edge + Real::from(1);
-    assert_eq!(large.clone().cos().enclose(8), Err(RealError::Limit));
-    assert_eq!(large.exp().enclose(8), Err(RealError::Limit));
+    assert!(
+        large
+            .clone()
+            .cos()
+            .enclose(8)?
+            .contains("0.945821965".parse()?)
+    );
+    // Test relative precision here. Absolute precision would demand
+    // almost a billion digits before the decimal point.
+    assert!(large.exp().bounds_with(&Context::new(40)?)?.as_bounds().0 > &Decimal::ONE);
     Ok(())
 }
 

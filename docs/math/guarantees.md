@@ -24,7 +24,7 @@ choosing the nearer-looking endpoint.
 A [Real](../real/README.md) denotes a point and rounds only when asked.
 A successful scalar decision proves the value. It does not set arithmetic
 status flags on the caller's context. General equality may never settle.
-The work limit bounds refinement for each decision.
+Use a resumable evaluator when the caller needs control between passes.
 
 These rules apply to the operations listed above. Binary floats, fixed
 formats and other special functions have separate contracts. Incomplete

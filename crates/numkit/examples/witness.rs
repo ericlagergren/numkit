@@ -10,8 +10,8 @@
 //! helper. See `docs/real/WITNESS.md` for the format, commands and
 //! trust assumptions.
 use numkit::{
-    Decimal, Fixed64, Rational, Rounding,
-    real::{DecimalReal as Real, Limits, RealError, Stop},
+    Context, Decimal, Fixed64, Rational, Rounding,
+    real::{DecimalReal as Real, RealError},
 };
 
 /// Taylor order kept in the balance witness. The tail after this order
@@ -63,27 +63,32 @@ fn record(fields: &[(&str, String)]) {
 fn main() -> Result<(), RealError> {
     let rate = Real::from(Rational::new(1, 20)?);
     let balance = Real::from(100) * rate.exp();
-    let decision = balance.decide_round_to::<Fixed64<2>>(Rounding::HalfEven, Limits::new(128));
-    let answer = decision.result()?;
-    assert_eq!(answer.value.raw(), 10_513);
-    println!("decision: 100*exp(1/20) rounds to {}", answer.value);
-
-    let coarse = balance.decide_round_to::<Fixed64<2>>(Rounding::HalfEven, Limits::new(3));
-    match coarse.evaluation.stop {
-        Stop::Precision => println!("decision: 100*exp(1/20) undecided at 3 working digits"),
-        Stop::Error(error) => return Err(error),
-        _ => return Err(RealError::Limit),
-    }
-
-    assert!(coarse.value.is_none());
-    let coarse_bounds = coarse.evaluation.bounds.ok_or(RealError::Unresolved)?;
+    let coarse = Context::new(3).map_err(|_| RealError::Limit)?;
+    let fine = Context::new(128).map_err(|_| RealError::Limit)?;
+    let mut evaluation = balance.evaluator();
+    evaluation.refine_with(&coarse)?;
+    assert!(
+        evaluation
+            .try_round_to::<Fixed64<2>>(Rounding::HalfEven)?
+            .is_none()
+    );
+    let coarse_bounds = evaluation.bounds().ok_or(RealError::Unresolved)?;
     assert_eq!(
         coarse_bounds.as_bounds(),
         (&Decimal::from(104), &Decimal::from(107))
     );
+    evaluation.refine_with(&fine)?;
+    let answer = evaluation
+        .try_round_to::<Fixed64<2>>(Rounding::HalfEven)?
+        .ok_or(RealError::Unresolved)?;
+    assert_eq!(answer.raw(), 10_513);
+    println!("decision: 100*exp(1/20) rounds to {answer}");
+    println!("decision: 100*exp(1/20) undecided at 3 working digits");
 
     let side = Real::from(2).sqrt();
     let radical = side.clone() * side * Real::from(Rational::new(249, 400)?);
+    let mut evaluation = radical.evaluator();
+    evaluation.refine_with(&fine)?;
     let mut radical_witnesses = [("", 0); 2];
     for (index, (mode, name)) in [
         (Rounding::HalfEven, "half-even"),
@@ -92,13 +97,11 @@ fn main() -> Result<(), RealError> {
     .into_iter()
     .enumerate()
     {
-        let decided = radical.decide_round_to::<Fixed64<2>>(mode, Limits::new(128));
-        let certified = decided.result()?;
-        println!(
-            "decision: sqrt(2)*sqrt(2)*249/400 rounds to {} {}",
-            certified.value, name
-        );
-        radical_witnesses[index] = (name, certified.value.raw());
+        let certified = evaluation
+            .try_round_to::<Fixed64<2>>(mode)?
+            .ok_or(RealError::Unresolved)?;
+        println!("decision: sqrt(2)*sqrt(2)*249/400 rounds to {certified} {name}");
+        radical_witnesses[index] = (name, certified.raw());
     }
     assert_eq!(radical_witnesses[0], ("half-even", 124));
     assert_eq!(radical_witnesses[1], ("half-up", 125));
@@ -120,7 +123,7 @@ fn main() -> Result<(), RealError> {
             ("scale", "2".to_string()),
             ("mode", "half-even".to_string()),
             ("status", "decided".to_string()),
-            ("result", format!("{}", answer.value.raw())),
+            ("result", format!("{}", answer.raw())),
             ("taylor-order", format!("{ORDER}")),
             ("partial-sum", fraction(&sum)),
             ("tail", fraction(&tail)),

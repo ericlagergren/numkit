@@ -1,10 +1,7 @@
 //! Polar angles, signed cuts, domain membership and metered evaluation.
 use numkit::{
     Ball, Context, Decimal as D, MAX_EXPONENT,
-    real::{
-        Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, PartialRange,
-        RealError, SetImage, Stop,
-    },
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -114,12 +111,12 @@ fn signed_zero_and_tangent_balls_choose_the_side_of_the_cut() -> Test {
         let zero = if sign < 0 { -D::ZERO } else { D::ZERO };
         let signed = Real::try_from(zero.clone())?;
         let angle = signed.clone().atan2(Real::from(-1)).enclose(10)?;
-        let expected = (Real::from(sign) * Real::pi()).enclose(10)?;
+        let expected = Real::pi().enclose(10)?;
         assert_eq!(angle, expected);
         let axis = signed.atan2(Real::from(1)).enclose(10)?;
         assert!(axis.is_singleton() && axis.contains_zero());
         for value in [axis.as_bounds().0, axis.as_bounds().1] {
-            assert_eq!(value.is_sign_negative(), sign < 0);
+            assert!(!value.is_sign_negative());
         }
         let ball = RealSet::from(Ball::new(D::from(sign), D::ONE)?);
         let interval = if sign < 0 {
@@ -176,27 +173,16 @@ fn lazy_origin_cut_refinement_and_budgets() -> Test {
     );
     let one = Real::from(1);
     let ambiguous = &one - &one;
-    assert_eq!(
-        ambiguous.atan2(-&one).enclose_with_limit(3, 32),
-        Err(RealError::Unresolved)
-    );
+    assert_eq!(ambiguous.atan2(-&one).enclose(3)?, Real::pi().enclose(3)?);
     let close = Real::try_from("1.0000000000000000000000001".parse::<D>()?)? - &one;
     let near_cut = close.atan2(-&one);
-    let evaluation = near_cut.evaluate(Accuracy::absolute(D::new(1, 10)), Limits::new(64));
-    assert_eq!(evaluation.stop, Stop::Satisfied);
-    assert!(evaluation.passes > 1 && *evaluation.result()?.as_bounds().0 > D::from(3));
-    let angle = one.clone().atan2(one);
-    let goal = Accuracy::absolute(D::new(1, 8));
-    let mut limits = Limits::new(16);
-    limits.max_nodes = 2;
-    let complete = angle.evaluate(goal.clone(), limits);
-    assert_eq!(complete.stop, Stop::Satisfied);
-    assert_eq!(complete.work.nodes, 2);
-    assert!(complete.work.terms > 0);
-    limits.max_terms = complete.work.terms - 1;
-    let stopped = angle.evaluate(goal, limits);
-    assert_eq!(stopped.stop, Stop::Work);
-    assert!(stopped.bounds.is_none());
-    assert_eq!(stopped.work.terms, limits.max_terms);
+    let mut e = near_cut.evaluator();
+    e.step()?;
+    assert!(e.bounds().is_none());
+    e.step()?;
+    assert!(*e.bounds().ok_or("cut")?.as_bounds().0 > D::from(3));
+    let mut angle = one.clone().atan2(one).evaluator();
+    angle.step()?;
+    assert_eq!(angle.progress().nodes_evaluated, 2);
     Ok(())
 }

@@ -14,10 +14,10 @@ results and rounding midpoints come from integer powers.
 For b = 2, subtract one from a single bit with the given exponent.
 The binary adder keeps guard and sticky bits across large gaps.
 For b = 10 and positive integer x, the odd integer 10^x − 1 exceeds
-2^(3x). When 3x ≤ p+1, form 5^x (at most 3x bits), supply x as its
-binary exponent, then subtract one. For larger x the answer has more
-than p+1 significant bits so it cannot be exact or a midpoint at
-precision p. Negative integer powers of ten leave a factor of five
+2^(3x). A positive integer x with 3x ≥ emax+1 overflows immediately.
+When 3x ≤ p+1, check storage for 5^x (at most 3x bits), form it,
+supply x as its binary exponent, then subtract one. If 3x > p+1,
+the answer has too many bits to be exact or a midpoint at precision p. Negative integer powers of ten leave a factor of five
 in the denominator. In an exact context these raise `INVALID_OPERATION`
 as for a repeating quotient.
 
@@ -27,7 +27,8 @@ least 2^(−p−1) from −1. Rounding a small positive increment to −1
 therefore handles every rounding mode, including tininess before
 rounding if the minimum normal exponent is zero. For x ≥
 `MAX_EXPONENT` + 1 the result exceeds the largest finite value and
-the overflow midpoint even at `MAX_PRECISION`. These tests run before
+the overflow midpoint even at `binary::Context::MAX_PRECISION`.
+These tests run before
 any conversion to an integer or allocation of a power.
 
 ## Directed bounds
@@ -62,9 +63,9 @@ a single subtraction of one in the destination context. This avoids
 premature overflow as well as double rounding.
 
 The [shared refinement loop](../../crates/numkit/src/binary/float/math/shifted.rs)
-starts at p+32 working bits and doubles up to `MAX_PRECISION`.
-Each directed product uses at most two input significands of
-`MAX_PRECISION` bits each. The projected endpoints must agree on
+starts at p+32 working bits and doubles up to
+`binary::Context::MAX_PRECISION`. Each pass checks storage for two
+working significands and a carry bit. The projected endpoints must agree on
 the representation and flags, including `INEXACT`. A series requested
 in an exact context, lack of guard bits or exhaustion of the work
 budget gives NaN with `INSUFFICIENT_STORAGE`.
@@ -77,16 +78,19 @@ positive infinity and positive zero respectively. NaNs propagate and
 signaling NaNs raise `INVALID_OPERATION`.
 
 The same rationality test applies. For an integer n > 0, the normalized
-significand 5^n is odd and has more than 2n bits. If n ≤ p/2, compute
-it exactly using fewer than 3n+1 bits and supply n as the exponent.
+significand 5^n is odd and has more than 2n bits. As for the shifted
+power, 3n ≥ emax+1 gives an early overflow. Otherwise when n ≤ p/2,
+check storage for the coefficient, compute it exactly using at most
+3n bits and supply n as the exponent.
 This includes all exact and midpoint cases. Otherwise the required
 significand has more than p+1 bits. A negative integer gives a repeating
 binary quotient, invalid in an exact context.
 
 Let M be `MAX_EXPONENT`. For x ≥ M, 10^x exceeds 2^(3M), above every
 overflow threshold. For x ≤ −M, 10^x is below 2^(−3M), less than half
-the smallest subnormal even at `MAX_PRECISION`, since p < M. Either
-case can use the corresponding extreme result before reducing x.
+the smallest subnormal even at `binary::Context::MAX_PRECISION`,
+since p < M. Either case can use the corresponding extreme result
+before reducing x.
 
 If |x| < 2^(−p−5), put u = |x| ln(10). Since u < 1/2, the series gives
 |10^x − 1| ≤ exp(u) − 1 < 2u < 2^(−p−2). Round immediately above or

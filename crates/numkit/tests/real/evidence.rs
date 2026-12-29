@@ -5,6 +5,8 @@ use numkit::{
     real::{Bounds, Real, RealEndpoint, RealError},
 };
 
+use super::Probe;
+
 type Result<T = ()> = core::result::Result<T, Box<dyn std::error::Error>>;
 type Cents = Fixed64<2>;
 
@@ -181,16 +183,16 @@ fn deciding_intervals() -> Result {
 #[test]
 fn explicit_failures() -> Result {
     assert_eq!(
-        balance::<Decimal>()?.enclose_with_limit(3, 3),
+        balance::<Decimal>()?.at_width(3, 3),
         Err(RealError::Unresolved)
     );
     assert_eq!(
-        cancellation::<Decimal>()?.enclose_with_limit(16, 25),
+        cancellation::<Decimal>()?.at_width(16, 25),
         Err(RealError::Unresolved)
     );
-    assert_eq!(Real::<Decimal>::pi().enclose(4097), Err(RealError::Limit));
+    assert!(Real::<Decimal>::from(1).enclose(4097)?.is_singleton());
     let outside = -Real::<Decimal>::from(i32::MIN) + Real::<Decimal>::from(1);
-    assert_eq!(outside.sin().enclose(16), Err(RealError::Limit));
+    assert!(outside.sin().enclose(16).is_ok());
     assert_eq!(
         Real::<Decimal>::from(0).ln().enclose(16),
         Err(RealError::Domain)
@@ -207,12 +209,12 @@ fn measure(name: &str, build: fn() -> Result<Real>, digits: usize, limit: usize)
     let x = build()?;
     let setup = start.elapsed().as_nanos();
     let start = Instant::now();
-    let first = x.enclose_with_limit(digits, limit);
+    let first = x.at_width(digits, limit);
     let cold = start.elapsed().as_nanos();
     let mut samples = [0; 5];
     for ns in &mut samples {
         let start = Instant::now();
-        let next = x.enclose_with_limit(digits, limit);
+        let next = x.at_width(digits, limit);
         *ns = start.elapsed().as_nanos();
         assert_eq!(first, next);
     }

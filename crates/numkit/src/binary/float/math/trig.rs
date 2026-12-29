@@ -2,7 +2,7 @@
 mod sinc;
 mod tangent;
 
-use super::{BigInt, BigUint, Context, Float, Status};
+use super::{BigUint, BinaryReal, Context, Float, Status};
 
 impl Context {
     /// Sine in radians.
@@ -13,7 +13,7 @@ impl Context {
     pub fn cos(&mut self, x: &Float) -> Float {
         self.angle(x, false, true, false).1
     }
-    /// Sine and cosine after a single argument reduction.
+    /// Sine and cosine with separately verified final rounding.
     pub fn sin_cos(&mut self, x: &Float) -> (Float, Float) {
         self.angle(x, true, true, false)
     }
@@ -48,40 +48,23 @@ impl Context {
             };
             return (s, c);
         }
-        // Large arguments lose integer bits during reduction. Tiny ones
-        // need enough fractional bits to keep the cubic correction.
-        let e = x.adjusted();
-        let mut extra = e.max(-3 * e);
-        loop {
-            let Some(w) = self.work(extra) else {
-                return (Float::NAN, Float::NAN);
-            };
-            let (s, c) = w.sin_cos(&w.input(x));
-            let lost = w.bits() as i64 - s.bits().min(c.bits()) as i64;
-            if w.bits() as i64 - e.max(0) - lost < self.precision() as i64 + 32 {
-                extra += lost.max(64);
-                continue;
-            }
-            if tangent {
-                let t = self.div(&w.value(s, 0), &w.value(c, 0));
-                if t.is_finite() {
-                    self.flags |= Status::INEXACT | Status::ROUNDED;
-                }
-                return (t, Float::ZERO);
-            }
-            return (
-                if sine {
-                    self.approximate(&w.value(s, 0))
-                } else {
-                    Float::ZERO
-                },
-                if cosine {
-                    self.approximate(&w.value(c, 0))
-                } else {
-                    Float::ZERO
-                },
-            );
+        if x.adjusted() >= Self::MAX_PRECISION as i64 {
+            let z = self.storage();
+            return (z.clone(), z);
         }
+        let s = if !sine {
+            Float::ZERO
+        } else if tangent {
+            self.unary(x, BinaryReal::tan)
+        } else {
+            self.unary(x, BinaryReal::sin)
+        };
+        let c = if cosine {
+            self.unary(x, BinaryReal::cos)
+        } else {
+            Float::ZERO
+        };
+        (s, c)
     }
 
     /// Sine of π times the operand, rounded in the context.
@@ -136,10 +119,16 @@ impl Context {
         if self.exact {
             return self.storage();
         }
-        self.refine_turn(neg, |bits| sinc::component(&f, cosine ^ reflected, bits))
+        let cos = cosine ^ reflected;
+        // For a tiny angle t, 0 < 1 − cos(t) < t²/2. This
+        // correction is below half the spacing on the low side of one.
+        if cos && 2 * f.adjusted() + 6 <= -(self.precision() as i64) {
+            return self.near(&Float::ONE.with_sign(neg), !neg);
+        }
+        self.refine_turn(neg, |bits, pi| sinc::component(&f, cos, bits, pi))
     }
 
-    /// Fractional part of a noninteger magnitude.
+    /// Exact fractional part of the magnitude.
     fn reduced_fraction(x: &Float) -> Float {
         if x.adjusted() < 0 {
             return x.abs();
@@ -172,39 +161,24 @@ impl Context {
             if !cosine && x.is_zero() {
                 return x.clone();
             }
-            return self.evaluate(0, |w| {
-                if cosine && x.neg && !x.is_zero() {
-                    w.pi()
-                } else if !cosine && x.neg {
-                    -w.pi() / 2
-                } else {
-                    w.pi() / 2
-                }
-            });
+            let angle = if cosine && x.neg && !x.is_zero() {
+                BinaryReal::pi()
+            } else {
+                BinaryReal::pi() / BinaryReal::from(2)
+            };
+            return self.certified(if !cosine && x.neg { -angle } else { angle });
         }
         if !cosine && x.tiny(self) {
             return self.near(x, x.neg);
         }
-        let loss = if cosine { 0 } else { -3 * x.adjusted() };
-        self.evaluate(a.near_one().max(loss), |w| {
-            let v = w.scaled(&a, 0);
-            let b = w.sqrt(&w.mul(&(w.one() - &v), &(w.one() + &v)));
-            if cosine && v == BigInt::ZERO {
-                return w.pi() / 2;
-            }
-            let t = if cosine {
-                w.atan_pos(&w.div(&b, &v))
+        self.unary(
+            x,
+            if cosine {
+                BinaryReal::acos
             } else {
-                w.atan_pos(&w.div(&v, &b))
-            };
-            if !x.neg {
-                t
-            } else if cosine {
-                w.pi() - t
-            } else {
-                -t
-            }
-        })
+                BinaryReal::asin
+            },
+        )
     }
 
     /// Inverse tangent in radians.
@@ -244,25 +218,20 @@ impl Context {
             }
             return self.near(&ratio, !y.neg);
         }
-        let loss = if special || x.neg { 0 } else { 3 * gap };
-        self.evaluate(loss, |w| {
-            let z = if axis {
-                w.pi()
-            } else if x.is_zero() || (y.is_infinite() && !x.is_infinite()) {
-                w.pi() / 2
+        if special {
+            let angle = if axis {
+                BinaryReal::pi()
+            } else if y.is_infinite() && x.is_infinite() {
+                BinaryReal::pi() * BinaryReal::from(if x.neg { 3 } else { 1 }) / BinaryReal::from(4)
             } else {
-                let t = if x.is_infinite() {
-                    w.pi() / 4
-                } else if gap < -(w.bits() as i64) {
-                    w.pi() / 2
-                } else {
-                    let e = x.adjusted();
-                    w.atan_pos(&w.div(&w.scaled(y, e), &w.scaled(x, e)))
-                };
-                if x.neg { w.pi() - t } else { t }
+                BinaryReal::pi() / BinaryReal::from(2)
             };
-            if y.neg { -z } else { z }
-        })
+            return self.certified(if y.neg { -angle } else { angle });
+        }
+        let Ok(base) = BinaryReal::from_exact(x.clone()) else {
+            return self.invalid();
+        };
+        self.unary(y, |v| v.atan2(base))
     }
 
     /// Hyperbolic sine.
@@ -293,22 +262,18 @@ impl Context {
                 self.near(x, x.neg)
             };
         }
-        if x.adjusted() >= 60 {
+        // For t > 0, cosh(t) > exp(t)/2 and sinh(t) > (exp(t) - 1)/2.
+        if self.exp_outside_range(x, true, 1, !cosine) {
             return self.extreme(neg, true);
         }
-        let Some(w) = self.work(-3 * x.adjusted()) else {
-            return Float::NAN;
-        };
-        let a = w.scaled(x, 0);
-        let mut p = w.exponential(&a).with_sign(neg);
-        p.exp -= 1;
-        if p.adjusted() > w.bits() as i64 {
-            return self.approximate(&p);
-        }
-        let mut q = w.exponential(&-a).with_sign(!cosine && !neg);
-        q.exp -= 1;
-        self.flags |= Status::ROUNDED | Status::INEXACT;
-        self.add(&p, &q)
+        self.unary(
+            x,
+            if cosine {
+                BinaryReal::cosh
+            } else {
+                BinaryReal::sinh
+            },
+        )
     }
 
     /// Hyperbolic tangent.
@@ -326,11 +291,7 @@ impl Context {
         if x.tiny(self) {
             return self.near(x, !x.neg);
         }
-        self.evaluate(-3 * x.adjusted(), |w| {
-            let v = w.scaled(&w.exponential(&(-w.scaled(x, 0) * 2)), 0);
-            let t = w.div(&(w.one() - &v), &(w.one() + v));
-            if x.neg { -t } else { t }
-        })
+        self.unary(x, BinaryReal::tanh)
     }
 
     /// Inverse hyperbolic sine.
@@ -356,24 +317,17 @@ impl Context {
         if x.tiny(self) {
             return self.near(x, !x.neg);
         }
-        self.evaluate(x.near_one().max(-3 * x.adjusted()), |w| {
-            let z = if x.adjusted() > w.bits() as i64 {
-                w.log_abs(x) + w.ln2()
+        self.unary(
+            x,
+            if cosine {
+                BinaryReal::acosh
             } else {
-                let a = w.scaled(x, 0);
-                let square = w.mul(&a, &a);
-                let root = w.sqrt(&if cosine {
-                    square - w.one()
-                } else {
-                    square + w.one()
-                });
-                w.log_abs(&w.value(a + root, 0))
-            };
-            if x.neg { -z } else { z }
-        })
+                BinaryReal::asinh
+            },
+        )
     }
 
-    /// Inverse hyperbolic tangent with poles at ±1.
+    /// Inverse hyperbolic tangent.
     pub fn atanh(&mut self, x: &Float) -> Float {
         if x.is_nan() || x.is_zero() {
             return self.round(x);
@@ -389,9 +343,6 @@ impl Context {
         if x.tiny(self) {
             return self.near(x, x.neg);
         }
-        self.evaluate(a.near_one().max(-3 * x.adjusted()), |w| {
-            let t = w.input(x);
-            (w.log_abs(&w.value(w.one() + &t, 0)) - w.log_abs(&w.value(w.one() - t, 0))) / 2
-        })
+        self.unary(x, BinaryReal::atanh)
     }
 }

@@ -140,3 +140,52 @@ mod weibull_inverse;
 mod weibull_pdf;
 mod weierstrass;
 mod zeta;
+
+/// Exercise caller-controlled precision and independently check the requested width.
+trait Probe<F: numkit::real::RealEndpoint> {
+    fn at_width(
+        &self,
+        digits: usize,
+        p: usize,
+    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError>;
+    fn at_accuracy(
+        &self,
+        goal: numkit::real::Accuracy<F>,
+        p: usize,
+    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError>;
+}
+impl<F: numkit::real::RealEndpoint> Probe<F> for numkit::real::Real<F> {
+    fn at_width(
+        &self,
+        digits: usize,
+        p: usize,
+    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError> {
+        self.at_accuracy(numkit::real::Accuracy::absolute(F::unit(digits as i64)?), p)
+    }
+    fn at_accuracy(
+        &self,
+        goal: numkit::real::Accuracy<F>,
+        p: usize,
+    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError> {
+        use numkit::{FloatContext, real::RealError};
+        let mut cx = F::Context::new(p).map_err(|_| RealError::Limit)?;
+        let mut e = self.evaluator();
+        loop {
+            let n = e.progress().precision;
+            if n == p {
+                return Err(RealError::Unresolved);
+            }
+            let next = if n == 0 { 16 } else { n * 2 };
+            if next >= p {
+                e.refine_with(&cx)?;
+            } else {
+                e.step()?;
+            }
+            if let Some(b) = e.bounds()
+                && goal.satisfied(b, &mut cx)?
+            {
+                return Ok(b.clone());
+            }
+        }
+    }
+}

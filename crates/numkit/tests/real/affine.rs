@@ -108,20 +108,21 @@ fn empty_sets_and_precision_errors() -> Result {
 fn limits_apply_after_cancellation() -> Result {
     let source = measured(0, 1)?;
     let mut sum = Affine::<Decimal>::constant(Q::ZERO)?;
-    for _ in 0..Affine::<Decimal>::MAX_SYMBOLS {
+    for _ in 0..65 {
         sum = sum.add(&source.affine()?)?;
     }
-    assert_eq!(sum.symbols(), Affine::<Decimal>::MAX_SYMBOLS);
-    assert!(matches!(sum.add(&source.affine()?), Err(RealError::Limit)));
+    assert_eq!(sum.symbols(), 65);
+    assert_eq!(sum.add(&source.affine()?)?.symbols(), 66);
     assert_eq!(sum.sub(&sum)?.symbols(), 0);
     let two = Q::from_integer(2);
     let wide = Affine::<Decimal>::constant(two.checked_powi(4095)?)?;
-    assert!(matches!(wide.add(&wide), Err(RealError::Limit)));
-    assert!(matches!(
-        Affine::<Decimal>::constant(two.checked_powi(-4096)?),
-        Err(RealError::Limit)
-    ));
+    assert!(wide.add(&wide)?.exact_bounds().is_some());
+    assert!(
+        Affine::<Decimal>::constant(two.checked_powi(-4096)?)?
+            .exact_bounds()
+            .is_some()
+    );
     let tiny = RealSet::from(Bounds::new(Decimal::ZERO, Decimal::new(1, 4097))?);
-    assert!(matches!(tiny.affine(), Err(RealError::Limit)));
+    assert!(tiny.affine()?.exact_bounds().is_some());
     Ok(())
 }

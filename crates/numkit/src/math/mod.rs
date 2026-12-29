@@ -31,6 +31,7 @@ mod correction;
 mod exp_integral;
 
 mod constants;
+pub(crate) use constants::exp_sum;
 mod distributions;
 mod extended;
 mod fresnel;
@@ -58,8 +59,9 @@ pub(crate) use trig::Reduced;
 // The Hurwitz series uses interval arithmetic throughout.
 mod hurwitz;
 
-// Opt-in logarithms use rigorous integer intervals independently of Work.
+// Logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
+pub(crate) use certified_log::common_power;
 
 // Entire real solutions of the Airy equation.
 mod airy;

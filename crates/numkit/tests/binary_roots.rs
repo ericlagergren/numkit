@@ -179,3 +179,55 @@ fn sparse_exponents_and_deferred_traps() -> Test {
     assert_eq!(c.check(), Err(Status::OVERFLOW | Status::UNDERFLOW));
     Ok(())
 }
+
+#[test]
+fn exact_power_beyond_ten_million_bits() -> Test {
+    // An odd 10,000,001-bit integer stays exact even though its bit
+    // length exceeds the unrelated fixed-point precision limit.
+    let x = Float::from_parts(false, (BigUint::ONE << 10_000_000usize) + 1u8, 0)?;
+    for mut c in [Context::UNLIMITED, Context::new(x.precision())?] {
+        assert_eq!(c.pow_ratio(&x, 1, 1), x);
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}
+
+#[test]
+fn small_precision_does_not_expand_huge_powers() -> Test {
+    // At 16 bits these significands come from (m/n) log2(3)
+    // evaluated at 80 decimal places, rounded to nearest.
+    let mut c = Context::new(16)?;
+    for (m, n, sig, exp) in [
+        (i32::MAX, 1, 43445u32, 3_403_681_051i64),
+        (i32::MIN, 1, 32953u32, -3_403_681_053i64),
+        (i32::MAX, 2, 53359u32, 1_701_840_525i64),
+        (i32::MIN, 3, 32830u32, -1_134_560_351i64),
+    ] {
+        let expected = Float::from_parts(false, BigUint::from(sig), exp - 15)?;
+        assert_eq!(c.pow_ratio(&Float::from(3), m, n), expected);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn rational_power_reports_unavailable_workspace() -> Test {
+    let quarter = Context::MAX_PRECISION / 4;
+    if Vec::<u64>::new().try_reserve_exact(quarter / 64).is_ok() {
+        return Ok(());
+    }
+    let two = Float::from(2);
+    // A square root at one-quarter capacity is eligible for the direct
+    // radicand path. At full capacity it uses trial comparisons.
+    for p in [quarter, Context::MAX_PRECISION] {
+        let mut c = Context::new(p)?;
+        assert!(c.pow_ratio(&two, 1, 2).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert!(c.pow_ratio(&two, -1, 2).is_nan());
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(c.pow_ratio(&Float::from(81), 1, 4), Float::from(3));
+        assert_eq!(c.status(), Status::EMPTY);
+    }
+    Ok(())
+}

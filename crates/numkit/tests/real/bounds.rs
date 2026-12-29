@@ -2,7 +2,7 @@
 use numkit::{
     Context, ConversionError, Decimal, FloatContext, MAX_EXPONENT, Rational, Rounding, Status,
     binary::Float,
-    real::{Accuracy, Bounds, Limits, Real, RealEndpoint, RealError, ReductionLimits, Stop},
+    real::{Bounds, Real, RealEndpoint, RealError},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -15,10 +15,6 @@ fn one_pass_matches_the_work_report() -> Test {
         let x = two.clone().sqrt();
         let gap = &x - r(2).sqrt();
         for p in [8, 24, 64] {
-            let limits = Limits {
-                initial_precision: p,
-                ..Limits::new(p)
-            };
             let cx = T::Context::new(p)?.with_rounding(Rounding::Down);
             for expr in [
                 &x,
@@ -28,10 +24,11 @@ fn one_pass_matches_the_work_report() -> Test {
                 &(&x * &x),
                 &two.clone().ln().exp(),
             ] {
-                let reference = expr.evaluate(Accuracy::absolute(T::ZERO), limits);
-                assert_eq!(reference.passes, 1);
+                let mut reference = expr.evaluator();
+                reference.refine_with(&cx)?;
+                assert_eq!(reference.progress().passes, 1);
                 let got = expr.bounds_with(&cx)?;
-                assert_eq!(reference.bounds.as_ref(), Some(&got));
+                assert_eq!(reference.bounds(), Some(&got));
                 let (lo, hi) = got.as_bounds();
                 assert!(lo.precision() <= p && hi.precision() <= p);
             }
@@ -41,7 +38,7 @@ fn one_pass_matches_the_work_report() -> Test {
         assert!(coarse.contains_zero() && !coarse.is_singleton());
         let fine = gap.bounds_with(&T::Context::new(64)?)?;
         assert!(fine.is_singleton() && fine.contains_zero());
-        assert!(fine.as_bounds().0.is_sign_negative());
+        assert!(!fine.as_bounds().0.is_sign_negative());
         assert!(!fine.as_bounds().1.is_sign_negative());
         let near = gap + Real::from(Rational::new(1, 10_u128.pow(10))?);
         assert!(near.bounds_with(&T::Context::new(4)?)?.contains_zero());
@@ -65,7 +62,10 @@ fn intermediate_domain_and_exact_context() -> Test {
         assert_eq!((r(1) / r(0)).bounds_with(&cx), Err(RealError::Domain));
         let gap = Real::<T>::from(Rational::new(1, 3)?) * r(3) - r(1);
         assert!(gap.clone().sqrt().bounds_with(&cx)?.is_singleton());
-        let uncertain = gap + Real::from(Rational::new(1, 10_u128.pow(25))?);
+        let root = r(2).sqrt();
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(25))?);
+        assert!((gap + &epsilon).sqrt().bounds_with(&cx)?.as_bounds().0 > &T::ZERO);
+        let uncertain = &root - (&root - epsilon);
         assert_eq!(
             uncertain.sqrt().bounds_with(&cx),
             Err(RealError::Unresolved)
@@ -112,39 +112,29 @@ fn exponent_projection_and_caller_status() -> Test {
 }
 
 #[test]
-fn reductions_beyond_default_and_outside_the_count_type() -> Test {
+fn large_arguments_use_the_same_kernels() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let cx = T::Context::new(64)?;
-        let large = Real::<T>::from_exact(T::from(1_u64 << 32))?.sin();
-        let goal = Accuracy::absolute(T::ZERO);
-        let limits = Limits {
-            initial_precision: 64,
-            ..Limits::new(64)
-        };
-        assert_eq!(
-            large.evaluate(goal.clone(), limits).stop,
-            Stop::Error(RealError::Limit)
-        );
-        let policy = ReductionLimits {
-            max_halvings: 33,
-            ..ReductionLimits::default()
-        };
-        let expected = large.evaluate_with_reductions(goal, limits, policy);
-        assert_eq!(expected.halvings, 33);
-        assert_eq!(Some(large.bounds_with(&cx)?), expected.evaluation.bounds);
+        let large = Real::<T>::from_exact(T::from(1_u64 << 32))?.exp();
+        let mut evaluation = large.evaluator();
+        evaluation.refine_with(&cx)?;
+        assert_eq!(evaluation.progress().reductions, 33);
+        assert_eq!(Some(&large.bounds_with(&cx)?), evaluation.bounds());
         for x in [T::unit(-MAX_EXPONENT)?, -T::unit(-MAX_EXPONENT)?] {
-            let huge = Real::<T>::from_exact(x)?.sin();
-            assert_eq!(huge.bounds_with(&cx), Err(RealError::Limit));
-            // An explicit budget still counts the steps actually taken.
-            let budget = ReductionLimits {
-                max_halvings: u32::MAX,
-                max_steps: 1,
-                ..ReductionLimits::default()
-            };
-            let report = huge.evaluate_with_reductions(Accuracy::absolute(T::ZERO), limits, budget);
-            assert_eq!(report.evaluation.stop, Stop::Work);
-            assert_eq!(report.halvings, 1);
-            assert_eq!(report.evaluation.work.terms, 0);
+            let negative = x.is_sign_negative();
+            let huge = Real::<T>::from_exact(x)?;
+            assert_eq!(
+                huge.clone().sin().bounds_with(&cx)?,
+                Bounds::new(-T::ONE, T::ONE)?
+            );
+            let range_error = Err(RealError::Arithmetic(ConversionError::Range));
+            assert_eq!(huge.clone().cosh().round_with(&cx), range_error);
+            if negative {
+                let enclosure = huge.exp().bounds_with(&cx)?;
+                assert!(enclosure.contains_zero() && enclosure.as_bounds().1 > &T::ZERO);
+            } else {
+                assert_eq!(huge.exp().round_with(&cx), range_error);
+            }
         }
         Ok(())
     }

@@ -1,215 +1,231 @@
-//! Certify a decision on unformatted outward bounds.
-use alloc::rc::Rc;
+//! Observations of one expression. Inspection never starts a new pass.
 use core::cmp::Ordering;
 
-use crate::{
-    ConversionError, Decimal, IntervalTarget, Rounding,
-    real::{BinaryOp, Bounds, Evaluation, Limits, Node, Real, RealEndpoint, RealError, Stop},
-};
+use super::{Bounds, Evaluator, Node, Real, RealEndpoint, RealError, UnaryOp, facts::Fact};
+use crate::{ConversionError, Decimal, FloatContext, IntervalTarget, Rounding};
 
-/// A decision with the closed interval that established it.
-#[derive(Clone, Debug, PartialEq)]
-#[must_use]
-pub struct Certified<T, F = Decimal> {
-    /// The common rounded value or proven ordering.
-    pub value: T,
-    /// Bounds on the expression, or on the difference for a comparison.
-    pub bounds: Bounds<F>,
-}
-
-/// A decision attempt, including the last enclosure and work counters
-/// even when the requested decision could not be proved.
-#[derive(Debug)]
-#[must_use]
-pub struct Decision<T, F = Decimal> {
-    /// Present only on [`Stop::Satisfied`].
-    pub value: Option<T>,
-    /// Inspect the stopping reason before increasing the budget.
-    pub evaluation: Evaluation<F>,
-}
-
-impl<T, F: RealEndpoint> Decision<T, F> {
-    /// Keep the certificate on success and map exhausted budgets to an error.
+impl<T: RealEndpoint> Evaluator<T> {
+    /// Inspect the sign without advancing. Zero requires a proof of equality.
     ///
     /// # Errors
-    ///
-    /// Propagates evaluation errors. Unresolved rounding or ordering never
-    /// yields a guessed value.
-    pub fn result(self) -> Result<Certified<T, F>, RealError> {
-        let bounds = self.evaluation.result()?;
-        let value = self.value.ok_or(RealError::Unresolved)?;
-        Ok(Certified { value, bounds })
-    }
-}
-
-impl<F: RealEndpoint> Node<F> {
-    /// Stop as soon as the raw enclosure proves a single answer.
-    fn decide<T>(
-        &self,
-        limits: Limits,
-        mut test: impl FnMut(&Bounds<F>) -> Result<Option<T>, RealError>,
-    ) -> Decision<T, F> {
-        let mut value = None;
-        let evaluation = self.refine(limits, |bounds| {
-            value = test(bounds)?;
-            Ok(value.is_some())
-        });
-        if evaluation.stop != Stop::Satisfied {
-            value = None;
-        }
-        Decision { value, evaluation }
-    }
-
-    /// Refine until the bounds determine the sign.
-    fn decide_sign(&self, limits: Limits) -> Decision<Ordering, F> {
-        self.decide(limits, |x| {
-            let (lo, hi) = x.as_bounds();
-            Ok(if lo > &F::ZERO {
-                Some(Ordering::Greater)
-            } else if hi < &F::ZERO {
-                Some(Ordering::Less)
-            } else if x.is_singleton() {
-                Some(Ordering::Equal)
-            } else {
-                None
-            })
+    /// Propagates a terminal error from the evaluator.
+    pub fn try_sign(&self) -> Result<Option<Ordering>, RealError> {
+        self.check()?;
+        let Some(b) = self.bounds() else {
+            return Ok(None);
+        };
+        let (lo, hi) = b.as_bounds();
+        Ok(if lo > &T::ZERO {
+            Some(Ordering::Greater)
+        } else if hi < &T::ZERO {
+            Some(Ordering::Less)
+        } else if b.is_singleton() {
+            Some(Ordering::Equal)
+        } else {
+            match self.point.fact {
+                Fact::Positive => Some(Ordering::Greater),
+                Fact::Negative => Some(Ordering::Less),
+                Fact::Zero => Some(Ordering::Equal),
+                _ => None,
+            }
         })
     }
-}
 
-impl<F: RealEndpoint> Real<F> {
-    /// Round directly to a compile-time fixed scale, Numeric, BID or DPD
-    /// destination. The limit counts significant digits of working precision.
-    ///
-    /// Agreement proves the numerical result and zero sign. The lower
-    /// endpoint supplies its quantum. It does not prove exactness or flags.
+    /// Test a finite projection without mutating the destination context.
+    /// Algebraic separation can settle a nonzero grid point or midpoint
+    /// even when the current enclosure straddles it.
     ///
     /// # Errors
-    ///
-    /// Returns [`RealError::Unresolved`] if the endpoints still disagree
-    /// at the limit. See [`Self::decide_round_to`] for diagnostics and
-    /// [`Self::enclose_with_limit`] for evaluation errors.
-    ///
-    /// ```
-    /// use numkit::{Fixed64, Rational, Rounding};
-    /// use numkit::real::DecimalReal;
-    /// type Cents = Fixed64<2>;
-    /// let rate = DecimalReal::from(Rational::new(1, 20)?);
-    /// let balance = DecimalReal::from(100) * rate.exp();
-    /// let answer = balance.round_to::<Cents>(Rounding::HalfEven, 128)?;
-    /// assert_eq!(answer.value.raw(), 10513);
-    /// assert_eq!(answer.bounds.try_round_to::<Cents>(Rounding::HalfEven)?, Some(answer.value));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn round_to<D: IntervalTarget>(
-        &self,
-        mode: Rounding,
-        limit: usize,
-    ) -> Result<Certified<D, F>, RealError> {
-        self.decide_round_to(mode, Limits::new(limit)).result()
+    /// Reports terminal evaluation or destination errors.
+    pub fn try_round_with(&self, cx: &T::Context) -> Result<Option<T>, RealError> {
+        self.check()?;
+        if cx.is_unlimited() {
+            return Err(RealError::Limit);
+        }
+        let ordinary = self.project(
+            cx.precision() as i64 - cx.exponents().0 + 2,
+            cx.precision(),
+            |b| b.try_round_in(cx),
+        )?;
+        if ordinary.is_some() {
+            return Ok(ordinary);
+        }
+        let Some(point) = self
+            .height()
+            .zip(self.bounds())
+            .and_then(|(height, bounds)| super::separation::rounding_test(height, bounds, cx))
+        else {
+            return Ok(None);
+        };
+        Ok(point.try_round_in(cx)?)
     }
 
-    /// Like [`Self::round_to`], retaining diagnostics on success and failure.
-    /// An endpoint outside the destination can move inside on refinement.
-    /// A singleton outside the destination gives an arithmetic error, even
-    /// when directed overflow would saturate at a finite value.
-    pub fn decide_round_to<D: IntervalTarget>(
-        &self,
-        mode: Rounding,
-        limits: Limits,
-    ) -> Decision<D, F> {
-        self.node
-            .decide(limits, |x| rounding(x, x.clone().try_round_to(mode)))
-    }
-
-    /// Certify a finite result in the endpoint radix. The context
-    /// supplies precision, rounding and exponent limits independently of
-    /// the evaluation budget. Its status and traps remain untouched.
-    /// The lower endpoint supplies the output quantum. For arithmetic and
-    /// integer-degree roots over exact inputs, a separation
-    /// proof may narrow the result to a nonzero grid point or midpoint.
+    /// Test a direct projection into a fixed or interchange format.
     ///
     /// # Errors
-    ///
-    /// See [`Self::round_to`]. Agreement does not imply exactness or prove
-    /// any final status flags.
-    pub fn round_with(
-        &self,
-        target: &F::Context,
-        limit: usize,
-    ) -> Result<Certified<F, F>, RealError> {
-        self.decide_round_with(target, Limits::new(limit)).result()
-    }
-
-    /// Like [`Self::round_with`], retaining the last bounds and work report.
-    pub fn decide_round_with(&self, target: &F::Context, limits: Limits) -> Decision<F, F> {
-        let mut prove = super::separation::rounding_test(&self.node, target);
-        let mut witness = None;
-        let mut decision = self.node.decide(limits, |x| {
-            let ordinary = x.try_round_in(target);
-            if let Ok(None) = ordinary
-                && let Some(point) = prove(x)
-                && let Ok(Some(value)) = point.try_round_in(target)
-            {
-                witness = Some(point);
-                return Ok(Some(value));
+    /// Reports terminal evaluation or destination errors.
+    pub fn try_round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<Option<D>, RealError> {
+        // Four binary fractional places cover one decimal place.
+        let places = 4 * crate::interval::rounding_proxy_scale::<D>();
+        let cutoff = T::unit(places)?;
+        let negative_cutoff = -cutoff.clone();
+        self.project(places, 256, |b| {
+            let (lo, hi) = b.as_bounds();
+            let is_tiny = |x: &T| !x.is_zero() && x >= &negative_cutoff && x <= &cutoff;
+            if !is_tiny(lo) && !is_tiny(hi) {
+                return b.clone().try_round_to(mode);
             }
-            rounding(x, ordinary)
-        });
-        if decision.value.is_some() && witness.is_some() {
-            decision.evaluation.bounds = witness;
+            let decimal = |x: &T| -> Result<Decimal, ConversionError> {
+                if is_tiny(x) {
+                    // Each mode is constant on either open half-cell next
+                    // to zero. Keep the replacement at or below the cutoff
+                    // in magnitude so it stays ordered against a larger endpoint.
+                    Ok(Decimal::new(
+                        if x.is_sign_negative() { -1 } else { 1 },
+                        places as i32,
+                    ))
+                } else {
+                    Ok(x.try_as_decimal()?.into_owned())
+                }
+            };
+            Bounds::new(decimal(lo)?, decimal(hi)?)?.try_round_to(mode)
+        })
+    }
+
+    /// Overflow of the endpoint nearest zero proves a range failure
+    /// when the entire enclosure lies on that side of zero.
+    fn project<D>(
+        &self,
+        tiny: i64,
+        digits: usize,
+        round: impl Fn(&Bounds<T>) -> Result<Option<D>, ConversionError>,
+    ) -> Result<Option<D>, RealError> {
+        self.check()?;
+        let Some(b) = self.bounds() else {
+            return Ok(None);
+        };
+        if b.is_singleton() {
+            return Ok(round(b)?);
         }
-        decision
-    }
-
-    /// Compare the expression with zero. Either sign of zero is equal.
-    ///
-    /// # Errors
-    ///
-    /// An enclosure touching zero cannot establish a strict sign.
-    /// Returns [`RealError::Unresolved`] on precision exhaustion.
-    pub fn sign(&self, limit: usize) -> Result<Certified<Ordering, F>, RealError> {
-        self.decide_sign(Limits::new(limit)).result()
-    }
-
-    /// Like [`Self::sign`], retaining the last bounds and work report.
-    pub fn decide_sign(&self, limits: Limits) -> Decision<Ordering, F> {
-        self.node.decide_sign(limits)
-    }
-
-    /// Compare two expressions. The deciding bounds enclose `self - rhs`.
-    ///
-    /// # Errors
-    ///
-    /// Domain and precision failures propagate. Equality of independently
-    /// built expressions can remain unresolved at every precision.
-    pub fn compare(&self, rhs: &Self, limit: usize) -> Result<Certified<Ordering, F>, RealError> {
-        self.decide_compare(rhs, Limits::new(limit)).result()
-    }
-
-    /// Like [`Self::compare`], retaining diagnostics even for an undecided order.
-    pub fn decide_compare(&self, rhs: &Self, limits: Limits) -> Decision<Ordering, F> {
-        if !Rc::ptr_eq(&self.node, &rhs.node) {
-            // Evaluate a temporary root. Both operands may use all 256
-            // levels. The subtraction still shares the cache and budget.
-            return Node::Combine(BinaryOp::Sub, self.clone(), rhs.clone()).decide_sign(limits);
+        // Project the one-sided limit at a proved open endpoint. The
+        // surrogate is closer than half the nearest target spacing and
+        // is used only for rounding, never as a new enclosure.
+        let (mut lo, mut hi) = b.clone().into_bounds();
+        if lo.is_zero() {
+            lo = if self.point.fact == Fact::Positive {
+                T::unit(tiny)?
+            } else {
+                T::ZERO
+            };
+            if lo > hi {
+                lo = hi.clone();
+            }
         }
-        // Identity proves equality only after establishing that the common
-        // expression is defined. Report the exact difference in that case.
-        let mut decision = self.node.decide(limits, |_| Ok(Some(Ordering::Equal)));
-        decision.evaluation.bounds = decision.value.and_then(|_| Bounds::singleton(F::ZERO).ok());
-        decision
+        if hi.is_zero() {
+            hi = if self.point.fact == Fact::Negative {
+                -T::unit(tiny)?
+            } else {
+                T::ZERO
+            };
+            if hi < lo {
+                hi = lo.clone();
+            }
+        }
+        if matches!(
+            &*self.point.node,
+            Node::Apply(
+                UnaryOp::Tanh | UnaryOp::Erf | UnaryOp::NormalCdf | UnaryOp::NormalSf,
+                _
+            )
+        ) && (hi == T::ONE || lo == -T::ONE)
+        {
+            let p = digits + 3;
+            let mut work = T::Context::new(p).map_err(|_| RealError::Limit)?;
+            let inner = work.sub(&T::ONE, &T::unit(p as i64)?);
+            if hi == T::ONE && inner > lo {
+                hi = inner.clone();
+            } else if hi == T::ONE {
+                hi = lo.clone();
+            }
+            if lo == -T::ONE {
+                lo = if -inner.clone() < hi {
+                    -inner
+                } else {
+                    hi.clone()
+                };
+            }
+        }
+        let adjusted = Bounds::new(lo, hi)?;
+        let b = &adjusted;
+        match round(b) {
+            Err(ConversionError::Range) if !b.is_singleton() => {
+                let (lo, hi) = b.as_bounds();
+                if !b.contains_zero() {
+                    let near = if lo > &T::ZERO { lo } else { hi };
+                    round(&Bounds::singleton(near.clone())?)?;
+                }
+                Ok(None)
+            }
+            other => Ok(other?),
+        }
     }
 }
 
-/// Only the true value needs to fit. A provisional bound can overflow
-/// even when the exact answer is representable.
-fn rounding<T, F: RealEndpoint>(
-    bounds: &Bounds<F>,
-    result: Result<Option<T>, ConversionError>,
-) -> Result<Option<T>, RealError> {
-    match result {
-        Err(ConversionError::Range) if !bounds.is_singleton() => Ok(None),
-        other => Ok(other?),
+impl<T: RealEndpoint> Real<T> {
+    /// Drive the same evaluator available to callers one pass at a time.
+    fn decide<D>(
+        &self,
+        inspect: impl Fn(&Evaluator<T>) -> Result<Option<D>, RealError>,
+    ) -> Result<D, RealError> {
+        let mut eval = self.evaluator();
+        loop {
+            eval.step()?;
+            if let Some(value) = inspect(&eval)? {
+                return Ok(value);
+            }
+        }
+    }
+
+    /// Round once to a fixed scale, Numeric, BID or DPD destination.
+    /// A transcendental value on a rounding boundary may never settle.
+    ///
+    /// # Errors
+    /// Reports domain, arithmetic and representation errors.
+    pub fn round_to<D: IntervalTarget>(&self, mode: Rounding) -> Result<D, RealError> {
+        self.decide(|e| e.try_round_to(mode))
+    }
+
+    /// Round to a finite context in the endpoint radix. Flags and traps
+    /// remain untouched. Exact boundary cases can require unbounded work.
+    ///
+    /// # Errors
+    /// Rejects exact contexts, overflow and evaluation failures.
+    pub fn round_with(&self, cx: &T::Context) -> Result<T, RealError> {
+        if cx.is_unlimited() {
+            return Err(RealError::Limit);
+        }
+        self.decide(|e| e.try_round_with(cx))
+    }
+
+    /// Establish the sign. General transcendental equality can remain open
+    /// indefinitely. Use [Self::evaluator] to pause between passes.
+    ///
+    /// # Errors
+    /// Propagates domain, arithmetic and representation errors.
+    pub fn sign(&self) -> Result<Ordering, RealError> {
+        match self.fact {
+            Fact::Positive => Ok(Ordering::Greater),
+            Fact::Negative => Ok(Ordering::Less),
+            Fact::Zero => Ok(Ordering::Equal),
+            Fact::Unknown | Fact::Defined => self.decide(Evaluator::try_sign),
+        }
+    }
+
+    /// Compare exact points. Like [Self::sign], this may refine indefinitely.
+    ///
+    /// # Errors
+    /// Propagates domain, arithmetic and representation errors.
+    pub fn compare(&self, rhs: &Self) -> Result<Ordering, RealError> {
+        (self - rhs).sign()
     }
 }

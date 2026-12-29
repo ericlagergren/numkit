@@ -3,21 +3,16 @@ use super::endpoint;
 use crate::{
     ConversionError, FloatContext,
     real::{
-        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, UnaryOp, adaptive::Meter,
-        series,
+        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
     },
 };
 
 /// Working digits beyond the output precision.
 const GUARDS: usize = 72;
-/// Most bisections, each with an optional Newton step.
-const STEPS: usize = 64;
 
 impl<T: RealEndpoint> Real<T> {
     /// Inverse standard normal CDF Φ⁻¹(p). Requires 0 < p < 1.
-    /// The result must lie in [−64, 64]. An uncertain domain or range
-    /// test needs refinement. Check the precision and work stops on
-    /// [`Self::evaluate`] before relying on the requested accuracy.
+    /// An enclosure touching either endpoint needs refinement.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -27,14 +22,14 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn normal_inv(self) -> Self {
-        self.apply(UnaryOp::NormalInv)
+        self.unary(crate::real::UnaryOp::NormalInv)
     }
 
     /// Inverse standard normal survival function. Pass the right-tail
     /// probability directly, especially near zero. The domain and range
     /// limits are those of [`Self::normal_inv`].
     pub fn normal_isf(self) -> Self {
-        self.apply(UnaryOp::NormalIsf)
+        self.unary(crate::real::UnaryOp::NormalIsf)
     }
 }
 
@@ -45,7 +40,7 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Requires 1 to 4,096 digits and quantiles in [−64, 64]. A set
+    /// Requires positive precision and room for working digits. A set
     /// touching 0 or 1 from the interior exceeds this range. Indecisive
     /// domain or range tests give [`RealError::Unresolved`]. Arithmetic
     /// and series limits propagate.
@@ -68,7 +63,7 @@ impl<T: RealEndpoint> RealSet<T> {
         precision: usize,
         op: crate::real::Unary<T>,
     ) -> Result<SetImage<T>, RealError> {
-        if !(1..=4096).contains(&precision) {
+        if !(1..=T::MAX_WORK).contains(&precision) {
             return Err(RealError::Limit);
         }
         let work = precision + GUARDS;
@@ -142,24 +137,8 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     if p.is_singleton() && *lo == T::from(0.5) {
         return Ok(Bounds::singleton(T::ZERO)?);
     }
-    if cx.precision() > 4096 + GUARDS {
-        return Err(RealError::Limit);
-    }
     let a = small(lo, cx)?;
     let b = small(hi, cx)?;
-    // Q(64) < exp(-2048) < 10^-768 < 2^-768 since exp(8) > 1000.
-    // Reject only if the whole input misses the supported range.
-    let least = if a < b { &a } else { &b };
-    if *least < T::unit(768)? {
-        let edge = endpoint(&T::from(64), cx, meter)?;
-        let (l, h) = edge.as_bounds();
-        if (*hi < T::from(0.5) && b < *l) || (*lo > T::from(0.5) && a < *l) {
-            return Err(RealError::Limit);
-        }
-        if least < h {
-            return Err(RealError::Unresolved);
-        }
-    }
     let mut solve = |q: &T, reflect: bool| {
         let x = positive(q, cx, meter)?;
         if reflect {
@@ -182,7 +161,7 @@ fn intersect<T: RealEndpoint>(a: Bounds<T>, b: Bounds<T>) -> Result<Bounds<T>, R
         .ok_or(RealError::Arithmetic(ConversionError::Invalid))
 }
 
-/// Invert Q on [0,64] after proving the solution exists. Every accepted
+/// Invert Q on a certified positive bracket. Every accepted
 /// contraction either uses a separated probability or encloses the
 /// inverse displacement by the mean value theorem.
 fn positive<T: RealEndpoint>(
@@ -193,11 +172,20 @@ fn positive<T: RealEndpoint>(
     if *q == T::from(0.5) {
         return Ok(Bounds::singleton(T::ZERO)?);
     }
-    let mut bracket = Bounds::new(T::ZERO, T::from(64))?;
+    // Since Q(u) < exp(-u²/2) < 10^(-u²/6), an exact power
+    // of two with u² >= 6|adjusted(q)| brackets either radix.
+    let mut upper = 64u64;
+    {
+        let needed = 6 * u128::from(q.adjusted().unsigned_abs());
+        while u128::from(upper).pow(2) < needed {
+            upper *= 2;
+        }
+    }
+    let mut bracket = Bounds::new(T::ZERO, T::from(upper))?;
     let target = Bounds::singleton(q.clone())?;
     let two = Bounds::singleton(T::from(2))?;
     let tolerance = T::unit(cx.precision().saturating_sub(6) as i64)?;
-    for _ in 0..STEPS {
+    loop {
         meter.term()?;
         let (lo, hi) = bracket.as_bounds();
         let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;

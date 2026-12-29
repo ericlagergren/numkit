@@ -1,7 +1,7 @@
 //! Series enclosures include both truncation and arithmetic error.
 //!
 //! Reduce exponential, sine, cosine and hyperbolic arguments to magnitude
-//! at most one half. The default permits 32 halvings or 64 logarithm square roots.
+//! at most one half. Lazy points count reductions independently of the endpoint precision.
 //! Inverse circular functions use reciprocals and half angles.
 //! Account for the remainder before undoing reduction so the restored
 //! interval still encloses the exact value.
@@ -11,7 +11,10 @@ pub(crate) use inverse::{Inverse, polar};
 
 use crate::{
     FloatContext,
-    real::{Bounds, RealEndpoint, RealError, adaptive::Meter},
+    real::{
+        Bounds, RealEndpoint, RealError,
+        adaptive::{Meter, check_overflow, closest},
+    },
 };
 
 /// Exact integer constant.
@@ -124,8 +127,7 @@ pub(crate) fn ln<T: RealEndpoint>(
     let mut y = x.clone();
     let one = point(1)?;
     let two = point(2)?;
-    let limit = meter.reductions().max_square_roots;
-    for n in 0..=limit {
+    for n in 0..=usize::MAX {
         let (a, b) = y.as_bounds();
         if *a >= T::from(0.5) && *b <= T::from(1.5) {
             let z = y.sub_with(&one, cx)?.div_with(&y.add_with(&one, cx)?, cx)?;
@@ -135,7 +137,7 @@ pub(crate) fn ln<T: RealEndpoint>(
             }
             return Ok(result);
         }
-        if n < limit {
+        {
             meter.square_root()?;
             let next = y.sqrt_with(cx)?;
             // At one digit the upper bound of sqrt(2) is 2 again.
@@ -146,14 +148,7 @@ pub(crate) fn ln<T: RealEndpoint>(
             y = next;
         }
     }
-    // A smaller configured limit can leave a coarse interval crossing
-    // either boundary even when the exact argument would fit.
-    let (lo, hi) = y.as_bounds();
-    if *hi < T::from(0.5) || *lo > T::from(1.5) {
-        Err(RealError::Limit)
-    } else {
-        Err(RealError::Unresolved)
-    }
+    Err(RealError::Limit)
 }
 
 /// Reduce to [-1/2,1/2] without dividing by an approximate irrational.
@@ -161,49 +156,29 @@ fn halve<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
-) -> Result<(Bounds<T>, u32), RealError> {
+) -> Result<(Bounds<T>, usize), RealError> {
+    // The callers already handle arguments proved to be outside
+    // the exponential range. A single huge endpoint can instead be
+    // an artifact of cancellation. Refine the input before attempting
+    // a number of halvings proportional to its exponent.
+    let (lo, hi) = x.as_bounds();
+    let huge = T::from(10_000_000_000_000_000_000u64);
+    if hi > &huge || lo < &-huge {
+        return Err(RealError::Unresolved);
+    }
     let mut y = x.clone();
     let two = point(2)?;
-    let limit = meter.reductions().max_halvings;
-    // If |x| ≥ 2^u32::MAX then even the largest representable count
-    // cannot reduce it to 1/2. Avoid billions of futile steps. A wide
-    // interval may need refinement before this is true of every point.
-    // Keep charging reductions when the caller set a step budget, so
-    // exhaustion still reports Stop::Work and the actual step count.
-    if limit == u32::MAX && meter.reductions().max_steps == usize::MAX {
-        let (lo, hi) = x.as_bounds();
-        let large = |z: &T| {
-            !z.is_zero()
-                && i128::from(z.adjusted()) * i128::from(T::RADIX.ilog2()) >= i128::from(limit)
-        };
-        if large(lo) || large(hi) {
-            return Err(if !x.contains_zero() && large(lo) && large(hi) {
-                RealError::Limit
-            } else {
-                RealError::Unresolved
-            });
+    let mut n = 0usize;
+    while !reduced(&y) {
+        meter.halving()?;
+        let next = y.div_with(&two, cx)?;
+        if next == y {
+            return Err(RealError::Unresolved);
         }
+        y = next;
+        n += 1;
     }
-    for n in 0..=limit {
-        if reduced(&y) {
-            return Ok((y, n));
-        }
-        if n < limit {
-            meter.halving()?;
-            let next = y.div_with(&two, cx)?;
-            if next == y {
-                return Err(RealError::Unresolved);
-            }
-            y = next;
-        }
-    }
-    // Cancellation can make a coarse interval straddle an argument limit.
-    let (lo, hi) = y.as_bounds();
-    if *lo > T::from(0.5) || *hi < -T::from(0.5) {
-        Err(RealError::Limit)
-    } else {
-        Err(RealError::Unresolved)
-    }
+    Ok((y, n))
 }
 
 /// Exponential Taylor series followed by repeated squaring.
@@ -212,6 +187,20 @@ pub(crate) fn exp<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
+    // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
+    // Avoid an impractically long reduction on a provably huge argument.
+    {
+        let (lo, hi) = x.as_bounds();
+        let huge = T::from(10_000_000_000_000_000_000u64);
+        if lo >= &huge {
+            return Err(RealError::Arithmetic(crate::ConversionError::Range));
+        }
+        if hi <= &-huge {
+            // exp(x) is positive but smaller than the least subnormal.
+            let tiny = cx.precision() as i64 - 1 - cx.exponents().0;
+            return Ok(Bounds::new(T::ZERO, T::unit(tiny)?)?);
+        }
+    }
     let (y, halves) = halve(x, cx, meter)?;
     meter.term()?;
     let mut term = point(1)?;
@@ -222,7 +211,12 @@ pub(crate) fn exp<T: RealEndpoint>(
         if let Some(error) = tail(&term, cx)? {
             sum = sum.add_with(&error, cx)?;
             for _ in 0..halves {
-                sum = sum.square_with(cx)?;
+                let next = sum.square_with(cx);
+                if next.is_err() && !sum.contains_zero() {
+                    let near = closest(&sum, false);
+                    check_overflow::<T>(cx, |c| c.mul(near, near));
+                }
+                sum = next?;
             }
             return Ok(sum);
         }
@@ -273,7 +267,42 @@ pub(crate) fn pair<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<(Bounds<T>, Bounds<T>), RealError> {
-    let (y, halves) = halve(x, cx, meter)?;
+    let (a, b) = x.as_bounds();
+    let reduced;
+    let mut argument = x;
+    if alternating && (a < &-T::from(8) || b > &T::from(8)) {
+        // Subtract any integral number of full turns. Uncertainty in
+        // both pi and the operand stays in the residual. If this pass
+        // cannot locate even one turn, return the full codomain.
+        let full = || -> Result<_, RealError> {
+            let unit = Bounds::new(-T::ONE, T::ONE)?;
+            Ok((unit.clone(), unit))
+        };
+        if a.adjusted().max(b.adjusted()) >= cx.precision() as i64 {
+            return full();
+        }
+        let tau = pi(cx, meter)?.mul_with(&point(2)?, cx)?;
+        if tau.contains_zero() {
+            return full();
+        }
+        let ratio = cx.div(a, tau.as_bounds().0);
+        let n = cx.quantize(&ratio, 0);
+        if !n.is_finite() {
+            return full();
+        }
+        reduced = x.sub_with(&tau.mul_with(&Bounds::singleton(n)?, cx)?, cx)?;
+        let (lo, hi) = reduced.as_bounds();
+        if lo < &-T::from(8) || hi > &T::from(8) {
+            return full();
+        }
+        argument = &reduced;
+    } else if !alternating {
+        let huge = T::from(10_000_000_000_000_000_000u64);
+        if a > &huge || b < &-huge {
+            return Err(RealError::Arithmetic(crate::ConversionError::Range));
+        }
+    }
+    let (y, halves) = halve(argument, cx, meter)?;
     meter.term()?;
     let mut c = point(1)?;
     // Include the linear term even when it is below the absolute tail
@@ -313,8 +342,20 @@ pub(crate) fn pair<T: RealEndpoint>(
                 if step == halves {
                     break;
                 }
-                let sc = s.mul_with(&c, cx)?;
-                s = sc.add_with(&sc, cx)?;
+                // |sinh| bounds the magnitude of both hyperbolic
+                // results from below. A far endpoint can overflow
+                // provisionally, so test only the nearest corners.
+                let sc = s.mul_with(&c, cx).inspect_err(|_| {
+                    if !alternating && !s.contains_zero() {
+                        check_overflow::<T>(cx, |cx| cx.mul(closest(&s, false), c.as_bounds().0));
+                    }
+                })?;
+                s = sc.add_with(&sc, cx).inspect_err(|_| {
+                    if !alternating && !sc.contains_zero() {
+                        let near = closest(&sc, false);
+                        check_overflow::<T>(cx, |cx| cx.add(near, near));
+                    }
+                })?;
                 let cc = c.square_with(cx)?;
                 c = cc.add_with(&cc, cx)?.sub_with(&point(1)?, cx)?;
             }
@@ -446,23 +487,19 @@ mod tests {
                 let x = T::from(1.0 / f64::from(1_u32 << k));
                 let mixed = Bounds::new(-x.clone(), x.clone())?;
                 let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
-                let mut limits = Limits::new(p);
                 // n=2,3,4,5 plus the constant term.
-                limits.max_terms = i + 3;
+                let terms = i + 3;
                 for circular in [true, false] {
-                    let mut run =
-                        |y: &Bounds<T>, policy| pair(y, circular, &mut cx, &mut Meter::new(policy));
-                    let (s, c) = run(&mixed, limits)?;
+                    let mut run = |y: &Bounds<T>, max_terms| {
+                        pair(y, circular, &mut cx, &mut Meter::new(Limits { max_terms }))
+                    };
+                    let (s, c) = run(&mixed, terms)?;
                     assert!(s.contains_zero() && c.contains(T::ONE));
                     for point in [-x.clone(), x.clone()] {
-                        let (at_point, _) = run(&Bounds::singleton(point)?, limits)?;
+                        let (at_point, _) = run(&Bounds::singleton(point)?, terms)?;
                         assert!(s.encloses(at_point));
                     }
-                    let short = Limits {
-                        max_terms: limits.max_terms - 1,
-                        ..limits
-                    };
-                    assert_eq!(run(&mixed, short), Err(RealError::Limit));
+                    assert_eq!(run(&mixed, terms - 1), Err(RealError::Limit));
                 }
             }
             Ok(())

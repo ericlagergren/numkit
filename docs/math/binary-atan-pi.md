@@ -66,7 +66,7 @@ enclose π in units of 2^−w using binary splitting, an integer square
 root and directed error bounds. Divide the normalized atan bounds
 by the opposite π endpoints before restoring
 the factor 2^−g, if any. Even twice the largest possible gap is at
-most 4 × `MAX_EXPONENT` + 8 × `MAX_PRECISION`, within a signed
+most 4 × `MAX_EXPONENT` + 8 × `binary::Context::MAX_PRECISION`, within a signed
 64-bit exponent. A distant term affects only the guard and sticky
 bits in the final addition. No alignment allocates g bits.
 
@@ -74,9 +74,10 @@ Apply the sign of y to both the center and the signed correction.
 Round their sum for each endpoint in a private copy of the destination.
 Require identical representations and flags including `INEXACT`.
 This preserves tininess before rounding even at a normal boundary.
-The working precision starts at p+32 and doubles up to `MAX_PRECISION`.
-A series in `UNLIMITED`, lack of a guard bit or unresolved refinement
-returns NaN with `INSUFFICIENT_STORAGE`.
+The working precision starts at p+32 and doubles up to
+`binary::Context::MAX_PRECISION`. An exact context off the axes and
+diagonals, lack of a guard bit, unavailable temporary storage or
+unresolved refinement returns NaN with `INSUFFICIENT_STORAGE`.
 
 ## Inverse sine and cosine
 
@@ -111,7 +112,8 @@ This preserves the difference near ±1, where a rounded square
 could equal one. Two directed square roots use the integer root and
 exact square test for a sticky bit. The radicand stays positive and
 normal in the working contexts. For |x| ≥ 1/2 the spacing to 1 is
-at least 2^−MAX_PRECISION. For smaller x the radicand exceeds 3/4.
+at least 2^−pₘₐₓ, where pₘₐₓ is `binary::Context::MAX_PRECISION`.
+For smaller x the radicand exceeds 3/4.
 The fused product needs at most twice the input significand width.
 The adder uses sticky alignment for a tiny square.
 

@@ -10,9 +10,9 @@ use std::{
 };
 
 use numkit::{
-    ConversionError, Decimal, Rational,
+    ConversionError, Decimal, FloatContext, Rational,
     binary::Float,
-    real::{Accuracy, Limits, Real, RealEndpoint, ReductionEvaluation, ReductionLimits, Stop},
+    real::{Accuracy, Bounds, Progress, Real, RealEndpoint},
 };
 
 type Result<T> = std::result::Result<T, ConversionError>;
@@ -53,28 +53,61 @@ fn exp_bounds() -> Result<(Rational, Rational)> {
     Ok((sum.clone(), sum + tail))
 }
 
+#[derive(Debug, PartialEq)]
+struct Report<T> {
+    bounds: Bounds<T>,
+    progress: Progress,
+    satisfied: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Schedule {
+    initial: usize,
+    cap: usize,
+}
+
+fn evaluate<T: RealEndpoint>(expr: &Real<T>, goal: &Accuracy<T>, schedule: Schedule) -> Report<T> {
+    let mut evaluator = expr.evaluator();
+    let mut precision = schedule.initial;
+    loop {
+        let mut cx = T::Context::new(precision).unwrap();
+        evaluator.refine_with(&cx).unwrap();
+        if let Some(bounds) = evaluator.bounds() {
+            let satisfied = goal.satisfied(bounds, &mut cx).unwrap();
+            if satisfied || precision == schedule.cap {
+                return Report {
+                    bounds: bounds.clone(),
+                    progress: evaluator.progress(),
+                    satisfied,
+                };
+            }
+        }
+        assert!(precision < schedule.cap);
+        precision = (2 * precision).min(schedule.cap);
+    }
+}
+
 // Report the largest nonnegative k with width <= lo * 2^-k, or no such k.
 fn check<T: RealEndpoint>(
     case: Case,
-    report: &ReductionEvaluation<T>,
+    report: &Report<T>,
     exact: fn(&T) -> Result<Rational>,
     tolerance: &Rational,
 ) -> Result<Option<usize>> {
-    let evaluation = &report.evaluation;
-    let (lo, hi) = evaluation.bounds.as_ref().unwrap().as_bounds();
+    let (lo, hi) = report.bounds.as_bounds();
     let (lo, hi) = (exact(lo)?, exact(hi)?);
     assert!(lo >= Rational::ZERO && lo < hi);
     if case == Case::Exp {
         let (lower, upper) = exp_bounds()?;
         assert!(lo <= lower && upper <= hi);
-        assert!(report.halvings > 0 && evaluation.work.terms > 0);
+        assert!(report.progress.reductions > 0 && report.progress.series_terms > 0);
     } else {
         // y(y+2) is strictly increasing on the nonnegative axis.
         let polynomial = |y: &Rational| y * (y + Rational::from_integer(2));
         assert!(polynomial(&lo) <= delta() && delta() <= polynomial(&hi));
     }
     let width = &hi - &lo;
-    assert_eq!(width <= &lo * tolerance, evaluation.stop == Stop::Satisfied);
+    assert_eq!(width <= &lo * tolerance, report.satisfied);
     if width > lo {
         return Ok(None);
     }
@@ -119,8 +152,8 @@ struct Probe<T: RealEndpoint> {
     case: Case,
     expr: Real<T>,
     goal: Accuracy<T>,
-    limits: Limits,
-    reference: ReductionEvaluation<T>,
+    schedule: Schedule,
+    reference: Report<T>,
     achieved: Option<usize>,
     setup: Cost,
     first: Cost,
@@ -135,31 +168,27 @@ impl<T: RealEndpoint + Debug> Probe<T> {
         exact: fn(&T) -> Result<Rational>,
         precision: fn(usize) -> usize,
     ) -> Result<Self> {
-        let ((expr, goal, limits), setup) = measure(|| {
+        let ((expr, goal, schedule), setup) = measure(|| {
             let expr = expression(case);
             let goal = Accuracy::relative(tolerance.clone());
-            let mut limits = Limits::new(precision(bits + if tight { 32 } else { 112 }));
-            limits.initial_precision = precision(16);
-            (expr, goal, limits)
+            let schedule = Schedule {
+                initial: precision(16),
+                cap: precision(bits + if tight { 32 } else { 112 }),
+            };
+            (expr, goal, schedule)
         });
-        let request = goal.clone();
-        let (reference, first) =
-            measure(|| expr.evaluate_with_reductions(request, limits, ReductionLimits::default()));
-        let expected = if tight && case == Case::Subtract {
-            Stop::Precision
-        } else {
-            Stop::Satisfied
-        };
+        let (reference, first) = measure(|| evaluate(&expr, &goal, schedule));
         assert_eq!(
-            reference.evaluation.stop, expected,
-            "{case:?}, {bits} bits, {limits:?}"
+            reference.satisfied,
+            !(tight && case == Case::Subtract),
+            "{case:?}, {bits} bits, {schedule:?}"
         );
         let achieved = check(case, &reference, exact, &exact(tolerance)?)?;
         Ok(Self {
             case,
             expr,
             goal,
-            limits,
+            schedule,
             reference,
             achieved,
             setup,
@@ -173,14 +202,8 @@ impl<T: RealEndpoint + Debug> Probe<T> {
         let mut counters = None;
         loop {
             let baseline = counter::LIVE.load(Relaxed);
-            let goal = self.goal.clone();
-            let (result, cost) = measure(|| {
-                black_box(&self.expr).evaluate_with_reductions(
-                    black_box(goal),
-                    self.limits,
-                    ReductionLimits::default(),
-                )
-            });
+            let (result, cost) =
+                measure(|| evaluate(black_box(&self.expr), black_box(&self.goal), self.schedule));
             total += cost.elapsed;
             calls += 1;
             let counts = (cost.calls, cost.peak);
@@ -195,24 +218,25 @@ impl<T: RealEndpoint + Debug> Probe<T> {
         let (allocations, peak) = counters.unwrap();
         let ns = total.as_nanos() as f64 / calls as f64;
         let case = self.case;
-        let cap = self.limits.max_precision;
+        let cap = self.schedule.cap;
         let r = &self.reference;
-        let e = &r.evaluation;
-        let work = e.work;
+        let work = r.progress;
+        let stop = if r.satisfied {
+            "Satisfied"
+        } else {
+            "Precision"
+        };
         let width = self
             .achieved
             .map_or_else(|| "-".to_owned(), |n| n.to_string());
         println!(
-            "{radix},{bits},{case:?},{cap},{trial},{:?},{width},{},{},{},{},{},{},{},{},{allocations},{peak},{ns:.1},{},{},{},{},{},{}",
-            e.stop,
-            e.precision,
-            e.passes,
-            work.nodes,
-            work.terms,
-            work.scratch,
-            work.subdivisions,
-            r.halvings,
-            r.square_roots,
+            "{radix},{bits},{case:?},{cap},{trial},{stop},{width},{},{},{},{},{},{},{allocations},{peak},{ns:.1},{},{},{},{},{},{}",
+            work.precision,
+            work.passes,
+            work.nodes_evaluated,
+            work.cache_hits,
+            work.series_terms,
+            work.reductions,
             self.setup.calls,
             self.setup.peak,
             self.setup.elapsed.as_nanos(),
@@ -255,7 +279,7 @@ fn run<T: RealEndpoint + Debug>(
 
 fn main() -> Result<()> {
     println!(
-        "radix,bits,case,cap,trial,stop,achieved_bits,precision,passes,nodes,terms,scratch,subdivisions,halvings,square_roots,allocations,peak_bytes,ns,setup_allocations,setup_peak_bytes,setup_ns,first_allocations,first_peak_bytes,first_ns"
+        "radix,bits,case,cap,trial,stop,achieved_bits,precision,passes,nodes,cache_hits,terms,reductions,allocations,peak_bytes,ns,setup_allocations,setup_peak_bytes,setup_ns,first_allocations,first_peak_bytes,first_ns"
     );
     // Include ceil(d * log2(10)) for d = 16, 34, 70, 100, 1000, 4096.
     for bits in [32, 54, 113, 233, 256, 333, 512, 3322, 13607] {

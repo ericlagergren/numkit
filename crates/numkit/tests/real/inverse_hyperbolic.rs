@@ -2,11 +2,10 @@
 
 use numkit::{
     Ball, Decimal as D, MAX_EXPONENT,
-    real::{
-        Bounds, DecimalReal as Real, DecimalSet as RealSet, Limits, PartialRange, RealError,
-        SetImage, Stop,
-    },
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, PartialRange, RealError, SetImage},
 };
+
+use super::Probe;
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -46,7 +45,7 @@ fn domain_or_retry() -> Test {
     let near = Real::try_from(D::new(99999, 5))?;
     let lower = (-&near).atanh();
     for x in [near.clone().atanh(), lower, near.clone().acosh()] {
-        let short = x.enclose_with_limit(2, 3);
+        let short = x.at_width(2, 3);
         assert_eq!(short, Err(RealError::Unresolved));
     }
     assert_eq!(near.clone().acosh().enclose(3), Err(RealError::Domain));
@@ -58,14 +57,20 @@ fn domain_or_retry() -> Test {
 #[test]
 fn charge_terms_and_share_nodes() -> Test {
     let goal = numkit::real::Accuracy::absolute(D::new(1, 8));
-    let mut limits = Limits::new(32);
-    limits.max_terms = 0;
     let zero = Real::from(0);
     let one = Real::from(1);
     for x in [zero.clone().asinh(), one.acosh(), zero.atanh()] {
-        let report = x.evaluate(goal.clone(), limits);
-        assert_eq!(report.work.terms, 0);
-        assert_eq!(report.result()?, Bounds::singleton(D::ZERO)?);
+        let mut report = x.evaluator();
+        report.step()?;
+        assert!(goal.satisfied(
+            report.bounds().ok_or("missing bounds")?,
+            &mut numkit::Context::new(16)?
+        )?);
+        assert_eq!(report.progress().series_terms, 0);
+        assert_eq!(
+            report.bounds().ok_or("bounds")?.clone(),
+            Bounds::singleton(D::ZERO)?
+        );
     }
 
     for x in [
@@ -73,21 +78,27 @@ fn charge_terms_and_share_nodes() -> Test {
         Real::from(2).acosh(),
         Real::try_from(D::new(6, 1))?.atanh(),
     ] {
-        for cap in [0, 3] {
-            limits.max_terms = cap;
-            let report = x.evaluate(goal.clone(), limits);
-            assert_eq!(report.stop, Stop::Work);
-            assert_eq!(report.work.terms, cap);
-        }
-        let full = x.evaluate(goal.clone(), Limits::new(32));
-        assert_eq!(full.stop, Stop::Satisfied);
-        assert_eq!(full.passes, 1);
-        limits.max_terms = full.work.terms;
-        limits.max_nodes = 3;
-        let doubled = (&x + &x).evaluate(goal.clone(), limits);
-        assert_eq!(doubled.stop, Stop::Satisfied);
-        assert_eq!(doubled.work.nodes, 3);
-        assert_eq!(doubled.work.terms, full.work.terms);
+        let mut full = x.evaluator();
+        full.step()?;
+        assert!(goal.satisfied(
+            full.bounds().ok_or("missing bounds")?,
+            &mut numkit::Context::new(16)?
+        )?);
+
+        assert_eq!(full.progress().passes, 1);
+
+        let mut doubled = (&x + &x).evaluator();
+        doubled.step()?;
+        assert!(goal.satisfied(
+            doubled.bounds().ok_or("missing bounds")?,
+            &mut numkit::Context::new(16)?
+        )?);
+
+        assert_eq!(doubled.progress().nodes_evaluated, 3);
+        assert_eq!(
+            doubled.progress().series_terms,
+            full.progress().series_terms
+        );
     }
     Ok(())
 }

@@ -20,8 +20,13 @@ python3 tools/witness_check.py \
   witness.txt
 ```
 
-The example prints the same decisions with emission on and off; only the
-block between the `witness-begin` and `witness-end` markers changes.
+The example prints the same decisions with emission on and off. Emission
+adds the record block delimited by `witness-begin` and `witness-end`.
+The example uses `refine_with` to obtain the balance enclosure `[104, 107]`
+at three working digits, then resumes at 128 digits. `try_round_to` leaves
+the first enclosure undecided and certifies 105.13 from the second. The
+radical fixture uses one evaluator to check both rounding modes.
+
 Each `--expect` supplies an expression, scale, mode and coefficient
 independently of the input file. When expectations are supplied, the
 checker requires the set of proved decisions to match them exactly.

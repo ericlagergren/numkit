@@ -1,10 +1,10 @@
-//! Prove a zero operand before a domain check, preserving signs and costs.
-use core::cmp::Ordering::{Equal, Greater};
+//! Prove zero at a domain boundary without bypassing unresolved operands.
+use core::cmp::Ordering::{Equal, Greater, Less};
 
 use numkit::{
-    Decimal, FloatContext, Rational,
+    Decimal, FloatContext, Rational, Rounding,
     binary::Float,
-    real::{Limits, Real, RealEndpoint, RealError, Stop},
+    real::{Real, RealEndpoint, RealError},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -13,15 +13,15 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn proven_boundary_and_nearby_nonzeros() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let r = Real::<T>::from;
-        let gap = r(2).sqrt() * r(2).sqrt() - r(2);
+        let gap = r(2).sqrt() * (r(8) / r(4)).sqrt() - r(2);
         let cx = T::Context::new(64)?;
         for degree in [2, 3, 4] {
             let root = gap.clone().nth_root(degree);
-            assert_eq!(root.sign(64)?.value, Equal);
+            assert_eq!(root.sign()?, Equal);
             let (lo, hi) = root.bounds_with(&cx)?.into_bounds();
-            assert!(lo.is_zero() && lo.is_sign_negative());
+            assert!(lo.is_zero() && !lo.is_sign_negative());
             assert!(hi.is_zero() && !hi.is_sign_negative());
-            assert_eq!(root.round_with(&cx, 64), Err(RealError::Unresolved));
+            assert_eq!(root.round_with(&cx)?, T::ZERO);
         }
         for invalid in [
             r(1) / &gap,
@@ -34,14 +34,21 @@ fn proven_boundary_and_nearby_nonzeros() -> Test {
         let epsilon = Real::<T>::from(Rational::new(1, 10_u128.pow(24))?);
         let above = &gap + &epsilon;
         let below = &gap - epsilon;
-        for x in [above.clone(), below.clone()] {
-            assert_eq!(x.sqrt().sign(8), Err(RealError::Unresolved));
+        let coarse = T::Context::new(8)?;
+        for x in [&above, &below] {
+            assert_eq!(
+                x.clone().sqrt().bounds_with(&coarse),
+                Err(RealError::Unresolved)
+            );
         }
-        assert_eq!(above.clone().sqrt().sign(128)?.value, Greater);
-        assert_eq!((r(1) / above).sign(128)?.value, Greater);
-        assert_eq!(below.sqrt().sign(128), Err(RealError::Domain));
-        let unsupported = Real::<T>::pi() - Real::pi();
-        assert_eq!(unsupported.sqrt().sign(32), Err(RealError::Unresolved));
+        assert_eq!(above.clone().sqrt().sign()?, Greater);
+        assert_eq!((r(1) / above).sign()?, Greater);
+        assert_eq!(below.sqrt().sign(), Err(RealError::Domain));
+        let unsupported = Real::<T>::pi().ln() - Real::pi().ln();
+        assert_eq!(
+            unsupported.sqrt().bounds_with(&cx),
+            Err(RealError::Unresolved)
+        );
         Ok(())
     }
     check::<Decimal>()?;
@@ -49,27 +56,25 @@ fn proven_boundary_and_nearby_nonzeros() -> Test {
 }
 
 #[test]
-fn shared_operands_preserve_zero_signs_in_both_orders() -> Test {
+fn shared_uses_keep_domain_checks_in_either_order() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let r = Real::<T>::from;
         let gap = r(2).sqrt() - r(2).sqrt();
         let root = gap.clone().sqrt();
         let angle = gap.clone().atan2(r(-1));
         for x in [&root + &angle, &angle + &root] {
-            assert_eq!(x.sign(64), Err(RealError::Unresolved));
+            assert_eq!(x.sign()?, Greater);
         }
         let invalid = r(1) / &gap;
         for x in [&root + &invalid, &invalid + &root] {
-            assert_eq!(x.sign(64), Err(RealError::Domain));
+            assert_eq!(x.sign(), Err(RealError::Domain));
         }
         let cx = T::Context::new(16)?;
-        for negative in [true, false] {
-            let zero = Real::<T>::from_exact(if negative { -T::ZERO } else { T::ZERO })?;
+        for zero in [-T::ZERO, T::ZERO] {
+            let zero = Real::<T>::from_exact(zero)?;
             let root = zero.clone().sqrt();
-            let x = &root + &zero;
-            let value = x.round_with(&cx, 32)?.value;
-            assert!(value.is_zero());
-            assert_eq!(value.is_sign_negative(), negative);
+            let value = (&root + &zero).round_with(&cx)?;
+            assert!(value.is_zero() && !value.is_sign_negative());
         }
         Ok(())
     }
@@ -80,31 +85,25 @@ fn shared_operands_preserve_zero_signs_in_both_orders() -> Test {
 #[test]
 fn charge_nodes_before_proving_the_boundary() -> Test {
     let mut gap = Real::<Decimal>::from(2).sqrt() - Real::from(2).sqrt();
+    let negative = Real::from(-1);
     for _ in 0..1024 {
-        gap = -gap;
+        gap *= &negative;
     }
-    let root = gap.clone().sqrt();
-    // Five nodes for the independent radicals and their difference,
-    // then the negations, a root and a parent using that root twice.
-    let x = &root * &root;
-    let mut limits = Limits::new(16);
-    limits.max_nodes = 1029;
-    assert_eq!(x.decide_sign(limits).evaluation.stop, Stop::Work);
-    limits.max_nodes = 1031;
-    limits.max_scratch = 1030;
-    assert_eq!(x.decide_sign(limits).evaluation.stop, Stop::Work);
-    limits.max_scratch = 1031;
-    let decision = x.decide_sign(limits);
-    assert_eq!(decision.evaluation.work.nodes, 1031);
-    assert_eq!(decision.evaluation.work.scratch, 1031);
-    assert_eq!(decision.result()?.value, Equal);
+    let root = gap.sqrt().nth_root(3);
+    // Five nodes for the difference, one shared multiplier, then
+    // 1024 products and two roots.
+    let mut evaluation = root.evaluator();
+    assert!(!evaluation.step_with_budget(1031)?);
+    assert_eq!(evaluation.progress().nodes_evaluated, 1031);
+    assert_eq!(evaluation.try_sign()?, None);
+    evaluation.step()?;
+    assert_eq!(evaluation.progress().nodes_evaluated, 1032);
+    assert_eq!(evaluation.try_sign()?, Some(Equal));
     Ok(())
 }
 
 #[test]
-fn shared_products_prove_the_zero_sign_in_every_mode() -> Test {
-    use numkit::Rounding;
-
+fn zero_products_round_to_canonical_zero_in_every_mode() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let r = Real::<T>::from;
         let root = r(2).sqrt();
@@ -115,7 +114,7 @@ fn shared_products_prove_the_zero_sign_in_every_mode() -> Test {
             &root - &root,
             gap.clone(),
             third * r(3) - r(1),
-            gap.clone().nth_root(3),
+            gap.nth_root(3),
         ] {
             for mode in [
                 Rounding::HalfEven,
@@ -130,16 +129,9 @@ fn shared_products_prove_the_zero_sign_in_every_mode() -> Test {
                 Rounding::ZeroFiveUp,
             ] {
                 let cx = T::Context::new(8)?.with_rounding(mode);
-                assert_eq!(x.round_with(&cx, 128), Err(RealError::Unresolved));
-                for (product, negative) in [(&x * &x, false), (&x * -&x, true), (-&x * &x, true)] {
-                    let proof = product.round_with(&cx, 128)?;
-                    assert!(proof.value.is_zero());
-                    assert_eq!(proof.value.is_sign_negative(), negative);
-                    let (lo, hi) = proof.bounds.as_bounds();
-                    for bound in [lo, hi] {
-                        assert!(bound.is_zero());
-                        assert_eq!(bound.is_sign_negative(), negative);
-                    }
+                for product in [&x * &x, &x * -&x, -&x * &x] {
+                    let value = product.round_with(&cx)?;
+                    assert!(value.is_zero() && !value.is_sign_negative());
                 }
                 assert!(cx.status().is_empty());
             }
@@ -151,32 +143,27 @@ fn shared_products_prove_the_zero_sign_in_every_mode() -> Test {
 }
 
 #[test]
-fn shared_products_preserve_other_uses_and_domain_errors() -> Test {
+fn zero_products_preserve_domain_errors_and_nearby_nonzeros() -> Test {
     fn check<T: RealEndpoint + core::fmt::Debug>() -> Test {
         let r = Real::<T>::from;
         let cx = T::Context::new(8)?;
         let x = r(2).sqrt() - r(2).sqrt();
         let independent = r(2).sqrt() - r(2).sqrt();
-        for unknown in [&x * &independent, -&x * independent] {
-            assert_eq!(unknown.round_with(&cx, 128), Err(RealError::Unresolved));
-        }
-        let angle = x.clone().atan2(r(-1));
-        for (product, sign) in [(&x * &x, Greater), (&x * -&x, Greater.reverse())] {
-            for branch in [&product + &angle, &angle + &product] {
-                assert_eq!(branch.sign(128), Err(RealError::Unresolved));
-            }
-            assert_eq!((r(1) / &product).sign(128), Err(RealError::Domain));
-            assert_eq!(product.atan2(r(-1)).sign(128)?.value, sign);
+        for product in [&x * &independent, -&x * independent, &x * -&x] {
+            assert_eq!(product.round_with(&cx)?, T::ZERO);
+            assert_eq!((r(1) / &product).sign(), Err(RealError::Domain));
+            assert_eq!(product.atan2(r(-1)).sign()?, Greater);
         }
         let invalid = r(-1).sqrt();
         assert_eq!(
-            (&invalid * -&invalid).round_with(&cx, 128),
+            (&invalid * -&invalid).round_with(&cx),
             Err(RealError::Domain)
         );
-        let near = &x + Real::from(Rational::new(1, 10_u128.pow(24))?);
-        assert_eq!((&near * &near).sign(8), Err(RealError::Unresolved));
-        assert_eq!((&near * &near).sign(128)?.value, Greater);
-        assert_eq!((&near * -&near).sign(128)?.value, Greater.reverse());
+        let epsilon = Real::from(Rational::new(1, 10_u128.pow(24))?);
+        let near = r(2).sqrt() - (r(2).sqrt() - epsilon);
+        assert!((&near * &near).bounds_with(&cx)?.contains_zero());
+        assert_eq!((&near * &near).sign()?, Greater);
+        assert_eq!((&near * -&near).sign()?, Less);
         Ok(())
     }
     check::<Decimal>()?;
@@ -184,41 +171,19 @@ fn shared_products_preserve_other_uses_and_domain_errors() -> Test {
 }
 
 #[test]
-fn shared_zero_preserves_product_quantum_and_work() -> Test {
-    let x = Real::<Decimal>::try_from(Decimal::new(12345, 3))?;
-    let gap = &x - &x;
-    let cx = numkit::Context::new(8)?;
-    for zero in [
-        gap,
-        Real::try_from(Decimal::new(0, 3))?,
-        Real::try_from(-Decimal::new(0, 3))?,
-    ] {
-        for (product, negative) in [(&zero * &zero, false), (-&zero * &zero, true)] {
-            let result = product.round_with(&cx, 32)?.value;
-            assert!(result.is_zero());
-            assert_eq!(result.is_sign_negative(), negative);
-            assert_eq!(result.scale(), 6);
-        }
-    }
-    // Five nodes for the difference, one for negation and one product.
+fn shared_zero_product_charges_each_node() -> Test {
     let gap = Real::<Decimal>::from(2).sqrt() - Real::from(2).sqrt();
     let product = -&gap * gap;
-    let mut limits = Limits::new(32);
-    limits.max_nodes = 6;
-    assert_eq!(
-        product.decide_round_with(&cx, limits).evaluation.stop,
-        Stop::Work
-    );
-    limits.max_nodes = 7;
-    limits.max_scratch = 6;
-    assert_eq!(
-        product.decide_round_with(&cx, limits).evaluation.stop,
-        Stop::Work
-    );
-    limits.max_scratch = 7;
-    let decision = product.decide_round_with(&cx, limits);
-    assert_eq!(decision.evaluation.work.nodes, 7);
-    assert_eq!(decision.evaluation.work.scratch, 7);
-    assert!(decision.result()?.value.is_sign_negative());
+    let mut evaluator = product.evaluator();
+    assert!(!evaluator.step_with_budget(6)?);
+    assert!(evaluator.bounds().is_none());
+    assert_eq!(evaluator.progress().nodes_evaluated, 6);
+    evaluator.step()?;
+    assert_eq!(evaluator.progress().nodes_evaluated, 7);
+    let (lo, hi) = evaluator.bounds().ok_or("zero enclosure")?.as_bounds();
+    for x in [lo, hi] {
+        assert!(x.is_zero() && !x.is_sign_negative());
+        assert_eq!(x.scale(), 0);
+    }
     Ok(())
 }

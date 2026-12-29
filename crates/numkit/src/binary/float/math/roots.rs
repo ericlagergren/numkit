@@ -10,10 +10,28 @@ impl Context {
             return self.round(x);
         }
         let mut e = x.exp.div_euclid(3);
-        if !self.exact {
-            e = e.min(x.adjusted().div_euclid(3) - self.precision() as i64);
+        if self.exact {
+            if x.exp % 3 != 0 {
+                return self.invalid();
+            }
+        } else {
+            let adjusted = x.adjusted().div_euclid(3);
+            if adjusted > self.exponents().1 {
+                return self.overflow(x.neg);
+            }
+            e = e.min(adjusted - self.precision() as i64);
         }
-        let n = &x.sig << (x.exp - 3 * e);
+        let shift = x.exp - 3 * e;
+        if shift >= Self::PROBE_BITS && x.exp % 3 == 0 {
+            let q = x.sig.cbrt();
+            if q.pow(3) == x.sig {
+                return self.finish(x.neg, q, x.exp / 3, false);
+            }
+        }
+        if !Self::fits_shift(x.sig.bits(), shift) {
+            return self.storage();
+        }
+        let n = &x.sig << shift;
         let q = n.cbrt();
         let tail = q.pow(3) != n;
         if tail && self.exact {
@@ -52,6 +70,9 @@ impl Context {
         if a.is_zero() {
             return Float::ZERO;
         }
+        if !self.exact && a.adjusted() > self.exponents().1 {
+            return self.overflow(false);
+        }
         let mut sum = &a.sig * &a.sig;
         let mut e = a.exp;
         let guard = a.adjusted() - self.precision() as i64;
@@ -64,11 +85,29 @@ impl Context {
                     return self.storage();
                 }
                 let scale = e.min(guard);
-                let root = (sum << (2 * (e - scale))).sqrt();
+                let shift = 2 * (e - scale);
+                if shift >= Self::PROBE_BITS {
+                    let q = sum.sqrt();
+                    if &q * &q == sum {
+                        // The omitted squares increase this exact root by
+                        // less than one quarter of the guard unit.
+                        return self.near(&Float::finite(false, q, e), false);
+                    }
+                }
+                if !Self::fits_shift(sum.bits(), shift) {
+                    return self.storage();
+                }
+                let root = (sum << shift).sqrt();
                 return self.finish(false, root, scale, true);
             }
             let low = e.min(x.exp);
-            sum <<= 2 * (e - low);
+            let shift = 2 * (e - low);
+            let width = 2 * (x.exp - low) + 2 * x.precision() as i64;
+            let bits = (sum.bits() as i64 + shift).max(width) + 1;
+            if !usize::try_from(bits).is_ok_and(Self::fits_bits) {
+                return self.storage();
+            }
+            sum <<= shift;
             sum += (&x.sig * &x.sig) << (2 * (x.exp - low));
             e = low;
         }

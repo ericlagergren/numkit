@@ -7,15 +7,12 @@ pub(crate) use normal::mills_ratio;
 use crate::{
     ConversionError, FloatContext,
     real::{
-        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, UnaryOp, adaptive::Meter,
-        series,
+        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
     },
 };
 
 impl<T: RealEndpoint> Real<T> {
-    /// Gaussian error function. The current enclosure kernel supports
-    /// arguments in [−8, 8]. Argument uncertainty across a limit may
-    /// require refinement. Proven excess returns [RealError::Limit].
+    /// Gaussian error function. Large arguments use the direct normal tail.
     ///
     /// ```
     /// use numkit::real::DecimalReal;
@@ -23,13 +20,13 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), numkit::real::RealError>(())
     /// ```
     pub fn erf(self) -> Self {
-        self.apply(UnaryOp::Erf)
+        self.unary(crate::real::UnaryOp::Erf)
     }
 
-    /// Complementary error function with the limits of [Self::erf].
+    /// Complementary error function.
     /// Near 8, subtracting from one can require additional working digits.
     pub fn erfc(self) -> Self {
-        self.apply(UnaryOp::Erfc)
+        self.unary(crate::real::UnaryOp::Erfc)
     }
 }
 
@@ -39,10 +36,10 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Requires 1 to 4096 output digits and an input enclosure in [−8, 8].
+    /// Requires a positive output precision with room for working digits.
     /// Arithmetic and series limits also propagate.
     pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(8), erf)
+        self.gaussian(precision, |x, c, m| point(x, false, c, m))
     }
 
     /// Enclose the complementary error function over the measurement.
@@ -52,17 +49,16 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// The precision and argument limits are the same as for [Self::erf_at].
     pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
-        self.gaussian(precision, &T::from(8), erfc)
+        self.gaussian(precision, |x, c, m| point(x, true, c, m))
     }
 
-    /// Apply a monotone function on [−`limit`, `limit`].
+    /// Apply a monotone Gaussian kernel.
     fn gaussian(
         &self,
         precision: usize,
-        limit: &T,
         op: crate::real::Unary<T>,
     ) -> Result<SetImage<T>, RealError> {
-        if !(1..=4096).contains(&precision) {
+        if !(1..=T::MAX_WORK).contains(&precision) {
             return Err(RealError::Limit);
         }
         // Guard cancellation near 8 in the alternating sum and in 1 - erf.
@@ -72,9 +68,6 @@ impl<T: RealEndpoint> RealSet<T> {
         let Some(x) = self.bounds(&mut cx)? else {
             return Ok(SetImage::Empty);
         };
-        if x.as_bounds().0 < &-limit.clone() || x.as_bounds().1 > limit {
-            return Err(RealError::Limit);
-        }
         let mut meter = Meter::new(Limits::new(work));
         let result = op(&x, &mut cx, &mut meter)?;
         let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
@@ -82,8 +75,34 @@ impl<T: RealEndpoint> RealSet<T> {
     }
 }
 
+/// For a lazy point outside the central series, use erfc(x) = 2 Q(√2 x).
+/// Keep this dispatch separate from the central series used by Q itself.
+pub(super) fn point<T: RealEndpoint>(
+    x: &Bounds<T>,
+    complement: bool,
+    cx: &mut T::Context,
+    meter: &mut Meter,
+) -> Result<Bounds<T>, RealError> {
+    let (lo, hi) = x.as_bounds();
+    if lo >= &T::from(-8) && hi <= &T::from(8) {
+        return if complement {
+            erfc(x, cx, meter)
+        } else {
+            erf(x, cx, meter)
+        };
+    }
+    let two = Bounds::singleton(T::from(2))?;
+    let arg = x.mul_with(&two.sqrt_with(cx)?, cx)?;
+    let tail = normal::sf(&arg, cx, meter)?.mul_with(&two, cx)?;
+    if complement {
+        Ok(tail)
+    } else {
+        Ok(Bounds::singleton(T::ONE)?.sub_with(&tail, cx)?)
+    }
+}
+
 /// Enclose 1 − erf(x).
-pub(super) fn erfc<T: RealEndpoint>(
+pub(in crate::real) fn erfc<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,
@@ -92,7 +111,7 @@ pub(super) fn erfc<T: RealEndpoint>(
 }
 
 /// Enclose erf(x).
-pub(super) fn erf<T: RealEndpoint>(
+pub(in crate::real) fn erf<T: RealEndpoint>(
     x: &Bounds<T>,
     cx: &mut T::Context,
     meter: &mut Meter,

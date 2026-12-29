@@ -217,6 +217,250 @@ fn extreme_exponents_and_directions() {
 }
 
 #[test]
+fn exponential_ranges_use_the_destination() {
+    let x = Float::from(1_000_000_000_000_000_000i64);
+    let odd = &x + Float::ONE;
+    let max = Float::from(f64::MAX);
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    for (mode, positive_infinity, negative_infinity) in [
+        (Rounding::HalfEven, true, true),
+        (Rounding::Down, false, false),
+        (Rounding::Ceiling, true, false),
+        (Rounding::Floor, false, true),
+    ] {
+        let mut c = Context::BINARY64.with_rounding(mode);
+        let positive = if positive_infinity {
+            &Float::INFINITY
+        } else {
+            &max
+        };
+        let negative = if negative_infinity {
+            &Float::INFINITY
+        } else {
+            &max
+        };
+        assert_eq!(c.exp(&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.exp_m1(&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.cosh(&-&x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.sinh(&-&x), -negative);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.pow(&Float::from(3), &x), *positive);
+        assert_eq!(c.clear_status(), overflow);
+        assert_eq!(c.pow(&Float::from(-3), &odd), -negative);
+        assert_eq!(c.clear_status(), overflow);
+    }
+
+    let min = Float::from(f64::from_bits(1));
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED;
+    for (mode, positive_away, negative_away) in [
+        (Rounding::HalfUp, false, false),
+        (Rounding::Floor, false, true),
+        (Rounding::Ceiling, true, false),
+        (Rounding::ZeroFiveUp, true, true),
+    ] {
+        let mut c = Context::BINARY64.with_rounding(mode);
+        let positive = if positive_away { &min } else { &Float::ZERO };
+        let negative = if negative_away { &min } else { &Float::ZERO };
+        assert_eq!(c.exp(&-&x), *positive);
+        assert_eq!(c.clear_status(), underflow);
+        for (base, exponent) in [(Float::from(-3), -&odd), (Float::from(-0.75), odd.clone())] {
+            let z = c.pow(&base, &exponent);
+            assert_eq!(z.total_cmp(&-negative), core::cmp::Ordering::Equal);
+            assert_eq!(c.clear_status(), underflow);
+        }
+    }
+
+    let mut c = Context::BINARY64.with_rounding(Rounding::Ceiling);
+    assert_eq!(c.exp_m1(&-&x), Float::from((-1.0f64).next_up()));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+
+    let mut c = Context::BINARY64.with_rounding(Rounding::HalfUp);
+    // The exact power lies on the underflow midpoint and rounds away.
+    assert_eq!(c.powi(&Float::from(-2), -1075), -min);
+    assert_eq!(c.clear_status(), underflow);
+    // A large exponent by itself does not prove overflow near base one.
+    let base = Float::ONE + Float::from_parts(false, BigUint::ONE, -60).unwrap();
+    assert!(c.pow(&base, &x).is_finite());
+}
+
+#[test]
+fn exponentials_at_wide_range_limits() {
+    let mut c = Context::DEFAULT;
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = Status::OVERFLOW | inexact;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | inexact;
+
+    // (Emax + 1) ln(2) is approximately 693147180559945309.417.
+    let below = Float::from(693_147_180_559_945_309i64);
+    let above = &below + Float::ONE;
+    assert_eq!(c.exp(&below).adjusted(), MAX_EXPONENT);
+    assert_eq!(c.clear_status(), inexact);
+    assert_eq!(c.exp(&above), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.exp_m1(&above), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(
+        c.exp(&Float::from(700_000_000_000_000_000i64)),
+        Float::INFINITY
+    );
+    assert_eq!(c.clear_status(), overflow);
+
+    // The factor of two moves the hyperbolic cutoff one exponent higher.
+    assert_eq!(c.cosh(&above).adjusted(), MAX_EXPONENT);
+    assert_eq!(c.clear_status(), inexact);
+    let above_hyperbolic = above + Float::ONE;
+    assert_eq!(c.cosh(&above_hyperbolic), Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.sinh(&-above_hyperbolic), -Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+
+    // (1 - Etiny) ln(2) is approximately 693147180559945345.461.
+    let min = Float::from_parts(false, BigUint::ONE, c.etiny()).unwrap();
+    assert_eq!(c.exp(&Float::from(-693_147_180_559_945_345i64)), min);
+    assert_eq!(c.clear_status(), underflow);
+    assert_eq!(
+        c.exp(&Float::from(-693_147_180_559_945_346i64)),
+        Float::ZERO
+    );
+    assert_eq!(c.clear_status(), underflow);
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn large_exponentiation_work_reports_storage() {
+    let p = Context::MAX_PRECISION / 2;
+    let mut c = Context::new(p).unwrap();
+    // Only assert storage failure if the allocator declines the work.
+    let unavailable = |bits: usize| {
+        Vec::<u64>::new()
+            .try_reserve_exact(bits.div_ceil(64))
+            .is_err()
+    };
+    if unavailable(p) {
+        for exp in [Context::exp, Context::exp_m1] {
+            assert!(exp(&mut c, &Float::ONE).is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+    }
+
+    let x = Float::from_parts(false, (BigUint::ONE << (1usize << 21)) + 1u8, 0).unwrap();
+    for count in [1usize << 30, 1usize << 34] {
+        if unavailable(count * x.precision()) {
+            assert!(c.pow(&x, &Float::from(count)).is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+    }
+}
+
+#[test]
+fn large_powers_refine_the_range_bound() {
+    let mut c = Context::DEFAULT.with_rounding(Rounding::Floor);
+    let power = Float::from(700_000_000_000_000_000i64);
+    let odd = &power + Float::ONE;
+    let three = Float::from(3);
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT | Status::ROUNDED;
+    assert_eq!(c.pow(&three, &power), c.next_minus(&Float::INFINITY));
+    assert_eq!(c.clear_status(), overflow);
+    assert_eq!(c.pow(&-&three, &odd), -Float::INFINITY);
+    assert_eq!(c.clear_status(), overflow);
+
+    let min = Float::from_parts(false, BigUint::ONE, c.etiny()).unwrap();
+    let zero = c.pow(&three, &-&power);
+    assert!(zero.is_zero() && !zero.is_sign_negative());
+    assert_eq!(c.clear_status(), underflow);
+    assert_eq!(c.pow(&-three, &-odd), -min);
+    assert_eq!(c.clear_status(), underflow);
+
+    // The coarse bound also admits large powers that stay in range.
+    let result = c.pow(&Float::from(3), &Float::from(500_000_000_000_000_000i64));
+    assert!(result.is_finite() && result > Float::ONE);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
+fn large_powers_keep_the_displacement_of_bases_near_one() {
+    let mut c = Context::DEFAULT;
+    let delta = Float::from_parts(false, BigUint::ONE, -150).unwrap();
+    let large = Float::from_parts(false, BigUint::ONE, 210).unwrap();
+    let within = Float::from_parts(false, BigUint::ONE, 208).unwrap();
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = Status::OVERFLOW | inexact;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | inexact;
+
+    for (base, grows_with_positive) in [(Float::ONE + &delta, true), (Float::ONE - &delta, false)] {
+        let outward = large.clone().with_sign(!grows_with_positive);
+        assert_eq!(c.pow(&base, &outward), Float::INFINITY);
+        assert_eq!(c.clear_status(), overflow);
+        let zero = c.pow(&base, &-outward);
+        assert!(zero.is_zero() && !zero.is_sign_negative());
+        assert_eq!(c.clear_status(), underflow);
+
+        for exponent in [&within, &-&within] {
+            let result = c.pow(&base, exponent);
+            assert!(result.is_finite() && !result.is_zero());
+            assert_eq!(
+                result > Float::ONE,
+                exponent.is_sign_negative() != grows_with_positive
+            );
+            assert_eq!(c.clear_status(), inexact);
+        }
+    }
+}
+
+#[test]
+fn powers_can_refine_past_a_wide_range_boundary() {
+    // Floors of 2^600 times n ln(2) for n = Emax + 1 and 1 - Etiny.
+    let cutoffs = [
+        concat!(
+            "99e8db03256ce5d6acfb96c80e9d8528fdd4dcfc11f600eb9ed9a1fcaccc5f72f",
+            "765ad3893aa5ea768120e22a6dd2b11f0c4e80cead0ba2b192a894d428709e41",
+            "016d2a2497a9f44bb4f26bd999c1a62e588d",
+        ),
+        concat!(
+            "99e8db03256ce8175fc97c31f0e8f37921dc8b08e797ba7eb573def11d1c7373a",
+            "1f196be7f576d587f91f787e4ce1a28161298c097a8b12df0e0b80138f32763e",
+            "b97181ae1111850255feead0d109af9fc0d8",
+        ),
+    ];
+    let delta = Float::from_parts(false, BigUint::ONE, -800).unwrap();
+    let mut c = Context::DEFAULT;
+    let max = c.next_minus(&Float::INFINITY);
+    let min = Float::from_parts(false, BigUint::ONE, c.etiny()).unwrap();
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let underflow = Status::UNDERFLOW | Status::SUBNORMAL | inexact;
+    for delta in [delta.clone(), -delta] {
+        let base = Float::ONE + &delta;
+        for (hex, grows) in cutoffs.into_iter().zip([true, false]) {
+            let floor = BigUint::parse_bytes(hex.as_bytes(), 16).unwrap();
+            for crossed in [false, true] {
+                let sig = &floor + u8::from(crossed);
+                let exponent =
+                    Float::from_parts(delta.is_sign_negative() == grows, sig, 200).unwrap();
+                if grows {
+                    c.rounding = Rounding::Floor;
+                    assert_eq!(c.pow(&base, &exponent), max);
+                    let flags = if crossed {
+                        inexact | Status::OVERFLOW
+                    } else {
+                        inexact
+                    };
+                    assert_eq!(c.clear_status(), flags);
+                } else {
+                    c.rounding = Rounding::HalfEven;
+                    let expected = if crossed { &Float::ZERO } else { &min };
+                    assert_eq!(c.pow(&base, &exponent), *expected);
+                    assert_eq!(c.clear_status(), underflow);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn shared_math() {
     fn calculation<T: Math + From<i32> + core::fmt::Debug>() {
         let (a, b, c) = (T::from(3), T::from(4), T::from(5));

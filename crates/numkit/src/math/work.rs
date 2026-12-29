@@ -2,8 +2,8 @@
 //!
 //! One unit is 2^-bits, so products need a shift instead of a division.
 //! Series use rectangular splitting: about 2 sqrt(n) full products for n
-//! terms, and word-sized multipliers for the rest. Logarithms and
-//! arctangents invert the exponential and the sine with a third-order
+//! terms, and word-sized multipliers for the rest. Logarithms
+//! invert the exponential with a third-order
 //! Newton step, starting from a result of the word kernel.
 //! See Smith, "Efficient multiple-precision evaluation of elementary
 //! functions" (1989), and Brent and Zimmermann, "Modern Computer
@@ -17,7 +17,7 @@
 use alloc::vec::Vec;
 
 use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, ToPrimitive};
 
 use crate::{
     BigInt, BigUint, Decimal, MAX_EXPONENT,
@@ -32,11 +32,12 @@ const PACKED: usize = 34048;
 #[derive(Clone, Copy, Debug)]
 enum Constant {
     /// ln(2)
-    Ln2,
+    #[cfg(test)]
+    Ln2 = 0,
     /// ln(10) / 4
-    Ln10,
+    Ln10 = 1,
     /// pi / 4
-    Pi,
+    Pi = 2,
 }
 
 /// Leading bits of a packed constant.
@@ -131,6 +132,7 @@ fn computed(which: Constant, bits: usize) -> BigUint {
     // smooth denominators. Sixteen guard bits absorb the multipliers.
     let wide = bits + 16;
     let z = match which {
+        #[cfg(test)]
         Constant::Ln2 => {
             atanh_inverse(26, wide) * 18u8 + atanh_inverse(8749, wide) * 8u8
                 - atanh_inverse(4801, wide) * 2u8
@@ -262,11 +264,6 @@ impl Work {
     /// Natural logarithm of ten.
     pub(crate) fn ln10(&self) -> BigInt {
         self.constant(Constant::Ln10, 2)
-    }
-
-    /// Natural logarithm of two.
-    pub(crate) fn ln2(&self) -> BigInt {
-        self.constant(Constant::Ln2, 0)
     }
 
     /// Circle constant.
@@ -486,39 +483,6 @@ impl Work {
             _ => (-c, s),
         }
     }
-
-    /// Compute both functions after a single quadrant reduction.
-    pub(crate) fn sin_cos(&self, x: &BigInt) -> (BigInt, BigInt) {
-        let half = self.pi() >> 1usize;
-        // Choose the nearest multiple of pi/2. Keep the quotient as a
-        // BigInt until the quadrant is known, even for large arguments.
-        let q = (x + (&half >> 1usize)).div_floor(&half);
-        let r = x - &q * &half;
-        self.quadrant(&r, q.mod_floor(&BigInt::from(4)).to_u8().unwrap_or(3))
-    }
-
-    /// Arctangent of a nonnegative argument.
-    ///
-    /// For an estimate y with sine s and cosine c, the remaining angle has
-    /// tangent (z c - s) / (c + z s). Its cube is the error of one step.
-    pub(crate) fn atan_pos(&self, z: &BigInt) -> BigInt {
-        if z.is_zero() {
-            return BigInt::ZERO;
-        }
-        let invert = *z > self.one();
-        let z = if invert { &self.div(&self.one(), z) } else { z };
-        let (lead, e) = self.lead(z);
-        let mut y = self.plant(seed::atan(lead, e));
-        for bits in self.schedule().into_iter().rev() {
-            let w = self.at(bits);
-            let drop = self.bits - bits;
-            let a = z >> drop;
-            let (s, c) = w.sin_cos_fraction(&(&y >> drop).max(BigInt::ZERO));
-            let step = w.div(&(w.mul(&a, &c) - &s), &(c + w.mul(&a, &s)));
-            y += step << drop;
-        }
-        if invert { (self.pi() >> 1usize) - y } else { y }
-    }
 }
 
 /// Integer estimate used to choose tuning parameters.
@@ -539,13 +503,12 @@ mod tests {
     use super::{BigInt, Constant, PACKED, Work, computed, packed};
     use crate::Decimal;
 
-    /// The logarithm and the arctangent stay within a few units at every
+    /// The logarithm stays within a few units at every
     /// width. The first Newton step depends on the width, so that a seed with
     /// fewer correct bits than assumed shows only at some of them.
     #[test]
-    fn inverse_functions_at_every_width() {
+    fn logarithm_at_every_width() {
         let args = ["1.21", "6.4", "9.99"].map(|x| x.parse::<Decimal>().unwrap());
-        let ratios = ["0.93", "0.37", "0.011"].map(|x| x.parse::<Decimal>().unwrap());
         // The seed is too short if repeated division by three ends just above
         // the limit of the schedule. That happens around 210, 670, 2050 and
         // 6200 places. Test all widths at the first of these, from the 32
@@ -558,15 +521,11 @@ mod tests {
             let drop = v.bits - w.bits;
             let check = |x: &Decimal, f: fn(&Work, &BigInt) -> BigInt| {
                 let error = (f(&v, &v.fixed(x)) >> drop) - f(&w, &w.fixed(x));
-                // The largest error found is 3 units. The rounding test
-                // of the context allows for 10^12.
+                // This checks the seed quality only.
                 assert!(error.abs() <= BigInt::from(8), "{x} {places}: {error}");
             };
             for x in &args {
                 check(x, Work::ln_mantissa);
-            }
-            for x in &ratios {
-                check(x, Work::atan_pos);
             }
         }
     }

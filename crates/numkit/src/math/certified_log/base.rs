@@ -23,7 +23,7 @@ pub(in crate::math) fn factors(x: &Decimal) -> (i128, i128, BigUint) {
 /// the smaller residual at once takes one step of it. A quotient that is
 /// neither one nor smaller than the divisor rules out a common root. Both
 /// row sums are bounded by the original coefficient bit lengths.
-fn common_power(mut a: BigUint, mut b: BigUint) -> Option<(i128, i128)> {
+pub(crate) fn common_power(mut a: BigUint, mut b: BigUint) -> Option<(i128, i128)> {
     let one = BigUint::from(1u8);
     let (mut p, mut q, mut s, mut t) = (1i128, 0i128, 0i128, 1i128);
     while a != b {

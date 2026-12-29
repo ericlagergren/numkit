@@ -161,7 +161,7 @@ fn zero_signs_empty_sets_and_limits() -> Result {
         RealSet::sinh_at,
         RealSet::cosh_at,
     ] {
-        assert_eq!(f(&outside, 25), Err(RealError::Limit));
+        assert!(matches!(f(&outside, 25)?, SetImage::Defined(_)));
     }
     let expected = Bounds::new(Decimal::new(10_i128.pow(25) - 1, 25), Decimal::ONE)?;
     assert_eq!(defined(outside.tanh_at(25)?)?, expected);

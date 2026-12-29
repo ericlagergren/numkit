@@ -1,8 +1,6 @@
 //! Reduce a small rational offset using an explicit quarter turn.
 
-use super::{
-    BinaryOp, Bounds, Meter, Node, Pair, RealEndpoint, RealError, UnaryOp, quarter_turn, series,
-};
+use super::{BinaryOp, Bounds, Meter, Node, Pair, RealEndpoint, RealError, UnaryOp, series};
 
 /// The original sum or difference has already passed ordinary evaluation.
 /// The residual enclosure is a borrow from the current pass's node cache.
@@ -29,14 +27,14 @@ impl UnaryOp {
         let Node::Combine(op @ (BinaryOp::Add | BinaryOp::Sub), a, b) = angle else {
             return None;
         };
-        let subtract = *op == BinaryOp::Sub;
+        let subtract = matches!(op, BinaryOp::Sub);
         let (leaf, quadrant, reflect) = match (&*a.node, &*b.node) {
             (x @ Node::Number(q), turn) if *q != crate::Rational::ZERO => {
-                let k = quarter_turn(turn)?;
+                let k = turn.quarter_turn()?;
                 (x, if subtract { (4 - k) % 4 } else { k }, false)
             }
             (turn, x @ Node::Number(q)) if *q != crate::Rational::ZERO => {
-                (x, quarter_turn(turn)?, subtract)
+                (x, turn.quarter_turn()?, subtract)
             }
             _ => return None,
         };

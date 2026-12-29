@@ -76,7 +76,7 @@ impl<T: RealEndpoint> RealSet<T> {
     /// # Errors
     ///
     /// Returns `Limit` for nonzero inputs with an adjusted exponent
-    /// magnitude or trimmed scale above 4096, or for ratios over the bit cap.
+    /// or coefficient outside the representation capacity.
     pub fn affine(&self) -> Result<Affine<T>, RealError> {
         let (center, radius) = match self {
             Self::Empty => {
@@ -105,9 +105,9 @@ impl<T: RealEndpoint> RealSet<T> {
 
 impl Form {
     /// Largest number of independent variables.
-    const MAX_SYMBOLS: usize = 64;
+    const MAX_SYMBOLS: usize = (isize::MAX as usize) / size_of::<(Rc<()>, Q)>();
     /// Largest size of a numerator or denominator.
-    const MAX_BITS: usize = 4096;
+    const MAX_BITS: usize = usize::MAX;
 
     /// Start with an exact center.
     fn new(center: Q) -> Result<Self, RealError> {

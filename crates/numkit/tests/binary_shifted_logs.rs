@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    BigUint, MAX_EXPONENT, MAX_PRECISION, Rounding, Status,
+    BigUint, MAX_EXPONENT, Rounding, Status,
     binary::{Context, Float},
 };
 
@@ -147,7 +147,7 @@ fn special_values_and_storage_limits() -> Test {
             assert!(log(&mut c, &x).is_nan());
             assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
         }
-        for mut c in [Context::UNLIMITED, Context::new(MAX_PRECISION)?] {
+        for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
             assert!(log(&mut c, &Float::from(2)).is_nan());
             assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
         }

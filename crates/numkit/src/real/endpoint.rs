@@ -11,8 +11,8 @@ use crate::{
 mod sealed {
     use super::{Bounds, RealError};
     use crate::{
-        Ball, Complex, Context, ConversionError, Decimal, DecimalSum, FloatContext, Rounding,
-        binary,
+        Ball, BigUint, Complex, Context, ConversionError, Decimal, DecimalSum, FloatContext,
+        Rounding, binary,
         real::{Limits, Unary, adaptive::Meter},
     };
 
@@ -21,10 +21,16 @@ mod sealed {
 
     /// Keep the endpoint types to decimal and binary.
     pub trait Sealed<C: FloatContext<Value = Self>>: Sized {
-        /// Round one endpoint with the root kernel for this radix.
+        /// Highest supported pass precision.
+        const MAX_WORK: usize;
+        /// Round one root endpoint using the native context.
         fn root_in(&self, n: u32, cx: &mut C) -> Self;
         /// Clear the sign.
         fn abs(&self) -> Self;
+        /// Unsigned significand and radix for an exact logarithm argument.
+        fn log_parts(&self) -> (BigUint, u8);
+        /// Exact operand using shift space proportional to this pass.
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational>;
         /// The exact value, within the size limit for affine forms.
         fn affine_ratio(&self) -> Result<crate::Rational, RealError>;
         /// Enclose an increasing function with the kernel for this radix.
@@ -50,17 +56,28 @@ mod sealed {
     }
 
     impl Sealed<Context> for Decimal {
+        const MAX_WORK: usize = Context::MAX_PRECISION;
         fn root_in(&self, n: u32, cx: &mut Context) -> Self {
             cx.nth_root(self, n)
+        }
+        fn log_parts(&self) -> (BigUint, u8) {
+            (self.coefficient(), 10)
+        }
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
+            if self.is_zero() {
+                return Some(crate::Rational::ZERO);
+            }
+            let x = self.trim();
+            if x.exponent().unsigned_abs() > p as u64 {
+                return None;
+            }
+            x.to_rational().ok()
         }
         fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             if self.is_zero() {
                 return Ok(crate::Rational::ZERO);
             }
             let x = self.trim();
-            if x.adjusted().unsigned_abs() > 4096 || x.scale() > 4096 {
-                return Err(RealError::Limit);
-            }
             Ok(x.to_rational()?)
         }
         fn abs(&self) -> Self {
@@ -103,13 +120,24 @@ mod sealed {
     }
 
     impl Sealed<binary::Context> for binary::Float {
+        const MAX_WORK: usize = binary::Context::MAX_PRECISION;
         fn root_in(&self, n: u32, cx: &mut binary::Context) -> Self {
             cx.nth_root(self, n)
         }
-        fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
-            if self.adjusted().unsigned_abs() > 4096 || self.exponent() < -4096 {
-                return Err(RealError::Limit);
+        fn log_parts(&self) -> (BigUint, u8) {
+            (self.significand().clone(), 2)
+        }
+        fn pass_ratio(&self, p: usize) -> Option<crate::Rational> {
+            if self.is_zero() {
+                return Some(crate::Rational::ZERO);
             }
+            let x = self;
+            if x.exponent().unsigned_abs() > p as u64 {
+                return None;
+            }
+            x.to_rational().ok()
+        }
+        fn affine_ratio(&self) -> Result<crate::Rational, RealError> {
             Ok(self.to_rational()?)
         }
         fn abs(&self) -> Self {
@@ -123,7 +151,7 @@ mod sealed {
             _: DecimalKernel,
             f: Unary<binary::Float>,
         ) -> Result<Bounds<binary::Float>, RealError> {
-            let p = (cx.precision() + 24).min(crate::MAX_PRECISION);
+            let p = cx.precision() + 24;
             let mut work = binary::Context::new(p).map_err(|_| RealError::Limit)?;
             let mut meter = Meter::new(Limits::new(p));
             // A numeric singleton can still carry both signs of zero.

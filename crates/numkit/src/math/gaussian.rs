@@ -58,12 +58,6 @@ impl Work {
         }
         d
     }
-
-    /// The positive tail with its exponential factor removed.
-    pub(crate) fn tail_scale(&self, x: &BigInt, square: u64) -> BigInt {
-        let d = self.tail_denominator(x, square);
-        self.div(&self.one(), &self.mul(&self.sqrt(&self.pi()), &d))
-    }
 }
 
 impl Context {
