@@ -13,6 +13,7 @@ mod rational;
 
 use ::num_traits::{
     Bounded, ConstOne, ConstZero, FromPrimitive, MulAdd, Num, One, Signed, ToPrimitive, Zero,
+    float::TotalOrder,
 };
 
 use crate::{
@@ -97,10 +98,25 @@ macro_rules! floating {
     };
 }
 
+#[cfg(feature = "alloc")]
+impl<#[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone> TotalOrder
+    for allocated!(A, Decimal)
+{
+    fn total_cmp(&self, other: &Self) -> core::cmp::Ordering {
+        Self::total_cmp(self, other)
+    }
+}
+
 /// Word formats also have finite bounds.
 macro_rules! ieee {
     ($t:ty) => {
         floating!($t);
+        impl TotalOrder for $t {
+            fn total_cmp(&self, other: &Self) -> core::cmp::Ordering {
+                Self::total_cmp(self, other)
+            }
+        }
+
         impl MulAdd for $t {
             type Output = Self;
             fn mul_add(self, b: Self, c: Self) -> Self {

@@ -106,6 +106,14 @@ point if it encounters an exact root. A failed refinement leaves the
 original bounds unchanged. An interval of positive width can still
 represent a rational number.
 
+The constructor, refinement and rational comparisons accept arbitrary
+rational endpoint sizes. Each midpoint is exact. The denominator can
+gain one bit per split after clearing the initial denominators. Even a
+large requested budget uses only the current pair of endpoints, but the
+work and integer storage can grow substantially. Limit endpoint sizes
+and requested steps for untrusted inputs. An irrational root never
+collapses to a point, so `refine` will take every requested step.
+
 ## Rounding to Decimal
 
 [`to_decimal(&mut cx)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/decimal.rs)
@@ -144,7 +152,7 @@ including subnormal, carry and overflow cases.
 
 The coefficient search needs at most ⌈(p+1)·log₂(10)⌉ comparisons,
 or 2,994 at the limit. Its largest denominator is 10¹²⁰⁹, which
-has 4,017 bits. All cuts fit the 4,096-bit component budget. A cut
+has 4,017 bits. A cut
 inside the isolator can require an integer polynomial evaluation
 linear in the factor degree, with larger intermediate integers.
 
@@ -184,7 +192,6 @@ rational cut either proves the order or tells which half contains both.
 | --- | --- |
 | `Ok(Some(order))` | Proven order, including equality |
 | `Ok(None)` | Proven inequality, with the order unresolved after the requested steps |
-| `Err(ConversionError::Range)` | Excessive step budget or midpoint size |
 
 Neither comparison changes either operand. To resolve a close pair,
 increase the step budget or refine the operands first. There is no
@@ -257,7 +264,7 @@ the new polynomial and isolator again.
 ## Arithmetic with another real algebraic number
 
 [`checked_add`, `checked_sub`, `checked_mul` and `checked_div`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/arithmetic.rs)
-take a second operand and a budget of at most 4,096 bisections.
+take a second operand and the caller's bisection budget.
 A successful `Some` result is exact. `Ok(None)` means more than
 one distinct candidate remains in the current result interval.
 No operation changes its operands. Division by zero returns
@@ -353,7 +360,7 @@ assert_eq!(value, Complex::new(real, A::try_from(Q::new(1, 5)?)?));
 ```
 
 The step limit applies to **each** scalar isolation. For a limit
-of s ≤ 4,096 the maximum number of bisections is as follows.
+of s the maximum number of bisections is as follows.
 
 | Method | Calculation for z = a + ib and w = c + id | Bisections |
 | --- | --- | --- |
@@ -383,7 +390,7 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
 use the same exact `Some` and unresolved `None` results as binary
 arithmetic. The budget counts input bisections for a power and
-output bisections for a root. Excessive budgets or exponent magnitudes
+output bisections for a root. Excessive exponent magnitudes
 return `ConversionError::Range` even for rational inputs.
 
 ```rust
@@ -482,7 +489,7 @@ The same limits apply to the result polynomial. Every retained
 Horner product and sum, including on the rational path, must fit
 the 4,096-bit component bound. A later cancellation cannot undo a
 size error. There are at most 32 Horner stages per enclosure and
-at most 4,096 bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
+at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 
 ## Limits and checks
@@ -493,8 +500,12 @@ with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
 | Absolute exponent or root degree | 32 |
 | Bits of a reduced coefficient numerator or denominator | 512 |
 | Bits of the common denominator of all coefficients | 1,024 |
-| Bits of a reduced endpoint or comparison component | 4,096 |
-| Bisections requested in one call | 4,096 |
+| Bits of a retained arithmetic image or powered comparison component | 4,096 |
+| Caller-requested bisections per scalar operation | `u32::MAX` |
+
+The arithmetic limit can still reject an image of a wide isolator.
+The original root remains available for exact comparisons and rounding.
+The historical `MAX_STEPS` value no longer limits caller requests.
 
 The 512-bit limit applies to rational point conversions and both
 affine parameters. Limits on the transformed representation can reject
@@ -503,8 +514,8 @@ inputs and stored results. Sturm chains, gcd calculations and changes
 of variable can use larger temporary integers.
 
 The [tests](../../crates/numkit/tests/algebraic_real.rs) cover repeated
-roots, shared factors outside the overlap, narrow separation, failure
-without partial refinement, and integer polynomial checks of 225
+roots, shared factors outside the overlap, narrow separation, wide
+isolators, separation after 4,097 splits and integer polynomial checks of 225
 rational maps. The [arithmetic tests](../../crates/numkit/tests/algebraic_arithmetic.rs)
 also check independent quadratic and cubic polynomials, zero factors,
 99 pairs of hidden rational roots and budget failures. The
@@ -515,4 +526,62 @@ coincide after powering and exact budget boundaries.
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
 cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
+```
+
+## Independent algebraic comparisons
+
+The [reference data](../../crates/numkit/tests/algebraic_cuts.txt)
+contains 66 strict rational intervals. In each row `op d e p k` the
+selected value lies strictly between k/10ᵖ and (k+1)/10ᵖ. The [Python
+generator](../../tools/algebraic_cuts.py) takes the floor in FLINT's
+real `qqbar` field and checks both inequalities. For complex products
+and quotients it first computes the result in complex `qqbar` and
+then extracts each component. The [C++ verifier](../../tools/algebraic_cuts.cpp)
+independently isolates the positive roots of integer polynomials in
+CGAL/CORE and verifies both strict inequalities by exact comparisons.
+
+The rows cover the positive dth root of 2 for every d from 2 through
+32, positive and negative integer powers, the polynomial x²+x−1,
+a quadratic surd and a sum of independent square roots. For x = 2^(1/d)
+and y = 3^(1/e), the degree pairs (2,3), (3,5) and (4,8) exercise all
+four real arithmetic operations. The complex rows check both components
+of the product and quotient of x+iy by 2−3i.
+
+The [Rust tests](../../crates/numkit/tests/algebraic_cuts.rs) first
+compare the algebraic result with each endpoint. The downward and
+upward binary32, binary64 and 34-digit decimal results must be adjacent
+and contain the entire interval between them. The interval must lie on
+one side of their midpoint, which determines the nearest result. The
+tests also check binary rounding directions and decimal exponents and
+flags. These intervals certify the selected rounding decisions and
+bound the differences between the algebraic values.
+
+For the square root and the 32nd root of 2 the reference intervals
+have 920 decimal places. Both roots also exercise 900 significant
+digits in all three modes, bringing the total to 600 rounding checks.
+To keep this test practical, the degree-32 case starts its 900-digit
+search with the interval truncated to 895 decimal places. This leaves
+10,000 candidate cells. The comparison against the full reference
+interval and the lower-precision rounding tests start with the broad
+root returned by `checked_nth_root`.
+
+The Rust tests read the checked-in file with no external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_cuts
+```
+
+To regenerate and independently verify the intervals, install CGAL
+with CORE, Boost, GMP and MPFR development headers. The comparison
+used CGAL 6.0.1, Python 3.12 and python-flint 0.9.0 with FLINT 3.6.0.
+Run from the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-algebraic
+/tmp/numkit-algebraic/bin/python -m pip install python-flint==0.9.0
+data=crates/numkit/tests/algebraic_cuts.txt
+/tmp/numkit-algebraic/bin/python tools/algebraic_cuts.py > /tmp/numkit-algebraic/cuts.txt
+cmp "$data" /tmp/numkit-algebraic/cuts.txt
+c++ -std=c++20 -O1 tools/algebraic_cuts.cpp -lgmp -lmpfr -o /tmp/numkit-algebraic/check
+/tmp/numkit-algebraic/check < "$data"
 ```
