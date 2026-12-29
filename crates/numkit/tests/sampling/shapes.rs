@@ -77,7 +77,7 @@ fn elementary_laws_and_rounded_endpoint() -> Test {
 }
 
 #[test]
-fn parameters_and_inverse_rejections_are_atomic() -> Test {
+fn parameter_rejections_are_atomic() -> Test {
     let initial = Pcg32::new(42, 54)?;
     let mut g = initial.clone();
     for p in [0, 97, usize::MAX] {
@@ -106,12 +106,20 @@ fn parameters_and_inverse_rejections_are_atomic() -> Test {
         assert_eq!(g.beta(&D::ONE, &x, 16), Err(Range));
     }
     assert_eq!(g, initial);
-    // Beta(a,1) has quantile U^(1/a). This U is below 1/2 and a
-    // is valid but tiny. The result lies beyond the endpoint limit.
-    for _ in 0..2 {
-        assert_eq!(g.beta(&D::new(1, 16), &D::ONE, 16), Err(Range));
-        assert_eq!(g, initial);
-    }
     assert_eq!(g.unit_open(), initial.clone().unit_open());
+    Ok(())
+}
+
+#[test]
+fn tiny_beta_quantile_consumes_one_midpoint() -> Test {
+    let mut stream = Pcg32::new(42, 54)?;
+    let mut replay = stream.clone();
+    replay.advance(2);
+    // The first word is 0x7b47f409a15c02b7. For Beta(a,1),
+    // U^(1/a) rounds to this value at 16 significant digits.
+    // Independently evaluated from the exact midpoint at 80 and 120 digits.
+    let expected = "4.725139422568395e-3173435791075664".parse::<D>()?;
+    assert_eq!(stream.beta(&D::new(1, 16), &D::ONE, 16)?, expected);
+    assert_eq!(stream, replay);
     Ok(())
 }
