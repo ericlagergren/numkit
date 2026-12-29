@@ -1,4 +1,4 @@
-//! Enclose 2^x−1 and 10^x−1 without rounding the power first.
+//! Enclose 2^x−1, 10^x and 10^x−1 with one final rounding.
 
 use super::{BigUint, Context, Float, Rounding, base_log, correction};
 use crate::MAX_EXPONENT;
@@ -94,6 +94,54 @@ impl Context {
     /// ```
     pub fn exp2m1(&mut self, x: &Float) -> Float {
         self.shifted_exp(x, false)
+    }
+
+    /// Round 10^x in the context. Either signed zero gives one.
+    /// Negative infinity gives positive zero. Negative integer powers
+    /// repeat in binary and signal [`crate::Status::INVALID_OPERATION`]
+    /// in an exact context. An unresolved series gives a quiet NaN
+    /// with [`crate::Status::INSUFFICIENT_STORAGE`].
+    ///
+    /// ```
+    /// use numkit::binary::{Context, Float};
+    /// let mut c = Context::UNLIMITED;
+    /// assert_eq!(c.exp10(&Float::from(3)), Float::from(1000));
+    /// ```
+    pub fn exp10(&mut self, x: &Float) -> Float {
+        if x.is_nan() {
+            return self.round(x);
+        }
+        if x.is_zero() {
+            return Float::ONE;
+        }
+        if x.is_infinite() {
+            return if x.neg { Float::ZERO } else { Float::INFINITY };
+        }
+        if self.exact && x.neg && x.is_integer() {
+            return self.invalid();
+        }
+        // Beyond these limits the power lies outside even the widest
+        // exponent range, including half the least subnormal.
+        if x.abs() >= Float::from(MAX_EXPONENT) {
+            return self.extreme(false, !x.neg);
+        }
+        if let Some(n) = x.integer() {
+            // 5^n is odd and has more than 2n bits. Larger n cannot
+            // give an exact result or a midpoint at precision p.
+            if n > 0 && n <= self.precision() as i64 / 2 {
+                return self.finish(false, BigUint::from(5u8).pow(n as u32), n, false);
+            }
+        }
+        if self.exact {
+            return self.storage();
+        }
+        if x.adjusted() < -(self.precision() as i64 + 5) {
+            // |10^x − 1| < 2 ln(10) |x| < 2^(−p−2).
+            return self.near(&Float::ONE, x.neg);
+        }
+        // At least one squaring selects the unshifted power enclosure.
+        let count = (x.adjusted() + 5).max(1);
+        self.refine_shifted(|bits| bounds(x, true, count, bits), Self::round)
     }
 
     /// Round 10^x−1 once. Special values follow [`Self::exp2m1`].
