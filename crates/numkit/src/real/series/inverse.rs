@@ -23,7 +23,7 @@ impl Inverse {
         cx: &mut T::Context,
         meter: &mut Meter,
     ) -> Result<Bounds<T>, RealError> {
-        crate::real::adaptive::run(self.enclose_kernel(x, cx, meter))
+        crate::real::adaptive::run!(self.enclose_kernel(x, cx, meter))
     }
 
     /// Point-pass continuation for the same kernel.
@@ -147,7 +147,7 @@ pub(crate) fn polar<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(polar_kernel(y, x, cx, meter))
+    crate::real::adaptive::run!(polar_kernel(y, x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.

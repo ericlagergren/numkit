@@ -100,7 +100,7 @@ pub(in crate::real) fn inv<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(inv_kernel(p, cx, meter))
+    crate::real::adaptive::run!(inv_kernel(p, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -136,7 +136,7 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(isf_kernel(p, cx, meter))
+    crate::real::adaptive::run!(isf_kernel(p, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.

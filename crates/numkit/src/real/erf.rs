@@ -40,7 +40,7 @@ impl<T: RealEndpoint> RealSet<T> {
     /// Arithmetic and series limits also propagate.
     pub fn erf_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.gaussian(precision, |x, c, m| {
-            crate::real::adaptive::run(point(x, false, c, m))
+            crate::real::adaptive::run!(point(x, false, c, m))
         })
     }
 
@@ -52,7 +52,7 @@ impl<T: RealEndpoint> RealSet<T> {
     /// The precision and argument limits are the same as for [Self::erf_at].
     pub fn erfc_at(&self, precision: usize) -> Result<SetImage<T>, RealError> {
         self.gaussian(precision, |x, c, m| {
-            crate::real::adaptive::run(point(x, true, c, m))
+            crate::real::adaptive::run!(point(x, true, c, m))
         })
     }
 

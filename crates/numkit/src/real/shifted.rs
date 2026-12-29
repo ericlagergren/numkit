@@ -50,7 +50,7 @@ pub(in crate::real) fn exp_m1<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(exp_m1_kernel(x, cx, meter))
+    crate::real::adaptive::run!(exp_m1_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
@@ -89,7 +89,7 @@ pub(in crate::real) fn ln_1p<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run(ln_1p_kernel(x, cx, meter))
+    crate::real::adaptive::run!(ln_1p_kernel(x, cx, meter))
 }
 
 /// Point-pass continuation for the same kernel.
