@@ -40,7 +40,9 @@ fn inside<T: RealEndpoint>(bounds: &Bounds<T>, bits: u128) -> bool {
 /// Every conjugate of a has magnitude ≤ 2^top, and likewise for b.
 #[derive(Clone, Copy)]
 struct Height {
+    /// Binary exponent bounding the numerator conjugates.
     top: u128,
+    /// Binary exponent bounding the denominator conjugates.
     bottom: u128,
 }
 
