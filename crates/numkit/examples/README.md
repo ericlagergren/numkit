@@ -29,6 +29,29 @@ cargo test --locked --features alloc --examples
 | [balance](balance.rs) | `alloc` | How many digits prove which way a balance rounds? |
 | [taylor_gaussian](taylor_gaussian/main.rs) | `alloc` | How tightly can you bound the integral of a Gaussian? |
 
+## Import an untrusted JSON amount
+
+```sh
+cargo run --locked --features alloc --example json_import
+```
+
+[json_import.rs](json_import.rs) imports one nullable field into
+`NUMERIC(20, 2)`. This example feed accepts up to 128 bytes per token,
+including quotes, escapes and surrounding whitespace. In a service, limit
+the request size and row count while reading, before buffering the batch.
+
+The importer checks the raw length before decoding. After parsing, it
+accepts only finite amounts with at most 38 coefficient digits and a stored
+exponent from −38 to 38. These are application choices. The stored exponent
+includes the fractional digits, so `0.0e-38` has exponent −39. Check it even
+on zero. A short value such as `1e-100000000` can require a large denominator
+if converted to an exact ratio.
+
+Choose the arithmetic context from the destination schema. This importer
+creates a fresh 20-digit context per row and traps any change in value
+when reducing to cents. It accepts `12.340` and rejects `12.345`. A caller's
+precision setting cannot bound the cost of parsing or exact conversion.
+
 ## Reconcile a compute invoice
 
 ```sh

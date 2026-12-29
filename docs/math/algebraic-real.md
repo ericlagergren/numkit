@@ -431,6 +431,45 @@ not isolate complex roots from a polynomial and a region.
 Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
 with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
 
+### Independent complex projections
+
+The [generator](../../tools/algebraic_complex_cuts.py) computes each
+operation in FLINT's complex `qqbar` field before taking the real and
+imaginary parts. The [Rust test](../../crates/numkit/tests/algebraic_complex_cuts.rs)
+instead starts from two independently isolated real roots per operand.
+This checks arithmetic on complex pairs. It does not exercise a solver
+for arbitrary complex algebraic roots.
+
+Cases include four distinct quadratic fields, a cubic paired with a
+quadratic, a divisor with irrational squared modulus, both axis
+divisions, equal values from different polynomials, conjugates and
+exact cancellation. For the principal roots of 1 ± i, the real and
+imaginary components satisfy 4x⁴−4x²−1 = 0 and 4y⁴+4y²−1 = 0.
+The test selects the positive real root and the corresponding signed
+imaginary root. It also checks the principal cube root of −1.
+
+Each [row](../../crates/numkit/tests/algebraic_complex_cuts.txt)
+contains the operation, two operand names and two component witnesses.
+A dash marks an unused operand or component. A fraction requires
+exact equality. An integer k gives the strict bounds k/10⁸⁰ and
+(k+1)/10⁸⁰. The 53 complex results and six squared norms give
+35 exact comparisons and 77 strict intervals. These checks use
+the committed file without external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_complex_cuts
+```
+
+To regenerate with python-flint 0.9.0 and FLINT 3.6.0, run from
+the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-projections
+/tmp/numkit-projections/bin/python -m pip install python-flint==0.9.0
+/tmp/numkit-projections/bin/python tools/algebraic_complex_cuts.py > /tmp/numkit-projections/cuts.txt
+cmp crates/numkit/tests/algebraic_complex_cuts.txt /tmp/numkit-projections/cuts.txt
+```
+
 ## Integer powers and real roots
 
 [`checked_powi(k, steps)` and `checked_nth_root(n, steps)`](../../crates/numkit/src/polynomial/rational/sturm/algebraic/powers.rs)
@@ -570,4 +609,62 @@ coincide after powering and exact budget boundaries.
 ```sh
 cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
 cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
+```
+
+## Independent algebraic comparisons
+
+The [reference data](../../crates/numkit/tests/algebraic_cuts.txt)
+contains 66 strict rational intervals. In each row `op d e p k` the
+selected value lies strictly between k/10ᵖ and (k+1)/10ᵖ. The [Python
+generator](../../tools/algebraic_cuts.py) takes the floor in FLINT's
+real `qqbar` field and checks both inequalities. For complex products
+and quotients it first computes the result in complex `qqbar` and
+then extracts each component. The [C++ verifier](../../tools/algebraic_cuts.cpp)
+independently isolates the positive roots of integer polynomials in
+CGAL/CORE and verifies both strict inequalities by exact comparisons.
+
+The rows cover the positive dth root of 2 for every d from 2 through
+32, positive and negative integer powers, the polynomial x²+x−1,
+a quadratic surd and a sum of independent square roots. For x = 2^(1/d)
+and y = 3^(1/e), the degree pairs (2,3), (3,5) and (4,8) exercise all
+four real arithmetic operations. The complex rows check both components
+of the product and quotient of x+iy by 2−3i.
+
+The [Rust tests](../../crates/numkit/tests/algebraic_cuts.rs) first
+compare the algebraic result with each endpoint. The downward and
+upward binary32, binary64 and 34-digit decimal results must be adjacent
+and contain the entire interval between them. The interval must lie on
+one side of their midpoint, which determines the nearest result. The
+tests also check binary rounding directions and decimal exponents and
+flags. These intervals certify the selected rounding decisions and
+bound the differences between the algebraic values.
+
+For the square root and the 32nd root of 2 the reference intervals
+have 920 decimal places. Both roots also exercise 900 significant
+digits in all three modes, bringing the total to 600 rounding checks.
+To keep this test practical, the degree-32 case starts its 900-digit
+search with the interval truncated to 895 decimal places. This leaves
+10,000 candidate cells. The comparison against the full reference
+interval and the lower-precision rounding tests start with the broad
+root returned by `checked_nth_root`.
+
+The Rust tests read the checked-in file with no external libraries.
+
+```sh
+cargo test --locked -p numkit --features alloc --test algebraic_cuts
+```
+
+To regenerate and independently verify the intervals, install CGAL
+with CORE, Boost, GMP and MPFR development headers. The comparison
+used CGAL 6.0.1, Python 3.12 and python-flint 0.9.0 with FLINT 3.6.0.
+Run from the repository root.
+
+```sh
+python3 -m venv /tmp/numkit-algebraic
+/tmp/numkit-algebraic/bin/python -m pip install python-flint==0.9.0
+data=crates/numkit/tests/algebraic_cuts.txt
+/tmp/numkit-algebraic/bin/python tools/algebraic_cuts.py > /tmp/numkit-algebraic/cuts.txt
+cmp "$data" /tmp/numkit-algebraic/cuts.txt
+c++ -std=c++20 -O1 tools/algebraic_cuts.cpp -lgmp -lmpfr -o /tmp/numkit-algebraic/check
+/tmp/numkit-algebraic/check < "$data"
 ```

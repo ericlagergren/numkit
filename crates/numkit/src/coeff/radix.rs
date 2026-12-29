@@ -557,20 +557,61 @@ fn write_product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     b: &[u64],
     scratch: &mut allocated!(A, LimbScratch),
 ) {
+    write_planned(out, a, b, scratch, &[]);
+}
+
+/// Empty roots select the one-shot schedule.
+fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    scratch: &mut allocated!(A, LimbScratch),
+    roots: &[u64],
+) {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let n = a.len();
     if n < KAR {
         school(out, a, b);
     } else if n == b.len() {
-        product(out, a, b, scratch.words(space(n)));
+        if roots.is_empty() {
+            product(out, a, b, scratch.words(space(n)));
+        } else {
+            let m = ntt::prefix(n);
+            ntt::balanced(
+                out,
+                a,
+                b,
+                roots,
+                scratch.words(4 * m + 2 * transform_len(m)),
+            );
+        }
     } else {
-        let work = scratch.words(3 * n + space(n));
+        let (extra, block) = if roots.is_empty() {
+            (0, space(n))
+        } else {
+            let length = transform_len(n);
+            let spectra = if b.len() >= 2 * n { 3 * length } else { 0 };
+            // Planned blocks borrow their roots. Only rectangular tails
+            // can need an unplanned product, at most half the width.
+            (spectra, (4 * n + 2 * length).max(space(n / 2)))
+        };
+        let (saved, work) = scratch.words(extra + 3 * n + block).split_at_mut(extra);
+        if !saved.is_empty() {
+            ntt::spectra(a, roots, saved);
+        }
+        let full = |temp: &mut [u64], rhs: &[u64], s: &mut [u64]| {
+            if roots.is_empty() {
+                product(temp, a, rhs, s);
+            } else {
+                ntt::planned(temp, a, rhs, roots, saved, s);
+            }
+        };
         let (temp, s) = work.split_at_mut(2 * n);
         let (pad, s) = s.split_at_mut(n);
         for (i, chunk) in b.chunks(n).enumerate() {
             let used = n + chunk.len();
             if chunk.len() == n {
-                product(temp, a, chunk, s);
+                full(temp, chunk, s);
             } else if chunk.len() < KAR {
                 school(&mut temp[..used], chunk, a);
             } else if 2 * chunk.len() <= n {
@@ -578,7 +619,7 @@ fn write_product<#[cfg(has_allocator_api)] A: Allocator + Clone>(
             } else {
                 pad[..chunk.len()].copy_from_slice(chunk);
                 clear(&mut pad[chunk.len()..]);
-                product(temp, a, pad, s);
+                full(temp, pad, s);
             }
             let carry = update::<false>(&mut out[i * n..i * n + used], &temp[..used]);
             debug_assert!(!carry);

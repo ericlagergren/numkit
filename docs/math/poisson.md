@@ -30,9 +30,12 @@ rule applies to exhausted budgets and unresolved comparisons.
 ## Tails and quantile decisions
 
 The CDF and survival function use the respective
-[regularized incomplete gamma kernels](incomplete-gamma.md) and inherit
-their guarded accuracy and work limits. To recover a rare upper-tail count
-pass the small probability to `poisson_isf` directly. For example, at λ = 2
+[regularized incomplete gamma kernels](incomplete-gamma.md) with shape
+k+1 and inherit their work limits. Counts 0 through 63 use certified
+bounds. Larger supported counts use guarded approximations.
+
+To recover a rare upper-tail count, pass the small probability to
+`poisson_isf` directly. For example, at λ = 2
 a survival probability of 10⁻²⁰⁰⁰ is meaningful even when the corresponding
 finite-precision CDF rounds to one.
 

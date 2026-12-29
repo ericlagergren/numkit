@@ -71,24 +71,28 @@ pub(crate) const fn exponent(s: &str) -> Result<i64, ParseError> {
         Ok(e) => Ok(e),
         Err(e) => match e.kind() {
             IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => {
-                // Integer overflow can stop from_str_radix before it reaches
-                // an invalid suffix. Saturate only a complete exponent.
-                let (negative, mut digits) = sign(s.as_bytes());
-                while let [b'0'..=b'9', rest @ ..] = digits {
-                    digits = rest;
-                }
-                if !digits.is_empty() {
-                    return Err(ParseError);
-                }
-                Ok(if negative {
-                    -EXPONENT_LIMIT
-                } else {
-                    EXPONENT_LIMIT
-                })
+                overflow_exponent(s.as_bytes())
             }
             _ => Err(ParseError),
         },
     }
+}
+
+/// Called only after integer overflow. The integer parser may have
+/// stopped before an invalid suffix. Saturate only a complete exponent.
+pub(crate) const fn overflow_exponent(bytes: &[u8]) -> Result<i64, ParseError> {
+    let (negative, mut digits) = sign(bytes);
+    while let [b'0'..=b'9', rest @ ..] = digits {
+        digits = rest;
+    }
+    if !digits.is_empty() {
+        return Err(ParseError);
+    }
+    Ok(if negative {
+        -EXPONENT_LIMIT
+    } else {
+        EXPONENT_LIMIT
+    })
 }
 
 /// Value of eight ASCII digits, or None if any other byte is present.
