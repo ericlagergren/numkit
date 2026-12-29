@@ -1272,10 +1272,9 @@ available on the parent context.
 ```rust
 # #[cfg(feature = "alloc")] {
 use numkit::{Context, Status};
-let mut cx = Context::new(99_969)?.with_traps(Status::INSUFFICIENT_STORAGE);
+let mut cx = Context::new(99_969).unwrap().with_traps(Status::INSUFFICIENT_STORAGE);
 assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
 # }
-# Ok::<(), numkit::InvalidContext>(())
 ```
 
 | Operation | Default budget | How to change it |
