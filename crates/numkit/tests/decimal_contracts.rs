@@ -80,8 +80,8 @@ fn real_root_bounds_contain_exact_input_after_squaring() -> Test {
 
 #[test]
 fn short_decimal_syntax() {
-    // Every valid UTF-8 string through two bytes. No such literal can
-    // exceed two digits or the exponent bound below.
+    // Every valid UTF-8 string through two bytes fits the default
+    // context if it is a valid decimal literal.
     for word in 0..=u16::MAX {
         let bytes = word.to_be_bytes();
         let shortest = if word == 0 {

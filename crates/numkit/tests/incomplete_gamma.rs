@@ -354,6 +354,30 @@ fn integer_shape_restores_underflowed_exponential() {
 }
 
 #[test]
+fn integer_shape_beyond_guarded_precision_limit() {
+    // Q(2, 1) = 2/e. Compare independently rounded bounds on this
+    // expression at a precision that the noninteger path rejects.
+    let mut lower = Context::new(550).unwrap().with_rounding(Rounding::Floor);
+    let mut upper = lower.with_rounding(Rounding::Ceiling);
+    let e_lo = lower.exp_certified(&Decimal::ONE);
+    let e_hi = upper.exp_certified(&Decimal::ONE);
+    let lo = lower.div(&Decimal::from(2), &e_hi);
+    let hi = upper.div(&Decimal::from(2), &e_lo);
+    for mode in MODES {
+        let mut c = Context::new(513).unwrap().with_rounding(mode);
+        let expected = c.round(&lo);
+        assert!(c.round(&hi).total_cmp(&expected).is_eq());
+        c.clear_status();
+        assert!(
+            c.gamma_q(&Decimal::from(2), &Decimal::ONE)
+                .total_cmp(&expected)
+                .is_eq()
+        );
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+}
+
+#[test]
 fn integer_shape_at_series_cutoff() {
     // Independently rounded Arb values on both sides of the series cutoff.
     let a = Decimal::from(64);
