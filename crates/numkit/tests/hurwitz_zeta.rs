@@ -96,15 +96,28 @@ fn special_values_and_limits() -> Test {
         }
     }
     let mut c = Context::new(20)?;
-    for (s, a) in [
-        (Decimal::new(6401, 2), one.clone()),
-        ("1e-1001".parse()?, one.clone()),
-        (half.clone(), "1e1001".parse()?),
-        (half, "1e-1001".parse()?),
+    // Rounded from independent 50-place Arb enclosures, except for
+    // the two limiting values, which follow from strict tail bounds.
+    for (s, a, expected) in [
+        ("64.01", "1", "1.0000000000000000001"),
+        ("150", "2", "7.0064923216240853546e-46"),
+        ("1e-1001", "1", "-0.5"),
+        ("1e1001", "1", "1"),
+        ("0.5", "1e1001", "-6.3245553203367586640e500"),
+        ("0.5", "1e-1001", "3.1622776601683793320e500"),
     ] {
-        assert!(c.hurwitz_zeta(&s, &a).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(
+            c.hurwitz_zeta(&s.parse::<Decimal>()?, &a.parse::<Decimal>()?),
+            expected.parse::<Decimal>()?,
+            "{s}, {a}"
+        );
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(
+        c.hurwitz_zeta(&"1e1001".parse::<Decimal>()?, &one),
+        c.next_plus(&one)
+    );
     Ok(())
 }
 
@@ -112,7 +125,12 @@ fn special_values_and_limits() -> Test {
 fn extreme_shifts_and_rounding() -> Test {
     let mut c = Context::new(21)?;
     let s = Decimal::from(2);
-    for (shift, leading) in [("1e-1000", "1e2000"), ("1e1000", "1e-1000")] {
+    for (shift, leading) in [
+        ("1e-1000", "1e2000"),
+        ("1e1000", "1e-1000"),
+        ("1e-1001", "1e2002"),
+        ("1e1001", "1e-1001"),
+    ] {
         let a: Decimal = shift.parse()?;
         let y: Decimal = leading.parse()?;
         c.rounding = Rounding::Floor;

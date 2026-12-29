@@ -72,7 +72,7 @@ work. There is no guaranteed time bound for a refinement pass.
 
 Several special-function methods retain domain restrictions, including
 Airy arguments, Bessel orders and arguments, hypergeometric parameters,
-polygamma orders and Hurwitz zeta shifts. Recurrence indices have finite
+and polygamma orders. Recurrence indices have finite
 machine widths. Multivariate methods retain dimension, input and moment
 limits. Solver precision, external input size, polynomial order, panel
 counts and iteration budgets are separate controls. The point and scalar

@@ -2,8 +2,6 @@
 
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, discrete};
 
-/// Upper limit on requested significant digits.
-const PRECISION: usize = WORK - 64;
 /// Cap on directed working precision and initial summands.
 const WORK: usize = if Context::MAX_PRECISION < (u32::MAX / 2) as usize {
     Context::MAX_PRECISION
@@ -39,7 +37,7 @@ fn log(c: &Context, x: &Bounds) -> Evaluation {
 /// Enclose x^(-s) for x>0. Use repeated squaring at integral orders.
 fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evaluation {
     if let Some(mut n) = integer {
-        let mut base = x.clone();
+        let mut base = point(1)?.div_with(x, c)?;
         let mut product = point(1)?;
         while n != 0 {
             if n % 2 != 0 {
@@ -50,7 +48,7 @@ fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evalu
                 base = base.square_with(c)?;
             }
         }
-        return point(1)?.div_with(&product, c);
+        return Ok(product);
     }
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
@@ -201,6 +199,17 @@ fn series(
         Form::Ordinary if integer == Some(1) => (log(c, &t)?.try_neg()?, factor.clone()),
         Form::Ordinary => (factor.mul_with(&t, c)?.div_with(delta, c)?, factor.clone()),
     };
+    if form == Form::Ordinary
+        && *s.as_bounds().0 > Decimal::ONE
+        && s.as_bounds().0 > t.as_bounds().1
+    {
+        // At large s/t the Bernoulli terms may grow from the start.
+        // For f(x)=x^(-s), the sum from t is strictly between the
+        // integral from t and that integral plus f(t).
+        return sum
+            .add_with(&integral, c)?
+            .add_with(&endpoint.hull(point(0)?), c);
+    }
     // Bound the truncation relative to the scale before cancellation.
     let mut scale = integral.as_bounds().1.adjusted();
     if steps != 0 {
@@ -247,9 +256,8 @@ impl Context {
     /// s = 1 returns +∞ with [`Status::DIVISION_BY_ZERO`]. At s = 0
     /// the value is 1/2 − a. Other domains signal invalid operation.
     ///
-    /// The series supports s ≤ 64, finite precision and
-    /// input adjusted exponents from −1000 to 1000. An exceeded limit
-    /// or unresolved evaluation gives NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// The series requires finite precision. Unrepresentable work or
+    /// unresolved rounding gives NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -274,8 +282,17 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if *s > Decimal::from(64) || s.adjusted() < -1000 || a.adjusted().unsigned_abs() > 1000 {
-            return self.limit();
+        if !self.exact && *a == Decimal::ONE {
+            // At t=1 the first omitted correction is s/12, so
+            // -1/2 - 2s < zeta(s,1) < -1/2 for 0 < s < 1/2.
+            if s.adjusted() < -(self.p as i64 + 4) {
+                return self.near(&Decimal::new(-5, 1), true);
+            }
+            // The sum from 2 is strictly positive and at most
+            // 2^(-s) (1 + 2/(s-1)). Use 2^4 > 10.
+            if *s >= Decimal::from(4 * (self.p as u64 + 4)) {
+                return self.near(&Decimal::ONE, false);
+            }
         }
         self.refine_hurwitz(|p| bounds(&s, &a, p))
     }
@@ -283,10 +300,10 @@ impl Context {
     /// Accept a strict Hurwitz bound or a linear combination with
     /// at least one nonzero weight only after rounding and flags agree.
     pub(super) fn refine_hurwitz(&mut self, evaluate: impl Fn(usize) -> Evaluation) -> Decimal {
-        if self.exact || self.p > PRECISION {
+        if self.exact || self.p > WORK {
             return self.limit();
         }
-        let mut p = self.p + 24;
+        let mut p = (self.p + 24).min(WORK);
         loop {
             let Ok(interval) = evaluate(p) else {
                 return self.limit();

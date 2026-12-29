@@ -38,17 +38,15 @@ example, a ball centered at 1/2 with radius 10⁻²²⁰ gives exactly
 ## Work and verification
 
 Nonfinite or negative orders and the pole s = 1 give `RealError::Domain`.
-Use 1 through 96 output digits and s ≤ 64. Positive orders and each
-shift passed to the series must have adjusted exponents from −1,000 to
-1,000. This bound applies to the required evaluation points. An open
-end at zero is handled by its limit. Exceeding these budgets or failing
+Use positive precision. An open end at zero is handled by its limit.
+Unrepresentable intermediate work or failure
 to certify scalar rounding gives `RealError::Limit`. Decimal arithmetic
 failures propagate.
 
 The [scalar evaluation](../math/hurwitz-zeta.md) uses directed
 Euler–Maclaurin bounds with a strict first-omitted-term remainder or
-integral comparison at extreme shifts. It allows up to 256 working
-digits and 112 Bernoulli terms per attempt. The original order is
+integral comparison at extreme shifts or large orders. Refinement
+increases the working precision as needed. The original order is
 passed unchanged to preserve small distances to the pole.
 
 The [tests](../../crates/numkit/tests/real/hurwitz.rs) use [independent Arb bounds](../../crates/numkit/tests/hurwitz_zeta.txt)

@@ -11,7 +11,7 @@ const HALF: Decimal = Decimal::new(5, 1);
 /// Keep the order and original interval endpoints exact on entry to the
 /// scalar kernel. In particular, do not round the order across the pole.
 fn endpoint(s: &Decimal, a: &Decimal, mut out: Context) -> Result<Decimal, RealError> {
-    if !a.is_finite() || *a <= Decimal::ZERO || a.adjusted().unsigned_abs() > 1000 {
+    if !a.is_finite() || *a <= Decimal::ZERO {
         return Err(RealError::Limit);
     }
     let y = out.hurwitz_zeta(s, a);
@@ -66,19 +66,14 @@ impl RealSet {
     /// # Errors
     ///
     /// Nonfinite or negative orders and the pole s = 1 give
-    /// [`RealError::Domain`]. Requires s ≤ 64 and a positive precision.
-    /// At positive orders the order and each required positive shift
-    /// endpoint must have adjusted exponents in −1000..=1000.
+    /// [`RealError::Domain`]. Requires a positive precision.
     /// Unsupported work or unresolved scalar rounding gives
     /// [`RealError::Limit`]. Decimal arithmetic failures propagate.
     pub fn hurwitz_zeta_at(&self, s: &Decimal, precision: usize) -> Result<SetImage, RealError> {
         if !s.is_finite() || *s < Decimal::ZERO || *s == Decimal::ONE {
             return Err(RealError::Domain);
         }
-        if !(1..=Context::MAX_PRECISION).contains(&precision)
-            || *s > Decimal::from(64)
-            || (!s.is_zero() && s.adjusted() < -1000)
-        {
+        if !(1..=Context::MAX_PRECISION).contains(&precision) {
             return Err(RealError::Limit);
         }
         let out = Context::new(precision).map_err(|_| RealError::Limit)?;
