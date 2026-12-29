@@ -199,6 +199,33 @@ bits. The timed Dashu adapter uses unlimited precision for each sum or
 difference and then calls `with_precision` once. The other operations
 use the requested precision directly.
 
+## Public binary conversions
+
+The [conversion tests](tests/conversions.rs) exercise
+[numkit’s public binary API](../../crates/numkit/src/binary/float/convert.rs).
+Run them from this directory with compatible GMP and MPFR development
+files installed, or use `--features compare` to build those libraries.
+
+```sh
+cargo test --locked --features system-libs --test conversions
+```
+
+For 3, 24, 53, 113 and 257 bits and five shared rounding modes, the
+tests pass the same exact integers to Rug (MPFR), Dashu and numkit.
+The 600 cases cover both signs, repeating fractions, exact values,
+midpoints with either low bit, nearby values and carries. Cross
+multiplication compares the rounded values and checks the direction
+against MPFR. Each case checks conversion from an integer ratio and
+a rational. The 550 cases with finite decimal expansions also check
+decimal input. The tests check inexact and rounded flags and recover
+the represented value through exact rational and decimal conversions.
+
+A further 72 cases compare direct binary32 and binary64 results with
+MPFR, including both signs of zero, subnormals, the smallest normal
+boundary and overflow. The exact inputs include midpoints and values
+one low bit to either side. The tests check the IEEE bits, exactness,
+rounding direction and the value decoded from each result.
+
 ## Binary balls and boxes
 
 The [compact radius experiment](radius.md) pairs a binary midpoint with
