@@ -40,3 +40,13 @@ from `BigUint` and the output conversion in `Malachite-roundtrip`. The
 native row starts with `Natural` operands. This assumes the runner's default
 64-bit limbs. The comparison isolates one backend operation, leaving a
 full representation change unmeasured.
+
+### Extended GCD crossover
+
+Run `python3 large.py random > corpus.tsv` here before the ordinary release
+comparison for 32 seeded pairs at each width from 32,768 to 524,288 bits.
+Run each of `shared`, `unequal`, `fibonacci` and `quotients` separately.
+Optional positional widths select individual cells, e.g.
+`python3 large.py shared 65536 131072 > corpus.tsv`. The width is a target
+for the larger operand. Fibonacci and variable-quotient pairs may overshoot
+it by a few words. Each family has its own label in the summary.
