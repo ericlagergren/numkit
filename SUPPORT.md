@@ -1103,6 +1103,10 @@ the value. `precision()` counts the remaining bits.
   through 4096 and hexadecimal text such as `0x3p-5000` beyond that.
   Both spellings parse exactly. Use `Context::parse` for inexact decimals.
 
+Use [`nth_root`, `recip_nth_root` and `pow_ratio`](docs/math/binary-roots.md)
+for real roots and rational powers rounded directly to a binary context.
+The denominator is reduced before testing the sign domain.
+
 Binary floats implement `Math` and its constituent traits.
 Digits, precision, `quantize` and `scaleb` use base two. Spacing and
 neighbor operations on values use the default 53-bit grid.
@@ -1111,6 +1115,10 @@ calculations. The decimal context accepts binary inputs through
 `Operand` and returns decimal results. If the exact expansion
 exceeds the conversion budget, `try_as_decimal` returns a range error
 and `as_decimal` supplies a signaling NaN.
+
+Use [binary `logaddexp`](docs/math/binary-logaddexp.md) to round
+ln(exp(x)+exp(y)) without forming the individual exponentials.
+It preserves the direction of a correction too small to represent.
 
 Both contexts implement [`FloatContext`](crates/numkit/src/float_context.rs). This
 includes elementary functions, `gamma`, `erf` and `erfc`. Binary
@@ -2792,9 +2800,11 @@ heuristic.
   `f.revert_series(n)` requires `f(0) = 0` and `f′(0) ≠ 0` and gives the
   two-sided inverse modulo `xⁿ`. Orders 0 and 1 give zero on valid input.
   Lagrange inversion takes at most cubic work in rational operations
-  and linear scratch space up to order 256. Higher orders give `Range`.
-  Limit coefficient sizes separately. These formal identities give no
-  analytic remainder bound.
+  and linear scratch space. A linear input needs no order-sized storage.
+  Otherwise, failure to reserve the coefficient buffers gives `Range`.
+  Limit the order and coefficient sizes for untrusted inputs. Arithmetic
+  can still exhaust memory. These formal identities give no analytic
+  remainder bound.
 - [`try_polyroot`](crates/numkit/src/roots.rs) needs opposite endpoint signs or an exact
   endpoint root. Check `RootBracket::stop`. Only `RootStop::Exact` certifies
   a zero. An uncertain sign, exhausted resolution or an iteration limit

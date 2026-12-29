@@ -5,32 +5,44 @@ accepts nonnegative `u32` indices. The functions return exact integers or
 reduced fractions. To obtain a rounded decimal from a fraction, use
 `Rational::to_decimal` with a destination context.
 
-| Function | Result | Limit |
+The binomial constant below records a historical limit. `binomial`
+accepts every pair of `u32` arguments.
+
+| Function | Result | Index or work parameter |
 | --- | --- | --- |
-| `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 100,000 |
+| `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 618,821,159 on 32-bit targets and `u32::MAX` on 64-bit targets |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
-| `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | `MAX_FIBONACCI` = 1,000,000 |
+| `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | Every `u32` index (`MAX_FIBONACCI` = `u32::MAX`) |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | `MAX_HARMONIC` = 10,000 |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | `MAX_EVEN_BERNOULLI` = 1,024 for even indices |
 
 **B₁ = −1/2.** Every larger odd index gives zero without using the
 recurrence. A binomial coefficient with k > n is zero. Otherwise replace
-k by min(k, n−k) before testing the term limit. Exceeding an applicable
-limit returns `ConversionError::Range` before constructing any large value.
+k by min(k, n−k). The historical `MAX_BINOMIAL_TERMS` constant retains
+its value of 10,000 for compatibility. It no longer limits the calculation.
+The [exact inference tests](../../crates/numkit/src/inference.rs) retain
+their separate 20,000-observation limit.
 
 ## Algorithms and work bounds
 
 - Factorial uses the same balanced integer product as
-  [gamma](../../crates/numkit/src/math/gamma.rs). Every factor fits
-  17 bits. The largest product occupies at most 1,700,000 bits.
+  [gamma](../../crates/numkit/src/math/gamma.rs). For n > 0 the product
+  tree covers [1, n), then a final multiplication includes n. Its
+  exclusive endpoint fits even at `u32::MAX`. Each factor fits in 32
+  bits, so n! takes at most 32n bits for n > 0.
 - Binomial divides the product of the k largest consecutive factors
-  ending at n by k!. The numerator fits 32k bits. Taking n separately
-  permits n = `u32::MAX` with no overflow of an exclusive upper limit.
+  ending at n by k!, in blocks when needed. After j factors the
+  accumulator is C(n−k+j, j). Multiplying by the factors n−k+j+1
+  through n−k+r and dividing by (j+1)⋯r gives C(n−k+r, r), so each
+  division is exact. Taking the last numerator factor separately keeps
+  the exclusive endpoint representable even at n = `u32::MAX`.
 - Fibonacci reads the index from its most significant bit. Starting
   with a = Fₖ and b = Fₖ₊₁, doubling gives F₂ₖ = a(2b−a) and
   F₂ₖ₊₁ = a² + b². A set bit advances the pair once by addition.
-  The limit allows at most 20 doubling steps. By induction Fₖ₊₁ ≤ 2ᵏ,
-  so the larger member of the final pair fits in n+1 bits.
+  A `u32` index needs at most 32 doubling steps. By induction Fₖ₊₁ ≤ 2ᵏ,
+  so the larger member of the final pair fits in n+1 bits. Both the
+  output and the working integers grow linearly in bit length with n.
+  Choose an index that leaves room for the multiplication scratch space.
 - Harmonic numbers use a balanced tree of rational additions. Each
   partial denominator divides the product of its indices and thus n!.
   Its numerator is at most n times that product. Both product and
@@ -57,17 +69,66 @@ arithmetic scratch space.
 The [Hurwitz zeta function](hurwitz-zeta.md) uses exact Bernoulli
 coefficients to bound its Euler–Maclaurin tail.
 
+## Factorial storage
+
+For large integers `num-bigint` 0.5 stores the magnitude in a vector of
+machine words. A Rust vector allocation can use at most `isize::MAX`
+bytes. On a 64-bit target even the bound 32n fits comfortably within
+this capacity for every `u32` index.
+
+On a 32-bit target the vector holds at most ⌊(2³¹−1)/4⌋ unsigned
+32-bit words, or 17,179,869,152 bits. With m = 618,821,159 the two
+adjacent bit lengths satisfy
+
+    bits(m!) = 17,179,869,127 ≤ 17,179,869,152 < 17,179,869,156 = bits((m+1)!).
+
+To check these integers, evaluate ln Γ(n+1) / ln 2 using 160-bit MPFR.
+Round the numerator down and the denominator up for a lower bound,
+and reverse both directions for an upper bound. Round the division
+outward in each case. Both bounds have the same floor for each n.
+Adding one gives the bit length. Since factorials increase for n ≥ 1,
+the first unrepresentable result is (m+1)!.
+
+This limit describes the output type alone. Callers must allow for
+available memory, intermediate products and multiplication scratch
+space. An allocation can fail well before the type limit.
+
 ## Verification
 
 [The tests](../../crates/numkit/tests/discrete.rs) use Pascal's rule,
-the additive Fibonacci recurrence (modulo 10¹⁸ at the largest index),
+the additive Fibonacci recurrence (modulo 10¹⁸ at 1,000,000, 1,000,001
+and 2²⁰, with bit lengths from GMP),
 an alternating binomial identity for harmonic numbers and the Bernoulli
 generating function independently of the tangent recurrence. They check
 each limit, including the denominator of B₁₀₂₄ by von Staudt–Clausen.
 
+At 100,000! and 100,001! the tests compare a sequential product modulo
+1,000,000,007, the number of trailing zero bits and the bit length from
+GMP. On 32-bit targets they also check rejection above the vector limit
+without constructing either adjacent factorial.
+
 ```sh
-cargo test --locked --features alloc --test discrete --test gamma
+cargo test --locked --features alloc --test discrete --test gamma --test inference
+cargo test --locked --features alloc --lib discrete::tests
 ```
+
+## Binomial products
+
+Each intermediate coefficient is bounded by its row sum, at most 2ⁿ.
+For a block of b factors the numerator including the accumulator takes
+at most n+1+32b bits, and its denominator takes at most 32b bits.
+Let V be the bit capacity of a vector of machine words occupying at
+most `isize::MAX` bytes. Choosing b ≤ ⌊(V/2 − 2³²)/32⌋ leaves at least
+half the capacity for extra limbs and shifts. The bound is evaluated
+in `u128`. A block covers up to 134,217,727 factors on 32-bit targets
+and every possible k on 64-bit targets. Actual memory use includes
+both products and arithmetic workspace. Callers must choose inputs
+that fit the available resources.
+
+For 10,001 factors the tests compare bit lengths and residues from
+Python's `math.comb` in the middle of a row and at n = `u32::MAX`.
+The internal test forces short blocks and compares against a recurrence
+along the row, including partial final blocks.
 
 ## Exact binomial quantiles
 
