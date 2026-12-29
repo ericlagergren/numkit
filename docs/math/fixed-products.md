@@ -76,6 +76,25 @@ The result format then applies its coefficient and scale limits.
 to the preferred scale or the units place, whichever is finer. The
 quotient sign includes all three input signs, even for zero.
 
+## Exact remainder
+
+`fixed_rem(x, y)` computes x − trunc(x/y) × y without requiring the
+integer quotient to fit. For a nonzero divisor, the result is exact
+at the finer input scale and raises no conditions in any rounding
+mode. Its sign follows the dividend, including zero for `DotNetDecimal`.
+The magnitude is no greater than that of the dividend and strictly
+less than that of the divisor. At the finer scale, one of those two
+bounds therefore guarantees a representable coefficient.
+
+A zero divisor returns `ConversionError::DivisionByZero` and raises
+`INVALID_OPERATION`. A zero dividend in that case also raises
+`DIVISION_UNDEFINED`. These are the zero-divisor conditions of
+`InterchangeContext::rem`.
+
+The [tests](../../crates/numkit/tests/fixed_context_remainder.rs)
+cover signs and traps on all eleven types, a quotient beyond the
+format range and the largest possible gap between two stored scales.
+
 ## Verification
 
 The [tests](../../crates/numkit/tests/fixed_context_products.rs) check
@@ -86,6 +105,6 @@ and checked errors. The [allocation probe](../../crates/numkit/tests/workspace.r
 runs with `alloc` enabled.
 
 ```sh
-cargo test --locked -p numkit --no-default-features --test fixed_context_products --test runtime_status
+cargo test --locked -p numkit --no-default-features --test fixed_context_products --test fixed_context_remainder --test runtime_status
 cargo test --locked -p numkit --features alloc --test workspace fixed_products_allocate_nothing
 ```

@@ -226,6 +226,10 @@ fn fixed_products_allocate_nothing() {
     let min = Scaled256::new([0, 0, 0, 1 << 63], 0);
     assert_eq!(c.fixed_mul_div(min, min, min).unwrap(), min);
     assert!(c.fixed_mul_div(wide, wide, min).is_ok());
+    assert_eq!(
+        c.fixed_rem(huge, Scaled128::new(7, i32::MAX)).unwrap(),
+        Scaled128::new(6, i32::MAX)
+    );
     assert_eq!(LARGEST.get(), 0);
 }
 
