@@ -221,7 +221,13 @@ impl AlgebraicReal {
         if x > &self.upper {
             return Ordering::Less;
         }
-        let s = self.factor.sign_at(x);
+        self.compare_inside(&x.numerator(), &BigInt::from(x.denominator()))
+    }
+
+    /// Compare with an interior cut n/d, d > 0. Reduction is unnecessary
+    /// because the integer sign test scales by a positive power of d.
+    fn compare_inside(&self, n: &BigInt, d: &BigInt) -> Ordering {
+        let s = sign(&self.factor.lead, &self.factor.tail, n, d);
         if s.is_eq() {
             Ordering::Equal
         } else if s == self.left_sign {
