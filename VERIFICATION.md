@@ -81,9 +81,8 @@ test names and benchmark or gap. `tools/check.sh` verifies these names
 against the all-features test log, checks the list of ignored
 external tests and verifies the number run by each external command.
 This includes the directed [native power vectors](tools/native_power.py)
-and the ten-million-digit serialization boundary. At 99,969 significant
-digits the π check raises the working budget by one and compares every
-digit with [two directed MPFR bounds](tools/pi_budget.py) after half-even
+and serialization beyond ten million digits. The π check uses a standard
+context at 99,969 significant digits and compares every digit with [two directed MPFR bounds](tools/pi_budget.py) after half-even
 rounding.
 
 The `real/evidence::cost_by_width` test is an opt-in timing report. Run it with
