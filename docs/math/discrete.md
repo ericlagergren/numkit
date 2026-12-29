@@ -5,7 +5,10 @@ accepts nonnegative `u32` indices. The functions return exact integers or
 reduced fractions. To obtain a rounded decimal from a fraction, use
 `Rational::to_decimal` with a destination context.
 
-| Function | Result | Limit |
+The binomial constant below records a historical limit. `binomial`
+accepts every pair of `u32` arguments.
+
+| Function | Result | Index or work parameter |
 | --- | --- | --- |
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 618,821,159 on 32-bit targets and `u32::MAX` on 64-bit targets |
 | `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
@@ -15,8 +18,10 @@ reduced fractions. To obtain a rounded decimal from a fraction, use
 
 **B₁ = −1/2.** Every larger odd index gives zero without using the
 recurrence. A binomial coefficient with k > n is zero. Otherwise replace
-k by min(k, n−k) before testing the term limit. Exceeding an applicable
-limit returns `ConversionError::Range` before constructing any large value.
+k by min(k, n−k). The historical `MAX_BINOMIAL_TERMS` constant retains
+its value of 10,000 for compatibility. It no longer limits the calculation.
+The [exact inference tests](../../crates/numkit/src/inference.rs) retain
+their separate 20,000-observation limit.
 
 ## Algorithms and work bounds
 
@@ -26,8 +31,11 @@ limit returns `ConversionError::Range` before constructing any large value.
   exclusive endpoint fits even at `u32::MAX`. Each factor fits in 32
   bits, so n! takes at most 32n bits for n > 0.
 - Binomial divides the product of the k largest consecutive factors
-  ending at n by k!. The numerator fits 32k bits. Taking n separately
-  permits n = `u32::MAX` with no overflow of an exclusive upper limit.
+  ending at n by k!, in blocks when needed. After j factors the
+  accumulator is C(n−k+j, j). Multiplying by the factors n−k+j+1
+  through n−k+r and dividing by (j+1)⋯r gives C(n−k+r, r), so each
+  division is exact. Taking the last numerator factor separately keeps
+  the exclusive endpoint representable even at n = `u32::MAX`.
 - Fibonacci reads the index from its most significant bit. Starting
   with a = Fₖ and b = Fₖ₊₁, doubling gives F₂ₖ = a(2b−a) and
   F₂ₖ₊₁ = a² + b². A set bit advances the pair once by addition.
@@ -100,8 +108,27 @@ GMP. On 32-bit targets they also check rejection above the vector limit
 without constructing either adjacent factorial.
 
 ```sh
-cargo test --locked --features alloc --test discrete --test gamma
+cargo test --locked --features alloc --test discrete --test gamma --test inference
+cargo test --locked --features alloc --lib discrete::tests
 ```
+
+## Binomial products
+
+Each intermediate coefficient is bounded by its row sum, at most 2ⁿ.
+For a block of b factors the numerator including the accumulator takes
+at most n+1+32b bits, and its denominator takes at most 32b bits.
+Let V be the bit capacity of a vector of machine words occupying at
+most `isize::MAX` bytes. Choosing b ≤ ⌊(V/2 − 2³²)/32⌋ leaves at least
+half the capacity for extra limbs and shifts. The bound is evaluated
+in `u128`. A block covers up to 134,217,727 factors on 32-bit targets
+and every possible k on 64-bit targets. Actual memory use includes
+both products and arithmetic workspace. Callers must choose inputs
+that fit the available resources.
+
+For 10,001 factors the tests compare bit lengths and residues from
+Python's `math.comb` in the middle of a row and at n = `u32::MAX`.
+The internal test forces short blocks and compares against a recurrence
+along the row, including partial final blocks.
 
 ## Exact binomial quantiles
 
