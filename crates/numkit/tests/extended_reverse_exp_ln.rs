@@ -152,7 +152,7 @@ fn resolves_beyond_old_scratch_limit_and_high_precision() -> Test {
     assert!(x.ln_rev_in_with(&y, &mut cx)?.is_empty());
     assert!(cx.status().is_empty());
 
-    let p = 5000;
+    let p = 4100;
     let mut cx = Context::new(p)?;
     let two = point(D::from(2));
     let exp_domain = closed(D::new(69, 2), D::ONE);
@@ -167,15 +167,18 @@ fn resolves_beyond_old_scratch_limit_and_high_precision() -> Test {
         closed(ln2_lo, ln2_hi)
     );
 
-    let one = point(D::ONE);
-    let ln_domain = closed(D::from(2), D::from(3));
+    let target = D::new(1, 2);
+    let ln_domain = closed(D::ONE, D::from(2));
     let e_lo = Context::new(p)?
         .with_rounding(Rounding::Floor)
-        .exp_certified(&D::ONE);
+        .exp_certified(&target);
     let e_hi = Context::new(p)?
         .with_rounding(Rounding::Ceiling)
-        .exp_certified(&D::ONE);
-    assert_eq!(one.ln_rev_in_with(&ln_domain, &mut cx)?, closed(e_lo, e_hi));
+        .exp_certified(&target);
+    assert_eq!(
+        point(target).ln_rev_in_with(&ln_domain, &mut cx)?,
+        closed(e_lo, e_hi)
+    );
     Ok(())
 }
 

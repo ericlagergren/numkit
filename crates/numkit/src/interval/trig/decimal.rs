@@ -118,14 +118,20 @@ fn certified_positive(t: &Decimal, cx: &mut Context) -> Result<Pair, ConversionE
     let mut lo_cx = cx.with_rounding(Floor);
     lo_cx.clear_status();
     let (s_lo, c_lo) = lo_cx.sin_cos_certified(t);
+    let lo_flags = lo_cx.status();
+    if lo_flags.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        || !s_lo.is_finite()
+        || !c_lo.is_finite()
+    {
+        cx.raise(lo_flags);
+        return Err(limit(cx));
+    }
     let mut hi_cx = cx.with_rounding(Ceiling);
     hi_cx.clear_status();
     let (s_hi, c_hi) = hi_cx.sin_cos_certified(t);
-    let flags = lo_cx.status() | hi_cx.status();
+    let flags = lo_flags | hi_cx.status();
     cx.raise(flags);
     if flags.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
-        || !s_lo.is_finite()
-        || !c_lo.is_finite()
         || !s_hi.is_finite()
         || !c_hi.is_finite()
     {
@@ -135,6 +141,37 @@ fn certified_positive(t: &Decimal, cx: &mut Context) -> Result<Pair, ConversionE
         clip(Bounds::new(s_lo, s_hi)?)?,
         clip(Bounds::new(c_lo, c_hi)?)?,
     ))
+}
+
+/// Compute a representable split point `lo + delta` rounded toward
+/// negative infinity with enough digits not to collapse to `lo`.
+pub(super) fn split_point(
+    lo: &Decimal,
+    delta: &Decimal,
+    cx: &mut Context,
+) -> Result<Option<Decimal>, ConversionError> {
+    if lo.adjusted() < 0 {
+        return directed(cx, Floor, |c| c.add(lo, delta)).map(Some);
+    }
+    let Some(need) = usize::try_from(lo.adjusted())
+        .ok()
+        .and_then(|e| e.checked_add(16))
+    else {
+        return Ok(None);
+    };
+    if need <= cx.precision() {
+        return directed(cx, Floor, |c| c.add(lo, delta)).map(Some);
+    }
+    if need > Context::MAX_PRECISION || !crate::coeff::fits(need as u64) {
+        return Ok(None);
+    }
+    let mut wide = Context {
+        p: need,
+        ..Context::DEFAULT
+    };
+    let mid = directed(&mut wide, Floor, |c| c.add(lo, delta));
+    cx.raise(wide.status() & !(Status::INEXACT | Status::ROUNDED));
+    mid.map(Some)
 }
 
 /// Reduce a nonnegative input up to 2^63 by an exact power of two up
@@ -228,12 +265,14 @@ fn image(x: &Bounds, cx: &mut Context) -> Result<Pair, ConversionError> {
     if !width.is_finite() {
         return Err(ConversionError::Range);
     }
-    let a = sample(&x.lo, cx)?;
-    let b = sample(&x.hi, cx)?;
     if width <= STEP {
+        let a = sample(&x.lo, cx)?;
+        let b = sample(&x.hi, cx)?;
         return arc(&a, &b);
     }
-    let mid = directed(cx, Floor, |c| c.add(&x.lo, &STEP))?;
+    let Some(mid) = split_point(&x.lo, &STEP, cx)? else {
+        return whole();
+    };
     if mid <= x.lo || mid >= x.hi {
         return whole();
     }
@@ -243,6 +282,8 @@ fn image(x: &Bounds, cx: &mut Context) -> Result<Pair, ConversionError> {
     if left > bound || right > bound {
         return whole();
     }
+    let a = sample(&x.lo, cx)?;
+    let b = sample(&x.hi, cx)?;
     let m = sample(&mid, cx)?;
     let (s, c) = arc(&a, &m)?;
     let (t, d) = arc(&m, &b)?;

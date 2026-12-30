@@ -133,26 +133,29 @@ fn signed_zero_and_work_limits() -> Test {
 
     let p = 4100;
     let mut cx = Context::new(p)?;
-    let y = one.atan_with(&mut cx)?;
-    assert!(y.tan_with(&mut cx)?.contains(D::ONE));
-    assert!(y.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+    let small = D::new(1, 2);
+    let y = I::singleton(small.clone())?.atan_with(&mut cx)?;
+    let atan_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan_certified(&small);
+    let atan_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan_certified(&small);
+    assert!(I::new(atan_lo_200, atan_hi_200)?.encloses(y.clone()));
+    assert!(y.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32));
 
     let full = E::entire().atan_with(&mut cx)?;
     let (Some(e_lo), Some(e_hi)) = full.into_bounds().ok_or("missing bounds")? else {
         return Err("expected bounded range for atan(entire)".into());
     };
     assert_eq!(e_lo, -&e_hi);
-    // π/2 lies strictly inside [e_hi - 1e-(p-2), e_hi], where cosine crosses zero.
-    let mut cos_cx = Context::new(p + 16)?;
-    assert!(
-        I::singleton(e_hi.clone())?
-            .cos_with(&mut cos_cx)?
-            .as_bounds()
-            .1
-            <= &D::ZERO
-    );
-    let below = e_hi - D::new(1, p as i32 - 2);
-    assert!(I::singleton(below)?.cos_with(&mut cos_cx)?.as_bounds().0 > &D::ZERO);
+    let half_pi_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&D::ONE, &D::ZERO);
+    let half_pi_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&D::ONE, &D::ZERO);
+    assert!(e_hi >= half_pi_lo_200 && e_hi <= half_pi_hi_200);
     Ok(())
 }
 

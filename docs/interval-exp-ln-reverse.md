@@ -62,7 +62,7 @@ limits.
 
 The [tests](../crates/numkit/tests/extended_reverse_exp_ln.rs) cover
 strict comparisons, signed zero, open domains, near-one inputs, clipped
-extremes, work exhaustion and caller flags.
+extremes, exact-context limits, high-precision enclosures and caller flags.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test extended_reverse_exp_ln

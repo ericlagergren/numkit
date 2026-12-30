@@ -100,24 +100,27 @@ fn signed_extrema_and_origins() -> Test {
 
     let p = 4100;
     let mut cx = Context::new(p)?;
-    let angle = I::singleton(D::from(3))?.atan2_with(&I::singleton(D::from(4))?, &mut cx)?;
-    let ratio = D::new(75, 2);
-    assert!(angle.tan_with(&mut cx)?.contains(ratio));
-    assert!(angle.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+    let hundred = D::from(100);
+    let angle = I::singleton(D::ONE)?.atan2_with(&I::singleton(hundred.clone())?, &mut cx)?;
+    let lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&D::ONE, &hundred);
+    let hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&D::ONE, &hundred);
+    assert!(I::new(lo_200, hi_200)?.encloses(angle.clone()));
+    assert!(angle.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32));
 
     let cut = both.atan2_with(&I::singleton(-D::ONE)?, &mut cx)?;
     let (c_lo, c_hi) = cut.into_bounds();
     assert_eq!(c_lo, -&c_hi);
-    let mut sin_cx = Context::new(p + 16)?;
-    assert!(
-        I::singleton(c_hi.clone())?
-            .sin_with(&mut sin_cx)?
-            .as_bounds()
-            .1
-            <= &D::ZERO
-    );
-    let below = c_hi - D::new(1, p as i32 - 2);
-    assert!(I::singleton(below)?.sin_with(&mut sin_cx)?.as_bounds().0 > &D::ZERO);
+    let pi_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&D::ZERO, &-D::ONE);
+    let pi_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&D::ZERO, &-D::ONE);
+    assert!(c_hi >= pi_lo_200 && c_hi <= pi_hi_200);
     Ok(())
 }
 

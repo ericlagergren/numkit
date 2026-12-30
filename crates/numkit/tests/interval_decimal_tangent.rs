@@ -222,6 +222,55 @@ fn tiny_arguments_and_budget() -> Test {
             assert!(only.contains(t_lo) && only.contains(wide_hi_tan));
         }
     }
+
+    let ten100 = D::new(1, -100);
+    let mut cx10 = Context::new(10)?;
+    for delta in [D::from(5), D::new(35, 1), D::new(3141, 3)] {
+        let hi = ten100.clone() + delta;
+        let arc = I::new(ten100.clone(), hi.clone())?;
+        assert_eq!(arc.tan_with(&mut cx10), Err(ConversionError::Invalid));
+        let ext = E::from(arc);
+        assert_eq!(ext.tan_with(&mut cx10)?, entire());
+        let (left, right) = ext.tan_split_with(&mut cx10)?;
+        if let Some(r) = right {
+            let t_lo = Context::new(10)?
+                .with_rounding(Rounding::Floor)
+                .tan_certified(&ten100);
+            let t_hi = Context::new(10)?
+                .with_rounding(Rounding::Ceiling)
+                .tan_certified(&hi);
+            assert!(left.as_bounds().and_then(|(_, u)| u) >= Some(&t_hi));
+            assert!(r.as_bounds().and_then(|(l, _)| l) <= Some(&t_lo));
+        } else {
+            assert_eq!(left, entire());
+        }
+    }
+
+    // Equal negative endpoint cosine signs with width 3.5 ∈ (π, 4): two poles.
+    let two_poles = I::new(ten100.clone() + D::ONE, ten100.clone() + D::new(45, 1))?;
+    assert_eq!(two_poles.tan_with(&mut cx10), Err(ConversionError::Invalid));
+    assert_eq!(
+        E::from(two_poles).tan_split_with(&mut cx10)?,
+        (entire(), None)
+    );
+
+    // Equal positive endpoint cosine signs with width 3.141 ∈ (STEP, π): zero poles,
+    // exercising the widened split_point path in tangent::analyze.
+    let lo_zero_pole = ten100.clone() + D::new(11893, 4);
+    let hi_zero_pole = ten100 + D::new(43303, 4);
+    let zero_pole = I::new(lo_zero_pole.clone(), hi_zero_pole.clone())?;
+    let bounded = zero_pole.tan_with(&mut cx10)?;
+    let t_lo = Context::new(10)?
+        .with_rounding(Rounding::Floor)
+        .tan_certified(&lo_zero_pole);
+    let t_hi = Context::new(10)?
+        .with_rounding(Rounding::Ceiling)
+        .tan_certified(&hi_zero_pole);
+    assert!(bounded.contains(t_lo) && bounded.contains(t_hi));
+    assert_eq!(
+        E::from(zero_pole).tan_split_with(&mut cx10)?,
+        (E::from(bounded), None)
+    );
     Ok(())
 }
 

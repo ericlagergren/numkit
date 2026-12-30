@@ -63,8 +63,8 @@ stays represented by two components even if underflow brings their
 rounded inner bounds to zero.
 
 The [tests](../crates/numkit/tests/extended_reverse_cosh.rs) cover
-clipping, signed zero, rays, exact contexts, status propagation and
-comparison exhaustion near one.
+clipping, signed zero, rays, exact contexts, status propagation,
+high-precision enclosures and tight comparisons near one.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test extended_reverse_cosh

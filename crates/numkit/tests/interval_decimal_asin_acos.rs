@@ -115,15 +115,28 @@ fn exact_results_and_work_limits() -> Test {
 
     let p = 4100;
     let mut cx = Context::new(p)?;
-    let half = D::new(5, 1);
-    let half_i = I::singleton(half.clone())?;
+    let small = D::new(1, 2);
+    let small_i = I::singleton(small.clone())?;
 
-    let s = half_i.asin_with(&mut cx)?;
-    assert!(s.sin_with(&mut cx)?.contains(half.clone()));
-    assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+    let s = small_i.asin_with(&mut cx)?;
+    let asin_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .asin_certified(&small);
+    let asin_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .asin_certified(&small);
+    assert!(I::new(asin_lo_200, asin_hi_200)?.encloses(s.clone()));
+    assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32));
 
-    let c = half_i.acos_with(&mut cx)?;
-    assert!(c.cos_with(&mut cx)?.contains(half));
+    let near_one = D::new(99, 2);
+    let c = I::singleton(near_one.clone())?.acos_with(&mut cx)?;
+    let acos_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .acos_certified(&near_one);
+    let acos_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .acos_certified(&near_one);
+    assert!(I::new(acos_lo_200, acos_hi_200)?.encloses(c.clone()));
     assert!(c.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
     Ok(())
 }

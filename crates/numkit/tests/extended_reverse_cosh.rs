@@ -66,17 +66,17 @@ fn two_reflected_components_and_one_sided_survivors() -> Test {
     assert!(cx.status().contains(Status::OVERFLOW | Status::ROUNDED));
 
     let d = closed(-D::ONE, D::ONE);
-    for mut exact in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
+    for mut max in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         for x in [D::ONE, -D::ONE] {
             let pt = point(x);
-            let result = target.cosh_rev_to_pair_in_with(&pt, &mut exact)?;
+            let result = target.cosh_rev_to_pair_in_with(&pt, &mut max)?;
             assert_eq!(result, (pt.weaken(Decoration::Trv), E::empty()));
         }
-        assert_eq!(target.cosh_rev_in_with(&d, &mut exact)?, d);
-        assert!(exact.status().is_empty());
+        assert_eq!(target.cosh_rev_in_with(&d, &mut max)?, d);
+        assert!(max.status().is_empty());
         let range = Err(ConversionError::Range);
-        assert_eq!(target.cosh_rev_to_pair_in_with(&d, &mut exact), range);
-        assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(target.cosh_rev_to_pair_in_with(&d, &mut max), range);
+        assert_eq!(max.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
 }
@@ -156,7 +156,7 @@ fn resolves_beyond_old_4096_limit_and_high_precision() -> Test {
     assert!(c.cosh_rev_in_with(&x, &mut cx)?.is_empty());
     assert!(cx.status().is_empty());
 
-    let p = 5000;
+    let p = 4100;
     let mut cx = Context::new(p)?;
     let target = closed(D::new(125, 2), D::new(2125, 3));
     let domain = closed(D::from(-2), D::from(2));

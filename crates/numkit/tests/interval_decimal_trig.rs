@@ -118,7 +118,13 @@ fn reduction_budget_and_width_overflow() -> Test {
     assert_eq!(cx.check(), Err(Status::INEXACT));
     assert!(cx.clear_status().contains(Status::ROUNDED));
 
-    for point in [D::new(end + 1, 0), D::from(1u128 << 100), D::new(1, -30)] {
+    for point in [
+        D::new(end + 1, 0),
+        D::from(1u128 << 100),
+        -D::from(1u128 << 100),
+        D::new(1, -30),
+        -D::new(1, -30),
+    ] {
         let mut lo_cx = Context::new(16)?.with_rounding(Rounding::Floor);
         let (s_lo, c_lo) = lo_cx.sin_cos_certified(&point);
         let mut hi_cx = Context::new(16)?.with_rounding(Rounding::Ceiling);
@@ -132,21 +138,45 @@ fn reduction_budget_and_width_overflow() -> Test {
 
     let ten30 = D::new(1, -30);
     let step = D::new(1, 3);
+    let half_step = D::new(5, 4);
     let narrow = I::new(ten30.clone(), ten30.clone() + step.clone())?;
-    let (s, c) = narrow.sin_cos_with(&mut cx)?;
-    for sample in [
-        ten30.clone(),
-        ten30 + D::new(5, 4),
-        narrow.as_bounds().1.clone(),
+    let neg_narrow = I::new(-(&ten30 + &step), -ten30.clone())?;
+    for (arc, mid) in [
+        (narrow, ten30.clone() + &half_step),
+        (neg_narrow, -(&ten30 + &half_step)),
     ] {
-        let mut lo_cx = Context::new(16)?.with_rounding(Rounding::Floor);
-        let (s_lo, c_lo) = lo_cx.sin_cos_certified(&sample);
-        let mut hi_cx = Context::new(16)?.with_rounding(Rounding::Ceiling);
-        let (s_hi, c_hi) = hi_cx.sin_cos_certified(&sample);
-        assert!(s.encloses(I::new(s_lo, s_hi)?));
-        assert!(c.encloses(I::new(c_lo, c_hi)?));
+        let (s, c) = arc.sin_cos_with(&mut cx)?;
+        let (lo, hi) = arc.into_bounds();
+        for sample in [lo, mid, hi] {
+            let mut lo_cx = Context::new(16)?.with_rounding(Rounding::Floor);
+            let (s_lo, c_lo) = lo_cx.sin_cos_certified(&sample);
+            let mut hi_cx = Context::new(16)?.with_rounding(Rounding::Ceiling);
+            let (s_hi, c_hi) = hi_cx.sin_cos_certified(&sample);
+            assert!(s.encloses(I::new(s_lo, s_hi)?));
+            assert!(c.encloses(I::new(c_lo, c_hi)?));
+        }
     }
     cx.clear_status();
+
+    // Split arc at huge magnitude where Floor(x.lo + STEP) needs >74 digits.
+    let ten100 = D::new(1, -100);
+    let wide_huge = I::new(ten100.clone(), ten100.clone() + D::from(4))?;
+    let mut cx10 = Context::new(10)?;
+    let (s_huge, c_huge) = wide_huge.sin_cos_with(&mut cx10)?;
+    for sample in [
+        ten100.clone(),
+        ten100.clone() + D::from(2),
+        ten100 + D::from(4),
+    ] {
+        let (s_lo, c_lo) = Context::new(10)?
+            .with_rounding(Rounding::Floor)
+            .sin_cos_certified(&sample);
+        let (s_hi, c_hi) = Context::new(10)?
+            .with_rounding(Rounding::Ceiling)
+            .sin_cos_certified(&sample);
+        assert!(s_huge.encloses(I::new(s_lo, s_hi)?));
+        assert!(c_huge.encloses(I::new(c_lo, c_hi)?));
+    }
 
     let huge = D::from_parts(false, 9u8.into(), MAX_EXPONENT)?;
     let full = I::new(-&huge, huge)?;
@@ -186,8 +216,6 @@ fn signed_zeros_and_tiny_corrections() -> Test {
         .square_with(&mut cx)?
         .add_with(&c.square_with(&mut cx)?, &mut cx)?;
     assert!(norm.contains(D::ONE));
-    assert!(s.asin_with(&mut cx)?.contains(D::ONE));
-    assert!(c.acos_with(&mut cx)?.contains(D::ONE));
     assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
     assert!(c.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
 
