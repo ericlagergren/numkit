@@ -89,7 +89,11 @@ fn domain_coverage_empty_inputs_and_rounding_at_a_pole() -> Test {
     assert_eq!(x.ln_at(1), Err(RealError::Unresolved));
     assert_eq!(x.pow_at(&one, 1), Err(RealError::Unresolved));
     assert_eq!(
-        point(&D::ONE)?.exp_at(Context::MAX_PRECISION),
+        point(&D::ONE)?.exp_at(Context::MAX_PRECISION + 1),
+        Err(RealError::Limit)
+    );
+    assert_eq!(
+        point(&D::new(1, -20))?.exp_at(16),
         Err(RealError::Arithmetic(ConversionError::Range))
     );
     Ok(())
