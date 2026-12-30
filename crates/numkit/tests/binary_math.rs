@@ -911,7 +911,12 @@ fn out_of_range_binary_base_pow_reenters_range_and_signs() {
     let q_tiny = -250_000_000_000_000_003i64;
 
     let shift_pow2 = |v: &Float, k: i64| {
-        Float::from_parts(v.is_sign_negative(), v.significand().clone(), v.exponent() + k).unwrap()
+        Float::from_parts(
+            v.is_sign_negative(),
+            v.significand().clone(),
+            v.exponent() + k,
+        )
+        .unwrap()
     };
 
     for mode in ALL_MODES {
@@ -1012,12 +1017,8 @@ fn out_of_range_binary_base_pow_reenters_range_and_signs() {
     let neg_sub = c.pow(&neg_huge, &Float::from(-1));
     assert!(neg_sub.is_sign_negative() && c.is_subnormal(&neg_sub));
     assert_eq!(c.clear_status(), underflow);
-    let wide_neg = Float::from_parts(
-        true,
-        (BigUint::ONE << 60_000usize) + 1u8,
-        MAX_EXPONENT + 10,
-    )
-    .unwrap();
+    let wide_neg =
+        Float::from_parts(true, (BigUint::ONE << 60_000usize) + 1u8, MAX_EXPONENT + 10).unwrap();
     assert_eq!(
         c.pow(&wide_neg, &Float::from(-1)).total_cmp(&-Float::ZERO),
         core::cmp::Ordering::Equal
