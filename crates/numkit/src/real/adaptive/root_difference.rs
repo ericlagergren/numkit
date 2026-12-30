@@ -8,15 +8,15 @@ impl<T: RealEndpoint> Node<T> {
         let Self::Combine(BinaryOp::Sub, root, one) = self else {
             return None;
         };
-        if !one.is_one() {
-            return None;
-        }
         let Self::Apply(UnaryOp::Sqrt, sum) = root.node.as_ref() else {
             return None;
         };
         let Self::Combine(BinaryOp::Add, a, b) = sum.node.as_ref() else {
             return None;
         };
+        if !one.is_one() {
+            return None;
+        }
         if a.is_one() {
             Some(b.node.as_ref())
         } else if b.is_one() {

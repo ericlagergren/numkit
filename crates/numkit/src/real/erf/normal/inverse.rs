@@ -1,5 +1,5 @@
 //! Monotone inversion of the direct standard normal tail.
-use super::endpoint;
+use super::{endpoint, tail_power};
 use crate::{
     ConversionError, FloatContext,
     real::{
@@ -100,21 +100,7 @@ pub(in crate::real) fn inv<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run!(inv_kernel(p, cx, meter))
-}
-
-/// Point-pass continuation for the same kernel.
-pub(in crate::real) async fn inv_kernel<T: RealEndpoint>(
-    p: &Bounds<T>,
-    cx: &mut T::Context,
-    meter: &Meter,
-) -> Result<Bounds<T>, RealError> {
-    let x = isf_kernel(p, cx, meter).await?;
-    if x.is_singleton() && x.contains_zero() {
-        Ok(x)
-    } else {
-        Ok(x.try_neg()?)
-    }
+    crate::real::adaptive::run!(quantile_kernel(p, false, cx, meter))
 }
 
 /// Reflect only probabilities above 1/2. Require exact subtraction
@@ -136,41 +122,66 @@ pub(in crate::real) fn isf<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &mut Meter,
 ) -> Result<Bounds<T>, RealError> {
-    crate::real::adaptive::run!(isf_kernel(p, cx, meter))
+    crate::real::adaptive::run!(quantile_kernel(p, true, cx, meter))
 }
 
-/// Point-pass continuation for the same kernel.
-pub(in crate::real) async fn isf_kernel<T: RealEndpoint>(
+/// Enclose the normal quantile of the lower or upper tail.
+pub(in crate::real) async fn quantile_kernel<T: RealEndpoint>(
     p: &Bounds<T>,
+    survival: bool,
     cx: &mut T::Context,
     meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = p.as_bounds();
+    let Some([(a, reflect_a), (b, reflect_b)]) = quantile_arguments(lo, hi, cx)? else {
+        return Ok(Bounds::singleton(T::ZERO)?);
+    };
+    let singleton = lo == hi;
+    let mut q = &a;
+    let mut reflect = reflect_a;
+    let mut upper = None;
+    let result = loop {
+        let mut x = positive(q, cx, meter).await?;
+        if reflect {
+            x = x.try_neg()?;
+        }
+        if singleton {
+            break x;
+        }
+        if let Some(u) = upper {
+            break Bounds::new(x.into_bounds().0, u)?;
+        }
+        upper = Some(x.into_bounds().1);
+        q = &b;
+        reflect = reflect_b;
+    };
+    if survival || (result.is_singleton() && result.contains_zero()) {
+        Ok(result)
+    } else {
+        Ok(result.try_neg()?)
+    }
+}
+
+/// Check the probability domain and reflect both endpoints before inversion.
+fn quantile_arguments<T: RealEndpoint>(
+    lo: &T,
+    hi: &T,
+    cx: &mut T::Context,
+) -> Result<Option<[(T, bool); 2]>, RealError> {
     if *hi <= T::ZERO || *lo >= T::ONE {
         return Err(RealError::Domain);
     }
     if *lo <= T::ZERO || *hi >= T::ONE {
         return Err(RealError::Unresolved);
     }
-    if p.is_singleton() && *lo == T::from(0.5) {
-        return Ok(Bounds::singleton(T::ZERO)?);
+    let half = T::from(0.5);
+    if lo == hi && *lo == half {
+        return Ok(None);
     }
-    let a = small(lo, cx)?;
-    let b = small(hi, cx)?;
-    let mut solve = async |q: &T, reflect: bool| {
-        let x = positive(q, cx, meter).await?;
-        if reflect {
-            Ok::<_, RealError>(x.try_neg()?)
-        } else {
-            Ok(x)
-        }
-    };
-    let upper = solve(&a, *lo > T::from(0.5)).await?;
-    if lo == hi {
-        return Ok(upper);
-    }
-    let lower = solve(&b, *hi > T::from(0.5)).await?;
-    Ok(Bounds::new(lower.into_bounds().0, upper.into_bounds().1)?)
+    Ok(Some([
+        (small(lo, cx)?, *lo > half),
+        (small(hi, cx)?, *hi > half),
+    ]))
 }
 
 /// Intersect two enclosures of the same value.
@@ -200,60 +211,136 @@ async fn positive<T: RealEndpoint>(
         }
     }
     let mut bracket = Bounds::new(T::ZERO, T::from(upper))?;
-    let target = Bounds::singleton(q.clone())?;
-    let two = Bounds::singleton(T::from(2))?;
     let tolerance = T::unit(cx.precision().saturating_sub(6) as i64)?;
     loop {
         meter.term().await?;
-        let (lo, hi) = bracket.as_bounds();
-        let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;
-        if mid <= *lo || mid >= *hi {
+        let Some(mid) = midpoint(&bracket, cx)? else {
             break;
-        }
+        };
         let tail = endpoint(&mid, cx, meter).await?;
-        let delta = tail.sub_with(&target, cx)?;
-        let center = Bounds::singleton(mid.clone())?;
-        let (a, b) = tail.as_bounds();
-        if a > q {
-            bracket = Bounds::new(mid, hi.clone())?;
-        } else if b < q {
-            bracket = Bounds::new(lo.clone(), mid)?;
-        } else {
-            // Q(t)/φ(t) ≤ Q(0)/φ(0) < 2 for t ≥ 0. Between the
-            // midpoint and root Q(t) ≥ a, so 1/φ(t) ≤ 2/a.
-            if *a > T::ZERO {
-                let inverse = Bounds::new(T::ZERO, T::from(2))?
-                    .div_with(&Bounds::singleton(a.clone())?, cx)?;
-                let image = delta.mul_add_with(&inverse, &center, cx)?;
-                bracket = intersect(bracket, image)?;
-            }
+        let (next, refinement) = contract(bracket, q, &mid, &tail, &tolerance, cx)?;
+        bracket = next;
+        let delta = match refinement {
+            Refinement::Finish => break,
+            Refinement::Bisect => continue,
+            Refinement::Newton(delta) => delta,
+        };
+        let (next, finished) = refine(bracket, mid, delta, &tolerance, cx, meter).await?;
+        bracket = next;
+        if finished {
             break;
-        }
-        let width = bracket.width_with(cx)?;
-        if width <= tolerance {
-            break;
-        }
-        // Restrict Newton to short brackets where the density changes
-        // slowly. The width heuristic affects speed only.
-        if cx.mul(&width, bracket.as_bounds().1) <= T::ONE {
-            let power = bracket.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
-            let normalizer = two
-                .mul_with(&series::pi_kernel(cx, meter).await?, cx)?
-                .sqrt_with(cx)?;
-            if normalizer.contains_zero() {
-                break;
-            }
-            let density = series::exp_kernel(&power, cx, meter)
-                .await?
-                .div_with(&normalizer, cx)?;
-            if density.as_bounds().0 > &T::ZERO {
-                let image = center.add_with(&delta.div_with(&density, cx)?, cx)?;
-                bracket = intersect(bracket, image)?;
-                if bracket.width_with(cx)? <= tolerance {
-                    break;
-                }
-            }
         }
     }
     Ok(bracket)
+}
+
+/// Enclose the density for a Newton contraction after the tail is known.
+async fn refine<T: RealEndpoint>(
+    bracket: Bounds<T>,
+    mid: T,
+    delta: Bounds<T>,
+    tolerance: &T,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<(Bounds<T>, bool), RealError> {
+    let power = tail_power(&bracket, cx)?;
+    let pi = series::pi_kernel(cx, meter).await?;
+    let normalizer = Bounds::singleton(T::from(2))?
+        .mul_with(&pi, cx)?
+        .sqrt_with(cx)?;
+    if normalizer.contains_zero() {
+        return Ok((bracket, true));
+    }
+    let exponential = series::exp_kernel(&power, cx, meter).await?;
+    newton(
+        bracket,
+        mid,
+        &delta,
+        &exponential,
+        &normalizer,
+        tolerance,
+        cx,
+    )
+}
+
+/// A strictly interior midpoint leaves room for another contraction.
+fn midpoint<T: RealEndpoint>(
+    bracket: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Option<T>, RealError> {
+    let (lo, hi) = bracket.as_bounds();
+    let mid = cx.midpoint(&[lo.clone(), hi.clone()])?;
+    Ok((mid > *lo && mid < *hi).then_some(mid))
+}
+
+/// The next step after evaluating the tail at the midpoint.
+enum Refinement<T> {
+    /// The requested tolerance or the arithmetic grid prevents further contraction.
+    Finish,
+    /// Continue bisection on a separated tail probability.
+    Bisect,
+    /// Use the tail displacement in a Newton step on a short bracket.
+    Newton(Bounds<T>),
+}
+
+/// Contract a bracket using the tail value at its midpoint.
+fn contract<T: RealEndpoint>(
+    mut bracket: Bounds<T>,
+    q: &T,
+    mid: &T,
+    tail: &Bounds<T>,
+    tolerance: &T,
+    cx: &mut T::Context,
+) -> Result<(Bounds<T>, Refinement<T>), RealError> {
+    let target = Bounds::singleton(q.clone())?;
+    let delta = tail.sub_with(&target, cx)?;
+    let (a, b) = tail.as_bounds();
+    if a > q {
+        bracket = Bounds::new(mid.clone(), bracket.into_bounds().1)?;
+    } else if b < q {
+        bracket = Bounds::new(bracket.into_bounds().0, mid.clone())?;
+    } else {
+        // Q(t)/φ(t) ≤ Q(0)/φ(0) < 2 for t ≥ 0. Between the
+        // midpoint and root Q(t) ≥ a, so 1/φ(t) ≤ 2/a.
+        if *a > T::ZERO {
+            let inverse =
+                Bounds::new(T::ZERO, T::from(2))?.div_with(&Bounds::singleton(a.clone())?, cx)?;
+            let center = Bounds::singleton(mid.clone())?;
+            let image = delta.mul_add_with(&inverse, &center, cx)?;
+            bracket = intersect(bracket, image)?;
+        }
+        return Ok((bracket, Refinement::Finish));
+    }
+    let width = bracket.width_with(cx)?;
+    // Restrict Newton to short brackets where the density changes
+    // slowly. The width heuristic affects speed only.
+    let refinement = if &width <= tolerance {
+        Refinement::Finish
+    } else if cx.mul(&width, bracket.as_bounds().1) <= T::ONE {
+        Refinement::Newton(delta)
+    } else {
+        Refinement::Bisect
+    };
+    Ok((bracket, refinement))
+}
+
+/// Use the normal density to enclose the quantile displacement.
+fn newton<T: RealEndpoint>(
+    mut bracket: Bounds<T>,
+    mid: T,
+    delta: &Bounds<T>,
+    exponential: &Bounds<T>,
+    normalizer: &Bounds<T>,
+    tolerance: &T,
+    cx: &mut T::Context,
+) -> Result<(Bounds<T>, bool), RealError> {
+    let density = exponential.div_with(normalizer, cx)?;
+    if density.as_bounds().0 <= &T::ZERO {
+        return Ok((bracket, false));
+    }
+    let center = Bounds::singleton(mid)?;
+    let image = center.add_with(&delta.div_with(&density, cx)?, cx)?;
+    bracket = intersect(bracket, image)?;
+    let finished = &bracket.width_with(cx)? <= tolerance;
+    Ok((bracket, finished))
 }
