@@ -84,6 +84,22 @@ Karatsuba recomposition
 absolute differences fit low width
 unsigned middle and extra carry digit
 final product width
+[normal_scores.py]
+word complement equals arithmetic reflection
+reflected midpoints are complementary
+midpoint has an exact decimal at scale 65
+complementary normal scores are negatives
+increasing forward bounds bracket the inverse
+decreasing forward bounds bracket the inverse
+positive scale interval preserves the inverse enclosure
+negation reverses the inverse enclosure
+combine weights for the same reflected score
+zero combined weight cancels the exact score
+signed weight and exact addition preserve the sum enclosure
+agreement under monotone rounding certifies the exact value
+nearest rounding cell contains all values between agreeing endpoints
+refinement starts within the seed limit and advances on a miss
+forward verification stays within the context precision limit
 [radix_engine.py]
 diagonal sum and inductive carry
 two reciprocal splits recover the column

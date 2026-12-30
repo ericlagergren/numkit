@@ -20,7 +20,7 @@ tools/prove.sh
 ```
 
 [The driver](../tools/prove.sh) runs Rust const checks, supporting tests,
-Verus, Lean, the seven Python scripts, Kani with and without `alloc` and
+Verus, Lean, the Python scripts, Kani with and without `alloc` and
 the deliberate faults. The full workflow runs on main and on pull requests
 that change library source, proof inputs or verification tooling.
 Use `--models` to skip
@@ -373,6 +373,30 @@ exercise extreme inputs.
 | [ReductionWindow](ReductionWindow.lean) | Adaptive growth preserves ranges, weights and guard digits | Assumes successful reservation. Rust tests compare dense storage and full-span merges on a 128 KiB stack. |
 | [Moments](Moments.lean) | Translation invariance, centered numerators, count divisions, standard deviation remainders, merge laws and slot bounds | Decoding, position lookup and preserving state on a rejected update |
 | [Batch](Batch.lean), [BatchFormat](BatchFormat.lean) | Length errors, committed prefixes, unchanged suffixes, offsets and field recovery | Scalar results and rendered bytes are inputs to the models. |
+
+### Normal scores
+
+[The Z3 model](normal_scores.py) checks that complementing a 64-bit word
+reflects its [exact midpoint probability](../crates/numkit/src/sampling/continuous.rs)
+around one half. Symmetry and strict
+monotonicity of the standard normal CDF imply opposite scores for the two
+words. The [inverse bracket](../crates/numkit/src/math/certified_exp/gaussian/inverse.rs)
+uses strictly separated forward bounds. The model assumes those bounds
+enclose the increasing erf or decreasing erfc at each probe and checks the
+resulting inverse enclosure, positive interval scaling and negation.
+
+For the [weighted sum](../crates/numkit/src/sampling/continuous/normal.rs),
+the model checks that signed weights for a shared score combine exactly, a
+zero combined weight removes its whole contribution, and exact addition of
+the signed weighted bounds preserves the sum enclosure. Agreement of rounded
+endpoints certifies the exact score or sum under monotone rounding. A
+separate check covers open and closed ties at the two boundaries of a finite
+nearest rounding cell, including unequal adjacent spacings. Refinement
+doubles the forward precision until it reaches the solver limit.
+The model assumes exact integer and decimal arithmetic and valid scalar
+enclosures. Decimal encoding, status flags, allocation, whether refinement
+finds agreement, and the correspondence with the Rust code require separate
+checks.
 
 ## Large radian reduction
 
