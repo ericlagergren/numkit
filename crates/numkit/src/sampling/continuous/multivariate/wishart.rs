@@ -5,9 +5,10 @@ use alloc::vec::Vec;
 use super::{
     super::{
         Context, ConversionError, Decimal, Decision, Interval, Pcg32, Rounding, Status, context,
-        directed, input, midpoint, next_precision, project_bounds, score_bounds, start_precision,
+        directed, input, mark_needed, midpoint, next_precision, project_bounds, score_bounds,
+        start_precision,
     },
-    alloc_filled, check_lower, mark_needed,
+    alloc_filled, check_lower,
 };
 
 /// The row count was checked before entry. Compute all gamma shapes
@@ -143,8 +144,18 @@ impl Pcg32 {
         words
             .try_reserve_exact(tri)
             .map_err(|_| ConversionError::Range)?;
-        for _ in 0..tri {
-            words.push(trial.next_u64());
+        // Column-major normal word tags: Some(word) for j < i, None for the diagonal chi entry.
+        let mut word_columns: Vec<Option<u64>> = alloc_filled(size, None)?;
+        for i in 0..d {
+            for (j, col) in word_columns.chunks_exact_mut(d).take(i + 1).enumerate() {
+                let word = trial.next_u64();
+                words.push(word);
+                if j < i
+                    && let Some(slot) = col.get_mut(i)
+                {
+                    *slot = Some(word);
+                }
+            }
         }
 
         // Store A and its refinement flags column-major so column slices
@@ -201,8 +212,9 @@ impl Pcg32 {
                 .zip(result.chunks_exact_mut(d))
                 .enumerate()
             {
-                for (j, ((column, flags), slot)) in columns
+                for (j, (((column, word_col), flags), slot)) in columns
                     .chunks_exact(d)
+                    .zip(word_columns.chunks_exact(d))
                     .zip(needed.chunks_exact_mut(d))
                     .zip(dst)
                     .take(i + 1)
@@ -214,7 +226,8 @@ impl Pcg32 {
                     // L[i,k] A[k,j] can contribute only at j ≤ k ≤ i.
                     let factors = row.get(j..=i).ok_or(ConversionError::Range)?;
                     let scores = column.get(j..=i).ok_or(ConversionError::Range)?;
-                    match project_bounds(&Decimal::ZERO, factors, scores, &out, i == j)? {
+                    let col_tags = word_col.get(j..=i).ok_or(ConversionError::Range)?;
+                    match project_bounds(&Decimal::ZERO, factors, scores, col_tags, &out, i == j)? {
                         Decision::Exact(value) => {
                             *slot = Some(value);
                             resolved += 1;
@@ -222,7 +235,7 @@ impl Pcg32 {
                         Decision::OutOfRange => return Err(ConversionError::Range),
                         Decision::Ambiguous => {
                             let col_flags = flags.get_mut(j..=i).ok_or(ConversionError::Range)?;
-                            mark_needed(factors, col_flags);
+                            mark_needed(factors, col_tags, col_flags)?;
                         }
                     }
                 }

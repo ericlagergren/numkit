@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use super::{
-    ConversionError, Decimal, Decision, Interval, Pcg32, context, input, next_precision,
-    project_bounds, score_bounds, start_precision,
+    ConversionError, Decimal, Decision, Interval, Pcg32, context, input, mark_needed,
+    next_precision, project_bounds, score_bounds, start_precision,
 };
 mod wishart;
 
@@ -35,15 +35,6 @@ fn alloc_filled<T: Clone>(len: usize, value: T) -> Result<Vec<T>, ConversionErro
         .map_err(|_| ConversionError::Range)?;
     out.resize(len, value);
     Ok(out)
-}
-
-/// Mark every column with a nonzero factor in an unresolved row for refinement.
-fn mark_needed(factors: &[Decimal], needed: &mut [bool]) {
-    for (factor, flag) in factors.iter().zip(needed) {
-        if !factor.is_zero() {
-            *flag = true;
-        }
-    }
 }
 
 impl Pcg32 {
@@ -103,8 +94,13 @@ impl Pcg32 {
         words
             .try_reserve_exact(d)
             .map_err(|_| ConversionError::Range)?;
+        let mut tags = Vec::new();
+        tags.try_reserve_exact(d)
+            .map_err(|_| ConversionError::Range)?;
         for _ in 0..d {
-            words.push(trial.next_u64());
+            let word = trial.next_u64();
+            words.push(word);
+            tags.push(Some(word));
         }
 
         let mut values: Vec<Option<Decimal>> = alloc_filled(d, None)?;
@@ -136,7 +132,8 @@ impl Pcg32 {
                 }
                 let factors = row.get(..=i).ok_or(ConversionError::Range)?;
                 let active = scores.get(..=i).ok_or(ConversionError::Range)?;
-                match project_bounds(location, factors, active, &out, false)? {
+                let row_tags = tags.get(..=i).ok_or(ConversionError::Range)?;
+                match project_bounds(location, factors, active, row_tags, &out, false)? {
                     Decision::Exact(value) => {
                         *slot = Some(value);
                         resolved += 1;
@@ -144,7 +141,7 @@ impl Pcg32 {
                     Decision::OutOfRange => return Err(ConversionError::Range),
                     Decision::Ambiguous => {
                         let flags = needed.get_mut(..=i).ok_or(ConversionError::Range)?;
-                        mark_needed(factors, flags);
+                        mark_needed(factors, row_tags, flags)?;
                     }
                 }
             }

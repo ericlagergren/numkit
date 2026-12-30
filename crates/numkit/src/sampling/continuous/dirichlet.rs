@@ -1,6 +1,6 @@
 //! Quantize normalized gamma draws onto a decimal simplex.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 use num_traits::ToPrimitive;
 
@@ -40,7 +40,11 @@ fn grid(weights: &[Decimal], places: usize) -> Result<Grid, ConversionError> {
         .and_then(|n| n.checked_add(weights.len().ilog10() as usize))
         .and_then(|n| n.checked_add(2))
         .ok_or(ConversionError::Range)?;
-    let mut ordered: Vec<_> = weights.iter().collect();
+    let mut ordered = Vec::new();
+    ordered
+        .try_reserve_exact(weights.len())
+        .map_err(|_| ConversionError::Range)?;
+    ordered.extend(weights.iter());
     ordered.sort_unstable_by_key(|weight| core::cmp::Reverse(weight.exponent()));
     let mut iter = ordered.into_iter();
     let first = iter.next().ok_or(ConversionError::Invalid)?;
@@ -95,7 +99,14 @@ fn apportion(weights: &[Decimal], places: usize) -> Result<Vec<Decimal>, Convers
         .ok_or(ConversionError::Range)?;
     let mut rows = Vec::new();
     let exponent = -(places as i64);
-    let mut shares = vec![Decimal::raw(false, crate::Small(0), exponent); weights.len()];
+    let mut shares = Vec::new();
+    shares
+        .try_reserve_exact(weights.len())
+        .map_err(|_| ConversionError::Range)?;
+    shares.resize(
+        weights.len(),
+        Decimal::raw(false, crate::Small(0), exponent),
+    );
     for (index, weight) in weights.iter().enumerate() {
         // W ≥ 10^top. Below this window N w_i/W < 10^(−digits(n)).
         if weight.exponent() < cutoff || top.abs_diff(weight.adjusted()) > width as u64 {
@@ -107,6 +118,7 @@ fn apportion(weights: &[Decimal], places: usize) -> Result<Vec<Decimal>, Convers
             .ok_or(ConversionError::Range)?;
         let count = (weight.coefficient() * num_traits::Pow::pow(&ten, offset)) / &total;
         left -= &count;
+        rows.try_reserve(1).map_err(|_| ConversionError::Range)?;
         rows.push((index, weight, offset, count));
     }
     let remaining = left.to_usize().ok_or(ConversionError::Range)?;

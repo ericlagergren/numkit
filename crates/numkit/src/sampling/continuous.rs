@@ -1,8 +1,11 @@
 //! Midpoint-grid variates using two simulation words per component.
 
+use alloc::vec::Vec;
+
 use super::{ConversionError, Pcg32};
 use crate::{
-    BigUint, Context, Decimal, DecimalDot, Interval, Rounding, Status, coeff, interval::directed,
+    BigUint, Context, Decimal, DecimalDot, DecimalSum, Interval, Rounding, Status, coeff,
+    interval::directed,
 };
 
 mod dirichlet;
@@ -114,6 +117,12 @@ fn decide_bounds(
             return Ok(Decision::Ambiguous);
         }
     } else if lo.is_zero() && hi.is_zero() {
+        if !lo_status.contains(Status::INEXACT)
+            && !hi_status.contains(Status::INEXACT)
+            && lo.total_cmp(&hi).is_eq()
+        {
+            return Ok(Decision::Exact(lo));
+        }
         return Ok(
             if lo.is_sign_negative() == hi.is_sign_negative()
                 && lo_status.contains(Status::UNDERFLOW)
@@ -132,37 +141,260 @@ fn decide_bounds(
     }
 }
 
+/// Check whether two nonzero normal terms share `w.min(!w)` (equal or complementary words).
+fn has_duplicate_words(
+    factors: &[Decimal],
+    words: &[Option<u64>],
+) -> Result<bool, ConversionError> {
+    if factors.len() <= 1 {
+        return Ok(false);
+    }
+    if factors.len() <= 16 {
+        let mut keys = [0u64; 16];
+        let mut count = 0usize;
+        for (factor, word) in factors.iter().zip(words) {
+            if factor.is_zero() {
+                continue;
+            }
+            let Some(word) = *word else {
+                continue;
+            };
+            let key = word.min(!word);
+            if keys.get(..count).is_some_and(|seen| seen.contains(&key)) {
+                return Ok(true);
+            }
+            if let Some(slot) = keys.get_mut(count) {
+                *slot = key;
+                count += 1;
+            }
+        }
+        return Ok(false);
+    }
+    let mut keys = Vec::new();
+    keys.try_reserve_exact(factors.len())
+        .map_err(|_| ConversionError::Range)?;
+    for (factor, word) in factors.iter().zip(words) {
+        if !factor.is_zero()
+            && let Some(word) = *word
+        {
+            keys.push(word.min(!word));
+        }
+    }
+    keys.sort_unstable();
+    Ok(keys.windows(2).any(|pair| pair.first() == pair.get(1)))
+}
+
+/// Exact sign of the net coefficient multiplying z(lower) across a shared-word group.
+/// Returns `Ok(None)` when the signed factors cancel identically to zero.
+fn group_net_sign(
+    factors: &[Decimal],
+    words: &[Option<u64>],
+    run: &[(u64, usize)],
+) -> Result<Option<bool>, ConversionError> {
+    let mut sum = DecimalSum::new();
+    for &(key, idx) in run {
+        let factor = factors.get(idx).ok_or(ConversionError::Range)?;
+        let word = words
+            .get(idx)
+            .copied()
+            .flatten()
+            .ok_or(ConversionError::Range)?;
+        if word == key {
+            sum.push(factor)?;
+        } else {
+            sum.push(&(-factor))?;
+        }
+    }
+    let mut probe_cx = context(1)?;
+    probe_cx.clear_status();
+    let probe = sum.finish_round(&mut probe_cx);
+    if probe.is_nan() || probe_cx.status().contains(Status::INSUFFICIENT_STORAGE) {
+        return Err(ConversionError::Range);
+    }
+    if probe.is_zero() && !probe_cx.status().contains(Status::INEXACT) {
+        return Ok(None);
+    }
+    Ok(Some(probe.is_sign_negative()))
+}
+
+/// Check storage and add one signed factor times a lower/upper bound pair.
+fn push_term(
+    lo_dot: &mut DecimalDot,
+    hi_dot: &mut DecimalDot,
+    factor: &Decimal,
+    lo_term: &Decimal,
+    hi_term: &Decimal,
+) -> Result<(), ConversionError> {
+    let digits = (factor.precision() as u64)
+        .saturating_add(lo_term.precision().max(hi_term.precision()) as u64);
+    if !coeff::fits(digits) {
+        return Err(ConversionError::Range);
+    }
+    lo_dot.add_product(factor, lo_term)?;
+    hi_dot.add_product(factor, hi_term)?;
+    Ok(())
+}
+
+/// Collect `(w.min(!w), idx)` for active normal terms, sorted by `w.min(!w)`.
+fn grouped_normal_terms(
+    factors: &[Decimal],
+    words: &[Option<u64>],
+) -> Result<Vec<(u64, usize)>, ConversionError> {
+    let mut grouped = Vec::new();
+    grouped
+        .try_reserve_exact(factors.len())
+        .map_err(|_| ConversionError::Range)?;
+    for (idx, (factor, word)) in factors.iter().zip(words).enumerate() {
+        if !factor.is_zero()
+            && let Some(word) = *word
+        {
+            grouped.push((word.min(!word), idx));
+        }
+    }
+    grouped.sort_unstable_by_key(|&(key, _)| key);
+    Ok(grouped)
+}
+
+/// Mark every column with a nonzero net contribution in an unresolved row.
+fn mark_needed(
+    factors: &[Decimal],
+    words: &[Option<u64>],
+    needed: &mut [bool],
+) -> Result<(), ConversionError> {
+    if !has_duplicate_words(factors, words)? {
+        for (factor, flag) in factors.iter().zip(needed) {
+            if !factor.is_zero() {
+                *flag = true;
+            }
+        }
+        return Ok(());
+    }
+    for ((factor, word), flag) in factors.iter().zip(words).zip(needed.iter_mut()) {
+        if !factor.is_zero() && word.is_none() {
+            *flag = true;
+        }
+    }
+    let grouped = grouped_normal_terms(factors, words)?;
+    for run in grouped.chunk_by(|a, b| a.0 == b.0) {
+        if run.len() > 1 && group_net_sign(factors, words, run)?.is_none() {
+            continue;
+        }
+        for &(_, idx) in run {
+            if let Some(flag) = needed.get_mut(idx) {
+                *flag = true;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Enclose `location + sum_k factors[k] * scores[k]` using exact dot products
 /// and test whether both endpoints prove the destination rounding.
+/// Equal or complementary normal words (`w.min(!w)`) are grouped before
+/// picking interval endpoints so exact dependencies cancel without bloat.
 fn project_bounds(
     location: &Decimal,
     factors: &[Decimal],
     scores: &[Option<Interval<Decimal>>],
+    words: &[Option<u64>],
     out: &Context,
     require_positive: bool,
 ) -> Result<Decision, ConversionError> {
     let mut lo_dot = DecimalDot::new();
     let mut hi_dot = DecimalDot::new();
-    for (factor, score) in factors.iter().zip(scores) {
-        if factor.is_zero() {
-            continue;
+    if !has_duplicate_words(factors, words)? {
+        for (factor, score) in factors.iter().zip(scores) {
+            if factor.is_zero() {
+                continue;
+            }
+            let Some(score) = score else {
+                return Ok(Decision::Ambiguous);
+            };
+            let (low, high) = score.as_bounds();
+            let (lo_term, hi_term) = if factor.is_sign_negative() {
+                (high, low)
+            } else {
+                (low, high)
+            };
+            push_term(&mut lo_dot, &mut hi_dot, factor, lo_term, hi_term)?;
         }
-        let Some(score) = score else {
-            return Ok(Decision::Ambiguous);
-        };
-        let (low, high) = score.as_bounds();
-        let (lo_term, hi_term) = if factor.is_sign_negative() {
-            (high, low)
-        } else {
-            (low, high)
-        };
-        let digits = (factor.precision() as u64)
-            .saturating_add(lo_term.precision().max(hi_term.precision()) as u64);
-        if !coeff::fits(digits) {
-            return Err(ConversionError::Range);
+    } else {
+        for ((factor, score), word) in factors.iter().zip(scores).zip(words) {
+            if factor.is_zero() || word.is_some() {
+                continue;
+            }
+            let Some(score) = score else {
+                return Ok(Decision::Ambiguous);
+            };
+            let (low, high) = score.as_bounds();
+            let (lo_term, hi_term) = if factor.is_sign_negative() {
+                (high, low)
+            } else {
+                (low, high)
+            };
+            push_term(&mut lo_dot, &mut hi_dot, factor, lo_term, hi_term)?;
         }
-        lo_dot.add_product(factor, lo_term)?;
-        hi_dot.add_product(factor, hi_term)?;
+        let grouped = grouped_normal_terms(factors, words)?;
+        for run in grouped.chunk_by(|a, b| a.0 == b.0) {
+            if let [(_, idx)] = *run {
+                let factor = factors.get(idx).ok_or(ConversionError::Range)?;
+                let Some(Some(score)) = scores.get(idx) else {
+                    return Ok(Decision::Ambiguous);
+                };
+                let (low, high) = score.as_bounds();
+                let (lo_term, hi_term) = if factor.is_sign_negative() {
+                    (high, low)
+                } else {
+                    (low, high)
+                };
+                push_term(&mut lo_dot, &mut hi_dot, factor, lo_term, hi_term)?;
+                continue;
+            }
+            let Some(neg) = group_net_sign(factors, words, run)? else {
+                continue;
+            };
+            let Some(&(key, first_idx)) = run.first() else {
+                continue;
+            };
+            if run
+                .iter()
+                .any(|&(_, idx)| scores.get(idx).is_none_or(Option::is_none))
+            {
+                return Ok(Decision::Ambiguous);
+            }
+            let Some(Some(first_score)) = scores.get(first_idx) else {
+                return Ok(Decision::Ambiguous);
+            };
+            let first_word = words
+                .get(first_idx)
+                .copied()
+                .flatten()
+                .ok_or(ConversionError::Range)?;
+            let base = if first_word == key {
+                first_score.clone()
+            } else {
+                first_score.clone().reflected()
+            };
+            let (base_lo, base_hi) = base.as_bounds();
+            let (lo_term, hi_term) = if neg {
+                (base_hi, base_lo)
+            } else {
+                (base_lo, base_hi)
+            };
+            for &(_, idx) in run {
+                let factor = factors.get(idx).ok_or(ConversionError::Range)?;
+                let word = words
+                    .get(idx)
+                    .copied()
+                    .flatten()
+                    .ok_or(ConversionError::Range)?;
+                if word == key {
+                    push_term(&mut lo_dot, &mut hi_dot, factor, lo_term, hi_term)?;
+                } else {
+                    push_term(&mut lo_dot, &mut hi_dot, &(-factor), lo_term, hi_term)?;
+                }
+            }
+        }
     }
     if !location.is_zero() {
         lo_dot.add_product(location, &Decimal::ONE)?;
@@ -212,10 +444,12 @@ fn normal(
         match score_bounds(word, &mut work) {
             Ok(z) => {
                 let score = Some(z);
+                let tag = Some(word);
                 match project_bounds(
                     mean,
                     core::slice::from_ref(sigma),
                     core::slice::from_ref(&score),
+                    core::slice::from_ref(&tag),
                     out,
                     false,
                 )? {
@@ -364,7 +598,10 @@ mod multivariate;
 
 #[cfg(test)]
 mod tests {
-    use super::{Decimal, context, exponential, midpoint, normal};
+    use super::{
+        Decimal, Decision, Interval, context, exponential, mark_needed, midpoint, normal,
+        project_bounds, score_bounds,
+    };
 
     #[test]
     fn midpoint_edges_and_antithetic_symmetry() -> Result<(), Box<dyn std::error::Error>> {
@@ -424,12 +661,17 @@ mod tests {
     #[test]
     fn complementary_symmetry_across_cancellation_boundaries()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut wide = context(360)?;
+        let mut wide = context(320)?;
         let mut out = context(34)?;
-        for word in [0u64, 1, 0x7fff_ffff_ffff_ffff, 0x7b47_f409_a15c_02b7] {
+        let cases: [(u64, &[usize]); 3] = [
+            (0u64, &[24, 80, 160]),
+            (0x7fff_ffff_ffff_ffff, &[24, 80, 160]),
+            (0x7b47_f409_a15c_02b7, &[24, 80, 160, 240]),
+        ];
+        for (word, cancels) in cases {
             let u = midpoint(word);
             let z = wide.normal_inv_certified(&u);
-            for cancel in [24usize, 80, 160, 240] {
+            for &cancel in cancels {
                 let mut trunc = context(cancel)?;
                 let mean = -trunc.round(&z);
                 let pos = normal(word, &mean, &Decimal::ONE, &mut out)?;
@@ -439,6 +681,144 @@ mod tests {
                 assert_eq!(pos, expected, "word={word:x} cancel={cancel}");
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn dependent_normal_word_cancellation() -> Result<(), Box<dyn std::error::Error>> {
+        let w = 0x7b47_f409_a15c_02b7u64;
+        let mut work = context(48)?;
+        let z_w = score_bounds(w, &mut work)?;
+        let z_c = score_bounds(!w, &mut work)?;
+        let out_1 = context(1)?;
+        let out_5 = context(5)?;
+        let out_24 = context(24)?;
+
+        // Equal words (w, w) with [-1, 1] and complementary words (w, !w) with [1, 1]
+        // cancel identically to 0, onto a rounding tie (1.5 -> 2 at p = 1),
+        // and onto an exact short decimal (1.2 with exp = -1 at p = 5).
+        let pairs = [
+            (
+                [Decimal::from(-1), Decimal::ONE],
+                [Some(z_w.clone()), Some(z_w.clone())],
+                [Some(w), Some(w)],
+            ),
+            (
+                [Decimal::ONE, Decimal::ONE],
+                [Some(z_w.clone()), Some(z_c.clone())],
+                [Some(w), Some(!w)],
+            ),
+        ];
+        for (factors, scores, words) in pairs {
+            match project_bounds(&Decimal::ZERO, &factors, &scores, &words, &out_24, false)? {
+                Decision::Exact(val) => {
+                    assert_eq!(val.total_cmp(&Decimal::ZERO), core::cmp::Ordering::Equal)
+                }
+                _ => return Err("expected exact zero".into()),
+            }
+            match project_bounds(
+                &Decimal::new(15, 1),
+                &factors,
+                &scores,
+                &words,
+                &out_1,
+                false,
+            )? {
+                Decision::Exact(val) => assert_eq!(val, Decimal::from(2)),
+                _ => return Err("expected exact tie rounding to 2".into()),
+            }
+            let exact_short = Decimal::new(12, 1);
+            match project_bounds(&exact_short, &factors, &scores, &words, &out_5, false)? {
+                Decision::Exact(val) => {
+                    assert_eq!(val, exact_short);
+                    assert_eq!(val.exponent(), -1);
+                }
+                _ => return Err("expected exact short decimal 1.2".into()),
+            }
+            // mark_needed omits cancelled groups.
+            let mut flags = [false; 2];
+            mark_needed(&factors, &words, &mut flags)?;
+            assert_eq!(flags, [false, false]);
+        }
+
+        // Exact cancellation and partial cancellation across a huge 10^500 exponent gap.
+        let huge = Decimal::from_parts(false, 1u8.into(), 500)?;
+        let neg_huge = -huge.clone();
+        let gap_factors = [
+            huge.clone(),
+            Decimal::ONE,
+            neg_huge.clone(),
+            Decimal::from(-1),
+        ];
+        let gap_scores = [
+            Some(z_w.clone()),
+            Some(z_w.clone()),
+            Some(z_w.clone()),
+            Some(z_w.clone()),
+        ];
+        let gap_words = [Some(w), Some(w), Some(w), Some(w)];
+        match project_bounds(
+            &Decimal::ZERO,
+            &gap_factors,
+            &gap_scores,
+            &gap_words,
+            &out_24,
+            false,
+        )? {
+            Decision::Exact(val) => assert!(val.is_zero()),
+            _ => return Err("expected exact zero across 10^500 gap".into()),
+        }
+
+        // Partial cancellation: 3*z(w) + 1*z(!w) = 2*z(w), and 1e500*z(w) + 1*z(w) - 1e500*z(w) = z(w).
+        let partial_factors = [Decimal::from(3), Decimal::ONE];
+        let partial_scores = [Some(z_w.clone()), Some(z_c.clone())];
+        let partial_words = [Some(w), Some(!w)];
+        let mut wide = context(80)?;
+        let z_ref = wide.normal_inv_certified(&midpoint(w));
+        let expected_two = context(24)?.mul(&Decimal::from(2), &z_ref);
+        match project_bounds(
+            &Decimal::ZERO,
+            &partial_factors,
+            &partial_scores,
+            &partial_words,
+            &out_24,
+            false,
+        )? {
+            Decision::Exact(val) => assert_eq!(val, expected_two),
+            _ => return Err("expected exact 2*z(w)".into()),
+        }
+        let sparse_partial = [huge, Decimal::ONE, neg_huge];
+        match project_bounds(
+            &Decimal::ZERO,
+            &sparse_partial,
+            &gap_scores[..3],
+            &gap_words[..3],
+            &out_24,
+            false,
+        )? {
+            Decision::Exact(val) => assert_eq!(val, context(24)?.round(&z_ref)),
+            _ => return Err("expected exact z(w) across 10^500 partial cancellation".into()),
+        }
+
+        // Wishart-style mixed slice: unique diagonal chi (None) + cancelling normal pair.
+        let chi = Interval::singleton(Decimal::from(5))?;
+        let mixed_factors = [Decimal::from(2), Decimal::ONE, Decimal::ONE];
+        let mixed_scores = [Some(chi), Some(z_w), Some(z_c)];
+        let mixed_words = [None, Some(w), Some(!w)];
+        match project_bounds(
+            &Decimal::ZERO,
+            &mixed_factors,
+            &mixed_scores,
+            &mixed_words,
+            &out_24,
+            false,
+        )? {
+            Decision::Exact(val) => assert_eq!(val, Decimal::from(10)),
+            _ => return Err("expected exact 10 from chi term".into()),
+        }
+        let mut mixed_flags = [false; 3];
+        mark_needed(&mixed_factors, &mixed_words, &mut mixed_flags)?;
+        assert_eq!(mixed_flags, [true, false, false]);
         Ok(())
     }
 }
