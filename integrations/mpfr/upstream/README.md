@@ -78,6 +78,94 @@ for the corresponding Rust calls in the longer special-function, root,
 rounding and angle tests listed in `EXPECTED`. Select `full` to inventory
 outstanding failures. The workflow defaults to 300 seconds per program.
 
+### Large-order J underflow
+
+For a finite nonzero argument y with binary exponent e and order
+m = |n| > 0, take k = floor(log₂ m). If 2e−2 ≤ k, the first ratio
+y²/(4(m+1)) is below one. The ratios of the [J series](../../../docs/math/bessel.md#power-series)
+decrease thereafter. The leading term and m! > (m/3)^m give
+
+```text
+0 < Jₘ(|y|) < (|y|/2)^m / m! < (3|y|/(2m))^m < 2^(m(e+1−k)).
+```
+
+The last inequality uses |y| < 2^e and m ≥ 2^k. When m(e+1−k)
+is at most emin−2, the result is strictly below half the minimum,
+including at equality of the exponents. Restore the sign by odd-order
+parity in the input and order, then round once. Only the outward
+directions give the signed minimum. Nearest gives signed zero.
+
+The [adapter](standalone-special.inc) forms m by unsigned subtraction
+before any narrowing, including for `LONG_MIN`. Since m ≤ 2^63,
+k ≤ 63 and |e| < 2^62, both exponent comparisons fit signed 128-bit
+arithmetic. This shortcut uses neither an order-sized allocation nor a
+Decimal call. An inconclusive bound retains the existing evaluation
+path and its order limits.
+
+The [regression](regression.c) checks both signs, the extreme signed
+orders, and exponent equality for m = 257, |y| = 17 and emin = −512.
+At y = 1/8 and y = 1/8 + 2^−12 the first two alternating terms give
+y²/8 − y⁴/96 < J₂(y) < y²/8, placing the two results on opposite
+sides of 2^−9. The ordinary path checks both the normal and half-minimum
+thresholds there.
+
+### Tiny J₀ inputs
+
+For either sign of a regular input y with binary exponent e below
+−143067 and e < −p − q − 4 for p destination and q source bits, the
+[alternating series](../../../docs/math/bessel.md#power-series) has
+strictly decreasing magnitudes. Thus
+
+```text
+0 < 1 − J₀(y) < y²/4 < 2^(2e−2) < 2^(−p−1).
+```
+
+The last bound is half the gap to the predecessor of one. Round from
+just below one with [the existing helper](adapter.c), then enforce
+the caller's exponent bounds. When emax is zero, only the modes that
+would reach one overflow. Signed zeros still give one exactly. The
+[regression](regression.c) checks the smallest inputs at 84 bits with
+aliasing and sticky flags. This path makes no Decimal call. The
+historical `tj0` program below still stops earlier at the scalar J
+argument limit on this branch.
+
+### Tiny J₁ inputs
+
+The [standalone J₁ path](standalone-special.inc) handles regular y
+below the ordinary dyadic conversion range when its binary exponent
+e satisfies e < −p − q − 4 for p destination and q source bits.
+The [alternating series](../../../docs/math/bessel.md#power-series)
+has decreasing magnitudes here. The first two terms are y/2 and
+−y³/16, so the result has the sign of y and
+
+```text
+0 < |y/2| − |J₁(y)| < |y|³/16 < 2^(3e−4).
+```
+
+Reverse the sign for order −1. Decrement the copied exponent to
+form the exact half without rounding. Even at the smallest exponent,
+the new exponent −2⁶² lies above the special-value sentinels.
+[The rounding helper](adapter.c) unpacks the significand first and
+uses one inward bit at weight 2^(e−max(p,q)−4). This shift fits
+a signed long for both precisions through the adapter's million-bit
+limit. The true displacement is strictly smaller than that bit.
+
+The half has a q-bit significand. Even immediately below a power
+of two, its distance from a distinct p-bit midpoint or rounding
+boundary is at least 2^(e−max(p,q)−3) in the adjacent binades.
+The inward bit therefore preserves the side of every boundary,
+including at an exact halfway input. Apply the binary range test
+only once, after significand rounding. At the smallest positive y
+the result falls just below half the minimum, so nearest gives +0.
+At twice that input, nearest returns the minimum without underflow.
+
+The [regression](regression.c) checks both signs, orders ±1, both
+midpoint parities, aliasing, sticky flags and the underflow boundary.
+This analytical shortcut records no Decimal call. The historical
+`tj1` blocker in the inventory below is resolved by this path. On
+the same scalar base the program next stops near 127.9843769, beyond
+the J₁ argument limit of 64. This still counts as unsupported.
+
 ### Standalone coverage on MPFR 4.2.1
 
 On x86-64 Linux with GMP 6.3.0, 171 of 198 programs passed without

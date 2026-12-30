@@ -151,9 +151,43 @@ int mpfr_erf(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     return finish(x, z, r);
 }
 
+/* For tiny y, 0 < |y/2| - |J1(y)| < |y|^3/16 by the alternating
+ * series. Keep the correction's direction on the exact half, including
+ * below emin. There is only one rounding and range check in near_value. */
+static int tiny_j1(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r) {
+    _Static_assert(-EXP_LIMIT - 1 > __MPFR_EXP_INF, "regular half");
+    _Static_assert(-EXP_LIMIT - 1 - 1000000 - 3 > LONG_MIN, "sticky shift");
+    if (y->_mpfr_exp < -EXP_LIMIT) unsupported("Bessel input exponent");
+    __mpfr_struct half = *y;
+    half._mpfr_exp--;
+    if (n < 0) half._mpfr_sign = -half._mpfr_sign;
+    return near_value(x, &half, -half._mpfr_sign, r);
+}
+
+/* For m = |n| > 0 and 2^(2e-2) <= 2^k <= m, J_m(|y|) is strictly
+ * between zero and (|y|/2)^m/m! < 2^(m(e+1-k)). If that bound is
+ * at most half the minimum, the exact result rounds to zero in nearest. */
+static int jn_below_half(mpfr_srcptr y, unsigned long m) {
+    if (!m || !mpfr_regular_p(y)) return 0;
+    int k = GMP_NUMB_BITS - 1 - __builtin_clzl(m);
+    __int128 e = y->_mpfr_exp;
+    return 2 * e - 2 <= k && (e + 1 - k) * m <= (__int128)emin - 2;
+}
+
 /* MPFR uses a signed long for the order. Reject it before narrowing. */
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
+    if (!second && tiny(x, y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
+        /* The alternating series gives 0 < 1 - J0(y) < y²/4. */
+        if (n == 0) return near_one(x, -1, r);
+        if (n == 1 || n == -1) return tiny_j1(x, n, y, r);
+    }
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
+    /* The unsigned magnitude is valid even for LONG_MIN. */
+    unsigned long m = n < 0 ? 0UL - (unsigned long)n : (unsigned long)n;
+    if (!second && jn_below_half(y, m)) {
+        int sign = (m & 1) && ((n < 0) != (y->_mpfr_sign < 0)) ? -1 : 1;
+        return extreme(x, sign, 0, away(sign, r));
+    }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
     if (second && mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
         if (mpfr_signbit(y)) { mpfr_set_nan(x); return 0; }
