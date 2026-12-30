@@ -116,12 +116,6 @@ fn errors_limits_and_traps() -> Test {
     assert!(cx.clear_status().contains(Status::INEXACT));
     let mut ceil_cx = Context::new(3)?.with_rounding(Rounding::Ceiling);
     assert_eq!(ceil_cx.npv(&huge, &flows), "-0.999".parse()?);
-    // Exact IRR alignment still rejects absurdly huge exponents that fail fits().
-    let absurd: Decimal = "1e100000000000000".parse()?;
-    assert_eq!(
-        Decimal::irr(&flows, Decimal::ZERO, absurd, 1),
-        Err(ConversionError::Range)
-    );
     Ok(())
 }
 

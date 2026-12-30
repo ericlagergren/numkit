@@ -968,6 +968,18 @@ fn annuity_reports_refused_bound_workspace() {
 }
 
 #[test]
+fn irr_reports_refused_exact_workspace() {
+    let flows = [-1, 1].map(Decimal::from);
+    let upper = Decimal::new(1, -(1 << 21));
+    // Refuse the exact growth-factor alignment probe independently of
+    // the host allocator's virtual memory policy.
+    REFUSE_NEXT.set(true);
+    let result = Decimal::irr(&flows, Decimal::ZERO, upper, 1);
+    assert!(!REFUSE_NEXT.replace(false));
+    assert_eq!(result, Err(numkit::ConversionError::Range));
+}
+
+#[test]
 fn bond_measures_report_refused_exact_workspace() -> Result<(), numkit::ConversionError> {
     use numkit::{ConversionError, FixedCouponBond};
 
