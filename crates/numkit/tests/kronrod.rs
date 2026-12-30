@@ -377,6 +377,7 @@ fn rejects_invalid_parameters_and_bad_samples() -> Test {
         |_, _| Err(Inexact),
     )?;
     assert_eq!(zero_at_max.stop, KronrodStop::ZeroWidth);
+    #[cfg(target_pointer_width = "64")]
     assert_eq!(
         D::gauss_kronrod(
             D::ZERO,

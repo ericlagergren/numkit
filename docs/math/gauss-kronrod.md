@@ -17,7 +17,7 @@ and Kronrod weight. A zero Gauss weight marks a Kronrod-only sample.
 
 The [generator](../../tools/kronrod.py) computes the seven Legendre nodes
 and adds roots of the monic even degree-eight Stieltjes polynomial E₈
-such that P₇E₈ is orthogonal to powers through degree seven. Symmetry
+such that P₇E₈ is orthogonal to powers through degree eight. Symmetry
 gives all even powers for free. Solving the moment equations for the 15
 weights and retaining 90 significant digits gives the checked-in table.
 The generator checks the rounded moments against the analytic integrals

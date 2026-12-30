@@ -155,7 +155,9 @@ fn precision_schedule(target: usize) -> ([usize; 64], usize) {
         current = current / 2 + 12;
     }
     if count == 0 {
-        steps[0] = target;
+        if let Some(first) = steps.first_mut() {
+            *first = target;
+        }
         count = 1;
     }
     if let Some(slice) = steps.get_mut(..count) {
