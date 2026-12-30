@@ -62,8 +62,8 @@ impl Context {
     /// and NaNs propagate first.
     ///
     /// Working places grow until directed bounds decide the result and its
-    /// conditions. Exact products can use twice these places plus carry
-    /// space. Subtraction and final addition may also need the full input
+    /// conditions. Exact products can use several times the working
+    /// precision. Subtraction and addition may also need the full input
     /// coefficients. Two finite inputs in an exact context give a quiet
     /// NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
     ///

@@ -37,6 +37,9 @@ and checks the final subtraction of one in the requested rounding mode.
 
 ## Enclosing a finite result
 
+The reference recurrence below also handles low working precision.
+For larger attempts see [decimal bit burst](#decimal-bit-burst-and-binary-splitting).
+
 Let B = 10^w for one evaluation at w decimal places. If |x| has d digits
 before the decimal point (zero when |x| < 1), choose k = 4(d + 1) + ⌊√w⌋.
 Then t = |x| / 2^k < 1/16. The extra ⌊√w⌋ halvings shorten the series.
@@ -69,6 +72,107 @@ The [certified hyperbolic sine and cosine](certified-hyperbolic.md)
 use these bounds on exp(|x|), enclosing the reciprocal and halving
 both terms before the final addition or subtraction.
 
+## Decimal bit burst and binary splitting
+
+At 1,024 working places and above, use [bit burst](../../crates/numkit/src/math/certified_exp/burst.rs)
+when the checked workspace fits the target's index arithmetic. The
+threshold and the benchmark sizes do not change context precision limits.
+Use the recurrence for smaller attempts and unrepresentable split offsets.
+
+### Input and omitted digits
+
+Use k = 4d, so t = |x| / 2^k < 1, including k = 0 for |x| < 1.
+Compute h = floor(Bt)/B. First discard digits of |x| beyond w places.
+Write B|x| = q + f with q integral and 0 ≤ f < 1. The remainder of q
+modulo 2^k is at most 2^k − 1, so adding f cannot change the quotient.
+Multiply by 5^k and move the decimal point k places to divide by 2^k.
+Retain a sticky bit from both cuts. Keep the scale separate, stripping
+trailing zeroes. A distant negative exponent never becomes a large divisor.
+
+Partition h into windows ending at places 2, 4, 8, …, limiting the last
+window to the retained scale. At each cut the integer quotient gives the
+new chunk c/10^e and the remainder is the next input. Removing common
+trailing powers of ten preserves that fraction. The bit lengths grow
+geometrically because a decimal place has constant bit cost. Skip zero
+windows. The chunks sum to h exactly. If the sticky bit is set, add
+three units to the final positive upper bound. Indeed 0 ≤ t − h < 1/B,
+and the derivative of exp on [h,t] is below exp(1) < 3. This also
+handles a prefix consisting entirely of zeros.
+
+### Exact rational sums
+
+For a nonzero chunk put D = 10^e and g = e − digits(c). The series
+starts at 1. Include terms through the smallest positive n satisfying
+
+    n g + sum(j = 1..n, floor(log10 j)) >= w.
+
+The sum counts each decade 10^i ≤ n exactly n + 1 − 10^i times, i ≥ 1.
+The predicate is monotone and n = w + 9 suffices from the first decade
+alone. Since c/D ≤ 10^−g and j ≥ 10^floor(log10 j), B(c/D)^n/n! ≤ 1.
+Every later ratio is at most 1/2. Every finite omitted suffix is bounded
+by 1/2 + 1/4 + … ≤ 1 scaled unit. Taking the limit preserves the weak
+inequalities.
+
+Split indices a+1 through a+m at their midpoint. Relative to the term
+at a, the last term and the sum of the m new terms are P/(QD^m) and
+T/(QD^m). A leaf has (P,Q,T) = (c,a+1,c). For right length r,
+
+    P = P_left P_right
+    Q = Q_left Q_right
+    T = T_left Q_right D^r + P_left T_right.
+
+This adds the left sum to the right sum times the last left term.
+At the root compute L = B + floor(BT/(QD^n)). Align by decimal shift
+or discard before division by Q, using floor(floor(z)/Q) = floor(z/Q).
+The interval [L,L+2] covers the floor error and the omitted tail.
+All operations before this cut are exact.
+
+### Reconstruction, precision and space
+
+Starting with the first nonempty chunk, multiply lower endpoints with
+floor after division by B and upper endpoints with ceiling. All factors
+are positive. Apply the residual correction once, then the same reversed
+reciprocal and directed squares as the recurrence. Each square can use a
+different precision since rounding the exact lower square down and the
+exact upper square up preserves inclusion at every cut. The exponent
+tracks each endpoint's own shift.
+
+The benchmark also tests an adaptive control. Start with w + ceil(k/3)
+places and drop one place every three squares, never going below w.
+A relative perturbation δ becomes 2δ + δ² before rounding a square.
+The extra initial digits target the amplification by 2^k, using 2³ < 10.
+This heuristic does not establish accuracy. Only agreement after projection
+certifies an answer. For bit burst k ≤ 76 after the finite range check,
+and k = 0 for 0.7. Production keeps w throughout.
+
+Let n₀ be the first sufficient count for g = 0. Every Q has at most
+n₀ digits(n₀) digits. The first window has en ≤ 2(w+9). For a subsequent
+window after position j, g ≥ j, e ≤ 2j, and n ≤ ceil(w/j), hence en ≤ 4w.
+Every relative sum is less than 2, so its numerator is below 2QD^m.
+The checked bound 5w + n₀ digits(n₀) + 20 covers these integers, alignment
+by up to w more digits and carries. It also covers the products of
+fixed-point endpoints. After s windows each upper bound is at most
+exp(prefix)·(1+3/B)^s by induction, allowing two units per factor and
+one per product. Since s ≤ w, w ≥ 1, this is bounded by exp(1+3w/B) < 4
+before the residual adjustment.
+
+The recursive tree has logarithmic depth. At each level a completed
+sibling occupies space proportional to its interval length times
+e + digits(n₀). Their lengths sum to at most the root length. Only one
+window is active. The code checks index headroom and probes a coefficient
+allocation before making the first copy. A refused probe ends the
+attempt with a storage error. The probe does not reserve subsequent
+buffers or turn every allocation inside the shared coefficient routines
+into a fallible operation. An allocator that fails later can still abort
+the process.
+
+[Lean](../../proofs/ExpBurst.lean) checks the finite-sum identities,
+sufficient cutoff, finite tails, residual, decimal cuts, directed products,
+reciprocal and squares. The passage to the real limit, exp addition law,
+implementation correspondence and destination semantics remain mathematical
+or review obligations. The [release measurements](certified-exp-bench.md)
+include the work to decide the destination and commands to repeat it.
+
 ## Decision and conditions
 
 Round both endpoints in copies of the destination context with cleared
@@ -85,9 +189,10 @@ after the precision cut.
 
 Only a successful decision raises the resulting flags in the caller.
 Otherwise double w and recompute from the input. The exact value lies at
-no rounding boundary, so some w decides it. The algorithm uses a fixed
-number of coefficient buffers and exact products with up to twice the
-working digits plus carry space.
+no rounding boundary, so some w decides it. For bit burst there are
+O(log w) windows, each introducing O(1/B)
+absolute error before reconstruction, and a bounded number of squares
+for a fixed argument. The resulting width tends to zero.
 
 ## Implementation boundary
 
@@ -96,7 +201,8 @@ correct decimal rounding, flag propagation and checked exponent arithmetic.
 Independent review and a mechanical refinement proof of the whole Rust
 call remain open. In the [implementation](../../crates/numkit/src/math/certified_exp.rs)
 `reduce` encloses the input, `term` and `series` enclose the partial sum and
-tail, `signed_bounds` reverses reciprocal endpoints and calls `square`,
+tail, `signed_bounds` selects the kernel, `reconstruct_with` applies the
+reciprocal and squares,
 and `refine_exp` compares both projected results and their full flags.
 The ordinary `Context::exp` uses separate enclosures for the constant
 e and for tiny corrections near one. Its general path uses `refine_exp`
@@ -118,6 +224,23 @@ Run from the repository root with GNU/Linux libmpfr.so.6 installed.
 ```sh
 python3 tools/certified_exp.py > crates/numkit/tests/certified_exp.txt
 cargo test --locked --features alloc --test certified_exp
+```
+
+[The bit-burst generator](../../tools/certified_exp_burst.py) additionally
+checks unrounded enclosures and independently projected values, quantum and
+flags for both forced kernels. The 42 rows include inputs bracketing the
+dispatch, a dense discarded suffix, extreme signs and the 50,001-digit
+midpoint in [#489](https://github.com/ericlagergren/numkit/issues/489).
+To check inner containment there, resolve the cubic term beyond the
+terminating quadratic lower bound. The oracle runs at over 150,000
+decimal digits for that input.
+
+```sh
+python3 -B tools/certified_exp_burst.py | cmp - crates/numkit/src/math/certified_exp/burst_vectors.txt
+cargo test --locked --features alloc --lib math::certified_exp::
+cargo test --locked --features alloc --test workspace certified_exp
+cargo test --locked --features alloc --test slow_inputs exp_
+lean -DwarningAsError=true proofs/ExpBurst.lean
 ```
 
 ## Shifted functions on decimal intervals and balls

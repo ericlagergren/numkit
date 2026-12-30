@@ -55,8 +55,8 @@ the [monotone exponential enclosure](certified-exp.md) to each endpoint,
 taking the lower bound on the left and the upper bound on the right.
 The input prefix and separate exponent keep work independent of the
 distance between the input and output exponents. Storage also depends on
-the input and arithmetic scratch. Exact products can have twice the
-working width plus carry digits.
+the input and arithmetic scratch. Binary splitting for the exponential
+can require several times the working width.
 
 Round both endpoints in fresh copies of the destination with flags
 cleared. Accept identical representations only if *all* final flags

@@ -26,6 +26,7 @@ ElementaryRound.lean Decimal.ElementaryRound spacing direction capacity cancella
 ElementaryWorkspace.lean Decimal.ElementaryWorkspace column rescale addBack
 ExactDivision.lean Decimal.ExactDivision cancel criterion repeating reconstruct
 ExactOdd.lean Decimal.ExactOdd inverse liftWord exact carry
+ExpBurst.lean Decimal.ExpBurst leaf termPower appendTerm split geometric decadeCount cutoff cutoffBound tail residual quotient digitSplit scaledFloor chunk product reciprocal square
 FactorPower.lean Decimal.FactorPower factor reuse boundaries
 FixedDivision.lean Decimal.FixedDivision expansion block impossible count
 FixedFma.lean Decimal.FixedFma numerator capacity cancellation small narrow
