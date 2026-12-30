@@ -230,6 +230,38 @@ mod nd {
             assert!(narrow.status().contains(flag));
         }
     }
+
+    #[test]
+    fn zero_five_up_rejects_schur_overflow_and_underflow() {
+        for (a, flag) in [
+            (
+                arr2(&[
+                    [D::new(1, -2), D::new(1, -10)],
+                    [D::new(1, -10), D::new(1, -20)],
+                ]),
+                Status::OVERFLOW,
+            ),
+            (
+                arr2(&[
+                    [D::new(1, -1), D::new(1, 10)],
+                    [D::new(1, 10), D::new(1, 0)],
+                ]),
+                Status::UNDERFLOW,
+            ),
+        ] {
+            let mut narrow = Context::new(2)
+                .unwrap()
+                .with_exponents(-1, 1)
+                .unwrap()
+                .with_rounding(Rounding::ZeroFiveUp);
+            let result = a.decimal_cholesky(&mut narrow);
+            assert!(
+                matches!(result, Err(Error::Arithmetic(flags)) if flags.contains(flag)),
+                "expected {flag:?}, got {result:?}"
+            );
+            assert!(narrow.status().contains(flag));
+        }
+    }
 }
 
 #[cfg(feature = "nalgebra")]

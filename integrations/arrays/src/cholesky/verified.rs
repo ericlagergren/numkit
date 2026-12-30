@@ -356,8 +356,10 @@ mod implementation {
                     } else {
                         v.signed_square().divide(a[j][j].pivot())
                     };
-                    let lo = root(&square.lo, &mut floor, &mut down)?;
-                    let hi = root(&square.hi, &mut ceiling, &mut up)?;
+                    // Outward rounding (`Floor`/`Ceiling`) keeps finite guard
+                    // saturation on overflow/underflow enclosure-sound.
+                    let lo = root(&square.lo, &mut floor, &mut down, true)?;
+                    let hi = root(&square.hi, &mut ceiling, &mut up, true)?;
                     Entry::new(lo, hi).map_err(invalid)
                 })?;
             }

@@ -62,10 +62,9 @@ before filling it, returning `SparseError::Capacity` on overflow or OOM.
 - Multiplication charges the element storage of the dense accumulator
   vector, with a minimum charge of one byte per row.
 
-These limits exclude existing inputs, allocation overhead and internal
+These checks exclude existing inputs, allocation overhead and internal
 scalar allocations. Each accumulator retains its own arithmetic limits.
-An exceeded budget gives `SparseError::Limit`. Unrepresentable sizes
-and reservation failures give `SparseError::Capacity`.
+Unrepresentable sizes and reservation failures give `SparseError::Capacity`.
 
 ### Exact sparse conjugate gradients
 
