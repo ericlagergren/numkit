@@ -121,6 +121,41 @@ pub(super) fn short(
     evaluate(Small(a.into()), Small(b.into()), gap, bits, alternating)
 }
 
+/// Telescope ln(m) for 1 <= m < 2 using nested binary prefixes.
+/// Both the argument and the answer use a grid of 2^-bits. Only the
+/// final prefix loses information, costing at most one output unit.
+pub(super) fn log_prefix(n: &BigUint, d: &BigUint, bits: usize) -> Option<(BigUint, BigUint)> {
+    if bits < 4096 || bits > usize::MAX / 16 {
+        return None;
+    }
+    if n == d {
+        return Some((BigUint::ZERO, BigUint::ZERO));
+    }
+    let (fixed, _) = crate::coeff::wide::quotient(&(n << bits), d);
+    let mut prev = BigUint::from(1u8);
+    let mut lo = BigUint::ZERO;
+    let mut hi = BigUint::from(1u8);
+    let mut start = 0;
+    while start < bits {
+        let end = bits.min(2 * start.max(1));
+        let current = &fixed >> (bits - end);
+        prev <<= end - start;
+        if current != prev {
+            let a = &current - &prev;
+            let b = &current + &prev;
+            // The increment is below one old unit, divided by at
+            // least two. Tighten the bound for runs of zero bits.
+            let gap = (b.bits() - a.bits()).saturating_sub(1) as usize;
+            let (l, h) = evaluate(a.into(), b.into(), gap.max(start + 1), bits, false)?;
+            lo += l << 1usize;
+            hi += h << 1usize;
+        }
+        prev = current;
+        start = end;
+    }
+    Some((lo, hi))
+}
+
 #[cfg(test)]
 mod tests {
     use super::compact;

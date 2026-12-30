@@ -8,6 +8,7 @@ outward enclosures. libmpdec supplies the decimal values and conditions.
 import argparse
 import ctypes as c
 import decimal as d
+import hashlib
 
 from transcendental import DOWN, UP, Real, finish, lib, modes, set_decimal
 
@@ -72,8 +73,22 @@ def odd_cases():
         yield 1400, 6144, op, value
 
 
+def dense(seed, length):
+    """A reproducible decimal digit string without a short repeating period."""
+    return "".join(str(byte % 10) for byte in hashlib.shake_128(seed).digest(length))
+
+
+def log_cases():
+    yield 1440, 6144, "log", "1.8" + dense(b"log", 1540)
+    yield 1440, 6144, "log10", "4.3" + dense(b"log10", 1510) + "e-50"
+    # Deep cancellation with both signs and a subnormal destination.
+    yield 1420, 128, "log", "1." + "0" * 185 + "37"
+    yield 1420, 128, "log", "0." + "9" * 183 + "58"
+    yield 1420, 6144, "log1p", "-0." + "9" * 186 + "27"
+
+
 def main():
-    datasets = {"odd": odd_cases}
+    datasets = {"odd": odd_cases, "log": log_cases}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=datasets)
     for p, emax, op, value in datasets[parser.parse_args().dataset]():
