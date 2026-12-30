@@ -88,6 +88,8 @@ jobs:
             esac
             cargo test --locked -p "numkit-$NAME" "${flags[@]}"
           done
+      - run: cargo test --release --locked -p numkit-archives --test codec -- --ignored
+        if: matrix.name == 'archives'
       - run: cargo check --locked -p numkit-arrow --benches
         if: matrix.name == 'arrow'
       - uses: actions/setup-node@v4

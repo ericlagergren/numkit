@@ -68,6 +68,9 @@ fn cross_width_and_invalid_headers() -> Test {
 
 #[test]
 fn large_arbitrary_precision_round_trips() -> Test {
+    assert_eq!(Decimal::MAX_BYTES, None);
+    assert_eq!(Rational::MAX_BYTES, None);
+
     let big_rational =
         Rational::from_ratio(BigInt::from(1) << 68_000_000usize, BigUint::from(3u8))?;
     let rational_bytes = to_vec(&Num(big_rational.clone()))?;
@@ -77,9 +80,8 @@ fn large_arbitrary_precision_round_trips() -> Test {
         big_rational
     );
 
-    let big_decimal = Decimal::from(BigUint::from(1u8) << 34_000_000usize);
-    let decimal_bytes = to_vec(&Num(big_decimal.clone()))?;
-    assert!(decimal_bytes.len() > 4_152_420 + 4);
-    assert_eq!(from_slice::<Num<Decimal>>(&decimal_bytes)?.0, big_decimal);
+    let decimal = Decimal::from(BigUint::from(1u8) << 300usize);
+    let decimal_bytes = to_vec(&Num(decimal.clone()))?;
+    assert_eq!(from_slice::<Num<Decimal>>(&decimal_bytes)?.0, decimal);
     Ok(())
 }

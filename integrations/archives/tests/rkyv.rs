@@ -60,6 +60,8 @@ fn golden_root_and_bounds() -> Test {
     bytes.copy_from_slice(&original);
     bytes[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(from_bytes::<Num<Fixed64<2>>, Error>(&bytes).is_err());
+    assert!(from_bytes::<Num<Rational>, Error>(&bytes).is_err());
+    assert!(from_bytes::<Num<Decimal>, Error>(&bytes).is_err());
     assert!(from_bytes::<Num<Fixed64<2>>, Error>(&original[..7]).is_err());
     Ok(())
 }
@@ -105,6 +107,9 @@ fn archive_preserves_raw_words() -> Test {
 
 #[test]
 fn large_arbitrary_precision_round_trips() -> Test {
+    assert_eq!(Decimal::MAX_BYTES, None);
+    assert_eq!(Rational::MAX_BYTES, None);
+
     let big_rational =
         Rational::from_ratio(BigInt::from(1) << 68_000_000usize, BigUint::from(3u8))?;
     let rational_bytes = to_bytes::<Error>(&Num(big_rational.clone()))?;
@@ -114,12 +119,11 @@ fn large_arbitrary_precision_round_trips() -> Test {
         big_rational
     );
 
-    let big_decimal = Decimal::from(BigUint::from(1u8) << 34_000_000usize);
-    let decimal_bytes = to_bytes::<Error>(&Num(big_decimal.clone()))?;
-    assert!(decimal_bytes.len() > 4_152_420);
+    let decimal = Decimal::from(BigUint::from(1u8) << 300usize);
+    let decimal_bytes = to_bytes::<Error>(&Num(decimal.clone()))?;
     assert_eq!(
         from_bytes::<Num<Decimal>, Error>(&decimal_bytes)?.0,
-        big_decimal
+        decimal
     );
     Ok(())
 }

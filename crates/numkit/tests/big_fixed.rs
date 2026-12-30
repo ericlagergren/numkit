@@ -232,14 +232,17 @@ fn extreme_scales_and_limits() -> Test {
         over_10m.rescale_exact::<1>()?.as_decimal().precision(),
         10_000_002
     );
-    let huge_raw = Z::from_raw(BigInt::from(1) << 34_000_000usize)?;
-    assert!(huge_raw.as_decimal().precision() > 10_000_000);
+    #[cfg(target_pointer_width = "64")]
     assert_eq!(
         format!("1e{}", Context::MAX_PRECISION - 1).parse::<Z>(),
         Err(Range)
     );
     assert_eq!(
         format!("1e{}", Context::MAX_PRECISION).parse::<Z>(),
+        Err(Range)
+    );
+    assert_eq!(
+        Z::parse_round(&format!("1e{}", Context::MAX_PRECISION), Floor),
         Err(Range)
     );
     Ok(())

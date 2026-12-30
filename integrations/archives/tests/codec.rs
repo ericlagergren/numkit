@@ -101,7 +101,12 @@ fn large_arbitrary_precision_payloads() -> Test {
         Num::<Rational>::from_bytes(&rational_bytes)?.0,
         big_rational
     );
+    Ok(())
+}
 
+#[test]
+#[ignore = "slow in debug mode; run with --release -- --ignored"]
+fn large_decimal_payload() -> Test {
     let big_decimal = Decimal::from(BigUint::from(1u8) << 34_000_000usize);
     let decimal_bytes = Num(big_decimal.clone()).to_bytes()?;
     assert!(decimal_bytes.len() > 4_152_420);

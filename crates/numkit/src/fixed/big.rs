@@ -169,6 +169,12 @@ impl<const S: i16> BigFixed<S> {
         if !x.is_finite() {
             return Err(ConversionError::NonFinite);
         }
+        if !x.is_zero()
+            && i128::from(x.exp) + x.precision() as i128 + i128::from(S)
+                > Context::MAX_PRECISION as i128
+        {
+            return Err(ConversionError::Range);
+        }
         Self::at_scale(mode, |cx, scale| cx.quantize(x, scale))
     }
 

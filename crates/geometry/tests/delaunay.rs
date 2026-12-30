@@ -253,7 +253,7 @@ fn large_point_sets_and_high_flip_budgets() -> Result<(), DelaunayError> {
     }
     check(&grid)?;
 
-    // 256 exact integer lattice points on x^2 + y^2 = 48_627_435^2 (5*13*17*29*37*41).
+    // 256 exact integer lattice points on x^2 + y^2 = 48_612_265 (5*13*17*29*37*41).
     let factors: [(i64, i64); 6] = [(2, 1), (3, 2), (4, 1), (5, 2), (6, 1), (5, 4)];
     let mut sums = vec![(1_i64, 0_i64)];
     for (a, b) in factors {
@@ -274,14 +274,21 @@ fn large_point_sets_and_high_flip_budgets() -> Result<(), DelaunayError> {
     assert_eq!(cocircular.flips, 0);
     assert_eq!(cocircular.triangles.len(), 254);
 
-    // 200 points on a concave/convex pair of arcs requiring many flips, tested above 8192 budget.
-    let mut arcs = Vec::with_capacity(200);
-    for i in 0..100 {
-        let x = f64::from(i) - 50.0;
+    // 280 points on a pair of parabolic arcs requiring > 8192 flips.
+    let mut arcs = Vec::with_capacity(280);
+    for i in 0..140 {
+        let x = f64::from(i) - 70.0;
         arcs.push([x, x * x]);
         arcs.push([x + 0.5, -(x * x) - 10_000.0]);
     }
     let mesh = check(&arcs)?;
-    assert_eq!(delaunay(&arcs, 10_000)?, mesh);
+    assert!(mesh.flips > 8_192);
+    assert_eq!(
+        delaunay(&arcs, mesh.flips - 1),
+        Err(DelaunayError::FlipLimit {
+            flips: mesh.flips - 1
+        })
+    );
+    assert_eq!(delaunay(&arcs, mesh.flips)?, mesh);
     Ok(())
 }
