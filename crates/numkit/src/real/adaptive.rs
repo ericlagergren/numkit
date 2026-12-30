@@ -500,6 +500,7 @@ impl<T: RealEndpoint> Evaluator<T> {
         prior_width: Option<i64>,
     ) -> Result<(), RealError> {
         if prior_width.is_none() {
+            self.cache.release_empty_overrides();
             self.uniform = self.progress.precision;
         }
         self.force_uniform = prior_width.is_some_and(|prior| match &result {

@@ -57,7 +57,7 @@ impl<T: RealEndpoint> Cache<T> {
 
     /// Record an enclosure whose key is currently absent.
     pub(super) fn insert(&mut self, key: Key<T>, entry: Enclosed<T>, uniform: usize) {
-        if uniform != entry.precision {
+        if uniform != entry.precision && !entry.bounds.is_singleton() {
             self.uniform.insert(key, uniform);
         }
         match &mut self.entries {
@@ -85,6 +85,13 @@ impl<T: RealEndpoint> Cache<T> {
             entry.precision
         } else {
             self.uniform.get(key).copied().unwrap_or(entry.precision)
+        }
+    }
+
+    /// Release exhausted precision overrides after uniform refinement.
+    pub(super) fn release_empty_overrides(&mut self) {
+        if self.uniform.is_empty() {
+            self.uniform.clear();
         }
     }
 
