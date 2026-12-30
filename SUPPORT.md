@@ -1270,6 +1270,7 @@ the output unchanged.
 | [Second-kind Bessel functions](docs/math/bessel-second.md) | `bessel_y`, `bessel_k` |
 | [Integer-order Hankel functions](docs/math/hankel.md) | `hankel_1`, `hankel_2` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
+| Discount payments | [`npv`](docs/math/cash-flows.md) for equal periods, [`xnpv`](docs/math/dated-flows.md) for dates |
 | [Real Riemann zeta](docs/math/riemann-zeta.md) | `zeta` |
 
 Most context arithmetic methods use the corresponding trait name without
@@ -1587,6 +1588,8 @@ assert!(flags.contains(Status::INEXACT));
   iterator can reject `Rational256` denominators above the signed maximum.
   For user-supplied series set an iteration limit on `Context::wallis`
   or `Context::lentz`.
+- [`DayCount::year_fraction`](docs/math/day-counts.md) gives the time between
+  two `CivilDate` values as an exact `Rational64`.
 
 ### Bounded sums of fractions and products
 

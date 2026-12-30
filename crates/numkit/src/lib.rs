@@ -49,6 +49,7 @@ mod cancel;
 mod cash_flow;
 #[cfg(feature = "alloc")]
 pub mod complex_roots;
+mod day_count;
 mod elementary;
 mod errors;
 mod expansion;
@@ -176,6 +177,7 @@ use coeff::Coeff::{self, Small};
 pub use coeff::Scratch;
 #[cfg(feature = "alloc")]
 pub use coeff::uint::{CoefficientLimbs, DecimalUint};
+pub use day_count::{CivilDate, DayCount};
 #[cfg(feature = "alloc")]
 pub use decimal::convert::Parts;
 #[cfg(feature = "alloc")]
