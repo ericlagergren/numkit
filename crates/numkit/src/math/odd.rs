@@ -30,12 +30,17 @@ fn compact(n: &BigUint, d: &BigUint) -> Option<(u32, u32)> {
 /// P=a^(2m), D=B*b^(2m), and T such that T/D is the relative sum.
 /// Restart each block at power zero with positive sign.
 struct Block {
+    /// Product of odd indices.
     b: Coeff,
+    /// Numerator of the next relative power.
     p: Coeff,
+    /// Common denominator including all powers of b².
     d: Coeff,
+    /// Numerator of the relative sum.
     t: Coeff,
 }
 
+/// Form a balanced product and sum tree on the indicated index range.
 fn split(a2: &Coeff, b2: &Coeff, start: usize, count: usize, alternating: bool) -> Block {
     if count == 1 {
         let b = Small(2 * start as u128 + 1);
@@ -161,6 +166,7 @@ mod tests {
     use super::compact;
     use crate::{BigUint, coeff::ten};
 
+    /// A unit perturbation of a large multiple must defeat the short path.
     #[test]
     fn exact_reduction_only() {
         let s = ten(1600);

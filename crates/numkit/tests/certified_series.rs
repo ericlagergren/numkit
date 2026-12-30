@@ -106,7 +106,7 @@ fn check(data: &str, count: usize) -> Result {
 
 #[test]
 fn odd_rational_series() -> Result {
-    check(include_str!("series_odd.txt"), 5)
+    check(include_str!("series_odd.txt"), 6)
 }
 
 #[test]
