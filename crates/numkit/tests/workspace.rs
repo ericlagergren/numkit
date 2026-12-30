@@ -15,6 +15,8 @@ thread_local! {
     static LARGEST: Cell<usize> = const { Cell::new(0) };
     /// Limit each allocation for tests that exercise fallible growth.
     static LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// Refuse only the next allocation, permitting the error path to run.
+    static REFUSE_NEXT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Record the size of each request.
@@ -31,7 +33,7 @@ fn record(size: usize) {
 unsafe impl GlobalAlloc for Largest {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         record(layout.size());
-        if layout.size() > LIMIT.get() {
+        if REFUSE_NEXT.replace(false) || layout.size() > LIMIT.get() {
             return std::ptr::null_mut();
         }
         // SAFETY: The caller upholds the contract of this method.
@@ -45,7 +47,7 @@ unsafe impl GlobalAlloc for Largest {
 
     unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         record(size);
-        if size > LIMIT.get() {
+        if REFUSE_NEXT.replace(false) || size > LIMIT.get() {
             return std::ptr::null_mut();
         }
         // SAFETY: The caller upholds the contract of this method.
@@ -951,4 +953,16 @@ fn dirichlet_beta_propagates_workspace_allocation_failures() {
         assert_eq!(cx.status(), storage | Status::DIVISION_BY_ZERO);
         assert_eq!(cx.check(), Err(storage));
     }
+}
+
+#[test]
+fn annuity_reports_refused_bound_workspace() {
+    let rate = "1e500000000000000000".parse::<Decimal>().unwrap();
+    let amount = "1e-1000000000000000010".parse::<Decimal>().unwrap();
+    let mut cx = Context::new(60).unwrap();
+    REFUSE_NEXT.set(true);
+    let result = cx.future_value(&rate, 5, &amount);
+    assert!(!REFUSE_NEXT.replace(false));
+    assert!(result.is_nan(), "{result:?}");
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
 }

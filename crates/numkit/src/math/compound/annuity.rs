@@ -64,6 +64,11 @@ impl Scaled {
         }
     }
 
+    /// A workspace operation that runs out of storage returns a NaN.
+    fn from_bound(sig: Decimal, shift: i128, strict: bool) -> Option<Self> {
+        sig.is_finite().then(|| Self::normalize(sig, shift, strict))
+    }
+
     /// Normalize the magnitude of an existing finite nonzero decimal.
     fn from_decimal(x: &Decimal) -> Self {
         let mut mag = x.clone();
@@ -79,15 +84,15 @@ impl Scaled {
     }
 
     /// Multiply two positive bounds outward at precision `p`.
-    fn mul(&self, other: &Self, p: usize, mode: Rounding) -> Self {
+    fn mul(&self, other: &Self, p: usize, mode: Rounding) -> Option<Self> {
         let mut cx = workspace(p, mode);
         let sig = cx.mul(&self.sig, &other.sig);
         let strict = self.strict || other.strict || cx.status().contains(Status::INEXACT);
-        Self::normalize(sig, self.shift + other.shift, strict)
+        Self::from_bound(sig, self.shift + other.shift, strict)
     }
 
     /// Compute `self * growth + block` outward at precision `p`.
-    fn fma(&self, growth: &Self, block: &Self, p: usize, mode: Rounding) -> Self {
+    fn fma(&self, growth: &Self, block: &Self, p: usize, mode: Rounding) -> Option<Self> {
         let prod_shift = self.shift + growth.shift;
         let gap = prod_shift - block.shift;
         let mut cx = workspace(p, mode);
@@ -99,20 +104,20 @@ impl Scaled {
                 let tiny = Decimal::raw(false, Small(1), -(p as i64) - 2);
                 cx.fma(&self.sig, &growth.sig, &tiny)
             };
-            return Self::normalize(sig, prod_shift, true);
+            return Self::from_bound(sig, prod_shift, true);
         }
         if gap < -(p as i128) - 4 {
             // 0 < (self * growth) / 10^block.shift < 10^(2 + gap) <= 10^(-p - 3) < 10^(-p - 2).
             return if mode == Rounding::Floor {
-                Self {
+                Some(Self {
                     sig: block.sig.clone(),
                     shift: block.shift,
                     strict: true,
-                }
+                })
             } else {
                 let tiny = Decimal::raw(false, Small(1), -(p as i64) - 2);
                 let sig = cx.add(&block.sig, &tiny);
-                Self::normalize(sig, block.shift, true)
+                Self::from_bound(sig, block.shift, true)
             };
         }
         let mut shifted = block.sig.clone();
@@ -120,13 +125,13 @@ impl Scaled {
         let sig = cx.fma(&self.sig, &growth.sig, &shifted);
         let strict =
             self.strict || growth.strict || block.strict || cx.status().contains(Status::INEXACT);
-        Self::normalize(sig, prod_shift, strict)
+        Self::from_bound(sig, prod_shift, strict)
     }
 }
 
 /// Outwardly enclose `1 + rate` (or its reciprocal when `inverse` is true)
 /// without depending on global exponent headroom.
-fn factor_scaled(rate: &Decimal, inverse: bool, p: usize, mode: Rounding) -> Scaled {
+fn factor_scaled(rate: &Decimal, inverse: bool, p: usize, mode: Rounding) -> Option<Scaled> {
     let base_mode = if inverse {
         if mode == Rounding::Floor {
             Rounding::Ceiling
@@ -147,7 +152,7 @@ fn factor_scaled(rate: &Decimal, inverse: bool, p: usize, mode: Rounding) -> Sca
             let tiny = Decimal::raw(false, Small(1), -(p as i64) - 2);
             cx.add(&norm.sig, &tiny)
         };
-        Scaled::normalize(sig, norm.shift, true)
+        Scaled::from_bound(sig, norm.shift, true)?
     } else if adj < -(p as i64) - 3 {
         // |rate| < 10^(-p - 3) < 10^(-p - 2).
         let sig = match (rate.neg, base_mode) {
@@ -161,30 +166,30 @@ fn factor_scaled(rate: &Decimal, inverse: bool, p: usize, mode: Rounding) -> Sca
                 cx.add(&Decimal::ONE, &tiny)
             }
         };
-        Scaled::normalize(sig, 0, true)
+        Scaled::from_bound(sig, 0, true)?
     } else {
         let sum = cx.add(&Decimal::ONE, rate);
         let strict = cx.status().contains(Status::INEXACT);
-        Scaled::normalize(sum, 0, strict)
+        Scaled::from_bound(sum, 0, strict)?
     };
     if !inverse {
-        return base;
+        return Some(base);
     }
     let mut inv_cx = workspace(p, mode);
     let q = inv_cx.div(&Decimal::ONE, &base.sig);
     let strict = base.strict || inv_cx.status().contains(Status::INEXACT);
-    Scaled::normalize(q, -base.shift, strict)
+    Scaled::from_bound(q, -base.shift, strict)
 }
 
 /// Outwardly enclose `num / den` for positive finite decimals using normalized
 /// significands and an `i128` shift.
-fn div_scaled(num: &Decimal, den: &Decimal, p: usize, mode: Rounding) -> Scaled {
+fn div_scaled(num: &Decimal, den: &Decimal, p: usize, mode: Rounding) -> Option<Scaled> {
     let n = Scaled::from_decimal(num);
     let d = Scaled::from_decimal(den);
     let mut cx = workspace(p, mode);
     let q = cx.div(&n.sig, &d.sig);
     let strict = cx.status().contains(Status::INEXACT);
-    Scaled::normalize(q, n.shift - d.shift, strict)
+    Scaled::from_bound(q, n.shift - d.shift, strict)
 }
 
 /// Sum n terms in O(log n) steps without subtracting almost equal
@@ -196,8 +201,8 @@ fn sum(
     timing: Timing,
     p: usize,
     mode: Rounding,
-) -> Scaled {
-    let mut growth = factor_scaled(rate, discount, p, mode);
+) -> Option<Scaled> {
+    let mut growth = factor_scaled(rate, discount, p, mode)?;
     // An immediate payment is undiscounted at time zero and earns
     // one period of growth by the end of the first period.
     let mut block = match (timing, discount) {
@@ -209,16 +214,16 @@ fn sum(
         if n & 1 != 0 {
             total = Some(match total {
                 None => block.clone(),
-                Some(t) => t.fma(&growth, &block, p, mode),
+                Some(t) => t.fma(&growth, &block, p, mode)?,
             });
         }
         n >>= 1;
         if n != 0 {
-            block = block.fma(&growth, &block, p, mode);
-            growth = growth.mul(&growth, p, mode);
+            block = block.fma(&growth, &block, p, mode)?;
+            growth = growth.mul(&growth, p, mode)?;
         }
     }
-    total.unwrap_or(Scaled::ONE)
+    Some(total.unwrap_or(Scaled::ONE))
 }
 
 impl Context {
@@ -451,8 +456,12 @@ impl Context {
         let mut short = discount;
         let mut p = self.p + 18;
         loop {
-            let lo = sum(rate, n, discount, timing, p, Rounding::Floor);
-            let hi = sum(rate, n, discount, timing, p, Rounding::Ceiling);
+            let Some(lo) = sum(rate, n, discount, timing, p, Rounding::Floor) else {
+                return self.limit();
+            };
+            let Some(hi) = sum(rate, n, discount, timing, p, Rounding::Ceiling) else {
+                return self.limit();
+            };
             if let Some(z) = self.round_annuity(amount, payment, &lo, &hi, p) {
                 return z;
             }
@@ -667,8 +676,12 @@ impl Context {
         }
         if a.is_finite() && !a.is_zero() {
             let (num, den) = if payment { (amount, &a) } else { (&a, amount) };
-            let implied_hi = div_scaled(num, den, p, Rounding::Ceiling);
-            let implied_lo = div_scaled(num, den, p, Rounding::Floor);
+            let Some(implied_hi) = div_scaled(num, den, p, Rounding::Ceiling) else {
+                return Some(self.limit());
+            };
+            let Some(implied_lo) = div_scaled(num, den, p, Rounding::Floor) else {
+                return Some(self.limit());
+            };
             let above_lo = match implied_hi.cmp_mag(lo) {
                 Ordering::Greater => true,
                 Ordering::Equal => !lo.strict && !implied_hi.strict,
