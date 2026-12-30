@@ -158,24 +158,208 @@ fn reversal_zero_width_and_resolution() -> Test {
     assert_eq!(cancelled.stop, KronrodStop::Resolution);
     assert_eq!(cancelled.estimate, Some(D::ZERO));
     assert!(cancelled.roundoff.is_some_and(|x| x > tol));
-    let tiny = format!("1.{}1", "0".repeat(520)).parse::<D>()?;
-    let r = D::gauss_kronrod(D::ONE, tiny, 24, &tol, 1, 45, |_, _| {
-        Err(ConversionError::Invalid)
-    })?;
-    assert_eq!(r.stop, KronrodStop::Resolution);
-    assert!(r.estimate.is_none());
-    assert_eq!(r.evaluations, 0);
     Ok(())
 }
 
 #[test]
-fn rejects_invalid_parameters_and_bad_samples() {
+fn translated_intervals_and_wide_spans() -> Test {
+    let origin = D::new(1, -600);
+    let end = &origin + &D::ONE;
+    for (lo, hi, expected) in [
+        (&origin, &end, D::new(5, 1)),
+        (&end, &origin, D::new(-5, 1)),
+    ] {
+        let mut last = origin.clone();
+        let r = D::gauss_kronrod(
+            lo.clone(),
+            hi.clone(),
+            24,
+            &D::new(1, 16),
+            0,
+            15,
+            |cx, x| {
+                assert!(&last < x && x < &end);
+                last = x.clone();
+                Ok(cx.sub(x, &origin))
+            },
+        )?;
+        assert_eq!(r.stop, KronrodStop::Converged);
+        assert_eq!(r.estimate, Some(expected));
+    }
+
+    // Previously rejected by the 512-digit coordinate cap.
+    let tiny_hi = format!("1.{}1", "0".repeat(520)).parse::<D>()?;
+    let r = D::gauss_kronrod(D::ONE, tiny_hi, 24, &D::new(1, 535), 0, 15, |cx, x| {
+        Ok(cx.sub(x, &D::ONE))
+    })?;
+    assert_eq!(r.stop, KronrodStop::Converged);
+    assert_eq!(r.estimate, Some("5e-1043".parse::<D>()?));
+
+    // Full width exceeds MAX_EXPONENT, while half-width and integral fit.
+    let edge: D = "6e999999999999999999".parse()?;
+    let inverse_scale: D = "1e-999999999999999999".parse()?;
+    let r = D::gauss_kronrod(-&edge, edge.clone(), 24, &D::new(1, 12), 0, 15, |_, x| {
+        assert!(x > &-&edge && x < &edge);
+        Ok(inverse_scale.clone())
+    })?;
+    assert_eq!(r.stop, KronrodStop::Converged);
+    assert_eq!(r.estimate, Some(D::from(12)));
+    Ok(())
+}
+
+#[test]
+fn high_precision_polynomial_degrees() -> Test {
+    for (p, tol_digits) in [(65_usize, 55_i32), (100, 88), (200, 188)] {
+        let tolerance = D::new(1, tol_digits);
+        let check_tol = D::new(1, p as i32 - 4);
+        let mut check_cx = Context::new(p + 16)?;
+        for n in 0..=23 {
+            let mut last = -D::ONE;
+            let report = D::gauss_kronrod(-D::ONE, D::ONE, p, &tolerance, 0, 15, |cx, x| {
+                assert!(&last < x && x < &D::ONE);
+                assert_eq!(cx.precision(), p);
+                last = x.clone();
+                Ok(if n == 0 { D::ONE } else { cx.powi(x, n) })
+            })?;
+            let expected = if n % 2 == 0 {
+                check_cx.div(&D::from(2), &D::from(n + 1))
+            } else {
+                D::ZERO
+            };
+            let actual = report.estimate.ok_or("no integral")?;
+            assert!(
+                check_cx.sub(&actual, &expected).abs() < check_tol,
+                "p={p} n={n}"
+            );
+            let both = n <= 13 || n % 2 != 0;
+            assert_eq!(report.stop == KronrodStop::Converged, both, "p={p} n={n}");
+            assert_eq!(
+                report.discrepancy.is_some_and(|d| d <= tolerance),
+                both,
+                "p={p} n={n}"
+            );
+            assert_eq!(report.evaluations, 15);
+        }
+    }
+
+    // 500-digit single-panel exactness on x^2 over [0, 1].
+    let report = D::gauss_kronrod(D::ZERO, D::ONE, 500, &D::new(1, 480), 0, 15, |cx, x| {
+        Ok(cx.mul(x, x))
+    })?;
+    assert_eq!(report.stop, KronrodStop::Converged);
+    let expected = Context::new(500)?.div(&D::ONE, &D::from(3));
+    assert_eq!(report.estimate, Some(expected));
+    Ok(())
+}
+
+#[test]
+fn high_precision_analytic_integrals() -> Test {
+    // G7 has order 14, so verifying 88–188 significant digits of adaptive
+    // convergence uses short shifted intervals [1, 1 + L] where adaptive
+    // bisection converges cleanly in a modest number of splits.
+    let cases = [
+        (
+            100_usize,
+            D::new(1, 4),
+            D::new(1, 92),
+            "0.000271841774708105116572858928304768615246357851394801674813480475519063340489428545751342230586806693285310819521416709819279024440348436647176999678308545072564226741548249312084866709106368438650191426982128603765174219124659",
+            "0.0000499975000833333330833541657738095272814335459505771404866268277729226717100799404104971728615880921524364528474783113201881104304011759494815747393048963908520226678867171877364357770856802635479511134446764813382727013536132",
+        ),
+        (
+            200_usize,
+            D::new(1, 11),
+            D::new(1, 199),
+            "2.71828182847263664450262800222660503246300926366667664719437266150094323705186754419206218920985228728775669988830653134961334581800498152120645571950919357657191925819590807188491656979187360455022732200138953022701788413855e-11",
+            "4.99999999997500000000008333333333333333333333083333333335416666666657738095238095238095238442460317457192460317474522005772005772005771404810467316047667610141568500943500943500944649840559756179660821256336878313465000771500e-12",
+        ),
+    ];
+
+    let mut diff_cx = Context::new(225)?;
+    for (p, width, tol, exp_ref, atan_ref) in cases {
+        let hi = &D::ONE + &width;
+        let exp_expected: D = exp_ref.parse()?;
+        let atan_expected: D = atan_ref.parse()?;
+
+        let exp_report = D::gauss_kronrod(D::ONE, hi.clone(), p, &tol, 256, 7_695, |cx, x| {
+            Ok(cx.exp(x))
+        })?;
+        assert_eq!(exp_report.stop, KronrodStop::Converged, "exp p={p}");
+        assert!(exp_report.splits > 0, "exp p={p} should adaptively split");
+        let exp_val = exp_report.estimate.ok_or("missing exp estimate")?;
+        assert!(
+            diff_cx.sub(&exp_val, &exp_expected).abs() <= tol,
+            "exp p={p}"
+        );
+
+        let atan_report = D::gauss_kronrod(D::ONE, hi, p, &tol, 256, 7_695, |cx, x| {
+            let sq = cx.mul(x, x);
+            let denom = cx.add(&D::ONE, &sq);
+            Ok(cx.div(&D::ONE, &denom))
+        })?;
+        assert_eq!(atan_report.stop, KronrodStop::Converged, "atan p={p}");
+        assert!(atan_report.splits > 0, "atan p={p} should adaptively split");
+        let atan_val = atan_report.estimate.ok_or("missing atan estimate")?;
+        assert!(
+            diff_cx.sub(&atan_val, &atan_expected).abs() <= tol,
+            "atan p={p}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn splits_beyond_old_limit() -> Test {
+    // Unbounded u32 budgets are accepted and do not force extra work on smooth integrands.
+    let smooth = D::gauss_kronrod(
+        D::ZERO,
+        D::ONE,
+        24,
+        &D::new(1, 16),
+        u32::MAX,
+        u32::MAX,
+        |cx, x| Ok(cx.mul(x, x)),
+    )?;
+    assert_eq!(smooth.stop, KronrodStop::Converged);
+    assert_eq!(smooth.splits, 0);
+    assert_eq!(smooth.evaluations, 15);
+
+    // Execute 16,384 completed bisections (past the old 16,383 split cap)
+    // on a high-frequency square wave of period 2e-5 whose mean is 1/2.
+    let period = D::new(2, 5);
+    let half_period = D::new(1, 5);
+    let target_splits = 16_384_u32;
+    let budget = 15 + 30 * target_splits;
+    let report = D::gauss_kronrod(
+        D::ZERO,
+        D::ONE,
+        12,
+        &D::new(1, 10),
+        target_splits,
+        budget,
+        |cx, x| {
+            Ok(if cx.rem(x, &period) < half_period {
+                D::ONE
+            } else {
+                D::ZERO
+            })
+        },
+    )?;
+    assert_eq!(report.stop, KronrodStop::SplitLimit);
+    assert_eq!(report.splits, target_splits);
+    assert_eq!(report.evaluations, budget);
+    let estimate = report.estimate.ok_or("missing split-limit estimate")?;
+    assert!((estimate - D::new(5, 1)).abs() < D::new(5, 2));
+    Ok(())
+}
+
+#[test]
+fn rejects_invalid_parameters_and_bad_samples() -> Test {
     use ConversionError::{Inexact, Invalid, NonFinite, Range};
 
     for (p, tol, limit, reason) in [
         (0, D::ONE, 1, Range),
-        (65, D::ONE, 1, Range),
-        (20, D::ONE, 16384, Range),
+        (Context::MAX_PRECISION - 23, D::ONE, 1, Range),
+        (usize::MAX, D::ONE, 1, Range),
         (20, D::ZERO, 1, Invalid),
         (20, -D::ONE, 1, Invalid),
         (20, D::NAN, 1, NonFinite),
@@ -183,6 +367,28 @@ fn rejects_invalid_parameters_and_bad_samples() {
         let r = D::gauss_kronrod(D::ZERO, D::ONE, p, &tol, limit, 15, |_, _| Err(Inexact));
         assert_eq!(r, Err(reason));
     }
+    let zero_at_max = D::gauss_kronrod(
+        D::ONE,
+        D::ONE,
+        Context::MAX_PRECISION - 24,
+        &D::ONE,
+        u32::MAX,
+        u32::MAX,
+        |_, _| Err(Inexact),
+    )?;
+    assert_eq!(zero_at_max.stop, KronrodStop::ZeroWidth);
+    assert_eq!(
+        D::gauss_kronrod(
+            D::ZERO,
+            D::ONE,
+            Context::MAX_PRECISION - 24,
+            &D::ONE,
+            0,
+            15,
+            |_, _| Err(Inexact),
+        ),
+        Err(Range)
+    );
     for (out, reason) in [(Ok(D::INFINITY), NonFinite), (Err(Inexact), Inexact)] {
         let r = D::gauss_kronrod(D::ZERO, D::ONE, 20, &D::ONE, 1, 15, |_, _| out.clone());
         assert_eq!(r, Err(reason));
@@ -191,4 +397,5 @@ fn rejects_invalid_parameters_and_bad_samples() {
         Err(Inexact)
     });
     assert_eq!(r, Err(NonFinite));
+    Ok(())
 }
