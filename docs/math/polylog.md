@@ -19,6 +19,20 @@ Unsupported orders or finite arguments below −1 for s ≥ 3, exact
 contexts for nontrivial results, precision above 128 significant digits
 and unresolved rounding return quiet NaN with `INSUFFICIENT_STORAGE`.
 
+## Real part across the branch cut
+
+`Context::dilog_real(x)` agrees with `dilog` on x ≤ 1 and returns the real
+part of Li₂(x) for x > 1. Both infinities give negative infinity. The
+interval solver uses reflection for 1 < x < 3/2 and inversion for x ≥ 3/2.
+
+```text
+Re Li₂(x) = ζ(2) − ln(x) ln(x−1) − Li₂(1−x)
+Re Li₂(x) = 2ζ(2) − ln²(x)/2 − Li₂(1/x)
+```
+
+These choices put the series argument within [−1/2, 2/3]. The first
+formula computes x−1 before rounding the input to working precision.
+
 ## Series bounds
 
 For u = |x| ≤ 3/4, take u outside the sum to retain relative precision

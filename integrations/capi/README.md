@@ -189,11 +189,30 @@ numkit_decimal_free(two.value);
   64-bit targets). On smaller targets the native indexing range also
   applies. Invalid precisions are handled like an unknown rounding mode.
   Use trusted precision values as some operations allocate for every digit.
-- `rem` uses a truncated quotient. `pow`, `exp`, `log`, `sin`, `cos` and
-  `atan2(y, x)` also accept precision and rounding mode. Angles are in
-  radians. `exp` and `log` use the certified decimal kernels. The math
-  functions can return NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE` if
-  they exceed the working precision limit. See the
+- `rem` uses a truncated quotient. The math functions also accept
+  precision and rounding mode. `exp` and `log` use the certified decimal
+  kernels. For small `x`, use `expm1` and `log1p` to compute `exp(x) - 1`
+  and `log(1 + x)` directly. Other functions include `pow`, `sin`, `cos`,
+  `tan`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and
+  `atanh`. Angles are in radians unless the name ends in `_u`.
+- `sin_u`, `cos_u`, `tan_u`, `asin_u`, `acos_u`, `atan_u` and `atan2_u`
+  accept a `uint64_t` giving the number of units per full turn.
+  See [angle units](../../docs/math/half-turn.md#specifying-the-units-of-a-full-turn).
+- `rem_near` uses a nearest-integer quotient with ties to even.
+  `nth_root` and `recip_nth_root` accept unsigned 32-bit degrees.
+  `compound` computes (1 + x) raised to a signed 32-bit power.
+- `log2p1`, `log10p1`, `exp2m1` and `exp10m1` preserve small corrections.
+  Other functions include `erf`, `erfc`, `digamma`, `ei`, `airy_ai` and
+  `dilog` (the real part on either side of the branch cut). The integer
+  order of `bessel_j` and `bessel_y` follows the argument. Each function
+  has the domain and working limits of the corresponding Rust method.
+- `gamma` handles nonintegers using the corresponding Rust limits.
+  `log_gamma` returns ln|Γ(x)|; its `sign` field gives the sign of Γ(x),
+  or zero for a NaN result.
+- `zeta` uses the corresponding Rust limits (reflection for negative
+  arguments supports up to 256 requested digits). Unsupported arguments
+  and working precision limits can return a NaN with
+  `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
   [MPFR adapter experiment](../mpfr/README.md) for a real consumer.
 - Calculations never change their operands. A null operand reads as a quiet
   NaN and raises `NUMKIT_STATUS_INVALID_OPERATION`.

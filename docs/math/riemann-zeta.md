@@ -12,13 +12,41 @@ accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 | Either zero | −1/2 |
 | Negative even integer | 0 |
 | Negative odd integer −m | Exact rational −Bₘ₊₁ / (m + 1) when m + 1 fits in `u32` and its Bernoulli workspace can be reserved |
+| Other negative finite s | Functional equation with guard digits, up to 256 requested digits |
 | Negative infinity | Quiet NaN with `INVALID_OPERATION` |
 
-The [Bernoulli numbers](discrete.md) use B₁ = −1/2. At a negative odd
-integer the ordinary rules for rational division apply, including
+The [Bernoulli numbers](discrete.md) use B₁ = −1/2. For an exact Bernoulli
+ratio the ordinary rules for rational division apply, including
 `INVALID_OPERATION` on a repeating quotient under `Context::UNLIMITED`.
-NaNs propagate under the context rules. Other finite inputs, unsupported
-precision and unresolved rounding give quiet NaN with `INSUFFICIENT_STORAGE`.
+NaNs propagate under the context rules. Unsupported precision, an exact context
+for reflection and unresolved rounding give quiet NaN with `INSUFFICIENT_STORAGE`.
+
+## Negative arguments
+
+For negative fractions and odd integers below −1023, put t = 1 − s and use
+
+```text
+ζ(s) = 2 sin(πs/2) Γ(t) ζ(t) / (2π)^t.
+```
+
+Computing ζ(−400000001) this way avoids constructing the exact Bernoulli
+number B₄₀₀₀₀₀₀₀₂. The result is about −2.71324 × 10²⁹⁴⁷⁸³⁴²⁶⁸, finite in
+the default decimal context. The sign comes from the sine, whose argument
+is reduced before rounding so that tiny offsets from a negative even
+integer survive. For |s| ≥ 10¹⁸, the magnitude already exceeds the Decimal
+range for all nonzero results. The parity of floor(|s|/2) determines which
+way to overflow.
+
+The computation combines log-gamma and the other factors in logarithms
+before exponentiating. It starts with 32 guard digits, retries with 64
+if rounding is uncertain and allows extra digits for the integer part of
+the logarithm. This is an approximation, with no guarantee of correct
+rounding at every boundary.
+
+The positive factor ζ(t) uses the series below near the pole. For
+t ≥ p/2 + 2 at working precision p, the ordinary sum of k⁻ᵗ takes at most
+100 terms. The tail after k terms is at most k¹⁻ᵗ / (t − 1). For large
+enough t the factor is indistinguishable from 1 at working precision.
 
 ## Series for s > 0
 
@@ -65,8 +93,9 @@ For large s, integral comparison gives
 0 < ζ(s) − 1 ≤ 2⁻ˢ (1 + 2 / (s − 1)).
 For s near zero the moments of positive index above are bounded by the
 first moment 1 − 2⁻ˢ < s. Thus −3s < ζ(s) + 1/2 < 0 for 0 < s < 1/4.
-When these corrections are sufficiently small, the solver uses their
-sign directly.
+For small negative s the correction has the opposite sign since
+ζ′(0) = −ln(2π)/2. When these corrections are sufficiently small, the
+solver uses their sign directly.
 
 The [reference generator](../../tools/riemann_zeta.py) checks mpmath at
 360 and 450 digits. The [tests](../../crates/numkit/tests/riemann_zeta.rs)

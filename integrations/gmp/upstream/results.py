@@ -24,6 +24,7 @@ def markers(path):
 
 
 decimal = markers(logs / "decimal.txt")
+kernels = sorted(markers(logs / "decimal-kernels.txt"))
 missing = []
 for package in ("gmp", "mpfr"):
     reference = manifest(package, "ref")
@@ -53,6 +54,10 @@ for package in ("gmp", "mpfr"):
                 row[name] = int("gmp." + name in seen)
             hit = bool(row["integer"] or row["limbs"] or row["rational"])
         else:
+            # A Decimal call can finish even when the conversion back to
+            # binary fails. Keep these two measurements independent.
+            for name in kernels:
+                row["decimal_" + name] = int("decimal." + name in seen)
             hit = str(test) in decimal
         row["completed_arithmetic"] = int(hit)
         rows.append(row)
@@ -65,6 +70,11 @@ for package in ("gmp", "mpfr"):
     print(package, len(rows), Counter(row["result"] for row in rows))
     print("with arithmetic", Counter(row["result"] for row in rows if row["completed_arithmetic"]))
     print("failure statuses", Counter(row["exit_code"] for row in rows if row["result"] == "FAIL"))
+    if package == "mpfr":
+        counts = {name: sum(row["decimal_" + name] for row in rows) for name in kernels}
+        print("MPFR programs reaching each Decimal operation", counts)
+        if not any(counts.values()):
+            missing.append("mpfr Decimal operations")
     if not any(row["completed_arithmetic"] for row in rows):
         missing.append(package)
 

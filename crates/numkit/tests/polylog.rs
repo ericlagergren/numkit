@@ -169,3 +169,44 @@ fn narrow_exponents_and_sticky_flags() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn real_part_above_the_cut() -> Test {
+    // mpmath, real part of polylog(2, x) at 75 digits.
+    for (x, reference) in [
+        (
+            "1.00000000000000001",
+            "1.64493406684822683791188097563378949008016815260989547",
+        ),
+        (
+            "1.25",
+            "2.19017701144164583233948071256309521070009214387652559",
+        ),
+        (
+            "1.5",
+            "2.37439527027248020067749976307163842396496851431381486",
+        ),
+        (
+            "2",
+            "2.46740110027233965470862274996903778382842485181019766",
+        ),
+        (
+            "10",
+            "0.536301287357862736550159769937809318933484823427923705",
+        ),
+    ] {
+        let x: Decimal = x.parse()?;
+        let expected: Decimal = reference.parse()?;
+        for r in MODES {
+            let mut c = Context::new(35)?.with_rounding(r);
+            let mut check = c;
+            assert_eq!(c.dilog_real(&x), check.round(&expected), "{x} {r:?}");
+            assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+            assert!(c.dilog(&x).is_nan());
+            assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+        }
+    }
+    let mut c = Context::DEFAULT;
+    assert_eq!(c.dilog_real(&Decimal::INFINITY), Decimal::NEG_INFINITY);
+    Ok(())
+}
