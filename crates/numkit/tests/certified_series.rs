@@ -80,6 +80,8 @@ fn check(data: &str, count: usize) -> Result {
                 "log1p" => (cx.ln_1p_certified(&x), None),
                 "atan" => (cx.atan_certified(&x), None),
                 "atan2/-1" => (cx.atan2_certified(&x, &-Decimal::ONE), None),
+                "erf" => (cx.erf_certified(&x), None),
+                "erfc" => (cx.erfc_certified(&x), None),
                 _ => panic!("unknown operation {op}"),
             };
             assert!(
@@ -123,4 +125,9 @@ fn joint_sine_cosine() -> Result {
 #[test]
 fn dense_arctangents() -> Result {
     check(include_str!("series_atan.txt"), 4)
+}
+
+#[test]
+fn gaussian_series() -> Result {
+    check(include_str!("series_gaussian.txt"), 7)
 }

@@ -1,5 +1,6 @@
 //! Certified Gaussian functions. See docs/math/certified-erf.md.
 
+mod central;
 mod inverse;
 mod normal;
 
@@ -36,10 +37,15 @@ fn argument(x: &Decimal, w: usize, s: i64) -> (Endpoints, Endpoints) {
     ((a, b), (lo, hi))
 }
 
+/// Enclose the positive central series on the w-place grid.
+fn series(z: &Endpoints, w: usize) -> Option<Endpoints> {
+    central::series(z, w).or_else(|| series_recurrence(z, w))
+}
+
 /// Positive series for erf after factoring out 2x exp(−z)/√π.
 /// With t₀ = 1, tₙ/tₙ₋₁ = 2z/(2n+1). Once the following ratios
 /// are at most 1/2, the remainder starting at n is at most 2tₙ.
-fn series(z: &Endpoints, w: usize) -> Option<Endpoints> {
+fn series_recurrence(z: &Endpoints, w: usize) -> Option<Endpoints> {
     let (a, b) = (z.0.add(&z.0), z.1.add(&z.1));
     let mut lo = Small(1).scale(w);
     let mut hi = lo.clone();
@@ -121,17 +127,27 @@ fn factor(x: &Endpoints, z: &Endpoints, w: usize, tail: bool, square: u64) -> Op
     }
 }
 
-/// Keep the exponential's separate scale. Never round it in the
-/// destination context, even when the final probability is subnormal.
-fn scaled_exp(z: Coeff, m: Coeff, s: i64, w: usize, up: bool) -> Option<Decimal> {
-    let e = -(w as i64);
-    let y = if z == Small(0) {
-        Decimal::ONE
+/// Bound exp(−z) with the coefficient z on the w-place grid.
+fn exp_neg(z: Coeff, w: usize) -> Option<(Decimal, Decimal)> {
+    if z == Small(0) {
+        return Some((Decimal::ONE, Decimal::ONE));
+    }
+    bounds(&Decimal::raw(true, z, -(w as i64)), w)
+}
+
+/// Multiply the directed factors and exponentials exactly. Share the
+/// exponential evaluation when both square endpoints coincide.
+fn scaled_exp(z: Endpoints, factors: Endpoints, s: i64, w: usize) -> Option<(Decimal, Decimal)> {
+    let (lo, hi) = if z.0 == z.1 {
+        exp_neg(z.0, w)?
     } else {
-        let (lo, hi) = bounds(&Decimal::raw(true, z, e), w)?;
-        if up { hi } else { lo }
+        (exp_neg(z.1, w)?.0, exp_neg(z.0, w)?.1)
     };
-    Some(Decimal::raw(false, y.coeff.mul(&m), y.exp + e + s))
+    let exp = s - w as i64;
+    Some((
+        Decimal::raw(false, lo.coeff.mul(&factors.0), lo.exp + exp),
+        Decimal::raw(false, hi.coeff.mul(&factors.1), hi.exp + exp),
+    ))
 }
 
 /// Convert the positive central or tail enclosure to the requested
@@ -201,10 +217,8 @@ fn positive(
     square: u64,
 ) -> Option<((Decimal, Decimal), bool)> {
     let tail = square >= w.div_ceil(2) as u64;
-    let (a, b) = factor(m, &z, w, tail, square)?;
-    let lo = scaled_exp(z.1, a, s, w, false)?;
-    let hi = scaled_exp(z.0, b, s, w, true)?;
-    Some(((lo, hi), tail))
+    let factors = factor(m, &z, w, tail, square)?;
+    Some((scaled_exp(z, factors, s, w)?, tail))
 }
 
 /// Build and project one enclosure, or ask for a finer grid.

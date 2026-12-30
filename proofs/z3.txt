@@ -92,6 +92,17 @@ Karatsuba recomposition
 absolute differences fit low width
 unsigned middle and extra carry digit
 final product width
+[erf_split.py]
+erf central term ratio
+erf split merge relative sums
+erf split leaf
+erf tail first ratio sharper bound
+erf tail factorial majorant
+erf tail subsequent geometric ratio
+erf tail fits one working unit
+erf term monotonicity in square
+erf split staged floor
+erf split floor and upper tail allowance
 [log_burst.py]
 log burst nested prefix monotonicity
 log burst quotient identity
