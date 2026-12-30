@@ -162,8 +162,7 @@ fn invalid_input_and_callback_errors() {
     );
     for (precision, max_halvings, tolerance, err) in [
         (0, 0, D::ZERO, Range),
-        (4097, 0, D::ZERO, Range),
-        (20, 65, D::ZERO, Range),
+        (Context::MAX_PRECISION + 1, 0, D::ZERO, Range),
         (20, 4, -D::ONE, Invalid),
         (20, 4, -D::INFINITY, NonFinite),
     ] {
@@ -204,32 +203,37 @@ fn invalid_input_and_callback_errors() {
 }
 
 #[test]
-fn update_after_a_shortened_step_and_largest_order() -> Test {
+fn update_after_a_shortened_step_and_order_above_16() -> Test {
     // The full step overshoots and the half-step reduces the residual. The
     // secant update then reaches 1 with the actual displacement.
     let r = controls().broyden([D::ZERO], [[D::new(4, 1)]], |_, [x]| Ok([x - D::ONE]))?;
     assert_eq!(r.stop, Stop::Zero);
     assert_eq!(r.iterations, 2);
     assert_eq!(r.evaluations, 4);
-    let mut a = [const { [const { D::ZERO }; 16] }; 16];
+
+    // 20-component permuted shifted system: F_i(x) = x_{19-i} - (i + 1).
+    const N: usize = 20;
+    let mut a = [const { [const { D::ZERO }; N] }; N];
     for (i, row) in a.iter_mut().enumerate() {
-        row[15 - i] = D::ONE;
+        row[N - 1 - i] = D::ONE;
     }
     let start = core::array::from_fn(D::from);
-    let r = controls().broyden(start, a, |_, x| {
-        let mut f = x.clone();
-        f.reverse();
-        Ok(f)
+    let expected: [D; N] = core::array::from_fn(|j| D::from(N - j));
+    let r_broyden = controls().broyden(start.clone(), a.clone(), |_, x| {
+        Ok(core::array::from_fn(|i| &x[N - 1 - i] - D::from(i + 1)))
     })?;
-    assert_eq!(r.stop, Stop::Zero);
-    assert_eq!(r.iterations, 1);
-    assert_eq!(r.point, [const { D::ZERO }; 16]);
-    let bad = controls().broyden(
-        [const { D::ZERO }; 17],
-        [const { [const { D::ZERO }; 17] }; 17],
-        |_, _| Err(ConversionError::Invalid),
-    );
-    assert_eq!(bad, Err(ConversionError::Range));
+    assert_eq!(r_broyden.stop, Stop::Zero);
+    assert_eq!(r_broyden.iterations, 1);
+    assert_eq!(r_broyden.point, expected);
+
+    let r_newton = controls().newton(
+        start,
+        |_, x| Ok(core::array::from_fn(|i| &x[N - 1 - i] - D::from(i + 1))),
+        |_, _| Ok(a.clone()),
+    )?;
+    assert_eq!(r_newton.stop, Stop::Zero);
+    assert_eq!(r_newton.iterations, 1);
+    assert_eq!(r_newton.point, expected);
     Ok(())
 }
 
@@ -255,11 +259,79 @@ fn one_digit_backtracking_keeps_the_exact_halves() -> Test {
 }
 
 #[test]
-fn oversized_newton_rejects_before_allocating_a_jacobian() {
+fn precision_above_4096_and_halvings_above_64() -> Test {
+    // Solve 3x - 1 = 0 at 4,200 significant digits in one Newton step.
+    let cfg = Options {
+        precision: 4200,
+        tolerance: D::new(1, 4190),
+        max_iterations: 5,
+        max_halvings: 4,
+    };
+    let r = cfg.newton(
+        [D::ZERO],
+        |cx, [x]| Ok([cx.fma(&D::from(3), x, &-D::ONE)]),
+        |_, _| Ok([[D::from(3)]]),
+    )?;
+    assert!(matches!(r.stop, Stop::Tolerance | Stop::Zero));
+    assert_eq!(r.iterations, 1);
+    assert_eq!(r.point[0].precision(), 4200);
+    assert!((&r.point[0] * D::from(3) - D::ONE).abs() <= D::new(1, 4199));
+
+    // Accept an external input coefficient longer than 4,096 digits.
+    let giant: D = "1"
+        .repeat(4200)
+        .parse()
+        .map_err(|_| ConversionError::Invalid)?;
+    let r_giant = cfg.newton(
+        [D::ZERO],
+        |cx, [x]| Ok([cx.sub(x, &giant)]),
+        |_, _| Ok([[D::ONE]]),
+    )?;
+    assert_eq!(r_giant.stop, Stop::Zero);
+    assert_eq!(r_giant.point[0], giant);
+
+    // 70 halvings (> 64): F(x) = x - 1 with J = 2^-70 gives d = 2^70.
+    // Trial 70 uses scale = 2^-70 and lands exactly on x = 1.
+    let mut exact = Context::UNLIMITED;
+    let mut step_jac = D::ONE;
+    for _ in 0..70 {
+        step_jac = exact.mul(&step_jac, &D::new(5, 1));
+    }
+    let short = Options {
+        precision: 32,
+        tolerance: D::ZERO,
+        max_iterations: 1,
+        max_halvings: 69,
+    };
+    let miss = short.newton(
+        [D::ZERO],
+        |cx, [x]| Ok([cx.sub(x, &D::ONE)]),
+        |_, _| Ok([[step_jac.clone()]]),
+    )?;
+    assert_eq!(miss.stop, Stop::NoDecrease);
+    assert_eq!(miss.evaluations, 71);
+
+    let enough = Options {
+        max_halvings: 70,
+        ..short
+    };
+    let hit = enough.newton(
+        [D::ZERO],
+        |cx, [x]| Ok([cx.sub(x, &D::ONE)]),
+        |_, _| Ok([[step_jac.clone()]]),
+    )?;
+    assert_eq!(hit.stop, Stop::Zero);
+    assert_eq!(hit.point, [D::ONE]);
+    assert_eq!(hit.evaluations, 72);
+    Ok(())
+}
+
+#[test]
+fn large_newton_avoids_stack_jacobian_before_calling_it() {
     let result = controls().newton(
         [const { D::ZERO }; 512],
         |_, _| Err(ConversionError::Invalid),
-        |_, _| Err(ConversionError::Invalid),
+        |_, _| Err(ConversionError::DivisionByZero),
     );
-    assert_eq!(result, Err(ConversionError::Range));
+    assert_eq!(result, Err(ConversionError::Invalid));
 }

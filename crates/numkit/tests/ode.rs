@@ -222,10 +222,6 @@ fn invalid_input_limits_and_callback_errors() {
         |opts: Options, y: &[D]| solve(D::ZERO, D::ONE, y, &opts, |_, _, _, _| Err(Inexact));
     assert_eq!(checked(controls(), &[]), Err(Invalid));
     assert_eq!(checked(controls(), &[D::NAN]), Err(NonFinite));
-    assert_eq!(
-        checked(controls(), &vec![D::ONE; Options::MAX_COMPONENTS + 1]),
-        Err(Range)
-    );
     let large = Options {
         max_attempts: u32::MAX,
         ..controls()
@@ -241,7 +237,7 @@ fn invalid_input_limits_and_callback_errors() {
         ),
         (
             Options {
-                precision: Options::MAX_DIGITS + 1,
+                precision: Context::MAX_PRECISION + 1,
                 ..controls()
             },
             Range,
@@ -298,4 +294,37 @@ fn invalid_input_limits_and_callback_errors() {
         Ok(())
     });
     assert_eq!(result, Err(Range));
+}
+
+#[test]
+fn beyond_old_component_and_digit_limits() -> Test {
+    // 1,050 components (> 1,024): y_i' = 3 t^2, y_i(0) = i -> y_i(1) = i + 1.
+    let n = Options::MAX_COMPONENTS + 26;
+    let initial: Vec<D> = (0..n).map(D::from).collect();
+    let opts = Options {
+        absolute_tolerance: D::ONE,
+        relative_tolerance: D::ZERO,
+        ..controls()
+    };
+    let r = solve(D::ZERO, D::ONE, &initial, &opts, cubic)?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state.len(), n);
+    for (i, y) in r.state.iter().enumerate() {
+        assert_eq!(*y, D::from(i + 1));
+    }
+
+    // 4,200 significant digits (> 4,096): y' = 3 t^2, y(0) = 1/3 -> y(1) = 4/3.
+    let mut hi_cx = Context::new(4200)?;
+    let third = hi_cx.div(&D::ONE, &D::from(3));
+    let hi_opts = Options {
+        precision: 4200,
+        absolute_tolerance: D::ONE,
+        relative_tolerance: D::ZERO,
+        ..controls()
+    };
+    let r = solve(D::ZERO, D::ONE, &[third], &hi_opts, cubic)?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state[0].precision(), 4200);
+    assert!((&r.state[0] * D::from(3) - D::from(4)).abs() <= D::new(1, 4198));
+    Ok(())
 }

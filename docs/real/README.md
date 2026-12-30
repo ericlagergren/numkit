@@ -582,7 +582,7 @@ For a differential equation, use [`picard::enclose_step`](PICARD.md)
 to prove existence and uniqueness and enclose the path and final state.
 
 Use [`krawczyk::certify`](../../crates/numkit/src/real/krawczyk.rs) for a square system of one
-through eight equations. Supply a candidate point in a closed box, a
+through `krawczyk::MAX_DIMENSION` equations. Supply a candidate point in a closed box, a
 numerical approximation to the inverse Jacobian, and two callbacks.
 Enclose the residual at that point and the Jacobian throughout the box.
 Both enclosures must be outward and refer to the same continuously

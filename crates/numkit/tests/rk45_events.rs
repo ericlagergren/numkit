@@ -467,3 +467,63 @@ fn reject_invalid_inputs_and_failures_at_each_sample_type() {
         }
     }
 }
+
+#[test]
+fn beyond_old_component_and_precision_limits() -> Test {
+    // 1,050 components (> 1,024): y_i' = 1, y_i(0) = 0, event y[1049] - 0.5 = 0.
+    let n = Options::MAX_COMPONENTS + 26;
+    let initial = vec![D::ZERO; n];
+    let report = solve_rk45_until(
+        D::ZERO,
+        D::ONE,
+        &initial,
+        &controls(),
+        &EventOptions {
+            direction: Rising,
+            ..events()
+        },
+        |_, _, _, out| {
+            out.fill(D::ONE);
+            Ok(())
+        },
+        |cx, _, y| Ok(cx.sub(&y[n - 1], &D::new(5, 1))),
+    )?;
+    let Event(hit) = report.outcome else {
+        return Err("missing event".into());
+    };
+    assert_eq!(hit.status, EventStatus::Zero);
+    assert_eq!(hit.bracket[0].time, D::new(5, 1));
+    assert_eq!(hit.bracket[0].state.len(), n);
+    assert_eq!(hit.bracket[0].state[n - 1], D::new(5, 1));
+
+    // 4,200 significant digits (> 4,096) with a 4,200-digit event target.
+    let mut hi_cx = Context::new(4200)?;
+    let target = hi_cx.div(&D::ONE, &D::from(3));
+    let report = solve_rk45_until(
+        D::ZERO,
+        D::ONE,
+        &[D::ZERO],
+        &Options {
+            precision: 4200,
+            ..controls()
+        },
+        &EventOptions {
+            direction: Rising,
+            time_tolerance: D::new(1, 20),
+            max_bisections: 80,
+            ..events()
+        },
+        |_, _, _, out| {
+            out.fill(D::ONE);
+            Ok(())
+        },
+        |cx, _, y| Ok(cx.sub(&y[0], &target)),
+    )?;
+    let Event(hit) = report.outcome else {
+        return Err("missing high-precision event".into());
+    };
+    assert_eq!(hit.status, EventStatus::Bracketed);
+    let [lo, hi] = hit.bracket.as_ref();
+    assert!(lo.time < target && target < hi.time);
+    Ok(())
+}

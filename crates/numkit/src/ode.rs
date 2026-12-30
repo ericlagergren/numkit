@@ -12,7 +12,7 @@
 //! A solver returns [`ConversionError::Range`] before making a call
 //! that would overflow the corresponding `u32` report counter.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::mem;
 
 use crate::{Context, ConversionError, Decimal, Rounding, Status};
@@ -93,12 +93,11 @@ pub struct Solution {
 }
 
 impl Options {
-    /// Maximum number of components for all explicit solvers.
-    /// [`solve_stiff`] allows 16.
+    /// Historical component limit for explicit solvers, retained for compatibility and no longer enforced.
     pub const MAX_COMPONENTS: usize = 1024;
-    /// Maximum dimension of the dense Jacobian for [`solve_stiff`].
-    pub const MAX_STIFF_COMPONENTS: usize = crate::nonlinear::MAX_DIMENSION;
-    /// Maximum working precision and input or callback coefficient length.
+    /// Historical component limit for stiff solvers, retained for compatibility and no longer enforced.
+    pub const MAX_STIFF_COMPONENTS: usize = 16;
+    /// Historical precision and coefficient digit limit, retained for compatibility and no longer enforced.
     pub const MAX_DIGITS: usize = 4096;
     /// Historical attempt limit, retained for compatibility and no longer enforced.
     pub const MAX_ATTEMPTS: u32 = 1_000_000;
@@ -110,9 +109,6 @@ impl Options {
         end: &Decimal,
         y: &[Decimal],
     ) -> Result<Context, ConversionError> {
-        if y.len() > Self::MAX_COMPONENTS || self.precision > Self::MAX_DIGITS {
-            return Err(ConversionError::Range);
-        }
         for value in [
             start,
             end,
@@ -132,15 +128,19 @@ impl Options {
         {
             return Err(ConversionError::Invalid);
         }
-        Context::new(self.precision).map_err(|_| ConversionError::Range)
+        let cx = Context::new(self.precision).map_err(|_| ConversionError::Range)?;
+        if !crate::coeff::fits(self.precision as u64) {
+            return Err(ConversionError::Range);
+        }
+        Ok(cx)
     }
 }
 
 /// Check external inputs before large arithmetic or allocation.
-const fn validate(x: &Decimal) -> Result<(), ConversionError> {
+fn validate(x: &Decimal) -> Result<(), ConversionError> {
     if !x.is_finite() {
         Err(ConversionError::NonFinite)
-    } else if x.precision() > Options::MAX_DIGITS {
+    } else if x.precision() > Context::MAX_PRECISION || !crate::coeff::fits(x.precision() as u64) {
         Err(ConversionError::Range)
     } else {
         Ok(())
@@ -238,7 +238,7 @@ fn estimate(
 ) -> Result<Trial, ConversionError> {
     // Difference of embedded weights (-5, 6, 8, -9)/72. Subtract
     // the first slope before weighting to cancel constant terms.
-    let mut errors = Vec::with_capacity(state.len());
+    let mut errors = crate::nonlinear::try_vec(state.len())?;
     let slopes = k1.iter().zip(k2).zip(k3.iter().zip(k4));
     for ((a, b), (c, d)) in slopes {
         let db = cx.sub(b, a);
@@ -359,8 +359,8 @@ fn endpoint(
 /// tolerance, and nonnegative relative tolerance. Returns
 /// [`ConversionError::Invalid`] for violations, [`ConversionError::NonFinite`]
 /// for nonfinite inputs or incomplete or nonfinite derivatives, and
-/// [`ConversionError::Range`] for invalid precision, [`Options`] limits,
-/// unrepresentable evaluation counts or arithmetic failures. Callback
+/// [`ConversionError::Range`] for invalid precision, unrepresentable
+/// evaluation counts, resource exhaustion or arithmetic failures. Callback
 /// errors propagate.
 pub fn solve(
     start: Decimal,
@@ -385,12 +385,12 @@ pub fn solve(
     let mut time = start;
     let forward = time < end;
     let mut width = options.initial_step.clone();
-    let mut state = initial.to_vec();
-    let mut candidate = vec![Decimal::ZERO; state.len()];
-    let mut k1 = candidate.clone();
-    let mut k2 = candidate.clone();
-    let mut k3 = candidate.clone();
-    let mut k4 = candidate.clone();
+    let mut state = crate::nonlinear::try_vec_from_slice(initial)?;
+    let mut candidate = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
+    let mut k1 = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
+    let mut k2 = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
+    let mut k3 = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
+    let mut k4 = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
     let (mut accepted, mut rejected) = (0, 0);
     let mut last = None;
     let stop = loop {

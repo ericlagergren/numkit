@@ -59,9 +59,9 @@ const DIFFERENCE: Row = (
 /// # Errors
 ///
 /// As for [`super::solve`]. The exact weighted numerators of the stage
-/// and error increments must fit the decimal exponent range and their
-/// nonzero products must span at most 12,288 digits. Excess work gives
-/// [`ConversionError::Range`]. Callback errors propagate.
+/// and error increments must fit the decimal exponent range and available
+/// storage. Excess work gives [`ConversionError::Range`]. Callback errors
+/// propagate.
 pub fn solve_rk45(
     start: Decimal,
     end: Decimal,

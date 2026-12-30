@@ -138,7 +138,7 @@ fn interpolate(
     let w = cx.mul(&r, &factor);
     let u2 = cx.mul(&u, &u);
     let neg_ru = -cx.mul(&r, &u);
-    let mut state = Vec::with_capacity(left.state.len());
+    let mut state = crate::nonlinear::try_vec(left.state.len())?;
     for ((a, b), (f, g)) in left
         .state
         .iter()
@@ -338,9 +338,9 @@ where
 /// # Errors
 ///
 /// As for [`super::solve_rk45`]. Requires positive finite time tolerance
-/// and optional step cap. Event values must be finite and within the
-/// input digit budget. Invalid controls, exceeded limits and arithmetic
-/// failures follow the solver's error rules. Callback errors propagate.
+/// and optional step cap. Event values must be finite and representable.
+/// Invalid controls, resource exhaustion and arithmetic failures follow
+/// the solver's error rules. Callback errors propagate.
 pub fn solve_rk45_until(
     start: Decimal,
     end: Decimal,

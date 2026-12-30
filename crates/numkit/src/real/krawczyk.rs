@@ -1,17 +1,27 @@
-//! One-step Krawczyk certificates for small square nonlinear systems.
+//! One-step Krawczyk certificates for square nonlinear systems.
 //!
 //! Supply a candidate point, a numerical preconditioner and outward
 //! evaluations of the residual and Jacobian. The certificate checks a
 //! contraction on the original closed box. It can succeed even at a
 //! boundary root or when an individual diagonal derivative includes zero.
 
+use alloc::vec::Vec;
+
 use crate::{
     Context, ConversionError, Decimal,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{
+            checked_square_elements, max_square_dimension, try_as_array, try_into_array, try_vec,
+            try_vec_filled, try_vec_from_slice,
+        },
+    },
 };
 
 /// Maximum number of coordinates in the box.
-pub const MAX_DIMENSION: usize = 8;
+pub const MAX_DIMENSION: usize = max_square_dimension::<Bounds>(isize::MAX as usize);
+/// Maximum precision in significant digits.
+pub const MAX_PRECISION: usize = Context::MAX_PRECISION;
 
 /// What a successful call established about roots in the **original** box.
 /// Every conclusion depends on the enclosure contract of [`certify`].
@@ -36,6 +46,26 @@ pub struct Report<const N: usize> {
     pub defect_bound: Decimal,
     /// Whether the full Krawczyk image lies inside the original closed box.
     pub image_in_box: bool,
+}
+
+/// Dynamic counterpart of [`Outcome`] for internal slice-backed workspaces.
+enum RawOutcome {
+    /// Exactly one root exists. It lies in these bounds.
+    Certified(Vec<Bounds>),
+    /// There are no roots in the box.
+    Excluded,
+    /// Every possible root remains within these bounds.
+    Unresolved(Vec<Bounds>),
+}
+
+/// Dynamic counterpart of [`Report`] for internal slice-backed workspaces.
+struct RawReport {
+    /// Certificate, exclusion or remaining candidates.
+    outcome: RawOutcome,
+    /// Upper bound on the infinity norm of I − R F′(x) throughout the box.
+    defect_bound: Decimal,
+    /// Whether the full Krawczyk image lies inside the original closed box.
+    image_in_box: bool,
 }
 
 /// Check a candidate zero of a continuously differentiable function F
@@ -88,12 +118,12 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] for dimensions outside 1 through 8 or
-/// precisions outside 1 through 4096 significant digits. These limits
-/// are checked before reserving the Jacobian or invoking either callback.
-/// Rejects nonfinite points or matrices and points outside the box.
-/// Propagates errors from callbacks and outward arithmetic, including
-/// intermediate overflow.
+/// Returns [`RealError::Limit`] for dimensions outside 1 through
+/// [`MAX_DIMENSION`], precisions outside 1 through [`MAX_PRECISION`], or
+/// workspace allocation failure. Limits are checked before reserving the
+/// Jacobian or invoking either callback. Rejects nonfinite points or
+/// matrices and points outside the box. Propagates errors from callbacks
+/// and outward arithmetic, including intermediate overflow.
 pub fn certify<const N: usize>(
     domain: &[Bounds; N],
     point: &[Decimal; N],
@@ -102,36 +132,108 @@ pub fn certify<const N: usize>(
     function: impl FnOnce(&[Decimal; N], Context) -> Result<[Bounds; N], RealError>,
     jacobian: impl FnOnce(&[Bounds; N], Context) -> Result<[[Bounds; N]; N], RealError>,
 ) -> Result<Report<N>, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N) || !(1..=4096).contains(&precision) {
+    if !(1..=MAX_DIMENSION).contains(&N) || !(1..=MAX_PRECISION).contains(&precision) {
         return Err(RealError::Limit);
+    }
+    let mut function = Some(function);
+    let mut jacobian = Some(jacobian);
+    let report = certify_slices(
+        N,
+        domain,
+        point,
+        preconditioner.as_flattened(),
+        precision,
+        &mut |m, cx| {
+            let callback = function.take().ok_or(RealError::Domain)?;
+            let values = callback(try_as_array(m)?, cx)?;
+            let mut vec = try_vec(N)?;
+            vec.extend(values);
+            Ok(vec)
+        },
+        &mut |x, cx| {
+            let callback = jacobian.take().ok_or(RealError::Domain)?;
+            let cells = checked_square_elements::<Bounds>(N, isize::MAX as usize)?;
+            let jac = callback(try_as_array(x)?, cx)?;
+            let mut flat = try_vec(cells)?;
+            for row in jac {
+                flat.extend(row);
+            }
+            Ok(flat)
+        },
+    )?;
+    let outcome = match report.outcome {
+        RawOutcome::Certified(box_bounds) => Outcome::Certified(try_into_array(box_bounds)?),
+        RawOutcome::Excluded => Outcome::Excluded,
+        RawOutcome::Unresolved(box_bounds) => Outcome::Unresolved(try_into_array(box_bounds)?),
+    };
+    Ok(Report {
+        outcome,
+        defect_bound: report.defect_bound,
+        image_in_box: report.image_in_box,
+    })
+}
+
+/// Callback returning dynamic residual enclosures.
+type FunctionCallback<'a> =
+    &'a mut dyn FnMut(&[Decimal], Context) -> Result<Vec<Bounds>, RealError>;
+
+/// Callback returning flat row-major Jacobian enclosures.
+type JacobianCallback<'a> = &'a mut dyn FnMut(&[Bounds], Context) -> Result<Vec<Bounds>, RealError>;
+
+/// Validate slice inputs and run one Krawczyk certification step on heap storage.
+fn certify_slices(
+    dimension: usize,
+    domain: &[Bounds],
+    point: &[Decimal],
+    preconditioner: &[Decimal],
+    precision: usize,
+    function: FunctionCallback<'_>,
+    jacobian: JacobianCallback<'_>,
+) -> Result<RawReport, RealError> {
+    if !(1..=MAX_DIMENSION).contains(&dimension) || !(1..=MAX_PRECISION).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    let cells = checked_square_elements::<Bounds>(dimension, isize::MAX as usize)?;
+    if domain.len() != dimension || point.len() != dimension || preconditioner.len() != cells {
+        return Err(RealError::Domain);
     }
     if point
         .iter()
-        .chain(preconditioner.iter().flatten())
+        .chain(preconditioner.iter())
         .any(|x| !x.is_finite())
     {
         return Err(ConversionError::NonFinite.into());
     }
     let context = Context::new(precision).map_err(|_| RealError::Limit)?;
-    certify_bounded(domain, point, preconditioner, context, function, jacobian)
+    bounded_slices(
+        dimension,
+        cells,
+        domain,
+        point,
+        preconditioner,
+        context,
+        function,
+        jacobian,
+    )
 }
 
-/// Run the certificate after the caller has checked the dimension.
-/// Reserve the quadratic callback result only in the checked path. A guard
-/// inside this function would run after its stack frame was allocated.
+/// Run the certificate on dynamic heap storage after checking dimensions.
+#[allow(clippy::too_many_arguments)]
 #[inline(never)]
-fn certify_bounded<const N: usize>(
-    domain: &[Bounds; N],
-    point: &[Decimal; N],
-    preconditioner: &[[Decimal; N]; N],
+fn bounded_slices(
+    dimension: usize,
+    cells: usize,
+    domain: &[Bounds],
+    point: &[Decimal],
+    preconditioner: &[Decimal],
     context: Context,
-    function: impl FnOnce(&[Decimal; N], Context) -> Result<[Bounds; N], RealError>,
-    jacobian: impl FnOnce(&[Bounds; N], Context) -> Result<[[Bounds; N]; N], RealError>,
-) -> Result<Report<N>, RealError> {
+    function: FunctionCallback<'_>,
+    jacobian: JacobianCallback<'_>,
+) -> Result<RawReport, RealError> {
     let mut cx = context;
     let zero = Bounds::singleton(Decimal::ZERO)?;
     let one = Bounds::singleton(Decimal::ONE)?;
-    let mut offsets: [Bounds; N] = core::array::from_fn(|_| zero.clone());
+    let mut offsets = try_vec_filled(&zero, dimension)?;
     for ((x, m), offset) in domain.iter().zip(point).zip(&mut offsets) {
         let (lo, hi) = x.as_bounds();
         if m < lo || m > hi {
@@ -141,24 +243,35 @@ fn certify_bounded<const N: usize>(
     }
 
     let values = function(point, context)?;
+    if values.len() != dimension {
+        return Err(RealError::Domain);
+    }
     let jac = jacobian(domain, context)?;
-    let mut retained = domain.clone();
+    if jac.len() != cells {
+        return Err(RealError::Domain);
+    }
+    let mut retained = try_vec_from_slice(domain)?;
+    let mut defect = try_vec_filled(&zero, dimension)?;
     let mut defect_bound = Decimal::ZERO;
     let mut image_in_box = true;
     let mut excluded = false;
     for (i, ((row, m), x)) in preconditioner
-        .iter()
+        .chunks_exact(dimension)
         .zip(point)
         .zip(&mut retained)
         .enumerate()
     {
         let mut image = Bounds::singleton(m.clone())?;
-        let mut defect: [Bounds; N] =
-            core::array::from_fn(|j| if i == j { one.clone() } else { zero.clone() });
+        defect.fill(zero.clone());
+        if let Some(diag) = defect.get_mut(i) {
+            *diag = one.clone();
+        }
 
         // Row i of m − R F(m) and I − R F′(X). Keep R exact and use
         // the same matrix in the correction, the image and the norm test.
-        for ((weight, value), derivatives) in row.iter().zip(&values).zip(&jac) {
+        for ((weight, value), derivatives) in
+            row.iter().zip(&values).zip(jac.chunks_exact(dimension))
+        {
             if weight.is_zero() {
                 continue;
             }
@@ -193,15 +306,77 @@ fn certify_bounded<const N: usize>(
         }
     }
     let outcome = if excluded {
-        Outcome::Excluded
+        RawOutcome::Excluded
     } else if image_in_box && defect_bound < Decimal::ONE {
-        Outcome::Certified(retained)
+        RawOutcome::Certified(retained)
     } else {
-        Outcome::Unresolved(retained)
+        RawOutcome::Unresolved(retained)
     };
-    Ok(Report {
+    Ok(RawReport {
         outcome,
         defect_bound,
         image_in_box,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_pointer_width = "64")]
+    use super::MAX_DIMENSION;
+    use super::{
+        Bounds, Decimal, RealError, certify_slices, checked_square_elements, max_square_dimension,
+    };
+    use crate::real::workspace::{max_elements, try_vec};
+
+    #[test]
+    fn dimension_matrix_overflow_and_allocation_guards() -> Result<(), RealError> {
+        let zero = Bounds::singleton(Decimal::ZERO)?;
+        assert_eq!(
+            certify_slices(
+                0,
+                &[],
+                &[],
+                &[],
+                8,
+                &mut |_, _| Err(RealError::Domain),
+                &mut |_, _| Err(RealError::Domain),
+            )
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            certify_slices(
+                2,
+                &[zero.clone(), zero.clone()],
+                &[Decimal::ZERO, Decimal::ZERO],
+                &[Decimal::ZERO, Decimal::ZERO],
+                8,
+                &mut |_, _| Err(RealError::Unresolved),
+                &mut |_, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        let thirty_two_limit = i32::MAX as usize;
+        assert_eq!(
+            checked_square_elements::<Bounds>(1usize << 16, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        let max_32 = max_square_dimension::<Bounds>(thirty_two_limit);
+        assert_eq!(
+            checked_square_elements::<Bounds>(max_32 + 1, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            try_vec::<Bounds>(max_elements::<Bounds>(isize::MAX as usize).saturating_add(1)).err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(try_vec::<Bounds>(usize::MAX).err(), Some(RealError::Limit));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION * MAX_DIMENSION).err(),
+            Some(RealError::Limit)
+        );
+        Ok(())
+    }
 }

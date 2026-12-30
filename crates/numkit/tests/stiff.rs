@@ -316,13 +316,11 @@ fn state_or_time_resolution() -> Test {
 
 #[test]
 fn callback_validation_and_failures() -> Test {
-    let giant: D = "1".repeat(4097).parse()?;
     for (mode, error) in [
         (0, ConversionError::NonFinite),
         (1, ConversionError::NonFinite),
         (2, ConversionError::Range),
-        (3, ConversionError::Range),
-        (4, ConversionError::Inexact),
+        (3, ConversionError::Inexact),
     ] {
         let result = solve_stiff(
             D::ZERO,
@@ -337,12 +335,9 @@ fn callback_validation_and_failures() -> Test {
                     *jac = D::ZERO;
                 }
                 if mode == 2 {
-                    *jac = giant.clone();
-                }
-                if mode == 3 {
                     cx.raise(Status::UNDERFLOW);
                 }
-                if mode == 4 {
+                if mode == 3 {
                     return Err(ConversionError::Inexact);
                 }
                 Ok(())
@@ -357,16 +352,18 @@ fn callback_validation_and_failures() -> Test {
 fn preflight_without_large_stack_frame() -> Test {
     let initial = vec![D::ZERO; 512];
     let large: &[D; 512] = initial.as_slice().try_into()?;
-    assert_eq!(
-        solve_stiff(
-            D::ZERO,
-            D::ONE,
-            large,
-            &controls(),
-            |_, _, _, _, _| unreachable!()
-        ),
-        Err(ConversionError::Range)
-    );
+    let budget_zero = Options {
+        max_attempts: 0,
+        ..controls()
+    };
+    let large_stop = solve_stiff(
+        D::ZERO,
+        D::ONE,
+        large,
+        &budget_zero,
+        |_, _, _, _, _| unreachable!(),
+    )?;
+    assert_eq!((large_stop.stop, large_stop.evaluations), (Stop::Limit, 0));
     assert_eq!(
         solve_stiff(
             D::ZERO,
@@ -396,7 +393,7 @@ fn preflight_without_large_stack_frame() -> Test {
     assert_eq!((short.stop, short.evaluations), (Stop::Reached, 3));
     o.max_attempts = 0;
     assert_eq!(check(&o)?.stop, Stop::Limit);
-    o.precision = Options::MAX_DIGITS + 1;
+    o.precision = Context::MAX_PRECISION + 1;
     assert_eq!(check(&o), Err(ConversionError::Range));
     let reached = solve_stiff(
         D::ONE,
@@ -433,6 +430,62 @@ fn dense_limit_and_component_scale() -> Test {
     assert_eq!((r.stop, r.rejected), (Stop::Limit, 1));
     assert_eq!(r.state, state);
     assert_eq!(r.last.ok_or("missing ratio")?.ratio, D::new(112, 2));
+    Ok(())
+}
+
+#[test]
+fn beyond_old_dimension_and_precision_limits() -> Test {
+    // 20-component (> 16) coupled stiff system with exact moving equilibrium y_i(t) = t:
+    // f_i(t, y) = 1 - 1000 (y_i - t) + (y_{(i+1)%20} - t).
+    const N: usize = 20;
+    let initial = [const { D::ZERO }; N];
+    let opts = Options {
+        initial_step: D::ONE,
+        absolute_tolerance: D::new(1, 6),
+        ..controls()
+    };
+    let r = solve_stiff(D::ZERO, D::ONE, &initial, &opts, |cx, t, y, f, jac| {
+        for (i, row) in jac.iter_mut().enumerate() {
+            row.fill(D::ZERO);
+            row[i] = D::from(-1000);
+            let next = (i + 1) % N;
+            row[next] = D::ONE;
+            let diff_i = cx.sub(&y[i], t);
+            let diff_next = cx.sub(&y[next], t);
+            let term = cx.fma(&D::from(-1000), &diff_i, &diff_next);
+            f[i] = cx.add(&D::ONE, &term);
+        }
+        Ok(())
+    })?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state.len(), N);
+    for y in &r.state {
+        assert!((y - D::ONE).abs() < D::new(1, 28), "{y}");
+    }
+
+    // 4,200 significant digits (> 4,096): y' = -4 y, y(0) = 1 on [0, 1] in 1 step.
+    // Two half steps of h=1/2 give exact 1/(1 + 2)^2 = 1/9 to 4,200 digits.
+    let hi_opts = Options {
+        precision: 4200,
+        initial_step: D::ONE,
+        absolute_tolerance: D::ONE,
+        relative_tolerance: D::ZERO,
+        max_attempts: 1,
+    };
+    let r = solve_stiff(
+        D::ZERO,
+        D::ONE,
+        &[D::ONE],
+        &hi_opts,
+        |cx, _, [y], [f], [[jac]]| {
+            *jac = D::from(-4);
+            *f = cx.mul(jac, y);
+            Ok(())
+        },
+    )?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state[0].precision(), 4200);
+    assert!((&r.state[0] * D::from(9) - D::ONE).abs() <= D::new(1, 4197));
     Ok(())
 }
 

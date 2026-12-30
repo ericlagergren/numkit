@@ -412,16 +412,21 @@ fn preflight_and_hard_work_limits() -> Test {
     use ConversionError::{Invalid, Range};
     let large = vec![D::ZERO; 512];
     let oversized: &[D; 512] = large.as_slice().try_into()?;
+    let budget_zero = Options {
+        max_attempts: 0,
+        ..controls()
+    };
+    let large_stop = solve_bdf2(
+        D::ZERO,
+        D::ONE,
+        oversized,
+        &budget_zero,
+        1,
+        |_, _, _, _, _| Err(Invalid),
+    )?;
     assert_eq!(
-        solve_bdf2(
-            D::ZERO,
-            D::ONE,
-            oversized,
-            &controls(),
-            1,
-            |_, _, _, _, _| Err(Invalid)
-        ),
-        Err(Range)
+        (large_stop.solution.stop, large_stop.solution.evaluations),
+        (Stop::Limit, 0)
     );
     assert_eq!(
         solve_bdf2(D::ZERO, D::ONE, &[], &controls(), 1, |_, _, _, _, _| Err(
@@ -436,6 +441,20 @@ fn preflight_and_hard_work_limits() -> Test {
             &[D::ZERO],
             &controls(),
             0,
+            |_, _, _, _, _| Err(Invalid)
+        ),
+        Err(Range)
+    );
+    assert_eq!(
+        solve_bdf2(
+            D::ZERO,
+            D::ONE,
+            &[D::ZERO],
+            &Options {
+                precision: Context::MAX_PRECISION + 1,
+                ..controls()
+            },
+            1,
             |_, _, _, _, _| Err(Invalid)
         ),
         Err(Range)
@@ -473,23 +492,32 @@ fn preflight_and_hard_work_limits() -> Test {
         (r.solution.stop, r.solution.evaluations),
         (Stop::Reached, 3)
     );
-    // The first exact step needs 5,000 digits. The callback must not run.
+    // An unallocatable exact step gap fails with Range before invoking the callback.
+    let tiny: D = "1e-1000000000000000".parse()?;
     assert_eq!(
-        solve_bdf2(
-            D::new(1, 5000),
-            D::ONE,
-            &[D::ZERO],
-            &controls(),
-            2,
-            |_, _, _, _, _| Err(Invalid)
-        ),
+        solve_bdf2(tiny, D::ONE, &[D::ZERO], &controls(), 2, |_, _, _, _, _| {
+            Err(Invalid)
+        }),
         Err(Range)
     );
-    // Initial y terms cancel but the product span includes them.
-    assert_eq!(
-        solve_bdf2(D::ZERO, D::ONE, &[D::new(1, -20500)], &controls(), 2, ramp),
-        Err(Range)
-    );
+    // Exact step gaps above 4,096 digits and sparse canceling residual spans above 20,480 digits now succeed.
+    let wide_gap = solve_bdf2(
+        D::new(1, 5000),
+        D::ONE,
+        &[D::ZERO],
+        &controls(),
+        2,
+        |_, _, _, [f], [[jac]]| {
+            *f = D::ZERO;
+            *jac = D::ZERO;
+            Ok(())
+        },
+    )?;
+    assert_eq!(wide_gap.solution.stop, Stop::Reached);
+    assert_eq!(wide_gap.solution.state, [D::ZERO]);
+
+    let sparse_cancel = solve_bdf2(D::ZERO, D::ONE, &[D::new(1, -20500)], &controls(), 2, ramp)?;
+    assert_eq!(sparse_cancel.solution.stop, Stop::Resolution);
     Ok(())
 }
 
@@ -551,14 +579,7 @@ fn lost_time_or_component_resolution() -> Test {
 #[test]
 fn final_newton_recheck_validates_fresh_callback_data() -> Test {
     use ConversionError::{Inexact, NonFinite, Range};
-    let giant: D = "1".repeat(4097).parse()?;
-    for (mode, error) in [
-        (0, Inexact),
-        (1, NonFinite),
-        (2, NonFinite),
-        (3, Range),
-        (4, Range),
-    ] {
+    for (mode, error) in [(0, Inexact), (1, NonFinite), (2, NonFinite), (3, Range)] {
         let mut count = 0;
         let result = solve_bdf2(
             D::ZERO,
@@ -583,9 +604,6 @@ fn final_newton_recheck_validates_fresh_callback_data() -> Test {
                     *jac = D::ZERO;
                 }
                 if mode == 3 {
-                    *f = giant.clone();
-                }
-                if mode == 4 {
                     cx.raise(Status::UNDERFLOW);
                 }
                 Ok(())
@@ -593,5 +611,60 @@ fn final_newton_recheck_validates_fresh_callback_data() -> Test {
         );
         assert_eq!((result, count), (Err(error), 2));
     }
+    Ok(())
+}
+
+#[test]
+fn beyond_old_dimension_and_precision_limits() -> Test {
+    // 20-component (> 16) coupled stiff system with exact moving equilibrium y_i(t) = t:
+    // f_i(t, y) = 1 - 1000 (y_i - t) + (y_{(i+1)%20} - t), integrated over [0, 3].
+    const N: usize = 20;
+    let initial = [const { D::ZERO }; N];
+    let opts = Options {
+        initial_step: D::ONE,
+        absolute_tolerance: D::new(1, 3),
+        ..controls()
+    };
+    let report = solve_bdf2(
+        D::ZERO,
+        D::from(3),
+        &initial,
+        &opts,
+        4,
+        |cx, t, y, f, jac| {
+            for (i, row) in jac.iter_mut().enumerate() {
+                row.fill(D::ZERO);
+                row[i] = D::from(-1000);
+                let next = (i + 1) % N;
+                row[next] = D::ONE;
+                let diff_i = cx.sub(&y[i], t);
+                let diff_next = cx.sub(&y[next], t);
+                let term = cx.fma(&D::from(-1000), &diff_i, &diff_next);
+                f[i] = cx.add(&D::ONE, &term);
+            }
+            Ok(())
+        },
+    )?;
+    assert_eq!((report.singular, report.nonconverged), (0, 0));
+    assert_eq!(
+        (report.solution.stop, report.solution.accepted),
+        (Stop::Reached, 2)
+    );
+    assert_eq!(report.solution.state.len(), N);
+    for y in &report.solution.state {
+        assert!((y - D::from(3)).abs() < D::new(1, 28), "{y}");
+    }
+
+    // 4,200 significant digits (> 4,096): y' = t on [0, 3.5] gives exact 79/12
+    // via startup Euler (3/4), variable-step BDF2 (99/20), and clipped step (79/12).
+    let hi_opts = Options {
+        precision: 4200,
+        ..controls()
+    };
+    let r = solve_bdf2(D::ZERO, D::new(35, 1), &[D::ZERO], &hi_opts, 1, ramp)?;
+    assert_eq!((r.singular, r.nonconverged), (0, 0));
+    assert_eq!((r.solution.stop, r.solution.accepted), (Stop::Reached, 3));
+    assert_eq!(r.solution.state[0].precision(), 4200);
+    assert!((&r.solution.state[0] * D::from(12) - D::from(79)).abs() <= D::new(1, 4195));
     Ok(())
 }

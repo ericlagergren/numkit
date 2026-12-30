@@ -77,14 +77,12 @@ weights of order five minus those of order four.
                 + 895488 k₆ − 534240 k₇) / 21369600|
 
 For each stage and error row, accumulate the integer-weighted products
-exactly with `DecimalDot`. Skip zero products. The remaining products
-must span at most 12,288 decimal places from the finest exponent through
-the highest adjusted exponent, inclusive. Finalize the numerator exactly,
-then round its product with h divided by the common denominator once.
-The addition to the state rounds separately. A span failure or an exact
-numerator outside the decimal exponent range gives `ConversionError::Range`.
-This procedure retains cancellation even when two rounded estimates of
-the state would coincide.
+exactly with `DecimalDot`. Skip zero products. Finalize the numerator
+exactly, then round its product with h divided by the common denominator
+once. The addition to the state rounds separately. An exact numerator
+outside the decimal exponent range or available storage gives
+`ConversionError::Range`. This procedure retains cancellation even when
+two rounded estimates of the state would coincide.
 
 Use the same component scales and upward-rounded maximum ratio as
 `solve`. Reject and halve the step for a ratio above one. The leading
@@ -178,8 +176,8 @@ a maximum since the solver can grow it.
 
 `solve_rk78` uses Fehlberg's thirteen-stage pair from NASA TR R-287
 (1968). It shares the [embedded solver loop](../../crates/numkit/src/ode/embedded.rs)
-with Dormand–Prince, including component scaling, endpoint clipping,
-validation and the 12,288-place bound on nonzero products per row.
+with Dormand–Prince, including component scaling, endpoint clipping
+and validation.
 The callback visits nodes in this order, as fractions of the signed step.
 
     0, 2/27, 1/9, 1/6, 5/12, 1/2, 5/6, 1/6, 2/3, 1/3, 1, 0, 1
@@ -224,7 +222,7 @@ cargo test --locked -p numkit --features alloc --test ode --test stiff --test rk
 
 ## Stiff systems with a supplied Jacobian
 
-For 1 to 16 components, [`ode::solve_stiff`](../../crates/numkit/src/ode/stiff.rs)
+For any positive number of components, [`ode::solve_stiff`](../../crates/numkit/src/ode/stiff.rs)
 uses linearly implicit Euler steps with a dense Jacobian. The callback
 receives a fresh context, time, state, derivative array and N × N array.
 Fill every derivative and Jacobian entry, including zeros. Row i,
@@ -263,8 +261,8 @@ singular systems, and forward and backward clipping.
 
 ## Variable-step backward differentiation
 
-[`solve_bdf2`](../../crates/numkit/src/ode/bdf.rs) handles one to 16
-components with the same joint derivative and dense Jacobian callback.
+[`solve_bdf2`](../../crates/numkit/src/ode/bdf.rs) handles any positive
+number of components with the same joint derivative and dense Jacobian callback.
 Each evaluation uses a fresh context, the proposed end time and the
 **current Newton iterate**. Fill every output, including zeros.
 
@@ -344,12 +342,11 @@ The correction budget M can be any positive `u32` value. Each trial
 costs at most 3(M + 1) joint callbacks and dense solves during startup
 or 2(M + 1) afterward. The inclusive Newton loop checks the initial
 point and each updated iterate, including the last, without computing
-M + 1 in a `u32`. The dimension is checked before reserving square
-workspaces. The 4,096-digit limit also applies to exact time gaps.
-Equation coefficients and their intermediate results are limited to
-16,384 digits. Within each residual component nonzero products must
-span at most 20,480 decimal places, counting canceled terms. Range,
-arithmetic and callback failures propagate to the caller.
+M + 1 in a `u32`. Square workspaces are reserved fallibly on the heap.
+Exact time gaps, equation coefficients and residuals scale with the
+caller's precision and inputs up to `Context::MAX_PRECISION` and
+available storage. Range, arithmetic and callback failures propagate to
+the caller.
 
 The [tests](../../crates/numkit/tests/bdf2.rs) include y′ = t from
 zero with absolute tolerance 2. Accepted widths 1, 2 and 1/2 give
@@ -375,10 +372,12 @@ and clears `last` because no error estimate was available. A zero pivot
 in the rounded system alone does not establish the rank of the exact
 system. A time resolution stop before the first trial makes no derivative calls.
 
-All solvers permit up to 4,096 digits of precision or input and callback
-coefficient length. All explicit solvers accept up to 1,024 components.
+All solvers permit working precision and input or callback coefficient
+lengths up to `Context::MAX_PRECISION` and available storage, and accept
+any positive component count that fits available storage.
 
-Choose practical budgets. The historical constants `Options::MAX_ATTEMPTS`,
+Choose practical budgets. The historical constants `Options::MAX_COMPONENTS`,
+`Options::MAX_STIFF_COMPONENTS`, `Options::MAX_DIGITS`, `Options::MAX_ATTEMPTS`,
 `EventOptions::MAX_BISECTIONS` and `BdfReport::MAX_NEWTON` remain for
 compatibility. They no longer constrain a caller's request.
 `max_attempts` accepts any `u32` value. Each completed trial increments

@@ -84,8 +84,7 @@ const DIFFERENCE: Row = (&[-41, 0, 0, 0, 0, 0, 0, 0, 0, 0, -41, 41, 41], 840);
 ///
 /// # Errors
 ///
-/// As for [`super::solve_rk45`], including the 12,288-place span
-/// limit on nonzero integer-weighted products per row and component.
+/// As for [`super::solve_rk45`].
 pub fn solve_rk78(
     start: Decimal,
     end: Decimal,

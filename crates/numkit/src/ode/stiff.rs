@@ -1,11 +1,14 @@
-//! Linearly implicit Euler step doubling for small dense systems.
+//! Linearly implicit Euler step doubling for dense systems.
+
+use alloc::vec::Vec;
+use core::mem;
 
 use super::{Options, Solution, Stop, arithmetic, endpoint, scaled_trial, validate};
 use crate::{Context, ConversionError, Decimal, DecimalSum, nonlinear};
 
 /// Integrate a stiff decimal system using linearly implicit Euler steps.
-/// Supply 1 to 16 components. At each call fill the derivative and all
-/// entries of the Jacobian (row i, column j is ∂fᵢ/∂yⱼ). The callback
+/// Supply a positive number of components. At each call fill the derivative
+/// and all entries of the Jacobian (row i, column j is ∂fᵢ/∂yⱼ). The callback
 /// receives a fresh context, the proposed substep **end time** and its
 /// **starting state**. Repeated arguments must give the same outputs.
 ///
@@ -44,9 +47,9 @@ use crate::{Context, ConversionError, Decimal, DecimalSum, nonlinear};
 ///
 /// # Errors
 ///
-/// As for [`super::solve`]. Dimensions above 16 give
-/// [`ConversionError::Range`]. Jacobian entries have the same finiteness
-/// and digit requirements as derivative outputs. Callback errors propagate.
+/// As for [`super::solve`]. Jacobian entries have the same finiteness and
+/// representation requirements as derivative outputs. Callback errors
+/// propagate.
 pub fn solve_stiff<const N: usize>(
     start: Decimal,
     end: Decimal,
@@ -60,54 +63,88 @@ pub fn solve_stiff<const N: usize>(
         &mut [[Decimal; N]; N],
     ) -> Result<(), ConversionError>,
 ) -> Result<Solution, ConversionError> {
-    if N > Options::MAX_STIFF_COMPONENTS {
-        return Err(ConversionError::Range);
-    }
-    bounded(start, end, initial, options, &mut system)
+    let mut wrapped = |cx: &mut Context,
+                       time: &Decimal,
+                       state: &[Decimal],
+                       f: &mut [Decimal],
+                       matrix: &mut [Decimal]| {
+        evaluate_array(&mut system, cx, time, state, f, matrix)
+    };
+    solve_slices(start, end, initial, options, &mut wrapped)
 }
 
-/// Joint derivative and Jacobian evaluation at one linearization point.
-pub(super) type System<'a, const N: usize> = dyn FnMut(
+/// Joint derivative and flat row-major Jacobian evaluation at one point.
+pub(super) type System<'a> = dyn FnMut(
+        &mut Context,
+        &Decimal,
+        &[Decimal],
+        &mut [Decimal],
+        &mut [Decimal],
+    ) -> Result<(), ConversionError>
+    + 'a;
+
+/// Adapt a fixed-size joint callback to flat heap slices without copying the
+/// Jacobian onto the stack.
+pub(super) fn evaluate_array<const N: usize>(
+    system: &mut impl FnMut(
         &mut Context,
         &Decimal,
         &[Decimal; N],
         &mut [Decimal; N],
         &mut [[Decimal; N]; N],
-    ) -> Result<(), ConversionError>
-    + 'a;
+    ) -> Result<(), ConversionError>,
+    cx: &mut Context,
+    time: &Decimal,
+    state: &[Decimal],
+    f: &mut [Decimal],
+    matrix: &mut [Decimal],
+) -> Result<(), ConversionError> {
+    if N == 0 {
+        return Err(ConversionError::Invalid);
+    }
+    let state: &[Decimal; N] = state.try_into().map_err(|_| ConversionError::Invalid)?;
+    let f: &mut [Decimal; N] = f.try_into().map_err(|_| ConversionError::Invalid)?;
+    let (rows, rem) = matrix.as_chunks_mut::<N>();
+    if !rem.is_empty() {
+        return Err(ConversionError::Invalid);
+    }
+    let matrix: &mut [[Decimal; N]; N] = rows.try_into().map_err(|_| ConversionError::Invalid)?;
+    system(cx, time, state, f, matrix)
+}
 
-/// Evaluate at a fresh point, checking every derivative and Jacobian
-/// entry before the numerical solver consumes it.
-pub(super) fn evaluate<const N: usize>(
+/// Evaluate at a fresh point, resetting outputs to NaN and checking every
+/// derivative and Jacobian entry before the numerical solver consumes it.
+pub(super) fn evaluate(
     mut local: Context,
     time: &Decimal,
-    state: &[Decimal; N],
-    system: &mut System<'_, N>,
-    f: &mut [Decimal; N],
-    matrix: &mut [[Decimal; N]; N],
+    state: &[Decimal],
+    system: &mut System<'_>,
+    f: &mut [Decimal],
+    matrix: &mut [Decimal],
 ) -> Result<(), ConversionError> {
+    f.fill(Decimal::NAN);
+    matrix.fill(Decimal::NAN);
     system(&mut local, time, state, f, matrix)?;
-    f.iter()
-        .chain(matrix.iter().flatten())
-        .try_for_each(validate)?;
+    f.iter().chain(matrix.iter()).try_for_each(validate)?;
     arithmetic(&local)
 }
 
-/// Linearize backward Euler once at (t + h, y). A missing pivot leaves
-/// the state untouched so the caller can retry at a smaller width.
-fn increment<const N: usize>(
+/// Linearize backward Euler once at (t + h, y), writing the increment into `f`.
+/// A missing pivot leaves the state untouched so the caller can retry at a smaller width.
+fn increment(
     mut cx: Context,
     time: &Decimal,
-    state: &[Decimal; N],
+    state: &[Decimal],
     step: &Decimal,
-    system: &mut System<'_, N>,
-) -> Result<Option<[Decimal; N]>, ConversionError> {
-    let mut f = [const { Decimal::NAN }; N];
-    let mut matrix = [const { [const { Decimal::NAN }; N] }; N];
-    evaluate(cx, time, state, system, &mut f, &mut matrix)?;
+    system: &mut System<'_>,
+    f: &mut [Decimal],
+    matrix: &mut [Decimal],
+) -> Result<bool, ConversionError> {
+    let n = state.len();
+    evaluate(cx, time, state, system, f, matrix)?;
 
     let neg = -step;
-    for (i, (row, value)) in matrix.iter_mut().zip(&mut f).enumerate() {
+    for (i, (row, value)) in matrix.chunks_exact_mut(n).zip(f.iter_mut()).enumerate() {
         *value = cx.mul(step, value);
         for (j, x) in row.iter_mut().enumerate() {
             let identity = if i == j { Decimal::ONE } else { Decimal::ZERO };
@@ -115,25 +152,31 @@ fn increment<const N: usize>(
         }
     }
     arithmetic(&cx)?;
-    let delta = nonlinear::pivoted(&mut matrix, f, &mut cx)?;
+    let solved = nonlinear::pivoted(n, matrix, f, &mut cx)?;
     arithmetic(&cx)?;
-    Ok(delta)
+    Ok(solved)
 }
 
-/// Reserve component and matrix storage only after the dimension check.
-fn bounded<const N: usize>(
+/// Heap-backed solver loop for arbitrary component counts.
+fn solve_slices(
     start: Decimal,
     end: Decimal,
-    initial: &[Decimal; N],
+    initial: &[Decimal],
     options: &Options,
-    system: &mut System<'_, N>,
+    system: &mut System<'_>,
 ) -> Result<Solution, ConversionError> {
     let base = options.context(&start, &end, initial)?;
+    let n = initial.len();
+    let cells = nonlinear::try_square_len::<Decimal>(n)?;
     let mut cx = base;
     let mut time = start;
     let forward = time < end;
     let mut width = options.initial_step.clone();
-    let mut state = initial.clone();
+    let mut state = nonlinear::try_vec_from_slice(initial)?;
+    let mut candidate = nonlinear::try_vec_filled(&Decimal::ZERO, n)?;
+    let mut f = nonlinear::try_vec_filled(&Decimal::NAN, n)?;
+    let mut matrix = nonlinear::try_vec_filled(&Decimal::NAN, cells)?;
+    let mut errors: Vec<DecimalSum> = nonlinear::try_vec(n)?;
     let (mut accepted, mut rejected, mut evaluations) = (0, 0, 0);
     let mut last = None;
     let stop = 'trials: loop {
@@ -161,8 +204,11 @@ fn bounded<const N: usize>(
         let second = cx.sub(&next, &mid);
         arithmetic(&cx)?;
 
-        let mut candidate = state.clone();
-        let mut errors = [const { DecimalSum::new() }; N];
+        candidate.clone_from_slice(&state);
+        errors.clear();
+        for _ in 0..n {
+            errors.push(DecimalSum::new());
+        }
         let mut stalled = false;
         for (t, h, coarse) in [
             (&next, &step, true),
@@ -170,30 +216,30 @@ fn bounded<const N: usize>(
             (&next, &second, false),
         ] {
             super::count_call(&mut evaluations)?;
-            let Some(delta) = increment(base, t, &candidate, h, system)? else {
+            if !increment(base, t, &candidate, h, system, &mut f, &mut matrix)? {
                 rejected += 1;
                 width = half.abs();
                 last = None;
                 continue 'trials;
-            };
+            }
             // Accumulate the difference in increments without subtracting
             // two rounded, potentially large states.
-            for ((v, sum), d) in candidate.iter_mut().zip(&mut errors).zip(delta) {
+            for ((v, sum), d) in candidate.iter_mut().zip(&mut errors).zip(&f) {
                 if coarse {
                     sum.push(&(-d))?;
                 } else {
-                    sum.push(&d)?;
-                    let updated = cx.add(v, &d);
+                    sum.push(d)?;
+                    let updated = cx.add(v, d);
                     stalled |= !d.is_zero() && updated == *v;
                     *v = updated;
                 }
             }
             arithmetic(&cx)?;
         }
-        let estimates = errors
-            .iter()
-            .map(|x| x.finish_round(&mut cx).abs())
-            .collect();
+        let mut estimates = nonlinear::try_vec(n)?;
+        for x in &errors {
+            estimates.push(x.finish_round(&mut cx).abs());
+        }
         arithmetic(&cx)?;
         let trial = scaled_trial(&mut cx, options, &state, &candidate, step, estimates)?;
         let accept = trial.ratio <= Decimal::ONE;
@@ -210,7 +256,7 @@ fn bounded<const N: usize>(
         }
         accepted += 1;
         time = next;
-        state = candidate;
+        mem::swap(&mut state, &mut candidate);
         if grow && time != end && accepted + rejected < options.max_attempts {
             width = cx.add(&width, &width);
             arithmetic(&cx)?;
@@ -218,7 +264,7 @@ fn bounded<const N: usize>(
     };
     Ok(Solution {
         time,
-        state: state.into(),
+        state,
         accepted,
         rejected,
         evaluations,
