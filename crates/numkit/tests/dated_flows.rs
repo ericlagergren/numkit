@@ -359,16 +359,6 @@ fn errors_limits_and_traps() -> Test {
         Err(ConversionError::Range)
     );
 
-    let huge: Decimal = "1e100000000000000".parse()?;
-    cx.traps = Status::INSUFFICIENT_STORAGE;
-    assert_eq!(
-        cx.checked(|c| c.xnpv(&huge, &flows, act)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
-    assert_eq!(
-        Decimal::xirr(&flows, act, Decimal::ZERO, huge, 1),
-        Err(ConversionError::Range)
-    );
     for bad in [&flows[..0], &flows[..1]] {
         assert_eq!(
             Decimal::xirr(bad, act, Decimal::ZERO, Decimal::ONE, 1),

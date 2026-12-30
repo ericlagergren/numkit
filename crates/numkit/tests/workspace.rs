@@ -980,6 +980,35 @@ fn irr_reports_refused_exact_workspace() {
 }
 
 #[test]
+fn dated_flows_report_refused_exact_workspace() -> Result<(), numkit::ConversionError> {
+    use numkit::{CivilDate, ConversionError, DayCount};
+
+    const LIMIT_BYTES: usize = 4096;
+    let flows = [
+        (CivilDate::new(2024, 1, 1)?, -Decimal::ONE),
+        (CivilDate::new(2024, 3, 1)?, Decimal::ONE),
+    ];
+    let basis = DayCount::Actual365Fixed;
+    let rate = Decimal::new(1, -(1 << 21));
+    let mut cx = Context::new(3).unwrap();
+    cx.traps = Status::INSUFFICIENT_STORAGE;
+
+    // Allow the schedule to allocate while refusing the exact alignment probe.
+    LARGEST.set(0);
+    LIMIT.set(LIMIT_BYTES);
+    let value = cx.checked(|c| c.xnpv(&rate, &flows, basis));
+    let xnpv_bytes = LARGEST.replace(0);
+    let root = Decimal::xirr(&flows, basis, Decimal::ZERO, rate, 1);
+    let xirr_bytes = LARGEST.get();
+    LIMIT.set(usize::MAX);
+
+    assert!(xnpv_bytes > LIMIT_BYTES && xirr_bytes > LIMIT_BYTES);
+    assert_eq!(value, Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(root, Err(ConversionError::Range));
+    Ok(())
+}
+
+#[test]
 fn bond_measures_report_refused_exact_workspace() -> Result<(), numkit::ConversionError> {
     use numkit::{ConversionError, FixedCouponBond};
 
