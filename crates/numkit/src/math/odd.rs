@@ -130,7 +130,7 @@ pub(super) fn short(
 /// Both the argument and the answer use a grid of 2^-bits. Only the
 /// final prefix loses information, costing at most one output unit.
 pub(super) fn log_prefix(n: &BigUint, d: &BigUint, bits: usize) -> Option<(BigUint, BigUint)> {
-    if bits < 4096 || bits > usize::MAX / 16 {
+    if !(4096..=usize::MAX / 16).contains(&bits) {
         return None;
     }
     if n == d {
