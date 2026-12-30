@@ -357,3 +357,23 @@ fn cancellation_and_retry() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn an_extreme_power_distinguishes_exact_storage_from_rounded_range() -> Test {
+    // The powered coefficient would require more than u64::MAX digits.
+    // A rounded context can still decide the range from its logarithm.
+    let base: Decimal = format!("1{}3", "0".repeat(80)).parse()?;
+    let exponent = Decimal::from(i64::MAX);
+    let storage = Status::INSUFFICIENT_STORAGE;
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let mut exact = Context::UNLIMITED.with_traps(storage);
+    let mut rounded = Context::DEFAULT.with_traps(Status::OVERFLOW);
+
+    assert!(exact.pow_certified(&base, &exponent).is_nan());
+    assert_eq!(exact.check(), Err(storage));
+    assert_eq!(exact.clear_status(), storage);
+    assert_eq!(rounded.pow_certified(&base, &exponent), Decimal::INFINITY);
+    assert_eq!(rounded.check(), Err(Status::OVERFLOW));
+    assert_eq!(rounded.clear_status(), inexact | Status::OVERFLOW);
+    Ok(())
+}

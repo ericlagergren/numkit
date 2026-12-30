@@ -928,3 +928,27 @@ mod custom {
         assert_eq!(alloc.live.get(), 0);
     }
 }
+
+#[test]
+fn dirichlet_beta_propagates_workspace_allocation_failures() {
+    let storage = Status::INSUFFICIENT_STORAGE;
+    for (mut cx, argument, limit, minimum) in [
+        // Initial table and high-precision limb preflight.
+        (Context::new(10).unwrap(), Decimal::ONE, 0, 1),
+        (Context::new(2048).unwrap(), Decimal::ONE, 65536, 1 << 20),
+        // Minimum Euler coefficient storage and the Euler row table.
+        (Context::UNLIMITED, Decimal::from(-128), 0, 252),
+        (Context::UNLIMITED, Decimal::from(-4), 1, 2),
+    ] {
+        cx.traps = storage;
+        cx.raise(Status::DIVISION_BY_ZERO);
+        LARGEST.set(0);
+        LIMIT.set(limit);
+        let value = cx.dirichlet_beta(&argument);
+        LIMIT.set(usize::MAX);
+        assert!(LARGEST.get() >= minimum);
+        assert!(value.is_nan());
+        assert_eq!(cx.status(), storage | Status::DIVISION_BY_ZERO);
+        assert_eq!(cx.check(), Err(storage));
+    }
+}
