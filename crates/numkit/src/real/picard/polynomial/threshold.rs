@@ -401,7 +401,9 @@ impl Crossing<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Bounds, Decimal, PolynomialOptions, RealError, Threshold, locate_threshold_slices, point,
+    };
 
     #[test]
     fn dimension_and_query_guards_precede_field_storage() {

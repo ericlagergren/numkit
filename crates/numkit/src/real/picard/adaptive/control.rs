@@ -2,9 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{
-    Adaptive, AdaptiveReport, Field, RawDerivatives, RawField, advance_slices, half_sum,
-};
+use super::{Adaptive, AdaptiveReport, Field, RawDerivatives, RawField, advance_slices, half_sum};
 use crate::{
     Context, Decimal,
     real::{

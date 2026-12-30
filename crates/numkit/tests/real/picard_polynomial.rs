@@ -467,7 +467,10 @@ fn nine_and_twelve_coordinate_polynomial_validation() -> Test {
             })
         },
     )?;
-    assert_eq!((r9.residual, r9.lipschitz, r9.radius), (D::ZERO, D::ZERO, D::ZERO));
+    assert_eq!(
+        (r9.residual, r9.lipschitz, r9.radius),
+        (D::ZERO, D::ZERO, D::ZERO)
+    );
     for (i, end) in r9.endpoint.iter().enumerate() {
         assert_eq!(*end, point((i + 1) as i32)?);
     }
@@ -498,8 +501,13 @@ fn nine_and_twelve_coordinate_polynomial_validation() -> Test {
     // Because P'' is constant, R'(s) vanishes identically and transposition of J fails.
     let one = point(1)?;
     let two = point(2)?;
-    let initial_coupled: [Bounds; 9] =
-        core::array::from_fn(|i| if i % 3 == 2 { two.clone() } else { zero.clone() });
+    let initial_coupled: [Bounds; 9] = core::array::from_fn(|i| {
+        if i % 3 == 2 {
+            two.clone()
+        } else {
+            zero.clone()
+        }
+    });
     let tube_coupled: [Bounds; 9] = core::array::from_fn(|_| span(0, 2).expect("span"));
     let p_quad = [D::ONE, D::ZERO, D::ZERO];
     let p_lin = [D::from(2), D::ZERO];

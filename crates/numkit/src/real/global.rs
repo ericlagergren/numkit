@@ -410,7 +410,11 @@ impl Partition {
     ) -> Result<(), RealError> {
         let mut parent = self.leaves.remove(index);
         let axis = parent.axis.ok_or(RealError::Unresolved)?;
-        let mid = parent.center.get(axis).ok_or(RealError::Unresolved)?.clone();
+        let mid = parent
+            .center
+            .get(axis)
+            .ok_or(RealError::Unresolved)?
+            .clone();
         let (a, b) = parent
             .domain
             .get(axis)
@@ -565,7 +569,10 @@ fn bounded_slices(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Bounds, Decimal, MAX_CONSTRAINTS, MAX_DIMENSION, RawValues, RealError, Vec, max_elements,
+        search_slices, try_vec,
+    };
     use crate::real::workspace::checked_elements;
 
     #[test]

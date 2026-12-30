@@ -113,20 +113,11 @@ pub fn enclose_subdivided<const N: usize>(
     if !(1..=super::MAX_DIMENSION).contains(&N) {
         return Err(RealError::Limit);
     }
-    let result = enclose_subdivided_slices(
-        N,
-        matrix.as_flattened(),
-        forcing,
-        initial,
-        elapsed,
-        options,
-    )?;
+    let result =
+        enclose_subdivided_slices(N, matrix.as_flattened(), forcing, initial, elapsed, options)?;
     Ok(Subdivided {
         endpoint: result.endpoint.into_enclosure()?,
-        path: result
-            .path
-            .map(RawEnclosure::into_enclosure)
-            .transpose()?,
+        path: result.path.map(RawEnclosure::into_enclosure).transpose()?,
     })
 }
 

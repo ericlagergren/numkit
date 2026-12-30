@@ -11,8 +11,7 @@ use crate::{
 };
 
 /// Maximum number of simultaneous inequalities.
-pub const MAX_CONSTRAINTS: usize =
-    max_elements::<Bounds>(isize::MAX as usize).saturating_sub(1);
+pub const MAX_CONSTRAINTS: usize = max_elements::<Bounds>(isize::MAX as usize).saturating_sub(1);
 
 /// Enclosures of f and each gᵢ in the restrictions gᵢ ≤ 0.
 #[derive(Clone, Debug, PartialEq)]

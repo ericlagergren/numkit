@@ -6,9 +6,7 @@ use crate::{
     Context, ConversionError, Decimal, Status,
     real::{
         Bounds, RealError,
-        workspace::{
-            max_elements, try_as_array, try_vec, try_vec_filled, try_vec_from_slice,
-        },
+        workspace::{max_elements, try_as_array, try_vec, try_vec_filled, try_vec_from_slice},
     },
 };
 
@@ -429,21 +427,18 @@ fn bounded_slices(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Bounds, Decimal, MAX_DIMENSION, RealError, Sample, Vec, max_elements, run_slices, try_vec,
+    };
     use crate::real::workspace::checked_elements;
 
     #[test]
     fn dimension_and_allocation_guards() {
         let empty: &[Decimal] = &[];
         assert_eq!(
-            run_slices(
-                empty,
-                empty,
-                8,
-                &Decimal::ZERO,
-                1,
-                &mut |_, _, _| Err(RealError::Unresolved),
-            )
+            run_slices(empty, empty, 8, &Decimal::ZERO, 1, &mut |_, _, _| Err(
+                RealError::Unresolved
+            ),)
             .err(),
             Some(RealError::Limit)
         );

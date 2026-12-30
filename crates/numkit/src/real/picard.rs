@@ -159,9 +159,7 @@ pub fn enclose_step<const N: usize>(
         to,
         precision,
         max_refinements,
-        &mut |time, state, cx| {
-            RawField::from_field(field(time, try_as_array(state)?, cx)?)
-        },
+        &mut |time, state, cx| RawField::from_field(field(time, try_as_array(state)?, cx)?),
     )?
     .report;
     Ok(Report {
@@ -228,15 +226,7 @@ pub(super) fn checked_step_slices(
     if !contains(tube, initial) {
         return Err(RealError::Domain);
     }
-    bounded_slices(
-        initial,
-        tube,
-        from,
-        to,
-        precision,
-        max_refinements,
-        field,
-    )
+    bounded_slices(initial, tube, from, to, precision, max_refinements, field)
 }
 
 /// Check the initial enclosure, times and iteration limits.
@@ -391,11 +381,7 @@ impl RawField {
     /// Enclose the derivative along the path as the time derivative plus the Jacobian times the velocity.
     fn acceleration(&self, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
         let mut result = try_vec_from_slice(&self.time)?;
-        for (row, a) in self
-            .jacobian
-            .chunks_exact(self.dimension)
-            .zip(&mut result)
-        {
+        for (row, a) in self.jacobian.chunks_exact(self.dimension).zip(&mut result) {
             for (d, v) in row.iter().zip(&self.value) {
                 *a = d.mul_add_with(v, a, cx)?;
             }
@@ -431,11 +417,8 @@ fn refine(
     let half = Bounds::singleton(Decimal::new(5, 1))?;
     let image = picard(initial, h, velocity, cx)?;
     let linear = picard(initial, h, start, cx)?;
-    for (((state_i, img_i), lin_i), acc_i) in state
-        .iter_mut()
-        .zip(&image)
-        .zip(&linear)
-        .zip(acceleration)
+    for (((state_i, img_i), lin_i), acc_i) in
+        state.iter_mut().zip(&image).zip(&linear).zip(acceleration)
     {
         // h × (h × y″ / 2) avoids forming a possibly unrepresentable h².
         let correction = h.mul_with(acc_i, cx)?.mul_with(&half, cx)?;
@@ -568,7 +551,12 @@ fn bounded_slices(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(target_pointer_width = "64")]
+    use super::MAX_DIMENSION;
+    use super::{
+        Bounds, Decimal, RawField, RealError, Vec, checked_field_elements, checked_step_slices,
+        max_field_dimension, try_vec, try_vec_from_slice,
+    };
     use crate::real::workspace::max_elements;
 
     #[test]

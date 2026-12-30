@@ -245,7 +245,12 @@ impl Curve {
     }
 
     /// Intersect the panel enclosures with bounds from its midpoint.
-    fn tighten(&mut self, center: &Self, delta: &Bounds, cx: &mut Context) -> Result<(), RealError> {
+    fn tighten(
+        &mut self,
+        center: &Self,
+        delta: &Bounds,
+        cx: &mut Context,
+    ) -> Result<(), RealError> {
         for ((((val, fst), snd), c_val), c_fst) in self
             .value
             .iter_mut()
@@ -305,10 +310,7 @@ impl Step {
         let dimension = curve.value.len();
         let minus_h = self.h.clone().try_neg()?;
         let mut largest = Decimal::ZERO;
-        for (
-            (((((row, p_time), c_second), p_val), c_first), m_val),
-            center_first,
-        ) in panel
+        for ((((((row, p_time), c_second), p_val), c_first), m_val), center_first) in panel
             .jacobian
             .chunks_exact(dimension)
             .zip(&panel.time)

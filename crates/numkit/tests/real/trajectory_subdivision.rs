@@ -295,13 +295,7 @@ fn nine_and_ten_coordinate_subdivided_flows() -> Test {
     let r10 = enclose_subdivided(&a10, &b10, &x10, &point(4)?, &controls(4, 1))?;
     let path10 = r10.path.ok_or("missing path")?;
     assert_eq!(r10.endpoint.accumulated_remainder, D::ZERO);
-    for (i, (end, path)) in r10
-        .endpoint
-        .state
-        .iter()
-        .zip(&path10.state)
-        .enumerate()
-    {
+    for (i, (end, path)) in r10.endpoint.state.iter().zip(&path10.state).enumerate() {
         assert_eq!(*end, point(4 * (i + 1) as i32)?);
         assert_eq!(*path, span(0, 4 * (i + 1) as i32)?);
     }

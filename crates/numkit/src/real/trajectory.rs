@@ -157,12 +157,7 @@ fn validate_slices(
     if matrix.len() != cells || forcing.len() != dimension || initial.len() != dimension {
         return Err(RealError::Domain);
     }
-    for x in matrix
-        .iter()
-        .chain(forcing)
-        .chain(initial)
-        .chain([elapsed])
-    {
+    for x in matrix.iter().chain(forcing).chain(initial).chain([elapsed]) {
         let (a, b) = x.as_bounds();
         if a.precision().max(b.precision()) > MAX_INPUT_DIGITS {
             return Err(RealError::Limit);
@@ -203,7 +198,11 @@ fn apply_into(
     cx: &mut Context,
 ) -> Result<(), RealError> {
     let zero = Bounds::singleton(Decimal::ZERO)?;
-    for (i, (row, sum)) in matrix.chunks_exact(dimension).zip(out.iter_mut()).enumerate() {
+    for (i, (row, sum)) in matrix
+        .chunks_exact(dimension)
+        .zip(out.iter_mut())
+        .enumerate()
+    {
         *sum = match offset {
             Some(bias) => bias.get(i).ok_or(RealError::Domain)?.clone(),
             None => zero.clone(),
@@ -339,7 +338,12 @@ fn bounded_slices(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(target_pointer_width = "64")]
+    use super::MAX_DIMENSION;
+    use super::{
+        Bounds, Decimal, RealError, checked_square_elements, enclose_affine_slices,
+        max_square_dimension,
+    };
     use crate::real::workspace::try_vec;
 
     #[test]

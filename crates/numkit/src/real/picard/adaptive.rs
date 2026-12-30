@@ -2,9 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{
-    Field, FieldCallback, RawDerivatives, RawField, checked_step_slices, validate_slices,
-};
+use super::{Field, FieldCallback, RawDerivatives, RawField, checked_step_slices, validate_slices};
 use crate::{
     Context, ConversionError, Decimal, Status,
     real::{

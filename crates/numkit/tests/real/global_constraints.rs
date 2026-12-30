@@ -487,8 +487,11 @@ fn constraint_count_limits_and_nine_plus_independent_constraints() -> Test {
         &D::ZERO,
         4,
         |xs, mut cx| {
-            let mut constraints: [Bounds; 10] =
-                core::array::from_fn(|i| xs[i].sub_with(&point(1).expect("one"), &mut cx).expect("sub"));
+            let mut constraints: [Bounds; 10] = core::array::from_fn(|i| {
+                xs[i]
+                    .sub_with(&point(1).expect("one"), &mut cx)
+                    .expect("sub")
+            });
             constraints[9] = point(2)?.sub_with(&xs[9], &mut cx)?;
             Ok(Values {
                 objective: xs[0].clone(),
