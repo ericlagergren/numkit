@@ -13,11 +13,18 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn dimensions_and_absolute_indexing() -> Test {
     const FIRST: Result<Halton, numkit::ConversionError> = Halton::new(2, 1);
     assert!(matches!(Halton::new(0, 0), Err(Invalid)));
-    assert!(matches!(
-        Halton::new(Halton::MAX_DIMENSION + 1, 0),
-        Err(Range)
-    ));
-    assert!(matches!(Halton::new(usize::MAX, 0), Err(Range)));
+    assert_eq!(Halton::new(Halton::MAX_DIMENSION + 1, 0)?.dimensions(), 65);
+    #[cfg(target_pointer_width = "64")]
+    {
+        const PI_2_64: usize = 425_656_284_035_217_743;
+        assert_eq!(Halton::new(PI_2_64, 0)?.dimensions(), PI_2_64);
+        assert!(matches!(Halton::new(PI_2_64 + 1, 0), Err(Range)));
+        assert!(matches!(Halton::new(usize::MAX, 0), Err(Range)));
+        assert_eq!(
+            Halton::new(10_000, 1)?.point_at(1).nth(9_999),
+            Some(R::new(1, 104_729)?)
+        );
+    }
     let mut sequence = FIRST?;
     assert_eq!(sequence.dimensions(), 2);
     assert!(sequence.point_at(0).eq([R::ZERO; 2]));
@@ -52,17 +59,24 @@ fn dimensions_and_absolute_indexing() -> Test {
 
 #[test]
 fn exact_digits_across_all_prime_bases() -> Test {
-    let sequence = Halton::new(Halton::MAX_DIMENSION, 0)?;
-    let primes = (2..=311u64)
+    let sequence = Halton::new(200, 0)?;
+    let primes = (2..=1223u64)
         .filter(|&x| (2..x).all(|d| !x.is_multiple_of(d)))
         .collect::<Vec<_>>();
     assert_eq!(primes.len(), sequence.dimensions());
+    assert_eq!(primes[64], 313);
+    assert_eq!(primes[99], 541);
+    assert_eq!(primes[199], 1223);
+    let unit = sequence.point_at(1).collect::<Vec<_>>();
+    assert_eq!(unit[64], R::new(1, 313)?);
+    assert_eq!(unit[99], R::new(1, 541)?);
+    assert_eq!(unit[199], R::new(1, 1223)?);
     let mut seed = 435u64;
     let indices = (0..120).map(|_| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         seed
     });
-    for i in [0, 1, 2, 310, 311, 312, 1 << 63, u64::MAX]
+    for i in [0, 1, 2, 310, 311, 312, 313, 541, 1223, 1 << 63, u64::MAX]
         .into_iter()
         .chain(indices)
     {
@@ -124,6 +138,25 @@ fn coordinate_cursor_can_read_from_both_ends() -> Test {
     assert_eq!(point.next(), None);
     assert_eq!(point.len(), 0);
     assert_eq!(point.index(), 1);
+
+    // Cross the 64-dimension boundary from both ends.
+    let mut wide = Halton::new(200, 1)?.point_at(1);
+    assert_eq!(wide.next_back(), Some(R::new(1, 1223)?));
+    assert_eq!(wide.nth(64), Some(R::new(1, 313)?));
+    assert_eq!(wide.nth_back(99), Some(R::new(1, 541)?));
+    assert_eq!(wide.len(), 34);
+    assert_eq!(wide.nth_back(33), Some(R::new(1, 317)?));
+    assert_eq!(wide.next(), None);
+    assert_eq!(wide.next_back(), None);
+    assert_eq!(wide.len(), 0);
+
+    // Stepping backwards across 64 into the static table.
+    let mut crossing = Halton::new(66, 1)?.point_at(1);
+    assert_eq!(crossing.nth(62), Some(R::new(1, 307)?));
+    assert_eq!(crossing.next_back(), Some(R::new(1, 317)?));
+    assert_eq!(crossing.next_back(), Some(R::new(1, 313)?));
+    assert_eq!(crossing.next_back(), Some(R::new(1, 311)?));
+    assert_eq!(crossing.next_back(), None);
     Ok(())
 }
 

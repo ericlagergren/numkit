@@ -6,7 +6,6 @@ use alloc::vec::Vec;
 
 pub use tensor::TensorBSpline;
 
-use super::barycentric::{bounded, check};
 use crate::{BarycentricTable, Context, ConversionError, Decimal, Rational as Q};
 
 /// A univariate B-spline borrowing rational knots and control coefficients.
@@ -49,11 +48,13 @@ struct Axis<'a> {
 }
 
 impl<'a> BSpline<'a> {
-    /// At most 512 local coefficients, or 130,816 blends.
+    /// Former maximum degree, retained for source compatibility.
+    /// [`Self::new`] accepts larger degrees within available memory.
     pub const MAX_DEGREE: usize = BarycentricTable::MAX_NODES - 1;
 
-    /// Maximum bits of each input or reduced intermediate numerator or
-    /// denominator. A single rational operation may use larger temporaries.
+    /// Former component bit limit, retained for source compatibility.
+    /// Inputs and intermediate rational results are no longer capped at this
+    /// width.
     pub const MAX_COMPONENT_BITS: usize = BarycentricTable::MAX_COMPONENT_BITS;
 
     /// Validate n ≥ degree+1 coefficients and n+degree+1 knots. Knots
@@ -63,8 +64,7 @@ impl<'a> BSpline<'a> {
     /// # Errors
     ///
     /// Invalid shape, order, multiplicity or domain gives
-    /// [`ConversionError::Invalid`]. Size overflow or exceeding
-    /// [`Self::MAX_DEGREE`] or [`Self::MAX_COMPONENT_BITS`] gives
+    /// [`ConversionError::Invalid`]. Size overflow gives
     /// [`ConversionError::Range`].
     pub fn new(
         degree: usize,
@@ -72,9 +72,6 @@ impl<'a> BSpline<'a> {
         coefficients: &'a [Q],
     ) -> Result<Self, ConversionError> {
         let axis = Axis::new(degree, knots, coefficients.len())?;
-        for y in coefficients {
-            check(y)?;
-        }
         Ok(Self { axis, coefficients })
     }
 
@@ -92,9 +89,8 @@ impl<'a> BSpline<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for extrapolation, a query or
-    /// reduced intermediate exceeding [`Self::MAX_COMPONENT_BITS`], or
-    /// failure to reserve the local row.
+    /// Returns [`ConversionError::Range`] for extrapolation or failure to
+    /// reserve the local row.
     pub fn at(&self, x: &Q) -> Result<Q, ConversionError> {
         Ok(self.evaluate(x, false)?.0)
     }
@@ -106,8 +102,7 @@ impl<'a> BSpline<'a> {
     ///
     /// # Errors
     ///
-    /// As for [`Self::at`]. A derivative can exceed the component limit
-    /// even when the value fits.
+    /// As for [`Self::at`].
     pub fn at_with_derivative(&self, x: &Q) -> Result<(Q, Q), ConversionError> {
         self.evaluate(x, true)
     }
@@ -141,16 +136,10 @@ impl<'a> BSpline<'a> {
 impl<'a> Axis<'a> {
     /// Check shape arithmetic before inspecting either endpoint.
     fn new(degree: usize, knots: &'a [Q], n: usize) -> Result<Self, ConversionError> {
-        if degree > BSpline::MAX_DEGREE {
-            return Err(ConversionError::Range);
-        }
-        let width = degree + 1;
+        let width = degree.checked_add(1).ok_or(ConversionError::Range)?;
         let expected = n.checked_add(width).ok_or(ConversionError::Range)?;
         if n < width || knots.len() != expected {
             return Err(ConversionError::Invalid);
-        }
-        for t in knots {
-            check(t)?;
         }
         let mut count = 1;
         for [a, b] in knots.array_windows() {
@@ -179,7 +168,6 @@ impl<'a> Axis<'a> {
     /// Select a nonempty span s with degree ≤ s < n. At the final
     /// endpoint skip the entire run of repeated knots to its right.
     fn span(&self, x: &Q) -> Result<usize, ConversionError> {
-        check(x)?;
         let (lo, hi) = self.domain;
         if x < lo || x > hi {
             return Err(ConversionError::Range);
@@ -228,15 +216,14 @@ impl<'a> Axis<'a> {
                     }
                     continue;
                 }
-                let width = bounded(u - l)?;
-                let delta = bounded(&*b - &*a)?;
+                let width = u - l;
+                let delta = &*b - &*a;
                 if last {
-                    slope = bounded(
-                        bounded(&delta * Q::from_integer(p as i128))?.checked_div(&width)?,
-                    )?;
+                    let factor = i128::try_from(p).map_err(|_| ConversionError::Range)?;
+                    slope = (&delta * Q::from_integer(factor)).checked_div(&width)?;
                 }
-                let t = bounded(bounded(x - l)?.checked_div(&width)?)?;
-                *a = bounded(&*a + bounded(t * delta)?)?;
+                let t = (x - l).checked_div(&width)?;
+                *a = &*a + t * delta;
             }
         }
         let value = core::mem::replace(row.first_mut().ok_or(ConversionError::Invalid)?, Q::ZERO);

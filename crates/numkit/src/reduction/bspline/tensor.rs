@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Axis, BSpline, check};
+use super::{Axis, BSpline};
 use crate::{Context, ConversionError, Decimal, Rational as Q};
 
 /// A scalar tensor-product B-spline borrowing rational knots and controls.
@@ -11,7 +11,7 @@ use crate::{Context, ConversionError, Decimal, Rational as Q};
 /// row-major order, with the last axis varying fastest. Each query
 /// contracts only the active block of ∏(pᵢ+1) coefficients, evaluating
 /// one row at a time from the last axis to the first. The same knot
-/// conventions and component limits apply as for [`BSpline`].
+/// conventions apply as for [`BSpline`].
 ///
 /// ```
 /// use numkit::{Rational as Q, TensorBSpline};
@@ -58,10 +58,12 @@ struct Slice<'a> {
 }
 
 impl<'a> TensorBSpline<'a> {
-    /// Maximum number of axes, also bounding recursion depth.
+    /// Former maximum number of axes, retained for source compatibility.
+    /// [`Self::new`] accepts more axes within available memory.
     pub const MAX_DIMENSIONS: usize = 16;
 
-    /// Maximum de Boor blends for a value or for one partial derivative.
+    /// Former blend budget, retained for source compatibility.
+    /// [`Self::new`] no longer caps the active blend count.
     pub const MAX_BLENDS: usize = BSpline::MAX_DEGREE * (BSpline::MAX_DEGREE + 1) / 2;
 
     /// Construct one axis per degree and knot vector. Each control count
@@ -71,9 +73,8 @@ impl<'a> TensorBSpline<'a> {
     /// # Errors
     ///
     /// Empty or mismatched dimensions, malformed knots or a wrong number
-    /// of controls give [`ConversionError::Invalid`]. Excess dimensions,
-    /// degrees, component sizes, work, shape overflow or failure to
-    /// reserve axis metadata give [`ConversionError::Range`].
+    /// of controls give [`ConversionError::Invalid`]. Shape overflow or
+    /// failure to reserve axis metadata gives [`ConversionError::Range`].
     pub fn new(
         degrees: &[usize],
         knots: &[&'a [Q]],
@@ -82,32 +83,16 @@ impl<'a> TensorBSpline<'a> {
         if degrees.is_empty() || degrees.len() != knots.len() {
             return Err(ConversionError::Invalid);
         }
-        if degrees.len() > Self::MAX_DIMENSIONS {
-            return Err(ConversionError::Range);
-        }
         let mut axes = reserve(degrees.len())?;
-        let mut active = 1usize;
-        let mut budget = Self::MAX_BLENDS;
         let mut count = 1usize;
         for (&degree, &ts) in degrees.iter().zip(knots) {
-            if degree > BSpline::MAX_DEGREE {
-                return Err(ConversionError::Range);
-            }
-            let width = degree + 1;
+            let width = degree.checked_add(1).ok_or(ConversionError::Range)?;
             let size = ts
                 .len()
                 .checked_sub(width)
                 .ok_or(ConversionError::Invalid)?;
             let axis = Axis::new(degree, ts, size)?;
             count = count.checked_mul(size).ok_or(ConversionError::Range)?;
-
-            // One row for each active prefix. Its triangular number
-            // of blends also bounds the increase in active entries.
-            let cost = active
-                .checked_mul(degree * width / 2)
-                .ok_or(ConversionError::Range)?;
-            budget = budget.checked_sub(cost).ok_or(ConversionError::Range)?;
-            active = active.checked_mul(width).ok_or(ConversionError::Range)?;
             axes.push(Dimension {
                 axis,
                 size,
@@ -122,9 +107,6 @@ impl<'a> TensorBSpline<'a> {
         for dimension in &mut axes {
             stride /= dimension.size;
             dimension.stride = stride;
-        }
-        for c in coefficients {
-            check(c)?;
         }
         Ok(Self { axes, coefficients })
     }
@@ -144,8 +126,8 @@ impl<'a> TensorBSpline<'a> {
     /// # Errors
     ///
     /// A dimension mismatch gives [`ConversionError::Invalid`]. An
-    /// out-of-domain coordinate, an oversized query or intermediate or
-    /// failure to reserve local scratch gives [`ConversionError::Range`].
+    /// out-of-domain coordinate or failure to reserve local scratch gives
+    /// [`ConversionError::Range`].
     pub fn at(&self, point: &[Q]) -> Result<Q, ConversionError> {
         contract(&mut self.prepare(point)?, self.coefficients, None)
     }
@@ -158,8 +140,7 @@ impl<'a> TensorBSpline<'a> {
     ///
     /// # Errors
     ///
-    /// Same as [`Self::at`]. Derivative intermediates can exceed
-    /// [`BSpline::MAX_COMPONENT_BITS`] even when a value fits.
+    /// Same as [`Self::at`].
     pub fn at_with_gradient(&self, point: &[Q]) -> Result<(Q, Vec<Q>), ConversionError> {
         let mut slices = self.prepare(point)?;
         let value = contract(&mut slices, self.coefficients, None)?;
@@ -194,47 +175,89 @@ impl<'a> TensorBSpline<'a> {
         let mut slices = reserve(point.len())?;
         for (&dimension, x) in self.axes.iter().zip(point) {
             let axis = dimension.axis;
+            let row_len = axis.degree.checked_add(1).ok_or(ConversionError::Range)?;
             slices.push(Slice {
                 dimension,
                 x,
                 span: axis.span(x)?,
-                row: reserve(axis.degree + 1)?,
+                row: reserve(row_len)?,
             });
         }
         Ok(slices)
     }
 }
 
-/// Contract the active rows of the remaining axes. Some(i) differentiates
-/// the axis at relative position i. All other rows use their ordinary
-/// values, so the innermost controls still come from the original tensor.
+/// One active axis frame during iterative tensor contraction.
+struct Frame {
+    /// Starting index in the flat coefficient slice for this axis's sub-tensor.
+    base: usize,
+    /// Next control index along this axis, in `span - degree ..= span + 1`.
+    next: usize,
+}
+
+/// Contract the active rows of all axes iteratively using a pre-reserved
+/// heap frame stack. `Some(i)` differentiates axis `i`; all other axes
+/// evaluate their ordinary spline values.
 fn contract(
     slices: &mut [Slice<'_>],
     coefficients: &[Q],
     derivative: Option<usize>,
 ) -> Result<Q, ConversionError> {
-    let Some((s, rest)) = slices.split_first_mut() else {
+    let len = slices.len();
+    let Some(first) = slices.first_mut() else {
         return coefficients
             .first()
             .cloned()
             .ok_or(ConversionError::Invalid);
     };
-    let axis = s.dimension.axis;
-    s.row.clear();
-    for i in s.span - axis.degree..=s.span {
-        // i is less than the full control count on this axis. The
-        // checked total shape bounds each successive offset.
-        let offset = i * s.dimension.stride;
-        let tail = coefficients.get(offset..).ok_or(ConversionError::Invalid)?;
-        s.row.push(contract(
-            rest,
-            tail,
-            derivative.and_then(|i| i.checked_sub(1)),
-        )?);
+    let mut stack = reserve::<Frame>(len)?;
+    first.row.clear();
+    stack.push(Frame {
+        base: 0,
+        next: first.span - first.dimension.axis.degree,
+    });
+    while !stack.is_empty() {
+        let depth = stack.len() - 1;
+        let frame = stack.last_mut().ok_or(ConversionError::Invalid)?;
+        let s = slices.get_mut(depth).ok_or(ConversionError::Invalid)?;
+        let axis = s.dimension.axis;
+        if frame.next <= s.span {
+            let i = frame.next;
+            frame.next += 1;
+            // i is less than the full control count on this axis. The
+            // checked total shape bounds each successive offset.
+            let step = i
+                .checked_mul(s.dimension.stride)
+                .ok_or(ConversionError::Range)?;
+            let child_base = frame.base.checked_add(step).ok_or(ConversionError::Range)?;
+            if depth + 1 == len {
+                let value = coefficients
+                    .get(child_base)
+                    .cloned()
+                    .ok_or(ConversionError::Invalid)?;
+                s.row.push(value);
+            } else {
+                let child = slices.get_mut(depth + 1).ok_or(ConversionError::Invalid)?;
+                child.row.clear();
+                let start = child.span - child.dimension.axis.degree;
+                stack.push(Frame {
+                    base: child_base,
+                    next: start,
+                });
+            }
+        } else {
+            let differentiate = derivative == Some(depth);
+            let (value, slope) = axis.blend(s.x, s.span, &mut s.row, differentiate)?;
+            let result = if differentiate { slope } else { value };
+            stack.pop();
+            if stack.is_empty() {
+                return Ok(result);
+            }
+            let parent = slices.get_mut(depth - 1).ok_or(ConversionError::Invalid)?;
+            parent.row.push(result);
+        }
     }
-    let differentiate = derivative == Some(0);
-    let (value, slope) = axis.blend(s.x, s.span, &mut s.row, differentiate)?;
-    Ok(if differentiate { slope } else { value })
+    Err(ConversionError::Invalid)
 }
 
 /// Reserve scratch space without growing the vector during contraction.

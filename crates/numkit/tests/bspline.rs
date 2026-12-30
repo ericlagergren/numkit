@@ -168,7 +168,7 @@ fn reject_bad_dimensions_order_and_active_domain() {
 
 #[test]
 fn limits_on_active_row_and_reduced_components() -> Test {
-    let count = BSpline::MAX_DEGREE + 1;
+    let count = BSpline::MAX_DEGREE + 2;
     let mut knots = vec![Q::ZERO; count];
     knots.extend(core::iter::repeat_n(Q::ONE, count));
     let values = vec![Q::ONE; count];
@@ -177,25 +177,61 @@ fn limits_on_active_row_and_reduced_components() -> Test {
         constant.at_with_derivative(&Q::new(1, 2)?)?,
         (Q::ONE, Q::ZERO)
     );
-    assert!(matches!(BSpline::new(count, &knots, &values), Err(Range)));
     let bits = BSpline::MAX_COMPONENT_BITS as i32;
     let tiny = Q::from_integer(2).checked_powi(-bits)?;
     let knots = [Q::ZERO, Q::ONE];
-    assert!(matches!(
-        BSpline::new(0, &knots, core::slice::from_ref(&tiny)),
-        Err(Range)
-    ));
-    assert!(matches!(
-        BSpline::new(0, &[Q::ZERO, tiny.clone()], &[Q::ONE]),
-        Err(Range)
-    ));
+    let s0 = BSpline::new(0, &knots, core::slice::from_ref(&tiny))?;
+    assert_eq!(
+        s0.at_with_derivative(&Q::new(1, 2)?)?,
+        (tiny.clone(), Q::ZERO)
+    );
+    let s1_knots = [Q::ZERO, tiny.clone()];
+    let s1_controls = [Q::ONE];
+    let s1 = BSpline::new(0, &s1_knots, &s1_controls)?;
+    assert_eq!(s1.at(&Q::ZERO)?, Q::ONE);
     let w = Q::from_integer(2).checked_powi(1 - bits)?;
     let huge = Q::from_integer(2).checked_powi(bits - 1)?;
-    let knots = [Q::ZERO, Q::ZERO, w.clone(), w];
-    let values = [Q::ZERO, huge];
+    let knots = [Q::ZERO, Q::ZERO, w.clone(), w.clone()];
+    let values = [Q::ZERO, huge.clone()];
     let line = BSpline::new(1, &knots, &values)?;
-    assert_eq!(line.at(&tiny), Err(Range));
-    assert_eq!(line.at(&Q::ZERO)?, Q::ZERO);
-    assert_eq!(line.at_with_derivative(&Q::ZERO), Err(Range));
+    assert_eq!(line.at(&-tiny), Err(Range));
+    assert_eq!(line.at_with_derivative(&Q::ZERO)?, (Q::ZERO, huge / w));
+    Ok(())
+}
+
+#[test]
+fn degree_above_five_hundred_eleven_and_wide_rationals() -> Test {
+    // Degree 520 Bernstein polynomial x^520 on [0, 1].
+    let degree = 520usize;
+    let mut knots = vec![Q::ZERO; degree + 1];
+    knots.extend(core::iter::repeat_n(Q::ONE, degree + 1));
+    let mut controls = vec![Q::ZERO; degree + 1];
+    controls[degree] = Q::ONE;
+    let curve = BSpline::new(degree, &knots, &controls)?;
+    let half = Q::new(1, 2)?;
+    assert_eq!(
+        curve.at_with_derivative(&half)?,
+        (
+            Q::from_integer(2).checked_powi(-520)?,
+            Q::from_integer(520) * Q::from_integer(2).checked_powi(-519)?
+        )
+    );
+    assert_eq!(curve.at_with_derivative(&Q::ZERO)?, (Q::ZERO, Q::ZERO));
+    assert_eq!(
+        curve.at_with_derivative(&Q::ONE)?,
+        (Q::ONE, Q::from_integer(520))
+    );
+
+    // Knots, controls, and queries beyond 65,536 bits.
+    let wide = Q::from_integer(2).checked_powi(70_000)?;
+    let tiny = Q::from_integer(2).checked_powi(-70_000)?;
+    let wide_knots = [Q::ZERO, Q::ZERO, tiny.clone(), tiny.clone()];
+    let wide_controls = [Q::ONE, &wide + Q::ONE];
+    let linear = BSpline::new(1, &wide_knots, &wide_controls)?;
+    let x = &tiny / Q::from_integer(4);
+    assert_eq!(
+        linear.at_with_derivative(&x)?,
+        (Q::ONE + &wide / Q::from_integer(4), &wide / &tiny)
+    );
     Ok(())
 }

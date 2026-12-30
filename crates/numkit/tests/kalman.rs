@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    ConversionError::{DivisionByZero, Invalid, Range},
+    ConversionError::{DivisionByZero, Invalid},
     KalmanInnovation, Rational as R, RationalKalman as Filter,
 };
 
@@ -139,7 +139,7 @@ fn dimension_limits_and_invalid_updates() -> Test {
     let n = Filter::MAX_DIMENSION;
     assert_eq!(Filter::new(&[], &[]), Err(Invalid));
     assert_eq!(Filter::new(&[R::ONE], &[]), Err(Invalid));
-    assert_eq!(Filter::new(&vec![R::ZERO; n + 1], &[]), Err(Range));
+    assert_eq!(Filter::new(&vec![R::ZERO; n + 1], &[]), Err(Invalid));
     let mut identity = vec![R::ZERO; n * n];
     for x in identity.iter_mut().step_by(n + 1) {
         *x = R::ONE;
@@ -166,32 +166,131 @@ fn numerator_denominator_and_intermediate_budgets() -> Test {
     let last = int(2).checked_powi(bits - 1)?;
     let huge = int(2).checked_powi(bits)?;
     let tiny = huge.checked_recip()?;
-    assert_eq!(
-        Filter::new(core::slice::from_ref(&huge), &[R::ONE]),
-        Err(Range)
-    );
-    assert_eq!(
-        Filter::new(&[R::ZERO], core::slice::from_ref(&tiny)),
-        Err(Range)
-    );
+    let wide = int(2).checked_powi(bits + 1000)?;
+    let mut f = Filter::new(core::slice::from_ref(&wide), core::slice::from_ref(&tiny))?;
+    f.predict(&[int(2)], &[-&wide], &[R::ZERO])?;
+    assert_eq!(f.mean(), core::slice::from_ref(&wide));
+    assert_eq!(f.covariance(), &[int(4) * &tiny]);
 
-    // The largest allowed binary power is valid as a state. Even
-    // when the offset would bring the final predicted mean back into
-    // range, the product is checked before adding the offset.
+    // Components well above 4096 bits and intermediate cancellations remain exact.
     let mut f = Filter::new(core::slice::from_ref(&last), &[R::ONE])?;
-    let prior = f.clone();
-    assert_eq!(f.predict(&[int(2)], &[-&last], &[R::ZERO]), Err(Range));
-    assert_eq!(f.observe(&[R::ONE], &huge, &R::ZERO), Err(Range));
-    assert_eq!(f.observe(&[R::ONE], &R::ZERO, &tiny), Err(Range));
-    assert_eq!(f, prior);
+    f.predict(&[int(2)], &[-&last], &[R::ZERO])?;
+    assert_eq!(f.mean(), &[last]);
+    let small = huge.checked_recip()?;
+    let update = f.observe(core::slice::from_ref(&small), &R::ONE, &R::ONE)?;
+    let p1 = int(4);
+    let expected_s = &p1 * &small * &small + R::ONE;
+    let expected_k = (&p1 * &small) / &expected_s;
+    assert_eq!(update.variance, expected_s);
+    assert_eq!(update.gain, [expected_k]);
+    Ok(())
+}
 
-    // An oversized variance term can appear only after combining
-    // representable quantities. A failed update retains the whole prior.
-    let mut f = Filter::new(&[R::ZERO], &[R::ONE])?;
-    let prior = f.clone();
-    let small = last.checked_recip()?;
-    assert_eq!(f.observe(&[small], &R::ONE, &R::ONE), Err(Range));
-    assert_eq!(f, prior);
+#[test]
+fn twenty_dimensions_and_wide_components_match_matrix_equations() -> Test {
+    let n = 20usize;
+    let mu0: Vec<R> = (0..n)
+        .map(|i| R::new(i as i128 - 9, 3))
+        .collect::<Result<_, _>>()?;
+    // Strictly diagonally dominant tridiagonal matrix: 4 on diagonal, 1 on sub/super-diagonal.
+    let mut p0 = vec![R::ZERO; n * n];
+    for i in 0..n {
+        p0[i * n + i] = int(4);
+        if i + 1 < n {
+            p0[i * n + (i + 1)] = R::ONE;
+            p0[(i + 1) * n + i] = R::ONE;
+        }
+    }
+    let mut f = Filter::new(&mu0, &p0)?;
+
+    // Upper bidiagonal transition F, offset b, diagonal process noise Q.
+    let mut trans = vec![R::ZERO; n * n];
+    for i in 0..n {
+        trans[i * n + i] = R::ONE;
+        if i + 1 < n {
+            trans[i * n + (i + 1)] = R::new(1, 2)?;
+        }
+    }
+    let offset: Vec<R> = (0..n)
+        .map(|i| R::new(i as i128 + 1, 5))
+        .collect::<Result<_, _>>()?;
+    let mut q = vec![R::ZERO; n * n];
+    for i in 0..n {
+        q[i * n + i] = R::new(1, (i + 2) as u128)?;
+    }
+
+    // Independent matrix equations: mu1 = F * mu0 + b, P1 = F * P0 * F^T + Q.
+    let mut mu1 = vec![R::ZERO; n];
+    for i in 0..n {
+        let mut s = offset[i].clone();
+        for j in 0..n {
+            s += &trans[i * n + j] * &mu0[j];
+        }
+        mu1[i] = s;
+    }
+    let mut fp = vec![R::ZERO; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = R::ZERO;
+            for k in 0..n {
+                s += &trans[i * n + k] * &p0[k * n + j];
+            }
+            fp[i * n + j] = s;
+        }
+    }
+    let mut p1 = vec![R::ZERO; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = q[i * n + j].clone();
+            for k in 0..n {
+                s += &fp[i * n + k] * &trans[j * n + k];
+            }
+            p1[i * n + j] = s;
+        }
+    }
+    f.predict(&trans, &offset, &q)?;
+    assert_eq!(f.mean(), mu1.as_slice());
+    assert_eq!(f.covariance(), p1.as_slice());
+
+    // Observation with wide (> 4096-bit) measurement and noise.
+    let h: Vec<R> = (0..n)
+        .map(|i| R::new(1, (i + 1) as u128))
+        .collect::<Result<_, _>>()?;
+    let wide = int(2).checked_powi(5000)?;
+    let z = &wide + R::new(3, 7)?;
+    let r = int(2).checked_powi(-4500)?;
+
+    let mut ph = vec![R::ZERO; n];
+    for i in 0..n {
+        for j in 0..n {
+            ph[i] += &p1[i * n + j] * &h[j];
+        }
+    }
+    let mut s = r.clone();
+    let mut h_mu = R::ZERO;
+    for i in 0..n {
+        s += &h[i] * &ph[i];
+        h_mu += &h[i] * &mu1[i];
+    }
+    let residual = &z - &h_mu;
+    let gain: Vec<R> = ph.iter().map(|v| v / &s).collect();
+    let mu2: Vec<R> = mu1
+        .iter()
+        .zip(&gain)
+        .map(|(m, k)| m + k * &residual)
+        .collect();
+    let mut p2 = vec![R::ZERO; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            p2[i * n + j] = &p1[i * n + j] - &gain[i] * &ph[j];
+        }
+    }
+    let update = f.observe(&h, &z, &r)?;
+    assert_eq!(update.residual, residual);
+    assert_eq!(update.variance, s);
+    assert_eq!(update.gain, gain);
+    assert_eq!(f.mean(), mu2.as_slice());
+    assert_eq!(f.covariance(), p2.as_slice());
     Ok(())
 }
 
@@ -218,15 +317,25 @@ fn all_principal_minors_oracle() {
 
 #[test]
 fn failure_in_the_last_state_component_is_atomic() -> Test {
+    // Updates past the former component bit limit succeed, and singular
+    // observations or invalid predictions retain the exact prior filter state.
     let last = int(2).checked_powi(i32::try_from(Filter::MAX_COMPONENT_BITS)? - 1)?;
     let mut f = Filter::new(&[R::ZERO, last.clone()], &[1; 4].map(int))?;
+    f.observe(&[1, 0].map(int), &last, &R::ZERO)?;
+    assert_eq!(f.mean(), &[last.clone(), &last + &last]);
     let prior = f.clone();
-    // Both gains are one. The first new mean fits and the second does not.
-    assert_eq!(f.observe(&[1, 0].map(int), &last, &R::ZERO), Err(Range));
+    assert_eq!(
+        f.observe(&[1, 0].map(int), &int(1), &R::ZERO),
+        Err(DivisionByZero)
+    );
     assert_eq!(f, prior);
     assert_eq!(
-        f.predict(&[1, 0, 0, 2].map(int), &[1, 0].map(int), &[0; 4].map(int)),
-        Err(Range)
+        f.predict(
+            &[1, 0, 0, 2].map(int),
+            &[1, 0].map(int),
+            &[1, 0, 0, -1].map(int)
+        ),
+        Err(Invalid)
     );
     assert_eq!(f, prior);
     Ok(())

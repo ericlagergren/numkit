@@ -1,7 +1,10 @@
 //! Independent binomial checks by direct enumeration and incomplete beta.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, ConversionError, Decimal, Rational as Q, discrete::Binomial};
+use numkit::{
+    BigInt, BigUint, Context, ConversionError, Decimal, Rational as Q,
+    discrete::{Binomial, binomial},
+};
 
 type Test = Result<(), ConversionError>;
 
@@ -116,24 +119,103 @@ fn bounds_are_checked_before_exponentiation() -> Test {
         Binomial::new(1, Q::from_integer(2)),
         Err(ConversionError::Invalid)
     ));
+    let wide_denom = BigUint::from(1u8) << 1_000_000usize;
+    let tiny_p = Q::from_ratio(BigInt::from(1u8), wide_denom)?;
     assert!(matches!(
-        Binomial::new(u32::MAX, Q::ONE),
+        Binomial::new(u32::MAX, tiny_p),
         Err(ConversionError::Range)
     ));
+    #[cfg(target_pointer_width = "32")]
     assert!(matches!(
-        Binomial::new(4096, Q::new(1, 65536)?),
+        Binomial::new(3_500_000_000, Q::new(1, 31)?),
         Err(ConversionError::Range)
     ));
+    let ones = Binomial::new(u32::MAX, Q::ONE)?;
+    assert_eq!(ones.support(), (u32::MAX, u32::MAX));
+    assert_eq!(ones.pmf(i64::from(u32::MAX))?, Q::ONE);
+    assert_eq!(ones.quantile(&Q::new(1, 2)?)?, u32::MAX);
+
+    let at_former_limit = Binomial::new(4096, Q::new(1, 65536)?)?;
+    assert_eq!(at_former_limit.trials(), 4096);
+
     let law = Binomial::new(2, Q::ONE)?;
     let boundary = Q::from_integer(2).checked_powi(-65535)?;
     let fair = Binomial::new(2, Q::new(1, 2)?)?;
     assert_eq!(fair.isf(&boundary)?, 2);
     assert_eq!(fair.isf(&(Q::ONE - boundary))?, 0);
     let tiny = Q::from_integer(2).checked_powi(-65536)?;
-    assert_eq!(law.quantile(&tiny), Err(ConversionError::Range));
-    assert_eq!(law.isf(&tiny), Err(ConversionError::Range));
+    assert_eq!(law.quantile(&tiny)?, 2);
+    assert_eq!(law.isf(&tiny)?, 2);
+    assert_eq!(fair.quantile(&tiny)?, 0);
+    assert_eq!(fair.isf(&tiny)?, 2);
     assert_eq!(law.isf(&-Q::ONE), Err(ConversionError::Invalid));
     assert_eq!(law.isf(&Q::from_integer(2)), Err(ConversionError::Invalid));
     assert_eq!(law.quantile(&-Q::ONE), Err(ConversionError::Invalid));
+    Ok(())
+}
+
+#[test]
+fn trials_above_former_limit_and_wide_probabilities() -> Test {
+    // n = 5000, p = 1/2: verify symmetry, exact PMFs, CDF/SF identity, and median.
+    let fair = Binomial::new(5000, Q::new(1, 2)?)?;
+    let two_5000 = BigUint::from(1u8) << 5000usize;
+    for k in [0u32, 1, 100, 2499, 2500] {
+        let pk = fair.pmf(i64::from(k))?;
+        assert_eq!(pk, fair.pmf(i64::from(5000 - k))?);
+        let expected = Q::from_ratio(BigInt::from(binomial(5000, k)?), two_5000.clone())?;
+        assert_eq!(pk, expected);
+    }
+    let cdf_2499 = fair.cdf(2499)?;
+    let sf_2499 = fair.sf(2499)?;
+    let half = Q::new(1, 2)?;
+    assert_eq!(&cdf_2499 + &sf_2499, Q::ONE);
+    assert_eq!(cdf_2499, fair.sf(2500)?);
+    assert!(cdf_2499 < half && fair.cdf(2500)? > half);
+    assert_eq!(fair.quantile(&half)?, 2500);
+    assert_eq!(fair.isf(&half)?, 2500);
+    assert_eq!(fair.cdf(5000)?, Q::ONE);
+    assert_eq!(fair.sf(5000)?, Q::ZERO);
+    assert_eq!(fair.cdf(-1)?, Q::ZERO);
+    assert_eq!(fair.sf(-1)?, Q::ONE);
+
+    // n = 5000, p = 1/3: verify against independent binomial(5000, k) * 2^(5000-k) / 3^5000.
+    let third = Binomial::new(5000, Q::new(1, 3)?)?;
+    let three_5000 = BigUint::from(3u8).pow(5000);
+    for k in [0u32, 1666, 1667, 5000] {
+        let expected = Q::from_ratio(
+            BigInt::from(binomial(5000, k)? * (BigUint::from(1u8) << (5000 - k) as usize)),
+            three_5000.clone(),
+        )?;
+        assert_eq!(third.pmf(i64::from(k))?, expected);
+    }
+    assert_eq!(third.cdf(1666)? + third.sf(1666)?, Q::ONE);
+    for q in [Q::new(1, 7)?, Q::new(1, 2)?, Q::new(6, 7)?] {
+        let k = i64::from(third.quantile(&q)?);
+        assert!(third.cdf(k - 1)? < q && q <= third.cdf(k)?);
+        let j = i64::from(third.isf(&q)?);
+        assert!(third.sf(j)? <= q && q < third.sf(j - 1)?);
+    }
+
+    // Probability denominator > 65,536 bits.
+    let d = (BigUint::from(1u8) << 70_000usize) + 1u8;
+    let p = Q::from_ratio(BigInt::from(3u8), d.clone())?;
+    let wide = Binomial::new(3, p)?;
+    let d3 = d.pow(3);
+    let fail = &d - 3u8;
+    let mut sum = Q::ZERO;
+    for k in 0..=3u32 {
+        let expected = Q::from_ratio(
+            BigInt::from(binomial(3, k)? * BigUint::from(3u8).pow(k) * fail.pow(3 - k)),
+            d3.clone(),
+        )?;
+        let pk = wide.pmf(i64::from(k))?;
+        assert_eq!(pk, expected);
+        sum += pk;
+    }
+    assert_eq!(sum, Q::ONE);
+    assert_eq!(wide.cdf(1)? + wide.sf(1)?, Q::ONE);
+    let q = Q::from_ratio(BigInt::from(1u8), BigUint::from(1u8) << 70_000usize)?;
+    assert_eq!(wide.quantile(&q)?, 0);
+    assert_eq!(wide.isf(&q)?, 1);
     Ok(())
 }

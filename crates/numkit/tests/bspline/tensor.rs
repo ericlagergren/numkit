@@ -158,11 +158,12 @@ fn dimensions_and_work_budget() -> Test {
         Err(Invalid)
     ));
     let many = [pair.as_slice(); 17];
-    assert!(matches!(
-        TensorBSpline::new(&[0; 17], &many, &one),
-        Err(Range)
-    ));
-    // Shape product is 16^16 even though only one control is active.
+    let table_17 = TensorBSpline::new(&[0; 17], &many, &one)?;
+    assert_eq!(
+        table_17.at_with_gradient(&[Q::ZERO; 17])?,
+        (Q::ONE, vec![Q::ZERO; 17])
+    );
+    // Shape product overflows usize even though each axis is small.
     let knots: Vec<_> = (0..=16).map(Q::from_integer).collect();
     assert!(matches!(
         TensorBSpline::new(&[0; 16], &[knots.as_slice(); 16], &[]),
@@ -182,10 +183,12 @@ fn dimensions_and_work_budget() -> Test {
         (Q::ONE, vec![Q::ZERO; 16])
     );
     let line = [Q::ZERO, Q::ZERO, Q::ONE, Q::ONE];
-    assert!(matches!(
-        TensorBSpline::new(&[high, 1], &[&full, &line], &vec![Q::ONE; 2 * (high + 1)]),
-        Err(Range)
-    ));
+    let over_blend_controls = vec![Q::ONE; 2 * (high + 1)];
+    let over_blend = TensorBSpline::new(&[high, 1], &[&full, &line], &over_blend_controls)?;
+    assert_eq!(
+        over_blend.at_with_gradient(&[Q::new(1, 2)?, Q::new(1, 3)?])?,
+        (Q::ONE, vec![Q::ZERO, Q::ZERO])
+    );
     Ok(())
 }
 
@@ -203,16 +206,105 @@ fn one_axis_and_intermediate_limits() -> Test {
     let bits = BSpline::MAX_COMPONENT_BITS as i32;
     let pair = [Q::ZERO, Q::ONE];
     let tiny = Q::from_integer(2).checked_powi(-bits)?;
-    assert!(matches!(
-        TensorBSpline::new(&[0], &[&pair], core::slice::from_ref(&tiny)),
-        Err(Range)
-    ));
+    let t0 = TensorBSpline::new(&[0], &[&pair], core::slice::from_ref(&tiny))?;
+    assert_eq!(t0.at(&[Q::ZERO])?, tiny);
     let w = Q::from_integer(2).checked_powi(1 - bits)?;
-    let knots = [Q::ZERO, Q::ZERO, w.clone(), w];
-    let controls = [Q::ZERO, Q::from_integer(2).checked_powi(bits - 1)?];
+    let knots = [Q::ZERO, Q::ZERO, w.clone(), w.clone()];
+    let huge = Q::from_integer(2).checked_powi(bits - 1)?;
+    let controls = [Q::ZERO, huge.clone()];
     let table = TensorBSpline::new(&[0, 1], &[&pair, &knots], &controls)?;
-    assert_eq!(table.at(&[tiny, Q::ZERO]), Err(Range));
-    assert_eq!(table.at(&[Q::ZERO, Q::ZERO])?, Q::ZERO);
-    assert_eq!(table.at_with_gradient(&[Q::ZERO, Q::ZERO]), Err(Range));
+    assert_eq!(table.at(&[-tiny, Q::ZERO]), Err(Range));
+    assert_eq!(
+        table.at_with_gradient(&[Q::ZERO, Q::ZERO])?,
+        (Q::ZERO, vec![Q::ZERO, huge / w])
+    );
+    Ok(())
+}
+
+#[test]
+fn twenty_dimensions_high_degree_and_wide_rationals() -> Test {
+    // 20D tensor B-spline: 10 linear axes + 10 constant axes representing
+    // f(x) = sum_{k=0..10} (k + 1) * x_k.
+    let linear_knots = [Q::ZERO, Q::ZERO, Q::ONE, Q::ONE];
+    let const_knots = [Q::ZERO, Q::ONE];
+    let mut degrees = [0usize; 20];
+    let mut axes = [const_knots.as_slice(); 20];
+    for i in 0..10 {
+        degrees[i] = 1;
+        axes[i] = &linear_knots;
+    }
+    let mut controls = Vec::with_capacity(1 << 10);
+    for mask in 0..(1usize << 10) {
+        let mut sum = 0i128;
+        for k in 0..10 {
+            if (mask >> (9 - k)) & 1 == 1 {
+                sum += (k + 1) as i128;
+            }
+        }
+        controls.push(Q::from_integer(sum));
+    }
+    let table20 = TensorBSpline::new(&degrees, &axes, &controls)?;
+    let point: Vec<Q> = (0..20)
+        .map(|i| Q::new(1, (i + 2) as u128))
+        .collect::<Result<_, _>>()?;
+    let mut expected_val = Q::ZERO;
+    let mut expected_grad = vec![Q::ZERO; 20];
+    for k in 0..10 {
+        expected_val += Q::from_integer((k + 1) as i128) * &point[k];
+        expected_grad[k] = Q::from_integer((k + 1) as i128);
+    }
+    assert_eq!(
+        table20.at_with_gradient(&point)?,
+        (expected_val, expected_grad)
+    );
+
+    // Degree 520 x Degree 1 tensor B-spline: f(x, y) = x^520 * (1 + 2y).
+    let degree = 520usize;
+    let mut x_knots = vec![Q::ZERO; degree + 1];
+    x_knots.extend(core::iter::repeat_n(Q::ONE, degree + 1));
+    let y_knots = [Q::ZERO, Q::ZERO, Q::ONE, Q::ONE];
+    let mut deg520_controls = vec![Q::ZERO; 2 * (degree + 1)];
+    deg520_controls[2 * degree] = Q::ONE;
+    deg520_controls[2 * degree + 1] = Q::from_integer(3);
+    let surface = TensorBSpline::new(&[degree, 1], &[&x_knots, &y_knots], &deg520_controls)?;
+    let x = Q::new(1, 2)?;
+    let y = Q::new(1, 3)?;
+    let x_520 = Q::from_integer(2).checked_powi(-520)?;
+    let x_519 = Q::from_integer(2).checked_powi(-519)?;
+    let one_plus_2y = Q::new(5, 3)?;
+    assert_eq!(
+        surface.at_with_gradient(&[x, y])?,
+        (
+            &x_520 * &one_plus_2y,
+            vec![
+                Q::from_integer(520) * &x_519 * &one_plus_2y,
+                Q::from_integer(2) * &x_520
+            ]
+        )
+    );
+
+    // > 65,536-bit knots and control points.
+    let wide = Q::from_integer(2).checked_powi(70_000)?;
+    let tiny = Q::from_integer(2).checked_powi(-70_000)?;
+    let w_knots = [Q::ZERO, Q::ZERO, tiny.clone(), tiny.clone()];
+    let w_controls = [Q::ZERO, wide.clone()];
+    let wide_table = TensorBSpline::new(&[0, 1], &[&const_knots, &w_knots], &w_controls)?;
+    assert_eq!(
+        wide_table.at_with_gradient(&[Q::new(1, 2)?, &tiny / Q::from_integer(2)])?,
+        (&wide / Q::from_integer(2), vec![Q::ZERO, &wide / &tiny])
+    );
+
+    // High-dimensional constant spline (d = 5_000) evaluates without overflowing the call stack.
+    let d = 5_000usize;
+    let high_degrees = vec![0usize; d];
+    let high_knots = vec![const_knots.as_slice(); d];
+    let high_controls = [Q::new(7, 11)?];
+    let high_table = TensorBSpline::new(&high_degrees, &high_knots, &high_controls)?;
+    let high_point = vec![Q::new(1, 3)?; d];
+    assert_eq!(high_table.at(&high_point)?, high_controls[0]);
+    assert_eq!(
+        high_table.at_with_gradient(&high_point)?,
+        (high_controls[0].clone(), vec![Q::ZERO; d])
+    );
     Ok(())
 }
