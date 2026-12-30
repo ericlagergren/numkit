@@ -6,7 +6,7 @@ members = [
 	"crates/geometry",
 	"integrations/*",
 ]
-# Standalone integrations with their own build/workspace.
+# Standalone integrations excluded from the root workspace.
 exclude = ["integrations/gmp", "integrations/mpfr"]
 default-members = ["crates/numkit"]
 
