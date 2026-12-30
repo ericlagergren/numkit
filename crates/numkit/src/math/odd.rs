@@ -135,7 +135,7 @@ pub(super) fn prefix(
     bits: usize,
     atan: bool,
 ) -> Option<(BigUint, BigUint)> {
-    if bits < 4096 || bits > usize::MAX / 16 {
+    if !(4096..=usize::MAX / 16).contains(&bits) {
         return None;
     }
     if n == d {
