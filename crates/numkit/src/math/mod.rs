@@ -48,6 +48,7 @@ mod phase;
 pub(crate) mod tanh_sinh;
 
 mod legendre;
+mod odd;
 mod trig;
 mod trig_integrals;
 pub(crate) mod window;

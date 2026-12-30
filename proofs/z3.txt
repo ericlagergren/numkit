@@ -84,6 +84,16 @@ Karatsuba recomposition
 absolute differences fit low width
 unsigned middle and extra carry digit
 final product width
+[odd_rational.py]
+odd series leaf
+odd series merge sign 1
+odd series merge sign -1
+odd series restore first power
+odd series alternating pair is nonnegative
+odd series derivative remainder sign 1
+odd series derivative remainder sign -1
+odd series remainder below one unit
+odd series fixed-point enclosure
 [radix_engine.py]
 diagonal sum and inductive carry
 two reciprocal splits recover the column
