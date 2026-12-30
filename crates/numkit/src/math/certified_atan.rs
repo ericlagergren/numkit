@@ -72,6 +72,7 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     if bits >= 4096
         && let Some(Bounds { lo, hi }) = reciprocal_angle(n, d, bits)
             .or_else(|| super::odd::short(n, d, bits, true).map(|(lo, hi)| Bounds { lo, hi }))
+            .or_else(|| super::odd::prefix(n, d, bits, true).map(|(lo, hi)| Bounds { lo, hi }))
     {
         return Bounds {
             lo: (lo * scale) >> bits,

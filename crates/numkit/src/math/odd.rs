@@ -126,10 +126,15 @@ pub(super) fn short(
     evaluate(Small(a.into()), Small(b.into()), gap, bits, alternating)
 }
 
-/// Telescope ln(m) for 1 <= m < 2 using nested binary prefixes.
-/// Both the argument and the answer use a grid of 2^-bits. Only the
-/// final prefix loses information, costing at most one output unit.
-pub(super) fn log_prefix(n: &BigUint, d: &BigUint, bits: usize) -> Option<(BigUint, BigUint)> {
+/// Telescope ln(m) for 1 <= m < 2 or atan(m) for 0 <= m <= 1/2.
+/// Each prefix is the exact truncation of m to the given binary grid.
+/// Both functions have slope at most one on their respective domains.
+pub(super) fn prefix(
+    n: &BigUint,
+    d: &BigUint,
+    bits: usize,
+    atan: bool,
+) -> Option<(BigUint, BigUint)> {
     if !(4096..=usize::MAX / 16).contains(&bits) {
         return None;
     }
@@ -137,23 +142,41 @@ pub(super) fn log_prefix(n: &BigUint, d: &BigUint, bits: usize) -> Option<(BigUi
         return Some((BigUint::ZERO, BigUint::ZERO));
     }
     let (fixed, _) = crate::coeff::wide::quotient(&(n << bits), d);
-    let mut prev = BigUint::from(1u8);
+    let mut prev = BigUint::from(u8::from(!atan));
     let mut lo = BigUint::ZERO;
     let mut hi = BigUint::from(1u8);
     let mut start = 0;
     while start < bits {
         let end = bits.min(2 * start.max(1));
         let current = &fixed >> (bits - end);
-        prev <<= end - start;
-        if current != prev {
-            let a = &current - &prev;
-            let b = &current + &prev;
-            // The increment is below one old unit, divided by at
-            // least two. Tighten the bound for runs of zero bits.
-            let gap = (b.bits() - a.bits()).saturating_sub(1) as usize;
-            let (l, h) = evaluate(a.into(), b.into(), gap.max(start + 1), bits, false)?;
-            lo += l << 1usize;
-            hi += h << 1usize;
+        let aligned = &prev << (end - start);
+        if current != aligned {
+            let delta = &current - &aligned;
+            let (a, b, minimum) = if atan {
+                // (x-y)/(1+xy). Cancel the common binary shift
+                // before multiplying the two unaligned prefixes.
+                let product = crate::coeff::wide::multiply(&current, &prev);
+                let divisor = (BigUint::from(1u8) << (end + start)) + product;
+                (delta << start, divisor, start.max(1))
+            } else {
+                // (x-y)/(x+y), with x+y >= 2.
+                (delta, &current + &aligned, start + 1)
+            };
+            // Tighten the bound for runs of zero bits. Once the
+            // first omitted power is tiny, avoid the split entirely.
+            let gap = minimum.max((b.bits() - a.bits() - 1) as usize);
+            let (l, h) = if gap >= bits.div_ceil(2) {
+                let (floor, _) = crate::coeff::wide::quotient(&(a << bits), &b);
+                (
+                    floor.checked_sub(&BigUint::from(1u8)).unwrap_or_default(),
+                    floor + 2u8,
+                )
+            } else {
+                evaluate(a.into(), b.into(), gap, bits, atan)?
+            };
+            let shift = usize::from(!atan);
+            lo += l << shift;
+            hi += h << shift;
         }
         prev = current;
         start = end;
