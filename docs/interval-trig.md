@@ -77,8 +77,10 @@ cosine and cosine's is negative sine. Take the hull across both arcs.
 
 ### Paired endpoint evaluation
 
-Reduce t = |x| to z = t/2ⁿ by at most 64 halvings. Check the rounded
-bounds are in [0, 1/2]. Starting with 1 and z, generate the nonnegative
+Reduce t = |x| ≤ 2⁶³ to z = t/2ⁿ by at most 64 halvings and check the
+rounded bounds are in [0, 1/2]. For larger magnitudes fall back to
+[`Context::sin_cos_certified`](../crates/numkit/src/math/trig/certified.rs)
+at working precision. Starting with 1 and z, generate the nonnegative
 terms zᵏ/k! by directed multiplication by z and division by k. Even
 and odd terms give alternating series for cosine and sine. In either
 series magnitudes decrease, so on stopping include the interval between
@@ -95,13 +97,15 @@ of each series imply t − t² ≤ sin(t) ≤ t and 1 − t² ≤ cos(t) ≤ 1.
 Use a fused multiply-add for the lower bounds. Reflect sine for negative
 arguments.
 
-Except at zero, request 1 to 4096 significant digits. Working precision
-is w = p + 64 digits with at most w even and odd term pairs after the
-initial terms. Narrow inputs require |x| ≤ 2⁶³. Exceeding the precision
-or reduction limit gives `Range` with `INSUFFICIENT_STORAGE`. Near a zero
-the returned interval can be wider than the tightest representable
-enclosure. Evaluation and final flags accumulate in the caller. A width
-probe that selects the full codomain leaves its own flags private.
+Except at zero, nonzero inputs require a non-exact context with room
+for w = p + 64 working guard digits within `Context::MAX_PRECISION` and
+available storage, using at most w even and odd term pairs after the
+initial terms. Magnitudes above 2⁶³ use certified phase reduction at
+working precision. Exceeding a precision or storage limit gives `Range`
+with `INSUFFICIENT_STORAGE`. Near a zero the returned interval can be
+wider than the tightest representable enclosure. Evaluation and final
+flags accumulate in the caller. A width probe that selects the full
+codomain leaves its own flags private.
 
 The [decimal tests](../crates/numkit/tests/interval_decimal_trig.rs) use
 independent values on the half-radian grid. To reproduce those floors,

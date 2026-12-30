@@ -98,7 +98,7 @@ fn principal_limits_and_flags() -> Test {
 fn exact_results_and_work_limits() -> Test {
     let zero = I::new(-D::ZERO, D::ZERO)?;
     let one = I::singleton(D::ONE)?;
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         let (lo, hi) = zero.asin_with(&mut cx)?.into_bounds();
         assert!(lo.is_zero() && lo.is_sign_negative());
         assert!(hi.is_zero() && !hi.is_sign_negative());
@@ -112,6 +112,32 @@ fn exact_results_and_work_limits() -> Test {
         assert_eq!(zero.acos_with(&mut cx), Err(ConversionError::Range));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let small = D::new(1, 2);
+    let small_i = I::singleton(small.clone())?;
+
+    let s = small_i.asin_with(&mut cx)?;
+    let asin_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .asin_certified(&small);
+    let asin_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .asin_certified(&small);
+    assert!(I::new(asin_lo_200, asin_hi_200)?.encloses(s.clone()));
+    assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32));
+
+    let near_one = D::new(99, 2);
+    let c = I::singleton(near_one.clone())?.acos_with(&mut cx)?;
+    let acos_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .acos_certified(&near_one);
+    let acos_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .acos_certified(&near_one);
+    assert!(I::new(acos_lo_200, acos_hi_200)?.encloses(c.clone()));
+    assert!(c.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
     Ok(())
 }
 

@@ -116,7 +116,7 @@ fn rays_and_decorations() -> Test {
 fn signed_zero_and_work_limits() -> Test {
     let zero = I::new(-D::ZERO, D::ZERO)?;
     let one = I::singleton(D::ONE)?;
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         let (lo, hi) = zero.atan_with(&mut cx)?.into_bounds();
         assert!(lo.is_zero() && lo.is_sign_negative());
         assert!(hi.is_zero() && !hi.is_sign_negative());
@@ -130,6 +130,32 @@ fn signed_zero_and_work_limits() -> Test {
         assert_eq!(result, Err(ConversionError::Range));
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let small = D::new(1, 2);
+    let y = I::singleton(small.clone())?.atan_with(&mut cx)?;
+    let atan_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan_certified(&small);
+    let atan_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan_certified(&small);
+    assert!(I::new(atan_lo_200, atan_hi_200)?.encloses(y.clone()));
+    assert!(y.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32));
+
+    let full = E::entire().atan_with(&mut cx)?;
+    let (Some(e_lo), Some(e_hi)) = full.into_bounds().ok_or("missing bounds")? else {
+        return Err("expected bounded range for atan(entire)".into());
+    };
+    assert_eq!(e_lo, -&e_hi);
+    let half_pi_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&D::ONE, &D::ZERO);
+    let half_pi_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&D::ONE, &D::ZERO);
+    assert!(e_hi >= half_pi_lo_200 && e_hi <= half_pi_hi_200);
     Ok(())
 }
 

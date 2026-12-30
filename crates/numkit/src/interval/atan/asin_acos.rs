@@ -1,9 +1,9 @@
 //! Inverse sine and cosine through a bounded half-angle tangent.
 
 use super::{
-    Bounds, Ceiling, Context, Floor, MAX_DIGITS, Rounding, cached_half_pi, directed, unit,
+    Bounds, Ceiling, Context, Floor, Rounding, cached_half_pi, directed, unit, work_context,
 };
-use crate::{Ball, ConversionError, Decimal, Decoration, ExtendedInterval, Interval, Status};
+use crate::{Ball, ConversionError, Decimal, Decoration, ExtendedInterval, Interval};
 
 /// Which principal angle to enclose.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,10 +73,7 @@ impl Inverse {
         if self == Self::Cosine && *x == Decimal::ONE {
             return directed(cx, mode, |c| c.round(&Decimal::ZERO));
         }
-        if cx.exact || cx.precision() > MAX_DIGITS {
-            cx.raise(Status::INSUFFICIENT_STORAGE);
-            return Err(ConversionError::Range);
-        }
+        let mut work = work_context(cx, 16)?;
         if self == Self::Sine && x.adjusted() < -(cx.precision() as i64) - 1 {
             // For tiny t = |x|, t <= asin(t) <= t + t².
             return directed(cx, mode, |c| match (x.is_sign_negative(), mode) {
@@ -85,10 +82,6 @@ impl Inverse {
                 _ => c.round(x),
             });
         }
-        let mut work = Context {
-            p: cx.precision() + 16,
-            ..Context::DEFAULT
-        };
         let result = self.angle(x, pi, &mut work);
         cx.raise(work.status());
         let bounds = result?;

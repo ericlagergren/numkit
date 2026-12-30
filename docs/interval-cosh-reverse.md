@@ -44,8 +44,9 @@ Compare each retained domain magnitude r against acosh(t) with the
 The comparisons with zero or acosh(1) are exact. Otherwise compute
 lower and upper bounds L and U in a private context. Only r < L or
 r > U proves strict separation. An endpoint equal to a rounded bound
-requires refinement. Double the comparison precision from 16 to 4,096
-digits. An unresolved comparison or kernel failure returns `Range`
+requires refinement. Double the comparison precision from 16 through
+`Context::MAX_PRECISION` while representable within available storage.
+An unresolved comparison or kernel failure returns `Range`
 and raises `INSUFFICIENT_STORAGE`. Scratch rounding flags are private.
 
 Only after every comparison succeeds are the selected endpoints rounded
@@ -53,7 +54,7 @@ outward. Reflection reverses the rounding direction. Retained domain
 boundaries use `Context::round`. A selected inverse boundary must fit
 the exponent range and working precision of `Interval::acosh_with`.
 For t > 1, this requires a finite precision and enough room for the
-guard digits under its limit of 100,000 places. Exact contexts can accept
+guard digits under `Context::MAX_PRECISION`. Exact contexts can accept
 a clipped hull even when its two-component representation would
 require irrational inner boundaries.
 
@@ -62,8 +63,8 @@ stays represented by two components even if underflow brings their
 rounded inner bounds to zero.
 
 The [tests](../crates/numkit/tests/extended_reverse_cosh.rs) cover
-clipping, signed zero, rays, exact contexts, status propagation and
-comparison exhaustion near one.
+clipping, signed zero, rays, exact contexts, status propagation,
+high-precision enclosures and tight comparisons near one.
 
 ```sh
 cargo test --locked -p numkit --features alloc --test extended_reverse_cosh

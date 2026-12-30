@@ -12,12 +12,6 @@ mod tangent;
 /// Guard digits cover the amplification from repeated angle doubling.
 const GUARD: usize = 64;
 
-/// Bound the length of the paired series.
-const MAX_DIGITS: usize = 4096;
-
-/// At most 64 halvings reduce any magnitude up to 2^63 to one half.
-const MAX_HALVES: usize = 64;
-
 /// A convenient step strictly below π.
 const STEP: Decimal = Decimal::new(314, 2);
 
@@ -31,6 +25,25 @@ type Pair = (Bounds, Bounds);
 const fn limit(cx: &mut Context) -> ConversionError {
     cx.raise(Status::INSUFFICIENT_STORAGE);
     ConversionError::Range
+}
+
+/// Build a non-exact working context with `extra` guard digits, or
+/// signal [`Status::INSUFFICIENT_STORAGE`] if limits are exceeded.
+pub(super) fn work_context(cx: &mut Context, extra: usize) -> Result<Context, ConversionError> {
+    let Some(p) = cx
+        .precision()
+        .checked_add(extra)
+        .filter(|&p| p <= Context::MAX_PRECISION && crate::coeff::fits(p as u64))
+    else {
+        return Err(limit(cx));
+    };
+    if cx.exact {
+        return Err(limit(cx));
+    }
+    Ok(Context {
+        p,
+        ..Context::DEFAULT
+    })
 }
 
 /// The full codomain of either component.
@@ -99,8 +112,72 @@ fn clip(x: Bounds) -> Result<Bounds, ConversionError> {
     x.intersection(unit()?).ok_or(ConversionError::Invalid)
 }
 
-/// Reduce a nonnegative input by an exact power of two. Check the
-/// rounded endpoint before relying on the alternating series bound.
+/// Enclose sine and cosine of a large positive argument via certified
+/// phase reduction when the magnitude exceeds 2^63.
+fn certified_positive(t: &Decimal, cx: &mut Context) -> Result<Pair, ConversionError> {
+    let mut lo_cx = cx.with_rounding(Floor);
+    lo_cx.clear_status();
+    let (s_lo, c_lo) = lo_cx.sin_cos_certified(t);
+    let lo_flags = lo_cx.status();
+    if lo_flags.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        || !s_lo.is_finite()
+        || !c_lo.is_finite()
+    {
+        cx.raise(lo_flags);
+        return Err(limit(cx));
+    }
+    let mut hi_cx = cx.with_rounding(Ceiling);
+    hi_cx.clear_status();
+    let (s_hi, c_hi) = hi_cx.sin_cos_certified(t);
+    let flags = lo_flags | hi_cx.status();
+    cx.raise(flags);
+    if flags.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        || !s_hi.is_finite()
+        || !c_hi.is_finite()
+    {
+        return Err(limit(cx));
+    }
+    Ok((
+        clip(Bounds::new(s_lo, s_hi)?)?,
+        clip(Bounds::new(c_lo, c_hi)?)?,
+    ))
+}
+
+/// Compute a representable split point `lo + delta` rounded toward
+/// negative infinity with enough digits not to collapse to `lo`.
+pub(super) fn split_point(
+    lo: &Decimal,
+    delta: &Decimal,
+    cx: &mut Context,
+) -> Result<Option<Decimal>, ConversionError> {
+    if lo.adjusted() < 0 {
+        return directed(cx, Floor, |c| c.add(lo, delta)).map(Some);
+    }
+    let Some(need) = usize::try_from(lo.adjusted())
+        .ok()
+        .and_then(|e| e.checked_add(16))
+    else {
+        return Ok(None);
+    };
+    if need <= cx.precision() {
+        return directed(cx, Floor, |c| c.add(lo, delta)).map(Some);
+    }
+    if need > Context::MAX_PRECISION || !crate::coeff::fits(need as u64) {
+        return Ok(None);
+    }
+    let mut wide = Context {
+        p: need,
+        ..Context::DEFAULT
+    };
+    let mid = directed(&mut wide, Floor, |c| c.add(lo, delta));
+    cx.raise(wide.status() & !(Status::INEXACT | Status::ROUNDED));
+    mid.map(Some)
+}
+
+/// Reduce a nonnegative input up to 2^63 by an exact power of two up
+/// to 2^64, or fall back to certified phase reduction for larger
+/// magnitudes. Check the rounded endpoint before relying on the
+/// alternating series bound.
 fn positive(t: &Decimal, cx: &mut Context) -> Result<Pair, ConversionError> {
     if t.adjusted() < -(cx.precision() as i64) {
         return tiny(t, cx);
@@ -109,8 +186,8 @@ fn positive(t: &Decimal, cx: &mut Context) -> Result<Pair, ConversionError> {
     let mut threshold = half.clone();
     let mut halves = 0;
     while *t > threshold {
-        if halves == MAX_HALVES {
-            return Err(limit(cx));
+        if halves == 64 {
+            return certified_positive(t, cx);
         }
         threshold = Decimal::new(1i128 << halves, 0);
         halves += 1;
@@ -188,12 +265,14 @@ fn image(x: &Bounds, cx: &mut Context) -> Result<Pair, ConversionError> {
     if !width.is_finite() {
         return Err(ConversionError::Range);
     }
-    let a = sample(&x.lo, cx)?;
-    let b = sample(&x.hi, cx)?;
     if width <= STEP {
+        let a = sample(&x.lo, cx)?;
+        let b = sample(&x.hi, cx)?;
         return arc(&a, &b);
     }
-    let mid = directed(cx, Floor, |c| c.add(&x.lo, &STEP))?;
+    let Some(mid) = split_point(&x.lo, &STEP, cx)? else {
+        return whole();
+    };
     if mid <= x.lo || mid >= x.hi {
         return whole();
     }
@@ -203,6 +282,8 @@ fn image(x: &Bounds, cx: &mut Context) -> Result<Pair, ConversionError> {
     if left > bound || right > bound {
         return whole();
     }
+    let a = sample(&x.lo, cx)?;
+    let b = sample(&x.hi, cx)?;
     let m = sample(&mid, cx)?;
     let (s, c) = arc(&a, &m)?;
     let (t, d) = arc(&m, &b)?;
@@ -226,22 +307,18 @@ impl Interval<Decimal> {
     ///
     /// # Errors
     ///
-    /// Except for zero, use a finite precision of at most 4096 digits.
-    /// Narrow intervals require endpoint magnitudes at most 2^63.
-    /// Exceeding a limit returns [`ConversionError::Range`] and raises
+    /// Nonzero arguments require a non-exact context with room for
+    /// working guard digits within [`Context::MAX_PRECISION`] and
+    /// available storage. Narrow intervals whose endpoints exceed storage
+    /// limits for phase reduction, or exact contexts on nonzero inputs,
+    /// return [`ConversionError::Range`] and raise
     /// [`Status::INSUFFICIENT_STORAGE`].
     pub fn sin_cos_with(&self, cx: &mut Context) -> Result<(Self, Self), ConversionError> {
         if self.lo.is_zero() && self.hi.is_zero() {
             let sine = self.round_with(cx)?;
             return Ok((sine, Self::singleton(cx.round(&Decimal::ONE))?));
         }
-        if cx.exact || cx.precision() > MAX_DIGITS {
-            return Err(limit(cx));
-        }
-        let mut work = Context {
-            p: cx.precision() + GUARD,
-            ..Context::DEFAULT
-        };
+        let mut work = work_context(cx, GUARD)?;
         let result = image(self, &mut work);
         cx.raise(work.status());
         let (s, c) = result?;

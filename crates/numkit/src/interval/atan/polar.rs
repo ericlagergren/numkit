@@ -1,7 +1,7 @@
 //! Principal polar angles on finite decimal rectangles.
 
-use super::{Bounds, Ceiling, Context, Floor, MAX_DIGITS, cached_half_pi, directed, unit};
-use crate::{Ball, ConversionError, Decimal, Interval, Status};
+use super::{Bounds, Ceiling, Context, Floor, cached_half_pi, directed, unit, work_context};
+use crate::{Ball, ConversionError, Decimal, Interval};
 
 mod extended;
 
@@ -80,14 +80,7 @@ fn evaluate(
     cx: &mut Context,
     image: impl FnOnce(&mut Context) -> Result<Bounds, ConversionError>,
 ) -> Result<Bounds, ConversionError> {
-    if cx.exact || cx.precision() > MAX_DIGITS {
-        cx.raise(Status::INSUFFICIENT_STORAGE);
-        return Err(ConversionError::Range);
-    }
-    let mut work = Context {
-        p: cx.precision() + 16,
-        ..Context::DEFAULT
-    };
+    let mut work = work_context(cx, 16)?;
     let result = image(&mut work);
     cx.raise(work.status());
     result?.round_with(cx)

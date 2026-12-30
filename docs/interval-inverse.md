@@ -60,14 +60,16 @@ including if upward rounding of a term stalls at a subnormal. All
 arithmetic uses outward bounds. The result can be wider than the
 tightest representable interval.
 
-Nonzero inputs and infinite limits require 1 to 4096 significant digits.
-Other requests give `Range` with `INSUFFICIENT_STORAGE`. At precision p
-use w = p + 16 working digits, with at most 2w + 2 iterations per series
-after the linear term. Each endpoint can need one series, with two
-additional series shared for π/2. For adjusted(t) < −p − 1, use a
-directed fused multiply-add to bound atan(t) between t − t² and t.
-Integrating u²/(1 + u²) from zero to t gives 0 ≤ t − atan(t) ≤ t³/3
-in this region. Working and final flags accumulate in the caller.
+Nonzero inputs and infinite limits require a non-exact context with room
+for w = p + 16 working guard digits within `Context::MAX_PRECISION` and
+available storage. Other requests give `Range` with
+`INSUFFICIENT_STORAGE`. At working precision w = p + 16, each series
+uses at most 2w + 2 iterations after the linear term. Each endpoint can
+need one series, with two additional series shared for π/2. For
+adjusted(t) < −p − 1, use a directed fused multiply-add to bound atan(t)
+between t − t² and t. Integrating u²/(1 + u²) from zero to t gives
+0 ≤ t − atan(t) ≤ t³/3 in this region. Working and final flags
+accumulate in the caller.
 
 The [tests](../crates/numkit/tests/interval_decimal_atan.rs) use the
 directed MPFR data and check both reduction thresholds, rays, tiny

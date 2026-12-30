@@ -1,6 +1,6 @@
 //! Pole decisions and directed tangent ranges on decimal arcs.
 
-use super::{Bounds, GUARD, MAX_DIGITS, STEP, directed, limit, sample};
+use super::{Bounds, GUARD, STEP, directed, limit, sample, split_point, work_context};
 use crate::{
     Ball, Context, ConversionError, Decimal, Decoration, ExtendedInterval, Interval,
     Rounding::{Ceiling, Floor},
@@ -47,10 +47,15 @@ fn analyze(x: &Bounds, split: bool, cx: &mut Context) -> Result<Image, Conversio
         if !split {
             return Ok(Image::Entire);
         }
+    } else if directed(cx, Floor, |c| c.sub(&x.hi, &x.lo))? > Decimal::new(31416, 4) {
+        // Width strictly above π with equal endpoint cosine signs guarantees two poles.
+        return Ok(Image::Entire);
     } else if x.width_with(cx)? > STEP {
         // Use one representable split point on both sides. Verify
         // each actual arc is shorter than π after rounding the split.
-        let mid = directed(cx, Floor, |c| c.add(&x.lo, &Decimal::from(2)))?;
+        let Some(mid) = split_point(&x.lo, &Decimal::from(2), cx)? else {
+            return Err(limit(cx));
+        };
         if mid <= x.lo || mid >= x.hi {
             return Err(limit(cx));
         }
@@ -102,13 +107,7 @@ fn tangent(x: &Bounds, split: bool, cx: &mut Context) -> Result<Image, Conversio
         cx.raise(probe.status());
         return Err(ConversionError::Range);
     }
-    if cx.exact || cx.precision() > MAX_DIGITS {
-        return Err(limit(cx));
-    }
-    let mut work = Context {
-        p: cx.precision() + GUARD,
-        ..Context::DEFAULT
-    };
+    let mut work = work_context(cx, GUARD)?;
     let result = analyze(x, split, &mut work);
     cx.raise(work.status());
     match result? {

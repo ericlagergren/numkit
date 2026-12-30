@@ -144,7 +144,7 @@ fn empty_nai_and_work_limits() -> Test {
     let ray = E::new(None, Some(-D::ONE));
     let empty = E::empty();
     let nai = E::nai();
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert_eq!(empty.atan2_with(&nai, &mut cx)?, nai);
         assert_eq!(nai.atan2_with(&empty, &mut cx)?, nai);
         assert_eq!(empty.atan2_with(&ray, &mut cx)?, empty);
@@ -157,5 +157,34 @@ fn empty_nai_and_work_limits() -> Test {
         assert_eq!(ray.atan2_with(&zero, &mut cx), range);
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let cut = zero.atan2_with(&ray, &mut cx)?;
+    let (Some(lo), Some(hi)) = cut.into_bounds().ok_or("missing bounds")? else {
+        return Err("expected bounded cut".into());
+    };
+    assert_eq!(lo, -&hi);
+    let pi_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&D::ZERO, &-D::ONE);
+    let pi_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&D::ZERO, &-D::ONE);
+    assert!(hi >= pi_lo_200 && hi <= pi_hi_200);
+
+    let vertical = ray.atan2_with(&zero, &mut cx)?;
+    let (Some(v_lo), Some(v_hi)) = vertical.into_bounds().ok_or("missing bounds")? else {
+        return Err("expected bounded vertical ray".into());
+    };
+    assert!(v_lo < v_hi);
+    let neg_half_pi_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .atan2_certified(&-D::ONE, &D::ZERO);
+    let neg_half_pi_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .atan2_certified(&-D::ONE, &D::ZERO);
+    assert!(v_lo >= neg_half_pi_lo_200 && v_hi <= neg_half_pi_hi_200);
+    assert!(&v_hi - &v_lo <= D::new(1, p as i32 - 2));
     Ok(())
 }
