@@ -54,9 +54,8 @@ type Evaluation = Result<Bounds, ConversionError>;
 /// Number of transformed series terms for working precision `p`.
 /// Requires `2 * n` to fit in `usize` so cached base indices `2 * j + 1` never wrap.
 fn term_count(p: usize) -> Option<usize> {
-    let n = p.checked_mul(11)?.div_ceil(10).checked_mul(2)?;
-    n.checked_mul(2)?;
-    Some(n)
+    // Dividing a checked usize by ten leaves room for 4 times the ceiling.
+    Some(2 * p.checked_mul(11)?.div_ceil(10))
 }
 
 /// Reserve the odd-base power table and probe its minimum limb footprint
@@ -68,7 +67,7 @@ fn reserve_powers(powers: &mut Vec<Bounds>, p: usize) -> Option<usize> {
     let n = term_count(p)?;
     powers.clear();
     if p > 38 {
-        let limb_bytes = u128::try_from(n).ok()? * 2 * u128::try_from(p / 19).ok()? * 8;
+        let limb_bytes = (n as u128) * 2 * ((p / 19) as u128) * 8;
         if limb_bytes >= 1 << 20 {
             let bytes = usize::try_from(limb_bytes).ok()?;
             Vec::<u8>::new().try_reserve_exact(bytes).ok()?;
@@ -215,9 +214,11 @@ impl Context {
         if *s >= Decimal::raw(false, crate::Small(threshold), -1) {
             return self.near(&Decimal::ONE, true);
         }
-        let Some(mut p) = self.p.checked_add(24).filter(|&p| p <= Self::MAX_PRECISION) else {
+        // Context's precision limit leaves room for guard digits and doubling.
+        let mut p = self.p + 24;
+        if p > Self::MAX_PRECISION {
             return self.limit();
-        };
+        }
         let mut powers = Vec::new();
         loop {
             let Some(n) = reserve_powers(&mut powers, p) else {
@@ -246,16 +247,35 @@ impl Context {
             if p == Self::MAX_PRECISION {
                 return self.limit();
             }
-            p = p
-                .checked_mul(2)
-                .map_or(Self::MAX_PRECISION, |next| next.min(Self::MAX_PRECISION));
+            p = (2 * p).min(Self::MAX_PRECISION);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, ConversionError, Decimal, Vec, euler, reserve_powers, term_count};
+    use super::{
+        Context, ConversionError, Decimal, Vec, bounds, euler, reserve_powers, term_count,
+    };
+
+    #[test]
+    fn coarse_series_respects_the_global_beta_bounds() -> Result<(), ConversionError> {
+        // A coarse series straddles the endpoint when beta is very close
+        // to one half or one. The underlying value is strictly between them.
+        let half = Decimal::new(5, 1);
+        let p = 4;
+        let mut powers = Vec::new();
+        let n = reserve_powers(&mut powers, p).ok_or(ConversionError::Range)?;
+
+        let (lo, hi) = bounds(&Decimal::new(1, 20), p, n, &mut powers)?.into_bounds();
+        assert_eq!(lo, half);
+        assert!(half < hi && hi < Decimal::ONE);
+
+        let (lo, hi) = bounds(&Decimal::from(100), p, n, &mut powers)?.into_bounds();
+        assert_eq!(hi, Decimal::ONE);
+        assert!(half < lo && lo < Decimal::ONE);
+        Ok(())
+    }
 
     #[test]
     fn checked_indices_and_storage_preflight() {
