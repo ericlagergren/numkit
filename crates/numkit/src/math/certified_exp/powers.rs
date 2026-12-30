@@ -38,8 +38,8 @@ impl Context {
     /// Correctly round 2 raised to a decimal exponent in the context's
     /// rounding mode. Integer exponents are decided exactly. For others
     /// the working places grow until directed bounds decide the result and
-    /// its conditions. Exact products can use twice these places plus
-    /// carry space. An exact context gives a quiet NaN and raises only
+    /// its conditions. Exact products can use several times the
+    /// working precision. An exact context gives a quiet NaN and raises only
     /// [`Status::INSUFFICIENT_STORAGE`] unless the exponent is zero.
     ///
     /// ```
