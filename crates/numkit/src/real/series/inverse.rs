@@ -46,11 +46,16 @@ impl Inverse {
         if x.is_singleton() && lo.is_zero() && !matches!(self, Self::Acos) {
             return Ok(x.clone());
         }
-        let left = self.endpoint(lo, cx, meter).await?;
-        if x.is_singleton() {
-            return Ok(left);
+        let mut hull: Option<Bounds<T>> = None;
+        let count = if x.is_singleton() { 1 } else { 2 };
+        for endpoint in [lo, hi].into_iter().take(count) {
+            let next = self.endpoint(endpoint, cx, meter).await?;
+            hull = Some(match hull {
+                None => next,
+                Some(previous) => previous.hull(next),
+            });
         }
-        Ok(left.hull(self.endpoint(hi, cx, meter).await?))
+        hull.ok_or(RealError::Unresolved)
     }
 
     /// Evaluate at one point in the domain.
@@ -68,39 +73,22 @@ impl Inverse {
             };
         }
         let negative = x.is_sign_negative();
-        let t = Bounds::singleton(x.try_abs()?)?;
-        let one = point(1)?;
-        let two = point(2)?;
-        let mut angle = match self {
-            // Take the reciprocal before squaring a large argument.
-            Self::Atan if t.as_bounds().0 > &T::ONE => {
-                let small = atan_unit(&one.div_with(&t, cx)?, cx, meter).await?;
-                pi_kernel(cx, meter)
-                    .await?
-                    .div_with(&two, cx)?
-                    .sub_with(&small, cx)?
-            }
-            Self::Atan => atan_unit(&t, cx, meter).await?,
-            // For 0 <= t <= 1 use the tangent of half the desired angle.
-            // Factor 1-t² before taking the root. Neither denominator can
-            // vanish and acos keeps relative accuracy near t = 1.
-            Self::Asin => {
-                let square = one.sub_with(&t, cx)?.mul_with(&one.add_with(&t, cx)?, cx)?;
-                let denominator = one.add_with(&square.sqrt_with(cx)?, cx)?;
-                let half = atan_unit(&t.div_with(&denominator, cx)?, cx, meter).await?;
-                half.mul_with(&two, cx)?
-            }
-            Self::Acos => {
-                let ratio = one.sub_with(&t, cx)?.div_with(&one.add_with(&t, cx)?, cx)?;
-                let half = atan_unit(&ratio.sqrt_with(cx)?, cx, meter).await?;
-                let acute = half.mul_with(&two, cx)?;
-                if negative {
-                    pi_kernel(cx, meter).await?.sub_with(&acute, cx)?
-                } else {
-                    acute
-                }
-            }
+        let (argument, reciprocal) = self.atan_argument(x, cx)?;
+        let acute = atan_unit(&argument, cx, meter).await?;
+        let mut angle = if matches!(self, Self::Atan) {
+            acute
+        } else {
+            acute.mul_with(&point(2)?, cx)?
         };
+        if reciprocal || (matches!(self, Self::Acos) && negative) {
+            let pi = pi_kernel(cx, meter).await?;
+            let total = if reciprocal {
+                pi.div_with(&point(2)?, cx)?
+            } else {
+                pi
+            };
+            angle = total.sub_with(&angle, cx)?;
+        }
         // A coarse outward subtraction involving π may cross zero.
         if angle.as_bounds().0 < &T::ZERO {
             angle = Bounds::new(T::ZERO, angle.into_bounds().1)?;
@@ -109,6 +97,35 @@ impl Inverse {
             angle = angle.try_neg()?;
         }
         Ok(angle)
+    }
+
+    /// Reduce the magnitude to a tangent in [0, 1].
+    fn atan_argument<T: RealEndpoint>(
+        self,
+        x: &T,
+        cx: &mut T::Context,
+    ) -> Result<(Bounds<T>, bool), RealError> {
+        let t = Bounds::singleton(x.try_abs()?)?;
+        let one = point(1)?;
+        let reciprocal = matches!(self, Self::Atan) && t.as_bounds().0 > &T::ONE;
+        let argument = match self {
+            // Take the reciprocal before squaring a large argument.
+            Self::Atan if reciprocal => one.div_with(&t, cx)?,
+            Self::Atan => t,
+            // For 0 <= t <= 1 use the tangent of half the desired angle.
+            // Factor 1-t² before taking the root. Neither denominator can
+            // vanish and acos keeps relative accuracy near t = 1.
+            Self::Asin => {
+                let square = one.sub_with(&t, cx)?.mul_with(&one.add_with(&t, cx)?, cx)?;
+                let denominator = one.add_with(&square.sqrt_with(cx)?, cx)?;
+                t.div_with(&denominator, cx)?
+            }
+            Self::Acos => {
+                let ratio = one.sub_with(&t, cx)?.div_with(&one.add_with(&t, cx)?, cx)?;
+                ratio.sqrt_with(cx)?
+            }
+        };
+        Ok((argument, reciprocal))
     }
 }
 
@@ -128,15 +145,27 @@ async fn atan_unit<T: RealEndpoint>(
             return Ok(pi_kernel(cx, meter).await?.div_with(&point(4)?, cx)?);
         }
     }
-    if t.as_bounds().1 <= &T::from(0.5) {
-        return odd_series_kernel(t, true, cx, meter).await;
+    let half;
+    let halve = t.as_bounds().1 > &T::from(0.5);
+    let argument = if halve {
+        half = atan_half(t, cx)?;
+        &half
+    } else {
+        t
+    };
+    let angle = odd_series_kernel(argument, true, cx, meter).await?;
+    if halve {
+        Ok(angle.mul_with(&point(2)?, cx)?)
+    } else {
+        Ok(angle)
     }
+}
+
+/// Tangent of half the angle associated with the original tangent.
+fn atan_half<T: RealEndpoint>(t: &Bounds<T>, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
     let one = point(1)?;
     let root = one.add_with(&t.square_with(cx)?, cx)?.sqrt_with(cx)?;
-    let half = t.div_with(&one.add_with(&root, cx)?, cx)?;
-    Ok(odd_series_kernel(&half, true, cx, meter)
-        .await?
-        .mul_with(&point(2)?, cx)?)
+    Ok(t.div_with(&one.add_with(&root, cx)?, cx)?)
 }
 
 /// Principal polar angle over a rectangle with at least one nonzero
