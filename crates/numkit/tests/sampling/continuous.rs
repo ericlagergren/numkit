@@ -52,7 +52,7 @@ fn cancellation_retries_are_atomic() -> Test {
     let original = Pcg32::new(42, 54)?;
     let mut g = original.clone();
     // 121-digit negated first standard score. Its tiny displacement
-    // from the true value requires the last guard setting.
+    // from the true value requires refinement past the first pass.
     let mean:D="0.04622196003962136293602437474644994790473867649300649745871069209315637987002867205515810640360258642492619937351596297144".parse()?;
     let value:D="1.752575293483015280267722640496736393055938585885142739119186779338707332455396759745900758252585120896313662797341e-123".parse()?;
     assert_eq!(g.normal(&mean, &D::ONE, 96)?, c.round(&value));
@@ -61,13 +61,70 @@ fn cancellation_retries_are_atomic() -> Test {
     assert_eq!(g, expected);
 
     // A rational approximation to the same score cancels more than
-    // 230 leading digits. Rejection leaves both original words available.
+    // 230 leading digits. Directed refinement resolves it using the same words.
     let mean:D="45719510852927033088618843931226360630776686897470698806337903286828934781008630144373941883424140691162336804006551".parse()?;
     let scale:D="989129643436504390883483162648433177290689491893043062441752026546654708038175111583396112786073187955835311365597846".parse()?;
     let mut g = original.clone();
-    assert_eq!(g.normal(&mean, &scale, 34), Err(Range));
+    let z_ref = Context::new(360)?.normal_inv_certified(&original.clone().unit_open());
+    let expected_cancelled = Context::new(34)?.fma(&scale, &z_ref, &mean);
+    assert_eq!(g.normal(&mean, &scale, 34)?, expected_cancelled);
+    assert_eq!(g, expected);
+
+    // Genuine overflow leaves both original words untouched.
+    let max_scale = D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?;
+    let huge_mean = D::from_parts(false, 99u8.into(), numkit::MAX_EXPONENT - 1)?;
+    let mut g = original.clone();
+    let mut overflow_stream = Pcg32::new(42, 54)?;
+    // Third draw has positive score (~0.8295), so 9.9eMAX + 1eMAX * z > 10eMAX.
+    overflow_stream.advance(4);
+    let saved = overflow_stream.clone();
+    assert_eq!(
+        overflow_stream.normal(&huge_mean, &max_scale, 16),
+        Err(Range)
+    );
+    assert_eq!(overflow_stream, saved);
+    // Overflow in exponential when rate = 1e-(MAX_EXPONENT + 2) and -ln(1-U) > 1.
+    let min_rate = D::from_parts(false, 1u8.into(), -numkit::MAX_EXPONENT - 2)?;
+    assert_eq!(overflow_stream.exponential(&min_rate, 16), Err(Range));
+    assert_eq!(overflow_stream, saved);
+    // Underflow to zero when scale = 1e-(MAX_EXPONENT + 40).
+    let tiny_scale = D::from_parts(false, 1u8.into(), -numkit::MAX_EXPONENT - 40)?;
+    assert_eq!(g.normal(&D::ZERO, &tiny_scale, 16), Err(Range));
     assert_eq!(g, original);
     assert_eq!(g.unit_open(), original.clone().unit_open());
+    Ok(())
+}
+
+#[test]
+fn cancellation_across_former_guard_boundaries_and_extreme_scales() -> Test {
+    let original = Pcg32::new(42, 54)?;
+    let u = original.clone().unit_open();
+    let z = Context::new(400)?.normal_inv_certified(&u);
+    let mut exact = Context::UNLIMITED;
+    // Test cancellation right below, at, and above each former guard (24, 80, 160) and beyond.
+    for cancel in [23usize, 24, 25, 79, 80, 81, 159, 160, 161, 240] {
+        let mean = -Context::new(cancel)?.round(&z);
+        let mut g = original.clone();
+        let got = g.normal(&mean, &D::ONE, 24)?;
+        let expected = Context::new(24)?.fma(&D::ONE, &z, &mean);
+        assert_eq!(got, expected, "cancel={cancel}");
+        let mut replay = original.clone();
+        replay.advance(2);
+        assert_eq!(g, replay);
+    }
+    // Extreme scale cancellation at 1e300 and 1e-300 across 180 cancelled digits.
+    let approx = Context::new(180)?.round(&z);
+    for exp in [300i64, -300] {
+        let scale = D::from_parts(false, 1u8.into(), exp)?;
+        let mean = exact.mul(&(-&approx), &scale);
+        let mut g = original.clone();
+        let got = g.normal(&mean, &scale, 24)?;
+        let expected = Context::new(24)?.fma(&scale, &z, &mean);
+        assert_eq!(got, expected, "exp={exp}");
+        let mut replay = original.clone();
+        replay.advance(2);
+        assert_eq!(g, replay);
+    }
     Ok(())
 }
 
@@ -75,7 +132,7 @@ fn cancellation_retries_are_atomic() -> Test {
 fn validation_and_scale_extremes() -> Test {
     let initial = Pcg32::new(1234, 5678)?;
     let mut g = initial.clone();
-    for precision in [0, usize::MAX] {
+    for precision in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(g.normal(&D::ZERO, &D::ONE, precision), Err(Range));
         assert_eq!(g.exponential(&D::ONE, precision), Err(Range));
     }
@@ -85,33 +142,54 @@ fn validation_and_scale_extremes() -> Test {
         (-D::ONE, Invalid),
         (D::NAN, NonFinite),
         (D::INFINITY, NonFinite),
-        ("1e-129".parse()?, Range),
-        ("1e129".parse()?, Range),
-        ("1".repeat(129).parse()?, Range),
+        (-D::INFINITY, NonFinite),
     ] {
         assert_eq!(g.normal(&D::ZERO, &d, 10), Err(error));
         assert_eq!(g.exponential(&d, 10), Err(error));
     }
     assert_eq!(g.normal(&D::INFINITY, &D::ONE, 10), Err(NonFinite));
-    assert_eq!(g.normal(&"1e129".parse()?, &D::ONE, 10), Err(Range));
+    assert_eq!(g.normal(&D::NAN, &D::ONE, 10), Err(NonFinite));
     assert_eq!(g, initial);
 
-    let tiny: D = "1e-128".parse()?;
-    let huge: D = "1e128".parse()?;
+    // One step either side of former 128-digit and 128-exponent limits, plus far beyond.
     let standard = initial.clone().normal(&D::ZERO, &D::ONE, 96)?;
     let unit = initial.clone().exponential(&D::ONE, 96)?;
-    let zero: D = "-0e-999999999999".parse()?;
     let mut exact = Context::UNLIMITED;
-    assert_eq!(g.normal(&zero, &tiny, 96)?, exact.mul(&standard, &tiny));
-    assert_eq!(initial.clone().normal(&huge, &tiny, 96)?, huge);
+    for exp in [128i64, 129, 1000] {
+        let tiny = D::from_parts(false, 1u8.into(), -exp)?;
+        let huge = D::from_parts(false, 1u8.into(), exp)?;
+        let zero: D = "-0e-999999999999".parse()?;
+        assert_eq!(
+            initial.clone().normal(&zero, &tiny, 96)?,
+            exact.mul(&standard, &tiny)
+        );
+        assert_eq!(initial.clone().normal(&huge, &tiny, 96)?, huge);
+        assert_eq!(
+            initial.clone().exponential(&tiny, 96)?,
+            exact.mul(&unit, &huge)
+        );
+        assert_eq!(
+            initial.clone().exponential(&huge, 96)?,
+            exact.mul(&unit, &tiny)
+        );
+    }
+    let wide_129: D = "1".repeat(129).parse()?;
+    let mut g_norm = initial.clone();
+    let mut g_exp = initial.clone();
+    let z = Context::new(160)?.normal_inv_certified(&initial.clone().unit_open());
+    let loss = -Context::new(160)?.ln_certified(&exact.sub(&D::ONE, &initial.clone().unit_open()));
     assert_eq!(
-        initial.clone().exponential(&tiny, 96)?,
-        exact.mul(&unit, &huge)
+        g_norm.normal(&wide_129, &wide_129, 24)?,
+        Context::new(24)?.fma(&wide_129, &z, &wide_129)
     );
     assert_eq!(
-        initial.clone().exponential(&huge, 96)?,
-        exact.mul(&unit, &tiny)
+        g_exp.exponential(&wide_129, 24)?,
+        Context::new(24)?.div(&loss, &wide_129)
     );
+    let mut replay = initial.clone();
+    replay.advance(2);
+    assert_eq!(g_norm, replay);
+    assert_eq!(g_exp, replay);
     Ok(())
 }
 

@@ -1,7 +1,9 @@
 //! Midpoint-grid variates using two simulation words per component.
 
 use super::{ConversionError, Pcg32};
-use crate::{BigUint, Context, Decimal};
+use crate::{
+    BigUint, Context, Decimal, DecimalDot, Interval, Rounding, Status, coeff, interval::directed,
+};
 
 mod dirichlet;
 mod shapes;
@@ -14,16 +16,13 @@ fn midpoint(word: u64) -> Decimal {
     Decimal::raw(false, coefficient.into(), -65)
 }
 
-/// Keep input storage and cancellation budgets independent of exponents.
+/// Validate finiteness and positivity without arbitrary width or exponent caps.
 fn input(x: &Decimal, positive: bool) -> Result<(), ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
     }
     if positive && x <= &Decimal::ZERO {
         return Err(ConversionError::Invalid);
-    }
-    if !x.is_zero() && (x.precision() > 128 || x.adjusted().unsigned_abs() > 128) {
-        return Err(ConversionError::Range);
     }
     Ok(())
 }
@@ -33,56 +32,247 @@ fn context(precision: usize) -> Result<Context, ConversionError> {
     Context::new(precision).map_err(|_| ConversionError::Range)
 }
 
-/// Both scalar and vector projections revisit the same words at most twice.
-const NORMAL_GUARDS: [usize; 3] = [24, 80, 160];
-
-/// Reflect at one half before inversion so complementary words give
-/// exactly opposite standard scores.
-fn score(word: u64, work: &mut Context) -> Option<Decimal> {
-    let lower = word.min(!word);
-    let z = work.normal_inv(&midpoint(lower));
-    if !z.is_finite() || z.is_zero() {
-        return None;
+/// Initial working precision for directed enclosures.
+fn start_precision(precision: usize) -> Result<usize, ConversionError> {
+    let work = precision
+        .checked_add(24)
+        .unwrap_or(Context::MAX_PRECISION)
+        .min(Context::MAX_PRECISION);
+    if !coeff::fits(work as u64) {
+        return Err(ConversionError::Range);
     }
-    Some(if word == lower { z } else { -z })
+    Ok(work)
 }
 
-/// Retry cancellation against μ without consuming further words.
-/// This guard is an accuracy heuristic.
+/// Double working precision up to `Context::MAX_PRECISION` while storage fits.
+fn next_precision(current: usize) -> Option<usize> {
+    if current >= Context::MAX_PRECISION {
+        return None;
+    }
+    let next = current.saturating_mul(2).min(Context::MAX_PRECISION);
+    coeff::fits(next as u64).then_some(next)
+}
+
+/// Reflect at one half before inversion so complementary words give
+/// exact negated enclosures of the standard normal score.
+fn score_bounds(word: u64, work: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+    let lower = word.min(!word);
+    let p = midpoint(lower);
+    let lo = directed(work, Rounding::Floor, |c| c.normal_inv_certified(&p))?;
+    let hi = directed(work, Rounding::Ceiling, |c| c.normal_inv_certified(&p))?;
+    if hi >= Decimal::ZERO {
+        return Err(ConversionError::Inexact);
+    }
+    let bounds = Interval::new(lo, hi)?;
+    Ok(if word == lower {
+        bounds
+    } else {
+        bounds.reflected()
+    })
+}
+
+/// Outcome of rounding a directed enclosure into the destination context.
+enum Decision {
+    /// Both endpoints prove the same finite rounded value.
+    Exact(Decimal),
+    /// The enclosure straddles a rounding cut, zero, or overflow; refine.
+    Ambiguous,
+    /// Both endpoints prove the value overflows or underflows out of range.
+    OutOfRange,
+}
+
+/// Decide whether rounded lower and upper endpoints prove a destination draw.
+fn decide_bounds(
+    lo: Decimal,
+    lo_status: Status,
+    hi: Decimal,
+    hi_status: Status,
+    require_positive: bool,
+) -> Result<Decision, ConversionError> {
+    if lo.is_nan()
+        || hi.is_nan()
+        || lo_status.contains(Status::INSUFFICIENT_STORAGE)
+        || hi_status.contains(Status::INSUFFICIENT_STORAGE)
+    {
+        return Err(ConversionError::Range);
+    }
+    if !lo.is_finite() || !hi.is_finite() {
+        return Ok(
+            if !lo.is_finite() && !hi.is_finite() && lo.is_sign_negative() == hi.is_sign_negative()
+            {
+                Decision::OutOfRange
+            } else {
+                Decision::Ambiguous
+            },
+        );
+    }
+    if require_positive {
+        if hi <= Decimal::ZERO {
+            return Ok(Decision::OutOfRange);
+        }
+        if lo <= Decimal::ZERO {
+            return Ok(Decision::Ambiguous);
+        }
+    } else if lo.is_zero() && hi.is_zero() {
+        return Ok(
+            if lo.is_sign_negative() == hi.is_sign_negative()
+                && lo_status.contains(Status::UNDERFLOW)
+                && hi_status.contains(Status::UNDERFLOW)
+            {
+                Decision::OutOfRange
+            } else {
+                Decision::Ambiguous
+            },
+        );
+    }
+    if !lo.is_zero() && lo.total_cmp(&hi).is_eq() {
+        Ok(Decision::Exact(lo))
+    } else {
+        Ok(Decision::Ambiguous)
+    }
+}
+
+/// Enclose `location + sum_k factors[k] * scores[k]` using exact dot products
+/// and test whether both endpoints prove the destination rounding.
+fn project_bounds(
+    location: &Decimal,
+    factors: &[Decimal],
+    scores: &[Option<Interval<Decimal>>],
+    out: &Context,
+    require_positive: bool,
+) -> Result<Decision, ConversionError> {
+    let mut lo_dot = DecimalDot::new();
+    let mut hi_dot = DecimalDot::new();
+    for (factor, score) in factors.iter().zip(scores) {
+        if factor.is_zero() {
+            continue;
+        }
+        let Some(score) = score else {
+            return Ok(Decision::Ambiguous);
+        };
+        let (low, high) = score.as_bounds();
+        let (lo_term, hi_term) = if factor.is_sign_negative() {
+            (high, low)
+        } else {
+            (low, high)
+        };
+        let digits = (factor.precision() as u64)
+            .saturating_add(lo_term.precision().max(hi_term.precision()) as u64);
+        if !coeff::fits(digits) {
+            return Err(ConversionError::Range);
+        }
+        lo_dot.add_product(factor, lo_term)?;
+        hi_dot.add_product(factor, hi_term)?;
+    }
+    if !location.is_zero() {
+        lo_dot.add_product(location, &Decimal::ONE)?;
+        hi_dot.add_product(location, &Decimal::ONE)?;
+    }
+    let mut lo_cx = *out;
+    lo_cx.clear_status();
+    let mut hi_cx = *out;
+    hi_cx.clear_status();
+    let lo_val = lo_dot.finish_round(&mut lo_cx);
+    let hi_val = hi_dot.finish_round(&mut hi_cx);
+    decide_bounds(
+        lo_val,
+        lo_cx.status(),
+        hi_val,
+        hi_cx.status(),
+        require_positive,
+    )
+}
+
+/// Refine directed bounds on μ + σΦ⁻¹(U) without consuming further words.
 fn normal(
     word: u64,
     mean: &Decimal,
     sigma: &Decimal,
     out: &mut Context,
 ) -> Result<Decimal, ConversionError> {
-    let zero = Decimal::ZERO;
-    let location = if mean.is_zero() { &zero } else { mean };
-    for guard in NORMAL_GUARDS {
-        let mut work = context(out.precision() + guard)?;
-        let Some(z) = score(word, &mut work) else {
-            continue;
-        };
-        let projected = out.fma(sigma, &z, location);
-        let top = sigma.adjusted() + z.adjusted() + 1;
-        if projected.is_finite()
-            && !projected.is_zero()
-            && top - projected.adjusted() <= guard as i64 - 8
+    if mean.is_zero() && *sigma == Decimal::ONE {
+        let lower = word.min(!word);
+        let p = midpoint(lower);
+        let mut cx = *out;
+        cx.clear_status();
+        let z = cx.normal_inv_certified(&p);
+        if !z.is_finite()
+            || z >= Decimal::ZERO
+            || cx
+                .status()
+                .intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
         {
-            return Ok(projected);
+            return Err(ConversionError::Range);
         }
+        return Ok(if word == lower { z } else { -z });
     }
-    Err(ConversionError::Range)
+    let mut work_p = start_precision(out.precision())?;
+    loop {
+        let mut work = context(work_p)?;
+        match score_bounds(word, &mut work) {
+            Ok(z) => {
+                let score = Some(z);
+                match project_bounds(
+                    mean,
+                    core::slice::from_ref(sigma),
+                    core::slice::from_ref(&score),
+                    out,
+                    false,
+                )? {
+                    Decision::Exact(value) => return Ok(value),
+                    Decision::OutOfRange => return Err(ConversionError::Range),
+                    Decision::Ambiguous => {}
+                }
+            }
+            Err(ConversionError::Inexact) => {}
+            Err(err) => return Err(err),
+        }
+        let Some(next) = next_precision(work_p) else {
+            return Err(ConversionError::Range);
+        };
+        work_p = next;
+    }
 }
 
 /// The complement of U(w) is U(!w), computed exactly before the log.
+/// Enclose −ln(U(!w)) / rate and refine until destination rounding is proven.
 fn exponential(word: u64, rate: &Decimal, out: &mut Context) -> Result<Decimal, ConversionError> {
-    let mut work = context(out.precision() + 24)?;
-    let loss = -work.ln(&midpoint(!word));
-    let value = out.div(&loss, rate);
-    if value.is_finite() && value > Decimal::ZERO {
-        Ok(value)
-    } else {
-        Err(ConversionError::Range)
+    let complement = midpoint(!word);
+    if *rate == Decimal::ONE {
+        let mut cx = *out;
+        cx.clear_status();
+        let value = -cx.ln_certified(&complement);
+        if !value.is_finite()
+            || value <= Decimal::ZERO
+            || cx
+                .status()
+                .intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        {
+            return Err(ConversionError::Range);
+        }
+        return Ok(value);
+    }
+    let mut work_p = start_precision(out.precision())?;
+    let point = Interval::finite_point(complement);
+    loop {
+        let mut work = context(work_p)?;
+        let loss = point.ln_with(&mut work)?.reflected();
+        let (loss_lo, loss_hi) = loss.as_bounds();
+        let mut lo_cx = *out;
+        lo_cx.clear_status();
+        let mut hi_cx = *out;
+        hi_cx.clear_status();
+        let lo_val = lo_cx.div(loss_lo, rate);
+        let hi_val = hi_cx.div(loss_hi, rate);
+        match decide_bounds(lo_val, lo_cx.status(), hi_val, hi_cx.status(), true)? {
+            Decision::Exact(value) => return Ok(value),
+            Decision::OutOfRange => return Err(ConversionError::Range),
+            Decision::Ambiguous => {}
+        }
+        let Some(next) = next_precision(work_p) else {
+            return Err(ConversionError::Range);
+        };
+        work_p = next;
     }
 }
 
@@ -113,17 +303,16 @@ impl Pcg32 {
 
     /// Draw a normal variate with mean μ and positive standard
     /// deviation σ. Apply μ+σΦ⁻¹(U) with U from [`Self::unit_open`].
-    /// The final fused multiply-add rounds the guarded approximation
-    /// to nearest, ties to even. Correct rounding is not guaranteed.
+    /// Directed bounds on the inverse and exact affine combination refine
+    /// working precision until nearest-even rounding is proven.
     ///
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`]. A
     /// nonpositive deviation gives [`ConversionError::Invalid`].
-    /// Use positive precision. The normal inverse must support at
-    /// least 24 extra guard digits. Nonzero parameters have at most
-    /// 128 digits and absolute adjusted exponent at most 128. Exceeding
-    /// a limit or unresolved cancellation gives [`ConversionError::Range`].
+    /// Zero precision, precision above [`Context::MAX_PRECISION`],
+    /// overflow, underflow to zero, or exhausted working storage give
+    /// [`ConversionError::Range`].
     pub fn normal(
         &mut self,
         mean: &Decimal,
@@ -137,16 +326,16 @@ impl Pcg32 {
 
     /// Draw an exponential variate with a positive rate (mean 1/rate).
     /// Compute −ln(1−U)/rate with an exact complement of [`Self::unit_open`].
-    /// The final division rounds the guarded approximation to nearest,
-    /// ties to even. Correct rounding is not guaranteed.
+    /// Directed logarithm bounds refine working precision until
+    /// nearest-even rounding of the quotient is proven.
     ///
     /// # Errors
     ///
     /// A nonfinite rate gives [`ConversionError::NonFinite`]. A
-    /// nonpositive rate gives [`ConversionError::Invalid`]. Use positive
-    /// precision with room for 24 guard digits and a rate with at most
-    /// 128 digits and absolute adjusted exponent at most 128.
-    /// Size or arithmetic limits give [`ConversionError::Range`].
+    /// nonpositive rate gives [`ConversionError::Invalid`]. Zero
+    /// precision, precision above [`Context::MAX_PRECISION`], overflow,
+    /// underflow to zero, or exhausted working storage give
+    /// [`ConversionError::Range`].
     pub fn exponential(
         &mut self,
         rate: &Decimal,
@@ -228,6 +417,27 @@ mod tests {
                 exponential(word, &Decimal::ONE, &mut c)?,
                 c.round(&waiting.parse::<Decimal>()?)
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn complementary_symmetry_across_cancellation_boundaries()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut wide = context(360)?;
+        let mut out = context(34)?;
+        for word in [0u64, 1, 0x7fff_ffff_ffff_ffff, 0x7b47_f409_a15c_02b7] {
+            let u = midpoint(word);
+            let z = wide.normal_inv_certified(&u);
+            for cancel in [24usize, 80, 160, 240] {
+                let mut trunc = context(cancel)?;
+                let mean = -trunc.round(&z);
+                let pos = normal(word, &mean, &Decimal::ONE, &mut out)?;
+                let neg = normal(!word, &(-&mean), &Decimal::ONE, &mut out)?;
+                assert_eq!(pos, -neg, "word={word:x} cancel={cancel}");
+                let expected = out.fma(&Decimal::ONE, &z, &mean);
+                assert_eq!(pos, expected, "word={word:x} cancel={cancel}");
+            }
         }
         Ok(())
     }
