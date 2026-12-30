@@ -2922,10 +2922,12 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #endif
 #include "standalone-abi.inc"
 #include "standalone-units.inc"
+#include "standalone-erandom.inc"
 #include "standalone-special.inc"
 #include "standalone-beta.inc"
 #include "standalone-powers.inc"
 #include "standalone-gamma-inc.inc"
 #include "standalone-fractions.inc"
 #include "standalone-fpif.inc"
+#include "standalone-printf.inc"
 #endif

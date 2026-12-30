@@ -33,7 +33,9 @@ for op in ("gamma", "zeta", "log1p", "expm1", "atan", "tan", "sinh", "cosh", "ta
 # prerequisite for the short workflow. A failed or unsupported program
 # keeps its original result so the underlying problem stays visible.
 EXPECTED = {
+    "terandom_chisq": "log",
     **REQUIRED, "trootn_ui": "nth_root", "trec_sqrt": "recip_nth_root",
+    "terandom": "log",
     "tcompound": "compound", "tremquo": "rem_near", "tfrac": "rem",
     "trint": "quantize", "tdot": "mul", "terf": "erf", "tdigamma": "digamma",
     "teint": "ei", "tai": "airy_ai", "tli2": "dilog",

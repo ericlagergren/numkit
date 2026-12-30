@@ -1,7 +1,9 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
 #include <assert.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include "standalone-native.h"
 #include <mpfr.h>
 
@@ -1481,6 +1483,217 @@ static void check_decimal(int bits) {
 }
 #endif
 
+#ifdef NUMKIT_MPFR_STANDALONE
+static void check_variadic_strings(const char *expected, const char *fmt, ...) {
+    char buffer[64], *s;
+    int n = (int)strlen(expected);
+    assert((size_t)n < sizeof(buffer));
+    va_list ap;
+    va_start(ap, fmt);
+    assert(mpfr_vsprintf(buffer, fmt, ap) == n && !strcmp(buffer, expected));
+    va_end(ap);
+    va_start(ap, fmt);
+    assert(mpfr_vsnprintf(NULL, 0, fmt, ap) == n);
+    va_end(ap);
+    va_start(ap, fmt);
+    assert(mpfr_vasprintf(&s, fmt, ap) == n && !strcmp(s, expected));
+    va_end(ap);
+    mpfr_free_str(s);
+}
+
+static void check_radix_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 53);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* Default hex aligns the exponent to a nibble. Precision zero
+     * instead uses all four high bits, even for a power of two. */
+    assert(mpfr_set_ui(x, 1, MPFR_RNDN) == 0);
+    check_variadic_strings("0x1p+0|0x8p-3|+0X0001.0P+0|1.p+0",
+                           "%Ra|%.0Ra|%+012.1RA|%#Rb", x, x, x, x);
+    assert(mpfr_set_d(x, -0.125, MPFR_RNDN) == 0);
+    check_variadic_strings("-0x2p-4|-0X8.P-6|-1.000p-3",
+                           "%.*Ra|%#.0RA|%.3Rb", -1, x, x, x);
+    /* Exactly representable values stay put even when rounding away.
+     * At a same-exponent tie choose even, including at precision zero.
+     * MPFR 4.2.1 and 4.2.2 instead print 0x9p+0 in these first two cases. */
+    assert(mpfr_set_ui(x, 8, MPFR_RNDN) == 0);
+    check_variadic_strings("0x8p+0", "%.0RUa", x);
+    assert(mpfr_set_d(x, 8.5, MPFR_RNDN) == 0);
+    check_variadic_strings("0x8p+0|0X9P+0|1.000p+3",
+                           "%.0RNa|%.0R*A|%.3Rb", x, MPFR_RNDA, x, x);
+    assert(mpfr_set_d(x, -15.5, MPFR_RNDN) == 0);
+    check_variadic_strings("-0x1p+4|-0xfp+0|-0x1p+4",
+                           "%.0Ra|%.0RUa|%.0RDa", x, x, x);
+    assert(mpfr_set_d(x, 15.96875, MPFR_RNDN) == 0);
+    check_variadic_strings("0X1.0P+4|0xf.fp+0|1.0p+4",
+                           "%.1RA|%.1RZa|%.1Rb", x, x, x);
+    assert(mpfr_set_d(x, -1.5, MPFR_RNDN) == 0);
+    check_variadic_strings("-1p+1|-1p+0|-1p+1|-1.1p+0",
+                           "%.0Rb|%.0RUb|%.0RDb|%Rb", x, x, x, x);
+    mpfr_set_zero(x, -1);
+    check_variadic_strings("-0x0p+0|-0X0.00P+0|-0.p+0", "%Ra|%.2RA|%#Rb", x, x, x);
+    mpfr_set_inf(x, 1);
+    check_variadic_strings(" +INF|inf", "%+05RA|%Rb", x, x);
+    assert(mpfr_set_ui_2exp(x, 7, -1000000000, MPFR_RNDN) == 0);
+    check_variadic_strings("0x7p-1000000000|1.11p-999999998", "%Ra|%Rb", x, x);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
+static void check_significant_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 24);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* A carry can cross either boundary of the fixed notation range. */
+    assert(mpfr_set_d(x, 999.5, MPFR_RNDN) == 0);
+    check_variadic_strings("1e+03|999|1.00E+03", "%.3Rg|%.3RDg|%#.3RG", x, x, x);
+    assert(mpfr_set_ui_2exp(x, 13, -17, MPFR_RNDN) == 0);
+    check_variadic_strings("0.0001|9e-05|0.0001", "%.0Rg|%.1RDg|%.1RUg", x, x, x);
+    assert(mpfr_set_ui(x, 85, MPFR_RNDN) == 0);
+    check_variadic_strings("8e+01|9e+01", "%.0Re|%.0RUe", x, x);
+    assert(mpfr_set_ui(x, 95, MPFR_RNDN) == 0);
+    check_variadic_strings("1E+02|9E+01", "%.0RE|%.0RDG", x, x);
+    mpfr_set_zero(x, -1);
+    check_variadic_strings("-0.00000000e+00|-0.00000000E+00|-0.00",
+                           "%Re|%.*RE|%#.3RG", x, -1, x, x);
+    assert(mpfr_set_ui_2exp(x, 1, -1000000, MPFR_RNDN) == 0);
+    check_variadic_strings("1.01e-301030|1.010034e-301030", "%.2Re|%.7Rg", x, x);
+    assert(mpfr_set_ui_2exp(x, 1, 1000000, MPFR_RNDN) == 0);
+    check_variadic_strings("9.90e+301029|9.900656e+301029", "%.2Re|%.7Rg", x, x);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
+static void check_fixed_strings(void) {
+    mpfr_t x;
+    mpfr_init2(x, 53);
+    assert(mpfr_set_d(x, -3.25, MPFR_RNDN) == 0);
+    const char *fmt = "[%+07.*R*f] %% %.1RNf";
+    const char expected[] = "[-0003.3] % -3.2";
+    const int n = sizeof(expected) - 1;
+    char buf[sizeof(expected) + 4], *s;
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    check_variadic_strings(expected, fmt, 1, MPFR_RNDD, x, x);
+    assert(mpfr_sprintf(buf, fmt, 1, MPFR_RNDD, x, x) == n);
+    assert(!strcmp(buf, expected));
+    assert(mpfr_asprintf(&s, fmt, 1, MPFR_RNDD, x, x) == n && !strcmp(s, expected));
+    mpfr_free_str(s);
+    assert(mpfr_snprintf(NULL, 0, fmt, 1, MPFR_RNDD, x, x) == n);
+    for (size_t size = 0; size <= sizeof(expected) + 1; size++) {
+        memset(buf, '!', sizeof(buf));
+        assert(mpfr_snprintf(buf + 1, size, fmt, 1, MPFR_RNDD, x, x) == n);
+        assert(buf[0] == '!');
+        size_t written = size < sizeof(expected) ? size : sizeof(expected);
+        if (written) {
+            assert(!memcmp(buf + 1, expected, written - 1));
+            assert(buf[written] == '\0');
+        }
+        for (size_t j = written + 1; j < sizeof(buf); j++) assert(buf[j] == '!');
+    }
+    check_variadic_strings("", "");
+    assert(mpfr_asprintf(&s, "") == 0 && s[0] == '\0');
+    mpfr_free_str(s);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+
+static void check_fixed_print(void) {
+    FILE *file = tmpfile();
+    assert(file);
+    mpfr_t x, y;
+    mpfr_inits2(137, x, y, (mpfr_ptr)0);
+    mpfr_set_d(x, -2.5, MPFR_RNDN);
+    mpfr_set_d(y, 3.25, MPFR_RNDN);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    /* Nearest ties, negative dynamic width, alternate radix point,
+     * zero padding and multiple fields in a single call. */
+    const char expected[] = "-2.  |+003.3|%|-3|3.2\n";
+    int n = mpfr_fprintf(file, "%#*.0RNf|%+06.*R*f|%%|%.RYf|%.1RZf\n",
+                         -5, x, 1, MPFR_RNDU, y, x, y);
+    assert(n == (int)sizeof(expected) - 1);
+    assert(mpfr_flags_save() == MPFR_FLAGS_ERANGE);
+    mpfr_set_zero(x, -1);
+    mpfr_set_inf(y, 1);
+    assert(mpfr_fprintf(file, "%Rf|%+08RF\n", x, y) == 19);
+    mpfr_set_nan(x);
+    mpfr_setsign(x, x, 0, MPFR_RNDN);
+    mpfr_set_si_2exp(y, -1, mpfr_get_emin() - 1, MPFR_RNDN);
+    mpfr_clear_flags();
+    assert(mpfr_fprintf(file, "%RF|%.2RDf|%.2RUf\n", x, y, y) == 16);
+    assert(!mpfr_flags_save());
+    rewind(file);
+    char line[64];
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, expected));
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, "-0.000000|    +INF\n"));
+    assert(fgets(line, sizeof(line), file) && !strcmp(line, "NAN|-0.01|-0.00\n"));
+    assert(fgetc(file) == EOF && feof(file));
+    assert(fclose(file) == 0);
+    mpfr_clears(x, y, (mpfr_ptr)0);
+}
+
+/* A deterministic GMP state for testing prefix extension. Each step adds
+ * delta to the top 17 bits, exactly the first two block sizes at p=1.
+ * None of these cases can be resolved from the first block alone. */
+static void check_erandom_cell(unsigned long first, unsigned long second,
+                               mpfr_rnd_t r, int direction, long exponent,
+                               mpfr_flags_t range) {
+    unsigned long mask = (1UL << 17) - 1;
+    unsigned long delta = (second - first) & mask;
+    mpz_t one;
+    mpz_init_set_ui(one, 1);
+    gmp_randstate_t state;
+    gmp_randinit_lc_2exp(state, one, delta << 17, 34);
+    gmp_randseed_ui(state, ((first - delta) & mask) << 17);
+    mpfr_t y;
+    mpfr_init2(y, 1);
+    mpfr_clear_flags();
+    mpfr_set_erangeflag();
+    int t = mpfr_erandom(y, state, r);
+    assert(direction * t > 0 && !mpfr_signbit(y));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT | range));
+    if (range == MPFR_FLAGS_UNDERFLOW && direction < 0) assert(mpfr_zero_p(y));
+    else if (range == MPFR_FLAGS_OVERFLOW && direction > 0) assert(mpfr_inf_p(y));
+    else assert(mpfr_cmp_ui_2exp(y, 1, exponent) == 0);
+    /* Preserve the prefix and stop as soon as the cell is decisive. */
+    mpz_urandomb(one, state, 17);
+    assert(mpz_cmp_ui(one, (second + delta) & mask) == 0);
+    mpfr_clear(y);
+    mpz_clear(one);
+    gmp_randclear(state);
+    mpfr_clear_flags();
+}
+
+static void check_erandom(void) {
+    /* Arb bounds give 2^34 exp(−1.5) = 29246 * 2^17 + 15250.3549...
+     * At one bit 1.5 is the midpoint between 1 and 2. */
+    check_erandom_cell(29246, 15249, MPFR_RNDN, 1, 1, 0);
+    check_erandom_cell(29246, 15251, MPFR_RNDN, -1, 0, 0);
+    /* An all-zero or all-one first block must be extended. The first
+     * cell gives 33 ln 2 < y < 34 ln 2. The second gives y just below
+     * 2^−17. Check the two directed neighbors and the faithful choice. */
+    check_erandom_cell(0, 1, MPFR_RNDF, -1, 4, 0);
+    check_erandom_cell(0, 1, MPFR_RNDA, 1, 5, 0);
+    check_erandom_cell(131071, 1, MPFR_RNDU, 1, -17, 0);
+    check_erandom_cell(131071, 1, MPFR_RNDZ, -1, -18, 0);
+
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-2) == 0 && mpfr_set_emax(1) == 0);
+    check_erandom_cell(0, 1, MPFR_RNDN, 1, 0, MPFR_FLAGS_OVERFLOW);
+    check_erandom_cell(0, 1, MPFR_RNDD, -1, 0, MPFR_FLAGS_OVERFLOW);
+    check_erandom_cell(131071, 1, MPFR_RNDN, -1, 0, MPFR_FLAGS_UNDERFLOW);
+    check_erandom_cell(131071, 1, MPFR_RNDU, 1, -3, MPFR_FLAGS_UNDERFLOW);
+    assert(mpfr_get_emin() == -2 && mpfr_get_emax() == 1);
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+}
+#endif
+
 int main(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
     check_large_li2();
@@ -1516,6 +1729,13 @@ int main(void) {
     check_fpif();
 #endif
     check_tiny();
+#ifdef NUMKIT_MPFR_STANDALONE
+    check_radix_strings();
+    check_significant_strings();
+    check_fixed_strings();
+    check_fixed_print();
+    check_erandom();
+#endif
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);
     exponent_limits(a, b, v);
