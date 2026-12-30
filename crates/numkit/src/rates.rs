@@ -54,6 +54,9 @@ pub(crate) fn decide_bounds(
     hi: &Decimal,
     hi_strict: bool,
 ) -> Option<Decimal> {
+    if lo.is_nan() || hi.is_nan() {
+        return Some(cx.limit());
+    }
     if !lo.is_finite() {
         return (!lo.neg).then(|| cx.overflow(false));
     }
@@ -528,6 +531,21 @@ impl Context {
                 return self.limit();
             };
             p = next;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Status, decide_bounds};
+
+    #[test]
+    fn failed_enclosure_reports_storage_limit() {
+        let mut cx = Context::DEFAULT;
+        for (lo, hi) in [(Decimal::NAN, Decimal::ONE), (Decimal::ZERO, -Decimal::NAN)] {
+            let result = decide_bounds(&mut cx, &lo, true, &hi, true);
+            assert!(result.is_some_and(|value| value.is_nan()));
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         }
     }
 }
