@@ -300,7 +300,7 @@ fn equal_dates_need_no_rate() -> Test {
 }
 
 #[test]
-fn undecided_signs_keep_the_bracket() -> Test {
+fn tiny_rate_resolves_past_old_working_digit_cap() -> Test {
     let flows = [
         (CivilDate::new(2024, 1, 1)?, -Decimal::ONE),
         (CivilDate::new(2024, 3, 1)?, Decimal::ONE),
@@ -311,16 +311,19 @@ fn undecided_signs_keep_the_bracket() -> Test {
     let lower = Decimal::new(-5, 1);
     let mut exact = Context::UNLIMITED;
     let upper = exact.add(&Decimal::new(5, 1), &(&tiny + &tiny));
-    let r = Decimal::xirr(&flows, act, lower.clone(), upper.clone(), 9)?;
-    assert_eq!((r.stop, r.iterations), (RootStop::UncertainSign, 1));
-    assert_eq!((r.lower, r.upper), (lower, upper));
+    let r = Decimal::xirr(&flows, act, lower, upper, 9)?;
+    assert_eq!((r.stop, r.iterations), (RootStop::Limit, 9));
+    assert!(r.lower < Decimal::ZERO && Decimal::ZERO < r.upper);
+    assert!(r.upper <= tiny);
+    // Both endpoints now resolve to negative NPV, so the bracket is unbracketed.
     assert_eq!(
         Decimal::xirr(&flows, act, tiny.clone(), Decimal::ONE, 9),
-        Err(ConversionError::Inexact)
+        Err(ConversionError::Invalid)
     );
+    // NPV = -1 + (1 + 1e-20000)^(-1/6) = -(1/6)*1e-20000 + O(1e-40000).
     let mut cx = Context::new(5)?;
-    assert!(cx.xnpv(&tiny, &flows, act).is_nan());
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(cx.xnpv(&tiny, &flows, act).to_string(), "-1.6667E-20001");
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -359,6 +362,12 @@ fn errors_limits_and_traps() -> Test {
         Err(ConversionError::Range)
     );
 
+    #[cfg(target_pointer_width = "64")]
+    {
+        let mut max_cx = Context::new(Context::MAX_PRECISION)?;
+        assert!(max_cx.xnpv(&Decimal::new(1, 1), &flows, act).is_nan());
+        assert_eq!(max_cx.status(), Status::INSUFFICIENT_STORAGE);
+    }
     for bad in [&flows[..0], &flows[..1]] {
         assert_eq!(
             Decimal::xirr(bad, act, Decimal::ZERO, Decimal::ONE, 1),
@@ -415,5 +424,135 @@ fn skipped_years_need_zero_payments_in_periodic_npv() -> Test {
             &[Decimal::ZERO, Decimal::ZERO, Decimal::from(4)]
         )
     );
+    Ok(())
+}
+
+/// Precision past the old 10,000-digit cap works for both rational and
+/// irrational schedules, matching independent high-precision references.
+#[test]
+fn xnpv_past_10000_digits() -> Test {
+    let p = 10_001;
+    // Exact rational case: q = 1.21 = 1.1^2, NPV = -100 + 55/1.1 + 55/1.21 = -50/11.
+    let rational = [
+        (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
+        (CivilDate::new(2024, 7, 15)?, Decimal::from(55)),
+        (CivilDate::new(2025, 1, 15)?, Decimal::from(55)),
+    ];
+    let mut cx = Context::new(p)?;
+    let expected = cx.div(&Decimal::from(-50), &Decimal::from(11));
+    let flags = cx.clear_status();
+    let got = cx.xnpv(&Decimal::new(21, 2), &rational, DayCount::Thirty360);
+    assert!(got.total_cmp(&expected).is_eq());
+    assert_eq!(cx.status(), flags);
+
+    // Irrational case: q = 1 + 1e-100, t = 1/2, NPV = -100 + 110 / sqrt(q).
+    let irrational = [
+        (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
+        (CivilDate::new(2024, 7, 15)?, Decimal::from(110)),
+    ];
+    let rate = Decimal::new(1, 100);
+    let mut exact = Context::UNLIMITED;
+    let q = exact.add(&Decimal::ONE, &rate);
+    let mut hi = Context::new(p + 50)?;
+    let inv_sqrt = hi.recip_nth_root(&q, 2);
+    let reference = hi.fma(&Decimal::from(110), &inv_sqrt, &Decimal::from(-100));
+    for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+        let mut cx = Context::new(p)?.with_rounding(mode);
+        let expected = cx.round(&reference);
+        let flags = cx.clear_status();
+        let got = cx.xnpv(&rate, &irrational, DayCount::Thirty360);
+        assert!(got.total_cmp(&expected).is_eq(), "{mode:?}");
+        assert_eq!(cx.status(), flags, "{mode:?}");
+    }
+    Ok(())
+}
+
+/// Exact power detection works past the old 100,000-digit cap in exact
+/// contexts, retries cleanly for exact midpoints in rounded contexts, and
+/// certifies exact roots in xirr.
+#[test]
+fn exact_powers_past_100000_digits() -> Test {
+    let rate = Decimal::new(1, 500);
+    let mut exact = Context::UNLIMITED;
+    let q = exact.add(&Decimal::ONE, &rate);
+    // Compute q^210 (105,001 digits > old 100,000-digit cap) by binary squaring.
+    let mut q210 = Decimal::ONE;
+    let mut base = q;
+    let mut n = 210u32;
+    while n > 0 {
+        if n & 1 == 1 {
+            q210 = exact.mul(&q210, &base);
+        }
+        n >>= 1;
+        if n > 0 {
+            base = exact.mul(&base, &base);
+        }
+    }
+    assert!(q210.precision() > 100_000);
+
+    let start = CivilDate::new(2000, 1, 1)?;
+    let end = CivilDate::new(2210, 1, 1)?;
+
+    // Exact midpoint: NPV = 1 + (0.5 * q^210) / q^210 = 1.5.
+    let half_q210 = exact.mul(&Decimal::new(5, 1), &q210);
+    let midpoint = [(start, Decimal::ONE), (end, half_q210)];
+    let mut exact_cx = Context::UNLIMITED;
+    assert_eq!(
+        exact_cx.xnpv(&rate, &midpoint, DayCount::Thirty360),
+        "1.5".parse()?
+    );
+    assert!(exact_cx.status().is_empty());
+
+    for (mode, expected) in [(Rounding::HalfEven, "2"), (Rounding::HalfDown, "1")] {
+        let mut cx = Context::new(1)?.with_rounding(mode);
+        assert_eq!(
+            cx.xnpv(&rate, &midpoint, DayCount::Thirty360).to_string(),
+            expected
+        );
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    }
+
+    // Exact zero in xirr: NPV = -1 + q^210 / q^210 = 0 at rate.
+    let zero_flows = [(start, -Decimal::ONE), (end, q210)];
+    let root = Decimal::xirr(
+        &zero_flows,
+        DayCount::Thirty360,
+        rate.clone(),
+        Decimal::ONE,
+        1,
+    )?;
+    assert_eq!(root.stop, RootStop::Exact);
+    assert_eq!(root.lower, rate);
+    assert_eq!(root.upper, rate);
+    assert_eq!(root.iterations, 0);
+    Ok(())
+}
+
+/// xirr resolves a fractional-time sign requiring more than 10,000 working
+/// digits of cancellation in the enclosure loop.
+#[test]
+fn xirr_sign_past_10000_digits() -> Test {
+    let rate = Decimal::new(1, 200);
+    let mut exact = Context::UNLIMITED;
+    let q = exact.add(&Decimal::ONE, &rate);
+    // Round sqrt(q) up at 10,005 digits so -1 + a / sqrt(q) is positive and < 1e-10004.
+    let mut ceil_cx = Context::new(10_005)?;
+    let a = ceil_cx.sqrt_round(&q, Rounding::Ceiling);
+    let a_sq = exact.mul(&a, &a);
+    let exact_root = exact.sub(&a_sq, &Decimal::ONE);
+    let flows = [
+        (CivilDate::new(2024, 1, 15)?, -Decimal::ONE),
+        (CivilDate::new(2024, 7, 15)?, a),
+    ];
+    // At rate: NPV > 0 (by ~1e-10005). At 0.01: NPV < 0.
+    let r = Decimal::xirr(
+        &flows,
+        DayCount::Thirty360,
+        rate.clone(),
+        Decimal::new(1, 2),
+        2,
+    )?;
+    assert_eq!((r.stop, r.iterations), (RootStop::Limit, 2));
+    assert!(r.lower < exact_root && exact_root < r.upper);
     Ok(())
 }
