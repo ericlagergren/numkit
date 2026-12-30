@@ -1198,7 +1198,13 @@ impl FixedCouponBond {
                 Ok(measures)
             }
             Err(ConversionError::Range) => {
-                cx.raise(Status::INSUFFICIENT_STORAGE);
+                if out.status().contains(Status::INSUFFICIENT_STORAGE) {
+                    cx.raise(Status::INSUFFICIENT_STORAGE);
+                } else if out.status().contains(Status::OVERFLOW) {
+                    cx.raise(Status::OVERFLOW | Status::INEXACT | Status::ROUNDED);
+                } else {
+                    cx.raise(out.status());
+                }
                 Err(ConversionError::Range)
             }
             Err(err) => {

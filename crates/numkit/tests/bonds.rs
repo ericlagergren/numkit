@@ -377,7 +377,7 @@ fn regression_review_fixes() -> Test {
     assert_eq!(m5.convexity, "1.814058957".parse()?);
     assert!(cx10.clear_status().contains(Status::INEXACT));
 
-    // 4. Atomicity of cx.status() when measures returns Err(ConversionError::Range).
+    // 4. Preserve OVERFLOW vs INSUFFICIENT_STORAGE on Err(ConversionError::Range).
     for (bond, rate) in [
         (
             FixedCouponBond::new(Decimal::from(100), Decimal::ZERO, 500)?,
@@ -393,6 +393,7 @@ fn regression_review_fixes() -> Test {
         ),
     ] {
         let mut restricted = Context::new(4)?.with_exponents(-2, 2)?;
+        restricted.traps = Status::OVERFLOW;
         restricted.raise(Status::DIVISION_BY_ZERO);
         assert_eq!(
             bond.measures(&rate, &mut restricted),
@@ -400,8 +401,23 @@ fn regression_review_fixes() -> Test {
         );
         assert_eq!(
             restricted.status(),
-            Status::DIVISION_BY_ZERO | Status::INSUFFICIENT_STORAGE
+            Status::DIVISION_BY_ZERO | Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
         );
+        assert_eq!(restricted.check(), Err(Status::OVERFLOW));
     }
+
+    // Genuine INSUFFICIENT_STORAGE without allocating huge buffers or leaking INEXACT/ROUNDED.
+    let mut exact_cx = Context::UNLIMITED;
+    exact_cx.raise(Status::DIVISION_BY_ZERO);
+    let huge_rate: Decimal = "1e100000000000000".parse()?;
+    assert_eq!(
+        FixedCouponBond::new(Decimal::from(100), Decimal::ONE, 2)?
+            .measures(&huge_rate, &mut exact_cx),
+        Err(ConversionError::Range)
+    );
+    assert_eq!(
+        exact_cx.status(),
+        Status::DIVISION_BY_ZERO | Status::INSUFFICIENT_STORAGE
+    );
     Ok(())
 }

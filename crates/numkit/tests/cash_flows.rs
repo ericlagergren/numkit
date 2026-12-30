@@ -189,12 +189,12 @@ fn npv_past_old_limits() -> Test {
     assert!(text.starts_with("0.333333333333"));
     assert!(text.ends_with("333333"));
 
-    // Exact midpoint with periods = 100_002 (exp_digits = 200_004 > initial 100_000 budget):
-    // 1.005 + 0 + ... + 1 * 1.05^-100001 - 1.05 * 1.05^-100002 == 1.005 exact.
-    let mut mid_flows = vec![Decimal::ZERO; 100_003];
+    // Exact midpoint with periods = 50_002 (power_within = 105_365 > initial 100_000 budget):
+    // 1.005 + 0 + ... + 1 * 1.05^-50001 - 1.05 * 1.05^-50002 == 1.005 exact.
+    let mut mid_flows = vec![Decimal::ZERO; 50_003];
     mid_flows[0] = Decimal::new(1005, 3);
-    mid_flows[100_001] = Decimal::ONE;
-    mid_flows[100_002] = Decimal::new(-105, 2);
+    mid_flows[50_001] = Decimal::ONE;
+    mid_flows[50_002] = Decimal::new(-105, 2);
     let r05 = Decimal::new(5, 2);
     let mut he = Context::new(3)?.with_rounding(Rounding::HalfEven);
     assert_eq!(he.npv(&r05, &mid_flows), Decimal::ONE);
