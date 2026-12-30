@@ -524,6 +524,123 @@ reached the Decimal kernels from tests that may only have used MPFR
 conversions, predicates, GMP, or the consumer's own code. These counts measure test coverage of that conversion path. The separate
 C API checks measure which numkit functions were called.
 
+## Standalone upper incomplete gamma
+
+The [private implementation](standalone-gamma-inc.inc) lets
+`tgamma_inc` link without libmpfr. The program still exits 86. With
+the stock MPFR 4.2.1 objects on x86-64 Linux, the first unsupported
+call is now Γ(−½, ½), rounded to nearest at one bit, after 627 calls.
+The program completes its negative integer loop, including all 300
+comparisons across precisions. Repeat with
+`standalone.py ROOT OUT --tests tgamma_inc`.
+Either sign of zero for x delegates to the existing complete gamma
+function, with its existing limitations.
+
+### Large positive integer shapes
+
+For integers 1024 ≤ n < 2³², 0 < x ≤ 1 and up to 64 result bits, bound
+Γ(n,x) using the complete gamma ratio to a fixed reference. This keeps
+the largest factorial at 1023! even for Γ(2²⁵, 2⁻²⁵), whose one-bit
+nearest result is finite at 2^790451976 in the default MPFR range.
+
+Write C(z) for the correction to (z−½) ln z − z + ½ ln(2π) in ln Γ(z).
+For real z > 0, the [Stirling remainder theorem](https://dlmf.nist.gov/5.11#ii)
+gives the remainder the sign of the first omitted term and bounds its
+magnitude by that term. In particular,
+
+```text
+T(z) = 1/(12z) − 1/(360z³) + 1/(1260z⁵) − 1/(1680z⁷)
+T(z) ≤ C(z) ≤ T(z) + 1/(1188z⁹).
+```
+
+Subtract ln Γ(1024) to cancel the constant. Since ln 1024 = 10 ln 2,
+
+```text
+L = ln(Γ(n)/1023!)
+  = (n−½) ln n − 10235 ln 2 − (n−1024) + C(n) − C(1024).
+```
+
+Use the [certified logarithm and exponential](../../capi/src/decimal.rs)
+at 64 decimal digits. Round logarithms and correction terms outward on
+a grid with 192 fractional bits. Reverse directions for subtractions.
+For a lower bound v on L use an upper bound h on ln 2. Set
+k = max(0, floor(v/h)). Then v − kh ≤ L − k ln 2. The inequality reverses
+for the other bound, which can use its own k. Exponentiate the dyadic
+remainder outward, multiply the exact resulting ratio by 1023! and
+retain k as a separate binary shift. The rounded logarithm of n is
+below 32 and each correction has magnitude below 1. Thus v < 2³⁸
+and h > ½ give k < 2³⁹. No shift by k is materialized.
+
+The omitted integral from zero to x is positive and less than
+x^n/n ≤ 1/n. Since Γ(n) = (n−1)! ≥ 2^(n−2), its relative contribution
+is below 2^−192. Multiply the lower ratio exactly by (2¹⁹²−1)/2¹⁹²
+before binary rounding and keep the upper ratio unchanged. This also
+covers a sparse x at the minimum exponent without expanding its digits.
+Require equal values, nonzero directions and new flags on both sides.
+Stop as unsupported if the enclosure does not decide rounding.
+
+### Nonpositive integer shapes
+
+For integer 0 ≤ n ≤ 256 and x > 0, substitute t = x(1+u) in the integral
+from x to infinity of t^(−n−1) exp(−t). Then Γ(−n,x) = x^(−n) exp(−x) F₀.
+Define
+
+```text
+fⱼ(u) = exp(−xu) u^j / (1+u)^(n+j+1)
+Fⱼ = ∫₀^∞ fⱼ(u) du
+Gⱼ = ∫₀^∞ fⱼ(u)/(1+u) du
+dⱼ = (n+j+1) Gⱼ/Fⱼ
+```
+
+Splitting 1+u in the numerator gives Fⱼ = Gⱼ + Fⱼ₊₁. The derivative
+of fⱼ is j fⱼ₋₁/(1+u) − x fⱼ − (n+j+1) fⱼ/(1+u), omitting the first
+term at j = 0. The boundary at infinity vanishes. At zero only f₀
+contributes. Integrating the derivative gives
+
+```text
+(x+d₀) F₀ = 1
+(x+dⱼ₊₁) Fⱼ₊₁ = (j+1) Gⱼ
+dⱼ = (n+j+1)(x+dⱼ₊₁)/(x+dⱼ₊₁+j+1).
+```
+
+Since 0 < Gⱼ < Fⱼ, at any depth D we have `0 < d_D < n+D+1`.
+Each step is strictly increasing
+in its last argument. Propagating both endpoint values with outward
+integer division therefore gives strict bounds at zero. Taking the
+reciprocal reverses them. The [C exponential](../../capi/src/decimal.rs)
+uses `Context::exp_certified` on the exact dyadic input −x. Decode
+the floor and ceiling results as rational numbers and combine them
+with x^(−n) and the reciprocal bounds before rounding to binary.
+
+Accept only equal binary results, equal nonzero ternary signs and
+equal newly raised flags. The common sign puts the rounded value
+strictly outside the enclosure. Prior flags are restored separately.
+The depth doubles from 16 through 32,768. Each finite depth encloses
+the result regardless of convergence speed. An unresolved comparison
+stops the test. No rate of convergence is assumed.
+
+The recurrence accepts 1/256 ≤ x < 4096 and at most 512 result bits.
+The bounds above apply for every x > 0, but convergence can be slow
+near zero. In a nearest-rounding check at x = 2^−k for 3 ≤ k ≤ 8 and
+n = 0, 1, 2, 16, 64, 256, all 36 cases resolved at 1, 24 and 53 bits.
+At 64 bits Γ(0, 1/256) exhausted the depth limit and stopped with
+status 86.
+
+For x = m × 2^e in lowest terms, m has at most 2,048 bits and
+e ≥ −2,048. Check these limits before shifting. Thus mⁿ uses at most
+524,288 bits and the binary grid uses at most 2,048 fractional bits.
+Two range checks avoid expanding sparse exponents. For x ≥ 2⁶³,
+Γ(−n,x) < exp(−x) < 2^(−x), below half the smallest magnitude even
+at the widest MPFR exponent range. For x < 1/4, integrating just
+from x to 2x gives Γ(−n,x) > 2^(−n−2) x^(−n). Use this bound only
+when it proves overflow.
+
+The [regressions](regression.c) include neighboring dyadics on two
+sides of a binary midpoint, aliases, sparse exponents, restricted
+ranges, sticky flags and exceptional values. Define
+`NUMKIT_TEST_GAMMA_INC` when compiling the shared cases against
+stock MPFR. The sparse exponent checks run only in the private build.
+
 ## Limitations
 
 This profile allocates memory and is intended for trusted tests.
