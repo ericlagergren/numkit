@@ -2,7 +2,31 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use crate::{Context, ConversionError, Decimal, DecimalDot, DecimalSum, Finite, Rounding, Status};
+use crate::{
+    Context, ConversionError, Decimal, DecimalDot, DecimalSum, Finite, Rounding, Small, Status,
+};
+
+/// Working digits beyond the requested output precision.
+const GUARD: usize = 24;
+
+/// Largest output precision served directly from the 90-digit checked-in table.
+const TABLE_PRECISION: usize = 64;
+
+/// Number of nodes in the 15-point Kronrod rule.
+const NODE_COUNT: usize = 15;
+
+/// Number of non-negative nodes (zero plus the seven positive nodes).
+const HALF_NODES: usize = 8;
+
+/// Maximum Newton updates at full working precision after precision doubling.
+const NEWTON_LIMIT: u32 = 16;
+
+/// Common numerator factor 512 × D for the closed-form Kronrod weight formulas,
+/// where D = 4,854,324,041 clears denominators of the monic Stieltjes polynomial E₈.
+const KRONROD_NUMERATOR: i64 = 2_485_413_908_992;
+
+/// Denominator constant (2n + 1) × 16 lc(P₇) = 15 × 429 for n = 7.
+const KRONROD_DENOMINATOR: i64 = 6_435;
 
 /// Reason for stopping [`Decimal::gauss_kronrod`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,25 +74,253 @@ struct Node {
 }
 
 /// Parse the 90-digit table produced by tools/kronrod.py once per integral.
-fn nodes() -> Result<Vec<Node>, ConversionError> {
-    include_str!("kronrod.txt")
-        .lines()
-        .map(|line| {
-            let mut parts = line.split_ascii_whitespace();
-            let mut number = || {
-                parts
-                    .next()
-                    .ok_or(ConversionError::Invalid)?
-                    .parse()
-                    .map_err(|_| ConversionError::Invalid)
-            };
-            Ok(Node {
-                offset: number()?,
-                gauss: number()?,
-                kronrod: number()?,
-            })
-        })
-        .collect()
+fn table_nodes() -> Result<Vec<Node>, ConversionError> {
+    let mut result = Vec::new();
+    result
+        .try_reserve_exact(NODE_COUNT)
+        .map_err(|_| ConversionError::Range)?;
+    for line in include_str!("kronrod.txt").lines() {
+        let mut parts = line.split_ascii_whitespace();
+        let mut number = || {
+            parts
+                .next()
+                .ok_or(ConversionError::Invalid)?
+                .parse()
+                .map_err(|_| ConversionError::Invalid)
+        };
+        result.push(Node {
+            offset: number()?,
+            gauss: number()?,
+            kronrod: number()?,
+        });
+    }
+    if result.len() != NODE_COUNT {
+        return Err(ConversionError::Invalid);
+    }
+    Ok(result)
+}
+
+/// Evaluate 16 P₇(x) and 16 P′₇(x) by Horner’s rule in x².
+fn legendre_7(cx: &mut Context, x: &Decimal) -> Result<(Decimal, Decimal), ConversionError> {
+    let u = cx.mul(x, x);
+    let q = cx.fma(&Decimal::from(429_i64), &u, &Decimal::from(-693_i64));
+    let q = cx.fma(&q, &u, &Decimal::from(315_i64));
+    let q = cx.fma(&q, &u, &Decimal::from(-35_i64));
+    let value = cx.mul(x, &q);
+
+    let d = cx.fma(&Decimal::from(3_003_i64), &u, &Decimal::from(-3_465_i64));
+    let d = cx.fma(&d, &u, &Decimal::from(945_i64));
+    let derivative = cx.fma(&d, &u, &Decimal::from(-35_i64));
+    check(cx)?;
+    Ok((value, derivative))
+}
+
+/// Evaluate D E₈(x) and D E′₈(x), where D = 4,854,324,041 clears denominators
+/// of the monic even degree-eight Stieltjes polynomial E₈ satisfying
+/// ∫₋₁¹ P₇(x) E₈(x) xᵏ dx = 0 for k < 8.
+fn stieltjes_8(cx: &mut Context, x: &Decimal) -> Result<(Decimal, Decimal), ConversionError> {
+    let u = cx.mul(x, x);
+    let v = cx.fma(
+        &Decimal::from(4_854_324_041_i64),
+        &u,
+        &Decimal::from(-10_279_745_028_i64),
+    );
+    let v = cx.fma(&v, &u, &Decimal::from(6_890_293_494_i64));
+    let v = cx.fma(&v, &u, &Decimal::from(-1_504_729_092_i64));
+    let value = cx.fma(&v, &u, &Decimal::from(52_932_681_i64));
+
+    let d = cx.fma(
+        &Decimal::from(38_834_592_328_i64),
+        &u,
+        &Decimal::from(-61_678_470_168_i64),
+    );
+    let d = cx.fma(&d, &u, &Decimal::from(27_561_173_976_i64));
+    let d = cx.fma(&d, &u, &Decimal::from(-3_009_458_184_i64));
+    let derivative = cx.mul(x, &d);
+    check(cx)?;
+    Ok((value, derivative))
+}
+
+/// Build an ascending schedule of Newton working precisions ending at `target`,
+/// starting from the 90-digit seeds in `kronrod.txt`.
+fn precision_schedule(target: usize) -> ([usize; 64], usize) {
+    let mut steps = [0_usize; 64];
+    let mut count = 0_usize;
+    let mut current = target;
+    while current > 84 && count < steps.len() {
+        if let Some(slot) = steps.get_mut(count) {
+            *slot = current;
+        }
+        count += 1;
+        current = current / 2 + 12;
+    }
+    if count == 0 {
+        if let Some(first) = steps.first_mut() {
+            *first = target;
+        }
+        count = 1;
+    }
+    if let Some(slice) = steps.get_mut(..count) {
+        slice.reverse();
+    }
+    (steps, count)
+}
+
+/// Refine a positive root of 16 P₇ (when `gauss` is true) or D E₈ from its
+/// 90-digit seed to `work` precision using precision-doubling Newton updates.
+fn refine_root(
+    mut x: Decimal,
+    gauss: bool,
+    work: Context,
+    tolerance: &Decimal,
+) -> Result<Decimal, ConversionError> {
+    let eval = |cx: &mut Context, point: &Decimal| {
+        if gauss {
+            legendre_7(cx, point)
+        } else {
+            stieltjes_8(cx, point)
+        }
+    };
+    let (schedule, count) = precision_schedule(work.precision());
+    if let Some(coarse) = schedule.get(..count.saturating_sub(1)) {
+        for &digits in coarse {
+            let mut cx = Context::new(digits).map_err(|_| ConversionError::Range)?;
+            let (value, derivative) = eval(&mut cx, &x)?;
+            if derivative.is_zero() {
+                return Err(ConversionError::Range);
+            }
+            let step = cx.div(&value, &derivative);
+            x = cx.sub(&x, &step);
+            check(&cx)?;
+            if !(Decimal::ZERO < x && x < Decimal::ONE) {
+                return Err(ConversionError::Range);
+            }
+        }
+    }
+    let mut cx = work;
+    for _ in 0..NEWTON_LIMIT {
+        let (value, derivative) = eval(&mut cx, &x)?;
+        if derivative.is_zero() {
+            return Err(ConversionError::Range);
+        }
+        let step = cx.div(&value, &derivative);
+        let next = cx.sub(&x, &step);
+        check(&cx)?;
+        if !(Decimal::ZERO < next && next < Decimal::ONE) {
+            return Err(ConversionError::Range);
+        }
+        if step.abs() <= *tolerance {
+            return Ok(next);
+        }
+        if x == next {
+            break;
+        }
+        x = next;
+    }
+    Err(ConversionError::Range)
+}
+
+/// Build the 15-node Gauss 7 / Kronrod 15 rule for `precision` significant
+/// digits at working context `work`. Uses the checked-in 90-digit table
+/// through 64 digits and refines the seven positive roots dynamically above
+/// that threshold.
+fn nodes(precision: usize, work: Context) -> Result<Vec<Node>, ConversionError> {
+    if precision <= TABLE_PRECISION {
+        return table_nodes();
+    }
+    if !crate::coeff::fits(work.precision() as u64) {
+        return Err(ConversionError::Range);
+    }
+    let tolerance = Decimal::raw(false, Small(1), -(precision as i64) - 18);
+    let mut non_negative = Vec::new();
+    non_negative
+        .try_reserve_exact(HALF_NODES)
+        .map_err(|_| ConversionError::Range)?;
+    let mut cx = work;
+    let mut previous = Decimal::ZERO;
+    for (index, line) in include_str!("kronrod.txt").lines().skip(7).enumerate() {
+        let mut parts = line.split_ascii_whitespace();
+        let seed: Decimal = parts
+            .next()
+            .ok_or(ConversionError::Invalid)?
+            .parse()
+            .map_err(|_| ConversionError::Invalid)?;
+        let gauss_seed: Decimal = parts
+            .next()
+            .ok_or(ConversionError::Invalid)?
+            .parse()
+            .map_err(|_| ConversionError::Invalid)?;
+        let is_gauss = !gauss_seed.is_zero();
+        let x = if index == 0 {
+            if !seed.is_zero() || !is_gauss {
+                return Err(ConversionError::Invalid);
+            }
+            Decimal::ZERO
+        } else {
+            let root = refine_root(seed, is_gauss, work, &tolerance)?;
+            if !(previous < root && root < Decimal::ONE) {
+                return Err(ConversionError::Range);
+            }
+            previous = root.clone();
+            root
+        };
+        let (p_val, dp) = legendre_7(&mut cx, &x)?;
+        let (e_val, de) = stieltjes_8(&mut cx, &x)?;
+        let (gauss, kronrod) = if is_gauss {
+            let factor = cx.fma(&-&x, &x, &Decimal::ONE);
+            let dp_sq = cx.mul(&dp, &dp);
+            let g_denom = cx.mul(&factor, &dp_sq);
+            let g = cx.div(&Decimal::from(512_i64), &g_denom);
+            let k_base = cx.mul(&dp, &e_val);
+            let k_denom = cx.mul(&Decimal::from(KRONROD_DENOMINATOR), &k_base);
+            let shift = cx.div(&Decimal::from(KRONROD_NUMERATOR), &k_denom);
+            let k = cx.add(&g, &shift);
+            (g, k)
+        } else {
+            let k_base = cx.mul(&p_val, &de);
+            let k_denom = cx.mul(&Decimal::from(KRONROD_DENOMINATOR), &k_base);
+            let k = cx.div(&Decimal::from(KRONROD_NUMERATOR), &k_denom);
+            (Decimal::ZERO, k)
+        };
+        check(&cx)?;
+        if kronrod <= Decimal::ZERO || (is_gauss && gauss <= Decimal::ZERO) {
+            return Err(ConversionError::Range);
+        }
+        non_negative.push(Node {
+            offset: x,
+            gauss,
+            kronrod,
+        });
+    }
+    if non_negative.len() != HALF_NODES {
+        return Err(ConversionError::Invalid);
+    }
+    let mut all = Vec::new();
+    all.try_reserve_exact(NODE_COUNT)
+        .map_err(|_| ConversionError::Range)?;
+    for node in non_negative.iter().skip(1).rev() {
+        all.push(Node {
+            offset: -&node.offset,
+            gauss: node.gauss.clone(),
+            kronrod: node.kronrod.clone(),
+        });
+    }
+    all.extend(non_negative);
+    let mut gauss_sum = Decimal::ZERO;
+    let mut kronrod_sum = Decimal::ZERO;
+    for node in &all {
+        gauss_sum = cx.add(&gauss_sum, &node.gauss);
+        kronrod_sum = cx.add(&kronrod_sum, &node.kronrod);
+    }
+    let two = Decimal::from(2_i64);
+    let gauss_err = cx.sub(&gauss_sum, &two).abs();
+    let kronrod_err = cx.sub(&kronrod_sum, &two).abs();
+    check(&cx)?;
+    let sum_tol = Decimal::raw(false, Small(1), -(precision as i64) - 6);
+    if gauss_err > sum_tol || kronrod_err > sum_tol {
+        return Err(ConversionError::Range);
+    }
+    Ok(all)
 }
 
 /// Prevent range errors from silently producing zero estimates.
@@ -132,25 +384,41 @@ impl Rule {
     fn grid(&self, lo: Decimal, hi: Decimal) -> Result<Option<Grid>, ConversionError> {
         let mut work = self.work;
         let half = Decimal::new(5, 1);
-        let width = work.sub(&hi, &lo);
-        let scale = work.mul(&width, &half);
+        // Scale before combining endpoints. The full span can overflow
+        // even when the half-width and every mapped node fit.
+        let scale = work.mul_sub_mul(&hi, &half, &lo, &half);
         check(&work)?;
         if scale <= Decimal::ZERO {
             return Ok(None);
         }
-        let mut extra = 0;
-        for x in [&lo, &hi] {
-            if !x.is_zero() {
-                extra = extra.max(x.adjusted() - width.adjusted());
-            }
+        let extra = [&lo, &hi]
+            .into_iter()
+            .filter(|x| !x.is_zero())
+            .map(|x| x.adjusted().saturating_sub(scale.adjusted()))
+            .max()
+            .unwrap_or(0)
+            .max(0);
+        let Some(digits) = usize::try_from(extra)
+            .ok()
+            .and_then(|digits| work.precision().checked_add(digits))
+        else {
+            return Ok(None);
+        };
+        let Ok(mut cx) = Context::new(digits) else {
+            return Ok(None);
+        };
+        if !crate::coeff::fits(digits as u64) {
+            return Err(ConversionError::Range);
         }
-        if extra > 512 {
+        let mid = cx.mul_add_mul(&lo, &half, &hi, &half);
+        check(&cx)?;
+        if !(lo < mid && mid < hi) {
             return Ok(None);
         }
-        let mut cx =
-            Context::new(work.precision() + extra as usize).map_err(|_| ConversionError::Range)?;
-        let mid = cx.mul_add_mul(&lo, &half, &hi, &half);
-        let mut points = Vec::with_capacity(self.nodes.len());
+        let mut points = Vec::new();
+        points
+            .try_reserve_exact(self.nodes.len())
+            .map_err(|_| ConversionError::Range)?;
         for node in &self.nodes {
             let x = cx.fma(&scale, &node.offset, &mid);
             check(&cx)?;
@@ -261,6 +529,9 @@ impl Decimal {
     /// cancellation can fool both rules. See [`crate::Interval::integrate_range`]
     /// for certified integration given valid range enclosures.
     ///
+    /// Choose `max_splits` and `max_evaluations` according to the time and
+    /// memory available; active panels stay queued in memory.
+    ///
     /// ```
     /// use numkit::{Decimal, KronrodStop};
     /// let result = Decimal::gauss_kronrod(
@@ -275,8 +546,8 @@ impl Decimal {
     /// # Errors
     ///
     /// Rejects nonfinite bounds, tolerances and samples, nonpositive
-    /// tolerances, precision outside 1..=64 and more than 16,383 permitted
-    /// splits. Arithmetic and storage limits can return
+    /// tolerances, zero precision or insufficient room for 24 guard digits
+    /// in [`Context::MAX_PRECISION`]. Arithmetic and storage limits can return
     /// [`ConversionError::Range`]. Callback errors propagate.
     pub fn gauss_kronrod(
         lower: Self,
@@ -293,7 +564,7 @@ impl Decimal {
         if *tolerance <= Self::ZERO {
             return Err(ConversionError::Invalid);
         }
-        if !(1..=64).contains(&precision) || max_splits > 16_383 {
+        if precision == 0 || precision > Context::MAX_PRECISION - GUARD {
             return Err(ConversionError::Range);
         }
         let mut result = KronrodReport {
@@ -311,7 +582,7 @@ impl Decimal {
             result.stop = KronrodStop::ZeroWidth;
             return Ok(result);
         }
-        if max_evaluations < 15 {
+        if max_evaluations < NODE_COUNT as u32 {
             return Ok(result);
         }
         let reversed = lower > upper;
@@ -320,10 +591,12 @@ impl Decimal {
         } else {
             (lower, upper)
         };
+        let base = Context::new(precision).map_err(|_| ConversionError::Range)?;
+        let work = Context::new(precision + GUARD).map_err(|_| ConversionError::Range)?;
         let rule = Rule {
-            base: Context::new(precision).map_err(|_| ConversionError::Range)?,
-            work: Context::new(precision + 12).map_err(|_| ConversionError::Range)?,
-            nodes: nodes()?,
+            base,
+            work,
+            nodes: nodes(precision, work)?,
         };
         let Some(first) = rule.grid(a, b)? else {
             result.stop = KronrodStop::Resolution;
@@ -331,8 +604,9 @@ impl Decimal {
         };
         let mut panels = Partition::default();
         panels.insert(rule.sample(first, &mut f)?)?;
-        result.evaluations = 15;
-        let epsilon = Self::new(1, precision as i32 - 1);
+        result.evaluations = NODE_COUNT as u32;
+        // The validated context precision fits i64.
+        let epsilon = Self::raw(false, Small(1), 1 - precision as i64);
         result.stop = loop {
             let mut cx = rule.base;
             let mut up = rule.work.with_rounding(Rounding::Ceiling);
@@ -357,7 +631,7 @@ impl Decimal {
             if result.splits == max_splits {
                 break KronrodStop::SplitLimit;
             }
-            if max_evaluations - result.evaluations < 30 {
+            if max_evaluations - result.evaluations < 2 * NODE_COUNT as u32 {
                 break KronrodStop::EvaluationLimit;
             }
             let p = panels.pop()?;
@@ -369,8 +643,64 @@ impl Decimal {
             panels.insert(rule.sample(left, &mut f)?)?;
             panels.insert(rule.sample(right, &mut f)?)?;
             result.splits += 1;
-            result.evaluations += 30;
+            result.evaluations += 2 * NODE_COUNT as u32;
         };
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GUARD, HALF_NODES, NODE_COUNT, Rule, nodes, precision_schedule, table_nodes};
+    use crate::{Context, ConversionError, Decimal};
+
+    #[test]
+    fn schedule_and_coordinate_overflow_boundaries() -> Result<(), ConversionError> {
+        let (steps, count) = precision_schedule(Context::MAX_PRECISION);
+        assert!((1..=steps.len()).contains(&count));
+        assert_eq!(steps.get(count - 1), Some(&Context::MAX_PRECISION));
+        let active = steps.get(..count).ok_or(ConversionError::Invalid)?;
+        for pair in active.windows(2) {
+            if let [prev, next] = pair {
+                assert!(prev < next);
+            }
+        }
+
+        let work = Context::new(Context::MAX_PRECISION - 10).map_err(|_| ConversionError::Range)?;
+        let rule = Rule {
+            base: Context::new(24).map_err(|_| ConversionError::Range)?,
+            work,
+            nodes: table_nodes()?,
+        };
+        let lo = Decimal::new(1, -20);
+        let hi = &lo + &Decimal::ONE;
+        assert!(rule.grid(lo, hi)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn dynamic_nodes_match_table_and_symmetry() -> Result<(), ConversionError> {
+        let table = table_nodes()?;
+        let p = 100;
+        let work = Context::new(p + GUARD).map_err(|_| ConversionError::Range)?;
+        let dynamic = nodes(p, work)?;
+        assert_eq!(dynamic.len(), NODE_COUNT);
+        let tol = Decimal::new(1, 88);
+        for (a, b) in dynamic.iter().zip(&table) {
+            assert!((&a.offset - &b.offset).abs() < tol);
+            assert!((&a.gauss - &b.gauss).abs() < tol);
+            assert!((&a.kronrod - &b.kronrod).abs() < tol);
+        }
+        for (left, right) in dynamic.iter().zip(dynamic.iter().rev()).take(HALF_NODES) {
+            assert_eq!(left.offset, -&right.offset);
+            assert_eq!(left.gauss, right.gauss);
+            assert_eq!(left.kronrod, right.kronrod);
+        }
+        assert!(
+            dynamic
+                .get(HALF_NODES - 1)
+                .is_some_and(|center| center.offset.is_zero())
+        );
+        Ok(())
     }
 }

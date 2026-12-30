@@ -8,29 +8,43 @@ limits give exact zero without calling the integrand.
 ## Embedded rules
 
 The 15-point Kronrod rule includes all seven nodes of the Gauss rule.
-For each panel form the midpoint m and half-width h. Evaluate the
-callback at m + hx for each node x in the
+For each panel form the midpoint m = a/2 + b/2 and half-width
+h = b/2 − a/2 with fused products so the full span need not fit.
+Evaluate the callback at m + hx for each node x. Through 64 output
+digits, nodes and weights come from the 90-digit
 [table](../../crates/numkit/src/kronrod.txt). Columns are x, Gauss weight
 and Kronrod weight. A zero Gauss weight marks a Kronrod-only sample.
 
 The [generator](../../tools/kronrod.py) computes the seven Legendre nodes
-and adds roots of the monic even degree-eight polynomial E such that
-P₇E is orthogonal to powers through degree eight. Symmetry gives all
-even powers for free. Solving the moment equations for the 15 weights
-and retaining 90 significant digits gives the checked-in table. The
-generator checks the rounded moments against the analytic integrals of
-monomials through degrees 13 and 23 respectively, to 87 decimal places.
-Regenerate with `python3 tools/kronrod.py` and mpmath 1.3.0.
+and adds roots of the monic even degree-eight Stieltjes polynomial E₈
+such that P₇E₈ is orthogonal to powers through degree eight. Symmetry
+gives all even powers for free. Solving the moment equations for the 15
+weights and retaining 90 significant digits gives the checked-in table.
+The generator checks the rounded moments against the analytic integrals
+of monomials through degrees 13 and 23 respectively, to 87 decimal
+places. Regenerate with `python3 tools/kronrod.py` and mpmath 1.3.0.
+
+Above 64 digits, up to `Context::MAX_PRECISION − 24`, the solver refines
+the seven positive nodes dynamically at working precision p + 24 from
+the 90-digit table seeds using precision-doubling Newton updates on the
+exact integer polynomials 16 P₇(x) and D E₈(x), where
+D = 4,854,324,041 clears the denominators of E₈. The zero node is exact,
+negative nodes follow by symmetry, and the weights follow from the
+closed-form Christoffel and Kronrod formulas before checking strict
+ordering, positivity and both weight sums against 2.
 
 Each callback receives a fresh nearest-even context at p significant
-digits. Nodes can carry more digits to preserve small endpoint distances.
-For a singularity at b use `cx.sub(&b, x)` directly before rounding x or
+digits. Nodes can carry more digits to preserve small endpoint distances
+on translated intervals: coordinates gain one digit for each place by
+which the largest endpoint’s adjusted exponent exceeds that of h,
+subject to `Context::MAX_PRECISION` and available storage. For a
+singularity at b use `cx.sub(&b, x)` directly before rounding x or
 forming products. Check arithmetic conditions of concern in the callback
 and return a finite sample. The solver never samples a panel endpoint.
 
 [DecimalDot](../../crates/numkit/src/reduction/big/stream.rs) accumulates
 the weighted products exactly. Both rules and the weighted absolute sum
-use p + 12 digits for finalization and multiplication by h. The next
+use p + 24 digits for finalization and multiplication by h. The next
 split replaces the panel with the largest absolute difference between
 rules. Streaming sums remove the old contributions exactly and add
 the two new ones. The reported integral rounds to p significant digits.
@@ -48,13 +62,16 @@ the two new ones. The reported integral rounds to p significant digits.
   [interval range integration](../../crates/numkit/src/adaptive.rs).
 
 The first panel costs 15 evaluations. Each split needs 30 more and
-increases the panel count by one. The caller sets separate split and
-evaluation budgets. Precision is limited to 1–64 digits and the split
-budget to 16,383. The queue uses memory proportional to the number of
-panels. A work limit returns the last complete estimate, or none before
-the first complete panel. `Resolution` means that a panel required more
-than 512 extra coordinate digits, nodes could no longer be separated or
-the estimated noise was too large after the discrepancy met tolerance.
+increases the panel count by one. The caller sets separate `u32` split
+and evaluation budgets, and chooses positive precision p with
+p + 24 ≤ `Context::MAX_PRECISION`. Choose budgets according to the time
+and memory available; the queue uses memory proportional to the number
+of active panels, and failed reservations or insufficient storage for
+the requested precision return `ConversionError::Range`. A work limit
+returns the last complete estimate, or none before the first complete
+panel. `Resolution` means that coordinate precision exceeded
+`Context::MAX_PRECISION`, nodes could no longer be separated or the
+estimated noise was too large after the discrepancy met tolerance.
 
 ## Evaluation counts at matched accuracy targets
 

@@ -251,6 +251,46 @@ fn clenshaw_curtis_allocates_only_for_complete_grids() {
     assert_eq!(run(9), run(u32::MAX));
 }
 
+#[test]
+fn gauss_kronrod_allocates_only_for_started_panels() {
+    use numkit::KronrodStop::{Converged, EvaluationLimit};
+
+    LARGEST.set(0);
+    let report = Decimal::gauss_kronrod(
+        Decimal::ZERO,
+        Decimal::ONE,
+        Context::MAX_PRECISION - 24,
+        &Decimal::ONE,
+        u32::MAX,
+        14,
+        |_, _| Err(numkit::ConversionError::Invalid),
+    )
+    .unwrap();
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.evaluations, 0);
+
+    let run = |splits, budget| {
+        LARGEST.set(0);
+        let report = Decimal::gauss_kronrod(
+            Decimal::ZERO,
+            Decimal::ONE,
+            24,
+            &Decimal::new(1, 12),
+            splits,
+            budget,
+            |_, _| Ok(Decimal::ONE),
+        )
+        .unwrap();
+        let largest = LARGEST.get();
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.evaluations, 15);
+        assert_eq!(report.splits, 0);
+        largest
+    };
+    assert_eq!(run(0, 15), run(u32::MAX, u32::MAX));
+}
+
 /// The exact product exceeds u128, but the binary kernel can round it
 /// without growing even an empty scratch buffer.
 #[test]
