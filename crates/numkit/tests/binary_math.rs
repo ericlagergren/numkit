@@ -1073,3 +1073,79 @@ fn out_of_range_binary_base_pow_reenters_range_and_signs() {
     assert!(exact.pow(&huge, &Float::from(1.7)).is_nan());
     assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
 }
+
+#[test]
+fn hypot_nan_and_infinity_precedence() {
+    let pos_snan = Float::SNAN;
+    let neg_snan = Float::SNAN.with_sign(true);
+    let pos_qnan = Float::NAN;
+    let neg_qnan = Float::NAN.with_sign(true);
+    let pos_inf = Float::INFINITY;
+    let neg_inf = -Float::INFINITY;
+    let one = Float::ONE;
+    let mut c = Context::BINARY64;
+
+    for (x, y, expected_neg) in [
+        (&neg_snan, &one, true),
+        (&one, &neg_snan, true),
+        (&pos_snan, &one, false),
+        (&pos_inf, &neg_snan, true),
+        (&neg_snan, &pos_inf, true),
+        (&neg_inf, &pos_snan, false),
+        (&neg_qnan, &neg_snan, true),
+        (&pos_qnan, &neg_snan, true),
+        (&neg_snan, &pos_qnan, true),
+        (&pos_qnan, &pos_snan, false),
+        (&neg_snan, &pos_snan, true),
+        (&pos_snan, &neg_snan, false),
+    ] {
+        let z = c.hypot(x, y);
+        assert!(z.is_nan() && !z.is_signaling(), "hypot({x}, {y}) = {z}");
+        assert_eq!(z.is_sign_negative(), expected_neg, "hypot({x}, {y}) = {z}");
+        assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    }
+
+    for (x, y, z, expected_neg) in [
+        (&pos_qnan, &neg_inf, &neg_snan, true),
+        (&neg_snan, &pos_inf, &pos_qnan, true),
+        (&pos_qnan, &neg_inf, &pos_snan, false),
+        (&pos_snan, &neg_inf, &neg_snan, false),
+        (&neg_snan, &neg_inf, &pos_snan, true),
+        (&pos_qnan, &neg_qnan, &neg_snan, true),
+    ] {
+        let r = c.hypot3(x, y, z);
+        assert!(
+            r.is_nan() && !r.is_signaling(),
+            "hypot3({x}, {y}, {z}) = {r}"
+        );
+        assert_eq!(
+            r.is_sign_negative(),
+            expected_neg,
+            "hypot3({x}, {y}, {z}) = {r}"
+        );
+        assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    }
+
+    // Quiet NaN with infinity returns +Inf without raising invalid operation.
+    for (x, y) in [
+        (&pos_qnan, &pos_inf),
+        (&neg_qnan, &neg_inf),
+        (&pos_inf, &neg_qnan),
+    ] {
+        assert_eq!(c.hypot(x, y), pos_inf);
+        assert_eq!(c.clear_status(), Status::EMPTY);
+    }
+    assert_eq!(c.hypot3(&pos_qnan, &neg_qnan, &neg_inf), pos_inf);
+    assert_eq!(c.clear_status(), Status::EMPTY);
+
+    // Without infinity or signaling NaN, preserve the first quiet NaN's sign.
+    let q = c.hypot(&neg_qnan, &one);
+    assert!(q.is_nan() && !q.is_signaling() && q.is_sign_negative());
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    let q = c.hypot(&pos_qnan, &neg_qnan);
+    assert!(q.is_nan() && !q.is_signaling() && !q.is_sign_negative());
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    let q = c.hypot3(&one, &neg_qnan, &pos_qnan);
+    assert!(q.is_nan() && !q.is_signaling() && q.is_sign_negative());
+    assert_eq!(c.clear_status(), Status::EMPTY);
+}
