@@ -608,7 +608,15 @@ impl Context {
             q = q.sub(&Small(1));
             sticky = true;
         }
-        self.finish(Decimal::raw(amount.neg, q, target as i64), sticky)
+        let mut exp = target as i64;
+        if !sticky {
+            let preferred = i128::from(amount.exp) - (i128::from(bound.sig.exp) + bound.shift);
+            if preferred > target {
+                let limit = (preferred - target).min(q.digits().saturating_sub(1) as i128) as usize;
+                exp += q.strip(limit) as i64;
+            }
+        }
+        self.finish(Decimal::raw(amount.neg, q, exp), sticky)
     }
 
     /// The true multiplier lies in `[lo, hi]` (open at an endpoint when its

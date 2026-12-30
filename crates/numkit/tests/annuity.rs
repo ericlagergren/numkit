@@ -577,3 +577,41 @@ fn extreme_workspace_overflow() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn exact_payment_preferred_exponent_on_padded_rate() -> Test {
+    // Bypass exact_power (> 100_000 alignment span) while keeping the
+    // 2-period discount sum exact at 8.75 (exp = -2).
+    let rate: Decimal = format!("-0.6{}", "0".repeat(100_005)).parse()?;
+    let mut cx = Context::new(5)?;
+    for (principal, expected, expected_flags) in [
+        ("35", "4", Status::EMPTY),
+        ("35.000", "4.0", Status::EMPTY),
+        ("3500", "4E+2", Status::EMPTY),
+        ("35.0000000000", "4.0000", Status::ROUNDED),
+    ] {
+        let p: Decimal = principal.parse()?;
+        let got = cx.payment(&rate, 2, &p);
+        let want: Decimal = expected.parse()?;
+        assert!(
+            got.total_cmp(&want).is_eq(),
+            "{principal}: got {got} (exp {}), want {want} (exp {})",
+            got.exponent(),
+            want.exponent()
+        );
+        assert_eq!(cx.clear_status(), expected_flags, "{principal}");
+    }
+
+    // Subnormal exact quotient preserves its exact exponent with SUBNORMAL only.
+    let mut narrow = Context::new(5)?.with_exponents(-2, 2)?;
+    let got = narrow.payment(&rate, 2, &"35e-6".parse::<Decimal>()?);
+    let want: Decimal = "4e-6".parse()?;
+    assert!(
+        got.total_cmp(&want).is_eq(),
+        "subnormal: got {got} (exp {}), want {want} (exp {})",
+        got.exponent(),
+        want.exponent()
+    );
+    assert_eq!(narrow.clear_status(), Status::SUBNORMAL);
+    Ok(())
+}
