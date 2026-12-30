@@ -6,22 +6,31 @@ use alloc::vec::Vec;
 use super::{Decision, RootIsolation};
 use crate::{BigInt, ConversionError, Decimal, Interval};
 
-/// Limit quadratic work in each Taylor shift.
-const MAX_DEGREE: usize = 64;
-/// Maximum magnitude bits per queued integer.
-const MAX_BITS: u64 = 16_384;
+/// Whether `count` integers of at most `bits` bits fit in memory.
+fn workspace_fits(count: usize, bits: u64) -> bool {
+    let Ok(words) = usize::try_from(bits.div_ceil(64)) else {
+        return false;
+    };
+    let Some(total) = words.checked_mul(count) else {
+        return false;
+    };
+    // Skip probing for small workspaces (under 1 MiB of u64 limbs).
+    total < (1 << 17) || Vec::<u64>::new().try_reserve_exact(total).is_ok()
+}
 
 /// A positive multiple of (1+t)^n p((lo + hi*t)/(1+t)).
 pub(super) struct Descartes(Vec<BigInt>);
 
 impl Descartes {
     /// Transform a nonconstant polynomial, or defer to interval Horner
-    /// before expanding coefficients outside the workspace.
+    /// before expanding coefficients outside available storage.
     pub(super) fn new(c: &[Decimal], domain: &Interval<Decimal>) -> Option<Self> {
-        let n = c.len() - 1;
-        if n > MAX_DEGREE || domain.is_singleton() {
+        let len = c.len();
+        let n = len.checked_sub(1)?;
+        if n == 0 || domain.is_singleton() {
             return None;
         }
+        let n_i = i128::try_from(n).ok()?;
         let (lo, hi) = domain.as_bounds();
 
         // Write x = y * 10^e so the two y endpoints are integers.
@@ -29,29 +38,59 @@ impl Descartes {
         // Exponents can approach 10^18 even for a single-digit input.
         let endpoints = [lo, hi].into_iter().filter(|x| !x.is_zero());
         let e = endpoints.clone().map(|x| i128::from(x.exponent())).min()?;
-        let terms = c
-            .iter()
-            .rev()
-            .enumerate()
-            .map(|(i, a)| (a, i128::from(a.exponent()) + i as i128 * e));
-        let nonzero = terms.clone().filter(|(a, _)| !a.is_zero());
-        let k = nonzero.clone().map(|(_, exp)| exp).min()?;
-        let digits = nonzero
-            .map(|(a, exp)| a.precision() as i128 + exp - k)
-            .max()?;
-        let width = endpoints
-            .map(|x| x.precision() as i128 + i128::from(x.exponent()) - e)
-            .max()?;
+        let mut k: Option<i128> = None;
+        for (i, a) in c.iter().rev().enumerate() {
+            if !a.is_zero() {
+                let exp = i128::from(a.exponent())
+                    .checked_add(i128::try_from(i).ok()?.checked_mul(e)?)?;
+                k = Some(k.map_or(exp, |m| m.min(exp)));
+            }
+        }
+        let k = k?;
+        let mut digits: Option<i128> = None;
+        for (i, a) in c.iter().rev().enumerate() {
+            if !a.is_zero() {
+                let exp = i128::from(a.exponent())
+                    .checked_add(i128::try_from(i).ok()?.checked_mul(e)?)?;
+                let d = i128::try_from(a.precision())
+                    .ok()?
+                    .checked_add(exp)?
+                    .checked_sub(k)?;
+                digits = Some(digits.map_or(d, |m| m.max(d)));
+            }
+        }
+        let digits = digits?;
+        let mut width: Option<i128> = None;
+        for x in endpoints {
+            let w = i128::try_from(x.precision())
+                .ok()?
+                .checked_add(i128::from(x.exponent()))?
+                .checked_sub(e)?;
+            width = Some(width.map_or(w, |m| m.max(w)));
+        }
+        let width = width?;
         // For |A|, |B| < 10^width the absolute coefficient sum of
         // (A+Bt)^i (1+t)^(n-i) is at most 2^n 10^(i*width).
         // Another n bits covers the sum over the n+1 terms.
-        if 4 * (digits + n as i128 * width) + 2 * n as i128 > i128::from(MAX_BITS) {
+        let bound_digits = n_i.checked_mul(width)?.checked_add(digits)?;
+        let bound_bits = bound_digits
+            .checked_mul(4)?
+            .checked_add(n_i.checked_mul(2)?)?;
+        let bound_bits = u64::try_from(bound_bits).ok()?;
+        let max_shift = usize::try_from(bound_digits.max(width)).ok()?;
+        if !crate::coeff::fits(max_shift as u64) || !workspace_fits(len, bound_bits) {
             return None;
         }
 
-        let a = scaled(lo, i128::from(lo.exponent()) - e);
-        let b = scaled(hi, i128::from(hi.exponent()) - e);
-        let mut q: Vec<_> = terms.map(|(a, exp)| scaled(a, exp - k)).collect();
+        let a = scaled(lo, i128::from(lo.exponent()).checked_sub(e)?)?;
+        let b = scaled(hi, i128::from(hi.exponent()).checked_sub(e)?)?;
+        let mut q = Vec::new();
+        q.try_reserve_exact(len).ok()?;
+        for (i, coeff) in c.iter().rev().enumerate() {
+            let exp = i128::from(coeff.exponent())
+                .checked_add(i128::try_from(i).ok()?.checked_mul(e)?)?;
+            q.push(scaled(coeff, exp.checked_sub(k)?)?);
+        }
         // Taylor shift to B, then substitute (A-B)/(1+t) for y-B.
         // Reversal clears the denominator. The last shift adds one to t.
         shift(&mut q, &b);
@@ -101,19 +140,36 @@ impl Descartes {
         }
     }
 
-    /// Reuse the parent transform on both halves when the shifts fit.
+    /// Reuse the parent transform on both halves when both children fit.
     pub(super) fn split(self) -> (Option<Self>, Option<Self>) {
         let mut right = self.0;
-        let n = right.len() - 1;
+        let Some(n) = right.len().checked_sub(1) else {
+            return (None, None);
+        };
         // Translation by one adds at most n bits, scaling by two
-        // adds at most n more. Fall back before either child can overflow.
-        if right.iter().any(|x| x.bits() + 2 * n as u64 > MAX_BITS) {
+        // adds at most n more. Fall back before either child can overflow memory.
+        let Some(growth) = (n as u64).checked_mul(2) else {
+            return (None, None);
+        };
+        let Some(max_bits) = right
+            .iter()
+            .try_fold(0u64, |acc, x| Some(acc.max(x.bits().checked_add(growth)?)))
+        else {
+            return (None, None);
+        };
+        let Some(double_len) = right.len().checked_mul(2) else {
+            return (None, None);
+        };
+        if !workspace_fits(double_len, max_bits) {
             return (None, None);
         }
         // Right child Q(1+2t). Reflecting before and after that same
         // substitution gives the left child (2+t)^n Q(t/(2+t)).
-        let mut left = right.clone();
-        left.reverse();
+        let mut left = Vec::new();
+        if left.try_reserve_exact(right.len()).is_err() {
+            return (None, None);
+        }
+        left.extend(right.iter().rev().cloned());
         for q in [&mut left, &mut right] {
             shift(q, &BigInt::ONE);
             for (i, x) in q.iter_mut().enumerate() {
@@ -126,17 +182,17 @@ impl Descartes {
 }
 
 /// Signed decimal significand times a preflighted power of ten.
-fn scaled(a: &Decimal, shift: i128) -> BigInt {
+fn scaled(a: &Decimal, shift: i128) -> Option<BigInt> {
     if a.is_zero() {
-        return BigInt::ZERO;
+        return Some(BigInt::ZERO);
     }
-    // The digit preflight bounds every nonzero term's shift.
-    debug_assert!((0..=i128::from(MAX_BITS) / 4).contains(&shift));
+    let shift = usize::try_from(shift).ok()?;
+    debug_assert!(crate::coeff::fits(shift as u64));
     let mut x = BigInt::from(a.coefficient());
     if shift != 0 {
-        x *= BigInt::from(10).pow(shift as u32);
+        x *= BigInt::from(crate::coeff::ten(shift));
     }
-    if a.is_sign_negative() { -x } else { x }
+    Some(if a.is_sign_negative() { -x } else { x })
 }
 
 /// In-place Taylor shift Q(t+b). Each pass extends the shifted
@@ -163,10 +219,10 @@ fn shift(q: &mut [BigInt], b: &BigInt) {
 
 #[cfg(test)]
 mod tests {
-    //! Guard against unbounded powers of ten or growth during subdivision.
+    //! Verify workspace preflights and operation past the former fixed limits.
     use alloc::vec;
 
-    use super::{BigInt, Decimal, Descartes, Interval, MAX_BITS};
+    use super::{BigInt, Decimal, Descartes, Interval};
 
     #[test]
     fn workspace_limits_precede_expansion() -> Result<(), crate::ConversionError> {
@@ -175,8 +231,41 @@ mod tests {
         assert!(Descartes::new(&[huge.clone(), Decimal::ONE], &x).is_none());
         // A common scale cancels before any power of ten is built.
         assert!(Descartes::new(&[huge.clone(), huge], &x).is_some());
-        let q = Descartes(vec![BigInt::ONE << (MAX_BITS - 1), BigInt::ONE]);
-        assert!(matches!(q.split(), (None, None)));
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_high_degree_and_wide_coefficients() -> Result<(), crate::ConversionError> {
+        let domain = Interval::new(Decimal::ONE, 2.into())?;
+        // Degree 80: x^80 - 2 has exactly one simple root in (1, 2).
+        let mut high = vec![Decimal::ZERO; 81];
+        high[0] = Decimal::ONE;
+        high[80] = (-2).into();
+        let Some(q) = Descartes::new(&high, &domain) else {
+            return Err(crate::ConversionError::Range);
+        };
+        let (left, right) = q.split();
+        assert!(left.is_some() && right.is_some());
+
+        // Over 16,384 bits: x^2 - 10^-5000 x - 2 requires > 20,000 bits.
+        let wide = [Decimal::ONE, Decimal::new(-1, 5000), (-2).into()];
+        let Some(q) = Descartes::new(&wide, &domain) else {
+            return Err(crate::ConversionError::Range);
+        };
+        assert!(q.0.iter().any(|c| c.bits() > 16_384));
+        let (left, right) = q.split();
+        assert!(left.is_some() && right.is_some());
+
+        // Direct split of a > 16,384-bit linear polynomial Q(t) = 2^20000 + t.
+        let big: BigInt = BigInt::ONE << 20_000;
+        let q = Descartes(vec![big.clone(), BigInt::ONE]);
+        let (Some(left), Some(right)) = q.split() else {
+            return Err(crate::ConversionError::Range);
+        };
+        // Left: (2+t) Q(t/(2+t)) = 2*2^20000 + (2^20000 + 1)*t.
+        assert_eq!(left.0, vec![&big << 1, &big + BigInt::ONE]);
+        // Right: Q(1+2t) = (2^20000 + 1) + 2t.
+        assert_eq!(right.0, vec![&big + BigInt::ONE, BigInt::from(2)]);
         Ok(())
     }
 }

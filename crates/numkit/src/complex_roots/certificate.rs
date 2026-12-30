@@ -2,10 +2,8 @@
 
 use alloc::{vec, vec::Vec};
 
-use num_integer::Integer;
-
 use super::Report;
-use crate::{BigUint, Complex, ConversionError, Decimal, Polynomial, Rational, RationalPolynomial};
+use crate::{Complex, ConversionError, Decimal, Polynomial, Rational, RationalPolynomial};
 
 /// Points, polynomial values and corrections in the exact computation.
 type Z = Complex<Rational>;
@@ -74,8 +72,12 @@ impl RootCover {
 /// Traverse the intersection graph without materializing its edges.
 /// Remove each vertex when discovered and visit the smallest unused
 /// index first at each restart.
-fn components(disks: &[RootDisk]) -> Vec<Vec<usize>> {
-    let mut unused: Vec<_> = disks.iter().enumerate().rev().collect();
+fn components(disks: &[RootDisk]) -> Result<Vec<Vec<usize>>, ConversionError> {
+    let mut unused = Vec::new();
+    unused
+        .try_reserve_exact(disks.len())
+        .map_err(|_| ConversionError::Range)?;
+    unused.extend(disks.iter().enumerate().rev());
     let mut groups = Vec::new();
     while let Some(seed) = unused.pop() {
         let mut pending = vec![seed];
@@ -87,15 +89,13 @@ fn components(disks: &[RootDisk]) -> Vec<Vec<usize>> {
         group.sort_unstable();
         groups.push(group);
     }
-    groups
+    Ok(groups)
 }
 
-/// Check the size before converting decimal inputs or constructing disks.
+/// Check the degree and estimate count before converting decimal inputs or
+/// constructing disks.
 fn validate(degree: Option<usize>, count: usize) -> Result<(), ConversionError> {
     let degree = degree.ok_or(ConversionError::Invalid)?;
-    if degree > 16 {
-        return Err(ConversionError::Range);
-    }
     if count != degree {
         return Err(ConversionError::Invalid);
     }
@@ -128,10 +128,11 @@ fn row_disk(
         value.re += a;
     }
     let correction = value.checked_div(&denominator)?;
-    let others = (estimates.len() - 1) as i128;
+    let others = i128::try_from(estimates.len() - 1).map_err(|_| ConversionError::Range)?;
+    let factor = Rational::from_integer(others);
     Ok(RootDisk {
         center: z - &correction,
-        radius_sqr: Rational::from_integer(others * others) * correction.norm_sqr(),
+        radius_sqr: &factor * &factor * correction.norm_sqr(),
     })
 }
 
@@ -164,50 +165,48 @@ impl RationalPolynomial {
     ///
     /// [`ConversionError::Invalid`] reports the zero polynomial, repeated
     /// estimates or a count different from the degree. [`ConversionError::Range`]
-    /// reports degree above 16 or more than 1,024 bits in a reduced numerator
-    /// or denominator of any coefficient or coordinate. The least common
-    /// denominator across all coefficients and coordinates must separately
-    /// fit in 1,024 bits.
+    /// reports arithmetic or storage limits.
     pub fn certify_root_estimates(
         &self,
         estimates: &[Complex<Rational>],
     ) -> Result<RootCover, ConversionError> {
         validate(self.degree(), estimates.len())?;
-        let mut common = BigUint::ONE;
-        for x in self
-            .coefficients()
-            .iter()
-            .chain(estimates.iter().flat_map(|z| [&z.re, &z.im]))
-        {
-            x.check_bits(1024)?;
-            common = common.lcm(&x.denominator());
-            if common.bits() > 1024 {
-                return Err(ConversionError::Range);
-            }
-        }
         let (lead, rest) = self
             .coefficients()
             .split_first()
             .ok_or(ConversionError::Invalid)?;
-        let disks = estimates
-            .iter()
-            .enumerate()
-            .map(|(i, z)| row_disk(lead, rest, estimates, i, z))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut disks = Vec::new();
+        disks
+            .try_reserve_exact(estimates.len())
+            .map_err(|_| ConversionError::Range)?;
+        for (i, z) in estimates.iter().enumerate() {
+            disks.push(row_disk(lead, rest, estimates, i, z)?);
+        }
         Ok(RootCover {
-            components: components(&disks),
+            components: components(&disks)?,
             disks,
         })
     }
 }
 
 /// Preflight the decimal expansion before constructing a rational.
-/// All denominators then divide 10³⁰⁸, which fits in 1,024 bits.
 fn exact(x: &Decimal) -> Result<Rational, ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
     }
-    if !x.is_zero() && (x.precision() > 308 || x.adjusted() >= 308 || x.exponent() < -308) {
+    if x.is_zero() {
+        return Ok(Rational::ZERO);
+    }
+    let precision = x.precision() as u64;
+    let exponent = x.exponent().unsigned_abs();
+    let digits = if x.exponent() >= 0 {
+        precision
+            .checked_add(exponent)
+            .ok_or(ConversionError::Range)?
+    } else {
+        precision.max(exponent)
+    };
+    if !crate::coeff::fits(digits) {
         return Err(ConversionError::Range);
     }
     x.to_rational()
@@ -237,25 +236,33 @@ impl Report {
     /// Returns [`ConversionError::NonFinite`] for a nonfinite coefficient or
     /// estimate coordinate and [`ConversionError::Invalid`] for a zero polynomial,
     /// a missing or extra estimate or coincident estimates. [`ConversionError::Range`]
-    /// reports degree above 16 or a nonzero input with more than 308 coefficient
-    /// digits, exponent below −308 or adjusted exponent above 307. All zeros
-    /// are accepted regardless of sign or exponent. Leading zeros are ignored.
+    /// reports arithmetic or storage limits when expanding decimal inputs or
+    /// constructing exact disks. All zeros are accepted regardless of sign or
+    /// exponent. Leading zeros are ignored.
     pub fn certify(
         &self,
         polynomial: &Polynomial<'_, Decimal>,
     ) -> Result<RootCover, ConversionError> {
         validate(polynomial.degree(), self.roots.len())?;
-        let coefficients = polynomial
-            .coefficients()
-            .iter()
-            .skip_while(|x| x.is_zero())
-            .map(exact)
-            .collect::<Result<Vec<_>, _>>()?;
-        let estimates = self
+        let coeff_count = self
             .roots
-            .iter()
-            .map(|z| Ok(Z::new(exact(&z.re)?, exact(&z.im)?)))
-            .collect::<Result<Vec<_>, ConversionError>>()?;
+            .len()
+            .checked_add(1)
+            .ok_or(ConversionError::Range)?;
+        let mut coefficients = Vec::new();
+        coefficients
+            .try_reserve_exact(coeff_count)
+            .map_err(|_| ConversionError::Range)?;
+        for x in polynomial.coefficients().iter().skip_while(|x| x.is_zero()) {
+            coefficients.push(exact(x)?);
+        }
+        let mut estimates = Vec::new();
+        estimates
+            .try_reserve_exact(self.roots.len())
+            .map_err(|_| ConversionError::Range)?;
+        for z in &self.roots {
+            estimates.push(Z::new(exact(&z.re)?, exact(&z.im)?));
+        }
         RationalPolynomial::new(coefficients).certify_root_estimates(&estimates)
     }
 }
