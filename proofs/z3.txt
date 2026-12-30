@@ -100,6 +100,16 @@ agreement under monotone rounding certifies the exact value
 nearest rounding cell contains all values between agreeing endpoints
 refinement starts within the seed limit and advances on a miss
 forward verification stays within the context precision limit
+[odd_rational.py]
+odd series leaf
+odd series merge sign 1
+odd series merge sign -1
+odd series restore first power
+odd series alternating pair is nonnegative
+odd series derivative remainder sign 1
+odd series derivative remainder sign -1
+odd series remainder below one unit
+odd series fixed-point enclosure
 [radix_engine.py]
 diagonal sum and inductive carry
 two reciprocal splits recover the column

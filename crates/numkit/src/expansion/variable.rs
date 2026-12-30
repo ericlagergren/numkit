@@ -240,8 +240,15 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, FloatExpansio
 
     /// Combine leading terms first to allow cancellation before adding tails.
     fn combine(&self, rhs: &Self, subtract: bool) -> Result<Self, ConversionError> {
-        let mut buf = Buffer::new();
         let sign = |x: f64| if subtract { -x } else { x };
+        if self.hi() == 0.0 && rhs.hi() == 0.0 {
+            return Ok(Self::trimmed(
+                &[self.hi() + sign(rhs.hi())],
+                #[cfg(has_allocator_api)]
+                self.allocator().clone(),
+            ));
+        }
+        let mut buf = Buffer::new();
         buf.push(self.hi())?;
         buf.push(sign(rhs.hi()))?;
         for &x in self.parts.iter().skip(1) {
@@ -256,7 +263,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, FloatExpansio
         )
     }
 
-    /// Add exactly, returning positive zero on cancellation.
+    /// Add exactly, returning positive zero on cancellation and negative zero
+    /// for the sum of two negative zeros.
     ///
     /// # Errors
     ///
@@ -265,7 +273,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, FloatExpansio
         self.combine(rhs, false)
     }
 
-    /// Subtract exactly, returning positive zero on cancellation.
+    /// Subtract exactly, returning positive zero on cancellation and negative
+    /// zero for negative zero minus positive zero.
     ///
     /// # Errors
     ///

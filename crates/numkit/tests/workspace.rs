@@ -966,3 +966,16 @@ fn annuity_reports_refused_bound_workspace() {
     assert!(result.is_nan(), "{result:?}");
     assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
 }
+
+#[test]
+fn certified_exp_reports_refused_split_workspace() {
+    let mut cx = Context::new(10_000).unwrap();
+    cx.traps = Status::INSUFFICIENT_STORAGE;
+    cx.raise(Status::CLAMPED);
+    REFUSE_NEXT.set(true);
+    let result = cx.exp_certified(&Decimal::new(7, 1));
+    assert!(!REFUSE_NEXT.replace(false));
+    assert!(result.is_nan());
+    assert_eq!(cx.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE | Status::CLAMPED);
+}
