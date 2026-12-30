@@ -54,8 +54,8 @@ impl Context {
     /// squares together are below both the accumulator's unit and the
     /// squared guard bit, they can only make an exact root inexact.
     fn length<const N: usize>(&mut self, mut xs: [&Float; N]) -> Float {
-        if xs.iter().any(|x| x.is_signaling()) {
-            return self.invalid();
+        if let Some(x) = xs.iter().find(|x| x.is_signaling()) {
+            return self.invalid().with_sign(x.neg);
         }
         if xs.iter().any(|x| x.is_infinite()) {
             return Float::INFINITY;
