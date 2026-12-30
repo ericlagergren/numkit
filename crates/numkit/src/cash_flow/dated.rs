@@ -10,20 +10,14 @@ use num_integer::Integer;
 use super::{exact, growth, rate_from_growth};
 use crate::{
     CivilDate, Coeff, Context, ConversionError, DayCount, Decimal, Interval, MAX_EXPONENT, Operand,
-    RootBracket, Rounding, Small, Status, coeff::fits, interval::directed, roots::bisect,
+    RootBracket, Rounding, Small, Status, coeff::fits, interval::directed, math::finer,
+    roots::bisect,
 };
 
 /// First working precision when only the sign is needed.
 const SIGN_DIGITS: usize = 32;
 /// Initial exact-power digit budget before falling back to enclosures.
 const DIRECT_DIGITS: u64 = 100_000;
-
-/// Double the working precision after an undecided attempt. `None` means
-/// the allocator refuses the space or no context has so many digits.
-fn finer(places: usize) -> Option<usize> {
-    let next = places.checked_mul(2)?;
-    (next <= Context::MAX_PRECISION && fits(next as u64)).then_some(next)
-}
 
 /// Starting working precision for an enclosure, with guard digits.
 fn start_precision(base: usize, guard: usize) -> Option<usize> {
@@ -33,7 +27,7 @@ fn start_precision(base: usize, guard: usize) -> Option<usize> {
 
 /// Conservative upper bound on the decimal digits of `coeff^n`, or `None` on overflow.
 fn power_digits(coeff: &Coeff, n: u64) -> Option<u64> {
-    if matches!(coeff, Small(0 | 1)) {
+    if n == 0 || matches!(coeff, Small(0 | 1)) {
         return Some(1);
     }
     let bits = match coeff {
@@ -45,6 +39,24 @@ fn power_digits(coeff: &Coeff, n: u64) -> Option<u64> {
         .checked_mul(30_103)?
         .div_ceil(100_000);
     u64::try_from(digits).ok()
+}
+
+/// Why constructing a dated schedule failed.
+enum ScheduleError {
+    /// Empty schedule, invalid date, or calendar arithmetic overflow.
+    Invalid(ConversionError),
+    /// Allocation failed while building the schedule.
+    Storage,
+}
+
+impl ScheduleError {
+    /// Map schedule construction errors to a [`ConversionError`].
+    const fn into_conversion(self) -> ConversionError {
+        match self {
+            Self::Invalid(error) => error,
+            Self::Storage => ConversionError::Range,
+        }
+    }
 }
 
 /// Why an exact rational evaluation did not finish.
@@ -91,7 +103,7 @@ fn horner(
     for (t, amount) in flows {
         let step = t.checked_sub(last).ok_or(ExactError::Limit)?;
         let q = power(base, step, &mut left)?;
-        if let Some(budget) = left.as_ref()
+        if let Some(budget) = left.as_mut()
             && !sum.is_zero()
             && !amount.is_zero()
         {
@@ -105,9 +117,7 @@ fn horner(
             if !fits(span) {
                 return Err(ExactError::Limit);
             }
-            if span > *budget {
-                return Err(ExactError::Budget);
-            }
+            *budget = budget.checked_sub(span).ok_or(ExactError::Budget)?;
         }
         sum = cx.fma(&sum, &q, &amount);
         if !sum.is_finite()
@@ -138,13 +148,7 @@ fn power(base: &Decimal, n: i64, left: &mut Option<u64>) -> Result<Decimal, Exac
         return Err(ExactError::Limit);
     }
     if let Some(budget) = left.as_mut() {
-        let exp_digits = base
-            .exp
-            .unsigned_abs()
-            .checked_mul(n_u64)
-            .ok_or(ExactError::Limit)?;
-        let cost = digits.max(exp_digits);
-        *budget = budget.checked_sub(cost).ok_or(ExactError::Budget)?;
+        *budget = budget.checked_sub(digits).ok_or(ExactError::Budget)?;
     }
     if n_u64 == 1 {
         return Ok(base.clone());
@@ -193,28 +197,33 @@ fn extract(mut base: Decimal, mut degree: i64) -> Result<(Decimal, i64), Convers
 
 impl<'a> Schedule<'a> {
     /// Measure every payment from the first entry and find a common unit.
-    fn new(flows: &'a [(CivilDate, Decimal)], basis: DayCount) -> Result<Self, ConversionError> {
+    fn new(flows: &'a [(CivilDate, Decimal)], basis: DayCount) -> Result<Self, ScheduleError> {
         let Some((start, _)) = flows.first() else {
-            return Err(ConversionError::Invalid);
+            return Err(ScheduleError::Invalid(ConversionError::Invalid));
         };
         let mut unit = 1i64;
         let mut times = Vec::new();
         times
             .try_reserve_exact(flows.len())
-            .map_err(|_| ConversionError::Range)?;
+            .map_err(|_| ScheduleError::Storage)?;
         for (date, amount) in flows {
-            let t = basis.year_fraction(*start, *date)?;
-            let d = i64::try_from(t.denominator()).map_err(|_| ConversionError::Range)?;
+            let t = basis
+                .year_fraction(*start, *date)
+                .map_err(ScheduleError::Invalid)?;
+            let d = i64::try_from(t.denominator())
+                .map_err(|_| ScheduleError::Invalid(ConversionError::Range))?;
             unit = (unit / unit.gcd(&d))
                 .checked_mul(d)
-                .ok_or(ConversionError::Range)?;
+                .ok_or(ScheduleError::Invalid(ConversionError::Range))?;
             times.push((t.numerator(), d, amount));
         }
         let mut out = Vec::new();
         out.try_reserve_exact(times.len())
-            .map_err(|_| ConversionError::Range)?;
+            .map_err(|_| ScheduleError::Storage)?;
         for (n, d, amount) in times {
-            let scaled = n.checked_mul(unit / d).ok_or(ConversionError::Range)?;
+            let scaled = n
+                .checked_mul(unit / d)
+                .ok_or(ScheduleError::Invalid(ConversionError::Range))?;
             out.push((scaled, amount));
         }
         out.sort_by_key(|(t, _)| *t);
@@ -462,13 +471,13 @@ impl<'a> Schedule<'a> {
                 } else {
                     tried_budget.saturating_mul(2)
                 };
-                if next_budget > tried_budget && fits(next_budget) {
-                    tried_budget = next_budget;
-                    if let Some(sign) = try_exact(Some(tried_budget), &mut retry_exact) {
-                        return Ok(Some(sign));
-                    }
-                } else {
+                let probe = (next_budget > tried_budget).then_some(next_budget);
+                tried_budget = next_budget;
+                if probe.is_none() {
                     retry_exact = false;
+                }
+                if let Some(sign) = try_exact(probe, &mut retry_exact) {
+                    return Ok(Some(sign));
                 }
             }
             let Some(next) = finer(p) else {
@@ -532,8 +541,10 @@ impl Context {
         if operands.clone().any(|x| !x.is_finite()) || *rate <= -Decimal::ONE {
             return self.invalid();
         }
-        let Ok(schedule) = Schedule::new(flows, basis) else {
-            return self.invalid();
+        let schedule = match Schedule::new(flows, basis) {
+            Ok(schedule) => schedule,
+            Err(ScheduleError::Invalid(_)) => return self.invalid(),
+            Err(ScheduleError::Storage) => return self.limit(),
         };
         if rate.is_zero() || schedule.immediate() {
             return match schedule.total(self.rounding) {
@@ -575,15 +586,15 @@ impl Context {
             }
             if retry_exact {
                 let next_budget = tried_budget.saturating_mul(2);
-                if next_budget > tried_budget && fits(next_budget) {
-                    tried_budget = next_budget;
-                    match schedule.value(&q, self.rounding, Some(tried_budget)) {
-                        Value::Rational(n, d) => return self.div(&n, &d),
-                        Value::Irrational | Value::Unavailable => retry_exact = false,
-                        Value::BudgetExceeded => {}
-                    }
-                } else {
+                let probe = (next_budget > tried_budget).then_some(next_budget);
+                tried_budget = next_budget;
+                if probe.is_none() {
                     retry_exact = false;
+                }
+                match schedule.value(&q, self.rounding, probe) {
+                    Value::Rational(n, d) => return self.div(&n, &d),
+                    Value::Irrational | Value::Unavailable => retry_exact = false,
+                    Value::BudgetExceeded => {}
                 }
             }
             let Some(next) = finer(p) else {
@@ -667,7 +678,7 @@ impl Decimal {
         if flows.len() < 2 || amounts.clone().all(Self::is_zero) {
             return Err(ConversionError::Invalid);
         }
-        let schedule = Schedule::new(flows, basis)?;
+        let schedule = Schedule::new(flows, basis).map_err(ScheduleError::into_conversion)?;
         let mut bracket = bisect(
             amounts,
             growth(&lower)?,
@@ -684,9 +695,11 @@ impl Decimal {
 
 #[cfg(test)]
 mod tests {
+    use core::cmp::Ordering;
+
     use super::{
-        CivilDate, Context, ConversionError, DayCount, Decimal, ExactError, MAX_EXPONENT, Schedule,
-        Small, extract, power,
+        CivilDate, Context, ConversionError, DIRECT_DIGITS, DayCount, Decimal, ExactError,
+        MAX_EXPONENT, Rounding, Schedule, ScheduleError, Small, Value, extract, power,
     };
 
     #[test]
@@ -706,7 +719,8 @@ mod tests {
             (CivilDate::new(2024, 1, 1)?, -Decimal::ONE),
             (CivilDate::new(2024, 7, 1)?, Decimal::ONE),
         ];
-        let schedule = Schedule::new(&flows, DayCount::Thirty360)?;
+        let schedule =
+            Schedule::new(&flows, DayCount::Thirty360).map_err(ScheduleError::into_conversion)?;
         let q = Decimal::new(11, 1);
         assert_eq!(schedule.enclose(&q, 0), Err(ConversionError::Range));
         assert_eq!(
@@ -728,5 +742,25 @@ mod tests {
             power(&base, i64::MAX, &mut budget),
             Err(ExactError::Limit)
         ));
+    }
+
+    #[test]
+    fn sparse_exponent_exact_root_not_overcharged() -> Result<(), ConversionError> {
+        let q = Decimal::raw(false, Small(1), -5_000_000);
+        let flows = [
+            (CivilDate::new(1, 1, 1)?, -Decimal::ONE),
+            (
+                CivilDate::new(9001, 1, 1)?,
+                Decimal::raw(false, Small(1), -45_000_000_000),
+            ),
+        ];
+        let schedule =
+            Schedule::new(&flows, DayCount::Thirty360).map_err(ScheduleError::into_conversion)?;
+        assert!(matches!(
+            schedule.value(&q, Rounding::HalfEven, Some(DIRECT_DIGITS)),
+            Value::Rational(ref n, _) if n.is_zero()
+        ));
+        assert_eq!(schedule.sign(&q), Ok(Some(Ordering::Equal)));
+        Ok(())
     }
 }
