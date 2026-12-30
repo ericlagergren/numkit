@@ -117,9 +117,142 @@ static void check_small_gamma_inc(void) {
     mpfr_clear_flags();
 }
 
+static void check_noninteger_gamma_inc(void) {
+    /* Directed stock MPFR 4.2.1 results at 384 bits lie strictly between
+     * the listed lower neighbor and its successor, on the same side of
+     * their midpoint. Cases include cancellation and large shapes. */
+    static const struct {
+        mpfr_prec_t prec;
+        const char *a, *x, *lower;
+        int nearest_up;
+    } cases[] = {
+        {1, "-0.5", "0.5", "0x1p-1", 0},
+        {1, "0.5", "0.5", "0x1p-1", 0},
+        {53, "-2.75", "1.5", "0x10395d3d3b74bep-58", 1},
+        {53, "1.25", "0.875", "0x1e914d1bd1f326p-54", 0},
+        {128, "0.375", "64", "0xef788c6559d8e57196711acf82227433p-224", 0},
+        {128, "-0x1.fffffffffffffffffffffffep-1", "12",
+              "0x9e86707e41882903391bec8ae4fe91e9p-152", 0},
+        {128, "-0x1.fffffffffffffffffffffffep-1", "0.125",
+              "0xadf836d33291358f798e0c6d0f1839e0p-125", 0},
+        {64, "0", "0.00390625", "0x9f1982fd28e08acep-61", 0},
+        {53, "255.75", "1", "0x1feff0442a2bf2p1621", 1},
+        {53, "-255.75", "0.875", "0x1008c371461a4cp-12", 0},
+    };
+    const mpfr_flags_t sticky = MPFR_FLAGS_ERANGE;
+    mpfr_t a, x, z, want;
+    mpfr_inits2(1, a, x, z, want, (mpfr_ptr)0);
+    for (size_t j = 0; j < sizeof cases / sizeof *cases; ++j) {
+        mpfr_set_prec(a, cases[j].prec);
+        mpfr_set_prec(x, cases[j].prec);
+        mpfr_set_prec(z, cases[j].prec);
+        mpfr_set_prec(want, cases[j].prec);
+        for (int r = MPFR_RNDN; r <= MPFR_RNDA; ++r) {
+            int up = r == MPFR_RNDU || r == MPFR_RNDA || (r == MPFR_RNDN && cases[j].nearest_up);
+            char *end;
+            assert(mpfr_strtofr(a, cases[j].a, &end, 0, MPFR_RNDN) == 0 && !*end);
+            assert(mpfr_strtofr(x, cases[j].x, &end, 0, MPFR_RNDN) == 0 && !*end);
+            assert(mpfr_strtofr(want, cases[j].lower, &end, 0, MPFR_RNDN) == 0 && !*end);
+            if (up) mpfr_nextabove(want);
+            mpfr_ptr out = r == MPFR_RNDN ? a : r == MPFR_RNDU ? x : z;
+            mpfr_clear_flags();
+            mpfr_flags_set(sticky);
+            int t = mpfr_gamma_inc(out, a, x, r);
+            assert(up ? t > 0 : t < 0);
+            assert(mpfr_equal_p(out, want));
+            assert(mpfr_flags_save() == (sticky | MPFR_FLAGS_INEXACT));
+        }
+    }
+
+    /* The reduced operands fit even with thousands of trailing zeros. */
+    mpfr_set_prec(a, 8192);
+    mpfr_set_prec(x, 8192);
+    assert(mpfr_set_si(a, -2, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui_2exp(x, 1, -3, MPFR_RNDN) == 0);
+    mpfr_set_prec(z, 53);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) > 0);
+    assert(mpfr_cmp_ui_2exp(z, 0x19858949a0b7ddUL, -48) == 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+
+    /* Both signs of a tiny shape round like the limiting logarithmic
+     * moment. Subtracting a working-precision power from 1 loses it. */
+    for (int sign = -1; sign <= 1; sign += 2) {
+        assert(mpfr_set_si_2exp(a, sign, -512, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) < 0);
+        assert(mpfr_cmp_ui_2exp(z, 0x19f98d2a1cbfebUL, -52) == 0);
+        assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+    }
+
+    /* Consecutive multiples of 2^-96 bracket the x at which the result
+     * crosses the one-bit midpoint, 3/16 for a = -1/2 and 3/8 for a = 1/2.
+     * Stock MPFR's directed bounds separate all four results from it. */
+    const char *mantissas[] = {"f9b0fafe255f636f9a44462e", "c7c326915eb5e53d30ebc658"};
+    mpz_t m;
+    mpz_init(m);
+    mpfr_set_prec(a, 1);
+    mpfr_set_prec(x, 96);
+    for (int j = 0; j < 2; ++j) {
+        assert(mpz_set_str(m, mantissas[j], 16) == 0);
+        for (int k = 0; k < 2; ++k) {
+            assert(mpfr_set_si_2exp(a, j ? 1 : -1, -1, MPFR_RNDN) == 0);
+            assert(mpfr_set_z_2exp(x, m, -96, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            int t = mpfr_gamma_inc(a, a, x, MPFR_RNDN);
+            assert(k ? t < 0 : t > 0);
+            assert(mpfr_cmp_ui_2exp(a, 1, j - 2 - k) == 0);
+            assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+            mpz_add_ui(m, m, 1);
+        }
+    }
+    mpz_clear(m);
+
+    /* At x = 4 the two half-shapes straddle half the minimum. Upward
+     * rounding of the larger result reaches the minimum before applying
+     * the exponent range. At x = 1/8 and 7/64 the negative half-shape
+     * straddles the last-binade midpoint. */
+    const mpfr_exp_t emin = mpfr_get_emin(), emax = mpfr_get_emax();
+    mpfr_set_prec(z, 1);
+    assert(mpfr_set_emin(-5) == 0);
+    for (int j = 0; j < 2; ++j) {
+        for (int r = MPFR_RNDN; r <= MPFR_RNDA; ++r) {
+            int away = r == MPFR_RNDU || r == MPFR_RNDA;
+            int up = away || (r == MPFR_RNDN && j);
+            assert(mpfr_set_si_2exp(a, j ? 1 : -1, -1, MPFR_RNDN) == 0);
+            assert(mpfr_set_ui(x, 4, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            mpfr_flags_set(sticky);
+            int t = mpfr_gamma_inc(z, a, x, r);
+            assert(up ? t > 0 : t < 0);
+            assert(!mpfr_signbit(z));
+            assert(up ? mpfr_cmp_ui_2exp(z, 1, -6) == 0 : mpfr_zero_p(z));
+            assert(mpfr_flags_save() == (sticky | MPFR_FLAGS_INEXACT |
+                   (j && away ? 0 : MPFR_FLAGS_UNDERFLOW)));
+
+            assert(mpfr_set_emax(2) == 0);
+            assert(mpfr_set_si_2exp(a, -1, -1, MPFR_RNDN) == 0);
+            assert(mpfr_set_ui_2exp(x, 8 - j, -6, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            mpfr_flags_set(sticky);
+            t = mpfr_gamma_inc(a, a, x, r);
+            assert(up ? t > 0 : t < 0);
+            assert(!mpfr_signbit(a));
+            assert(up ? mpfr_inf_p(a) : mpfr_cmp_ui(a, 2) == 0);
+            assert(mpfr_flags_save() == (sticky | MPFR_FLAGS_INEXACT |
+                   (up ? MPFR_FLAGS_OVERFLOW : 0)));
+            assert(mpfr_set_emax(emax) == 0);
+        }
+    }
+    assert(mpfr_set_emin(emin) == 0);
+    mpfr_clears(a, x, z, want, (mpfr_ptr)0);
+    mpfr_clear_flags();
+}
+
 static void check_gamma_inc(void) {
     check_small_gamma_inc();
     check_large_gamma_inc();
+    check_noninteger_gamma_inc();
     mpfr_t a, x, z;
     mpfr_init2(a, 12);
     mpfr_init2(x, 120);
@@ -188,7 +321,16 @@ static void check_gamma_inc(void) {
     mpfr_clear_flags();
     assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) > 0 && mpfr_inf_p(z));
     assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_si_2exp(a, -1, -1, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) > 0 && mpfr_inf_p(z));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
     assert(mpfr_set_ui_2exp(x, 1, 63, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui_2exp(a, 511, -1, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_gamma_inc(a, a, x, MPFR_RNDF) < 0 && mpfr_zero_p(a));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_UNDERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_si(a, -2, MPFR_RNDN) == 0);
     mpfr_clear_flags();
     assert(mpfr_gamma_inc(z, a, x, MPFR_RNDN) < 0 && mpfr_zero_p(z));
     assert(mpfr_flags_save() == (MPFR_FLAGS_UNDERFLOW | MPFR_FLAGS_INEXACT));
