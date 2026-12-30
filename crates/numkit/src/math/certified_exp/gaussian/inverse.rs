@@ -134,10 +134,14 @@ impl Target {
     }
 
     /// Verify both endpoints independently, then enclose the requested
-    /// signed value. A common rounded number inside the bracket cannot
-    /// establish inexactness.
-    fn attempt(&self, cx: &mut Context, digits: usize) -> Option<Decimal> {
+    /// signed value before any destination rounding.
+    fn bracket(&self, digits: usize) -> Option<(Decimal, Decimal)> {
         let w = 2 * (digits + 48);
+        // Sampling can request a bracket without a destination context.
+        // Probe the working grid before trying to allocate the seed.
+        if !crate::coeff::fits(w as u64) {
+            return None;
+        }
         let (mut lo, mut hi) = self.candidates(digits)?;
         if !self.separated(&lo, true, w)? || !self.separated(&hi, false, w)? {
             return None;
@@ -150,7 +154,7 @@ impl Target {
         if self.negative {
             (lo, hi) = (-hi, -lo);
         }
-        project(cx, lo, hi)
+        Some((lo, hi))
     }
 }
 
@@ -194,6 +198,18 @@ fn special(cx: &mut Context, x: &Decimal, op: Inverse) -> Option<Decimal> {
 }
 
 impl Context {
+    /// Maximum seed width for a pair of directed Gaussian forward checks.
+    pub(crate) const MAX_GAUSSIAN_SEED: usize = SEED;
+
+    /// One verified inverse bracket for a probability strictly below 1/2.
+    /// An inconclusive seed or either failed forward test requires refinement.
+    pub(crate) fn lower_normal_bracket(p: &Decimal, digits: usize) -> Option<(Decimal, Decimal)> {
+        if !(1..=SEED).contains(&digits) || !(p > &Decimal::ZERO && p < &Decimal::new(5, 1)) {
+            return None;
+        }
+        reduce(p, Inverse::Normal)?.bracket(digits)
+    }
+
     /// Correctly round erf⁻¹(x) on [−1, 1]. Preserve signed zero and
     /// return signed infinity with division by zero at the endpoints.
     /// See [`Self::erf_inv_certified_with_limit`] for work limits.
@@ -273,7 +289,9 @@ impl Context {
         }
         let mut digits = (self.p + 16).min(limit);
         loop {
-            if let Some(answer) = target.attempt(self, digits) {
+            if let Some((lo, hi)) = target.bracket(digits)
+                && let Some(answer) = project(self, lo, hi)
+            {
                 return answer;
             }
             if digits == limit {

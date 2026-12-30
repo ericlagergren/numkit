@@ -38,7 +38,7 @@ EXPECTED = {
     "terandom": "log",
     "tcompound": "compound", "tremquo": "rem_near", "tfrac": "rem",
     "trint": "quantize", "tdot": "mul", "terf": "erf", "tdigamma": "digamma",
-    "teint": "ei", "tai": "airy_ai", "tli2": "dilog",
+    "teint": "ei", "tai": "airy_ai", "tli2": "dilog", "tgamma_inc": "exp",
 }
 for op in ("log2p1", "log10p1", "exp2m1", "exp10m1"):
     EXPECTED["t" + op] = op

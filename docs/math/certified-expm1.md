@@ -20,7 +20,7 @@ and adds working places until the result is certified. An exact context,
 or an allocator that refuses the space, gives a quiet NaN and raises only
 `INSUFFICIENT_STORAGE`. Existing flags and the caller's trap mask survive.
 As for the [natural exponential](certified-exp.md), exact intermediate
-products can use twice the working digits plus carry space.
+products can use several times the working precision.
 
 ## Subtracting one
 
