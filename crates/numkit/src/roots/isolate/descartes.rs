@@ -238,9 +238,9 @@ mod tests {
     fn accepts_high_degree_and_wide_coefficients() -> Result<(), crate::ConversionError> {
         let domain = Interval::new(Decimal::ONE, 2.into())?;
         // Degree 80: x^80 - 2 has exactly one simple root in (1, 2).
-        let mut high = vec![Decimal::ZERO; 81];
-        high[0] = Decimal::ONE;
-        high[80] = (-2).into();
+        let mut high = vec![Decimal::ONE];
+        high.resize(80, Decimal::ZERO);
+        high.push((-2).into());
         let Some(q) = Descartes::new(&high, &domain) else {
             return Err(crate::ConversionError::Range);
         };
