@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use super::{
-    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, validate,
-    vec_from_array, vec_from_slice, vec_to_array,
+    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, strip_gradients,
+    validate, vec_from_array, vec_from_slice, vec_to_array,
 };
 use crate::{DecimalDot, Status};
 
@@ -304,7 +304,7 @@ impl BarrierOptions {
                     point: vec_to_array(point)?,
                     value: s.value,
                     gradient: s.gradient,
-                    inequalities: s.inequalities.into_iter().map(|(c, _)| c).collect(),
+                    inequalities: strip_gradients(s.inequalities)?,
                     multipliers,
                     projected_gradient: vec_to_array(projected_gradient)?,
                     feasibility: D::ZERO,

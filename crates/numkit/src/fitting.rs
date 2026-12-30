@@ -313,6 +313,13 @@ impl Options {
             return Err(ConversionError::Invalid);
         }
         start.iter().try_for_each(validate)?;
+        if !crate::coeff::fits(
+            (self.precision as u64)
+                .saturating_mul(2)
+                .saturating_add(2052),
+        ) {
+            return Err(ConversionError::Range);
+        }
         let base = Context::new(self.precision).map_err(|_| ConversionError::Range)?;
         let mut cx = base;
         let mut evaluations = 0;
@@ -328,7 +335,6 @@ impl Options {
                 if !v.is_finite() {
                     return Ok(None);
                 }
-                validate(v)?;
             }
             let mut heap_rows = Vec::new();
             heap_rows

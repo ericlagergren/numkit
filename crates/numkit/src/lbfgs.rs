@@ -327,8 +327,6 @@ fn sample<const N: usize>(
     if !value.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
         return Ok(None);
     }
-    validate(&value)?;
-    gradient.iter().try_for_each(validate)?;
     Ok(Some(Sample {
         point,
         value,
@@ -347,6 +345,9 @@ impl Options {
             return Err(ConversionError::Invalid);
         }
         start.iter().try_for_each(validate)?;
+        if !crate::coeff::fits((self.precision as u64).saturating_add(2052)) {
+            return Err(ConversionError::Range);
+        }
         Context::new(self.precision).map_err(|_| ConversionError::Range)
     }
 

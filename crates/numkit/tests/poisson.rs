@@ -249,6 +249,31 @@ fn validate_exposure_even_at_zero_weight() -> Test {
     assert_eq!(check(&[row([1], 1, -D::ONE, D::ONE)]), Err(Invalid));
     assert_eq!(check(&[row([1], 1, D::ZERO, D::ONE)]), Err(Invalid));
     assert_eq!(fit(&rows, [D::ZERO], &[-D::ONE], &o), Err(Invalid));
+    assert_eq!(
+        fit(
+            &rows,
+            [D::ZERO],
+            &[D::ZERO],
+            &Options {
+                precision: numkit::Context::MAX_PRECISION - 11,
+                ..o.clone()
+            }
+        ),
+        Err(Range)
+    );
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        fit(
+            &rows,
+            [D::ZERO],
+            &[D::ZERO],
+            &Options {
+                precision: numkit::Context::MAX_PRECISION - 12,
+                ..o.clone()
+            }
+        ),
+        Err(Range)
+    );
     let past_score = fit(&rows, [D::from(MAX_SCORE + 1)], &[D::ZERO], &o)?;
     assert!(past_score.deviance > D::ZERO);
     assert_eq!(report.mean(&[D::NAN], &D::ONE), Err(NonFinite));

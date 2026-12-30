@@ -197,6 +197,10 @@ fn invalid_inputs_and_callback_errors() -> Test {
             ..o.clone()
         },
         Options {
+            precision: Context::MAX_PRECISION + 1,
+            ..o.clone()
+        },
+        Options {
             history: 0,
             ..o.clone()
         },
@@ -207,6 +211,15 @@ fn invalid_inputs_and_callback_errors() -> Test {
     ] {
         assert_eq!(bad.minimize([D::ONE], |_, _| Err(Invalid)), Err(Range));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        Options {
+            precision: Context::MAX_PRECISION,
+            ..o.clone()
+        }
+        .minimize([D::ONE], |_, _| Ok((D::ZERO, [D::ZERO]))),
+        Err(Range)
+    );
     let bad = Options {
         gradient_tolerance: -D::ONE,
         ..o.clone()

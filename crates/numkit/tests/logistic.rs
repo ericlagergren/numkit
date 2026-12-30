@@ -204,6 +204,31 @@ fn shape_and_input_guards() -> Test {
         ),
         Err(Range)
     );
+    assert_eq!(
+        fit(
+            &rows,
+            [D::ONE],
+            &[D::ZERO],
+            &Options {
+                precision: numkit::Context::MAX_PRECISION - 11,
+                ..o.clone()
+            }
+        ),
+        Err(Range)
+    );
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        fit(
+            &rows,
+            [D::ONE],
+            &[D::ZERO],
+            &Options {
+                precision: numkit::Context::MAX_PRECISION - 12,
+                ..o.clone()
+            }
+        ),
+        Err(Range)
+    );
     let mut invalid = data.clone();
     invalid.weight = D::ZERO;
     invalid.predictors = [D::NAN];

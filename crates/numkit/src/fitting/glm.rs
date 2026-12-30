@@ -126,6 +126,9 @@ fn nonnegative(x: &Decimal) -> Result<(), ConversionError> {
 
 /// Use an isolated nearest-even context for model computations.
 pub(super) fn context(precision: usize) -> Result<Context, ConversionError> {
+    if !crate::coeff::fits((precision as u64).saturating_add(2052)) {
+        return Err(ConversionError::Range);
+    }
     Context::new(precision).map_err(|_| ConversionError::Range)
 }
 

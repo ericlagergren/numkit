@@ -2,8 +2,8 @@
 use alloc::vec::Vec;
 
 use super::{
-    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, try_vec, validate,
-    vec_from_array, vec_from_slice, vec_to_array,
+    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, strip_gradients,
+    try_vec, validate, vec_from_array, vec_from_slice, vec_to_array,
 };
 use crate::DecimalDot;
 
@@ -130,7 +130,6 @@ impl<const N: usize> AugmentedSample<N> {
             if !v.is_finite() {
                 return Ok(false);
             }
-            validate(v)?;
         }
         Ok(true)
     }
@@ -376,8 +375,8 @@ impl AugmentedOptions {
                     point: vec_to_array(point)?,
                     value: s.value,
                     gradient: s.gradient,
-                    equalities: s.equalities.into_iter().map(|(v, _)| v).collect(),
-                    inequalities: s.inequalities.into_iter().map(|(v, _)| v).collect(),
+                    equalities: strip_gradients(s.equalities)?,
+                    inequalities: strip_gradients(s.inequalities)?,
                     equality_multipliers: dual.lambda,
                     inequality_multipliers: dual.mu,
                     projected_gradient: vec_to_array(projected_gradient)?,

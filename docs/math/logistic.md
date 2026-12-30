@@ -45,7 +45,7 @@ are t/(1+t) and 1/(1+t), with the smaller one assigned to success when
 keeps the gradient of a well-classified row even when its predicted
 probability rounds to one. Use `ln_1p(t)` for the loss before weighting and
 doubling, adding |η| when sη < 0. The [tests](../../crates/numkit/tests/logistic.rs)
-check nonzero tails at |η| = 1,000 and the score limit.
+check nonzero tails at |η| = 1,000, past the former score limit, and up to exponential underflow.
 
 Scores are single-rounded dot products. Likelihood operations use 12
 extra significant digits. Weighted sums accumulate products of the

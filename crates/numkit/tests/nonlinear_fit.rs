@@ -244,12 +244,25 @@ fn validation_and_callback_errors() -> Test {
             ..o.clone()
         },
         Options {
+            precision: Context::MAX_PRECISION + 1,
+            ..o.clone()
+        },
+        Options {
             max_trials: 0,
             ..o.clone()
         },
     ] {
         assert_eq!(bad.levenberg_marquardt([D::ONE, D::ONE], bowl), Err(Range));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        Options {
+            precision: Context::MAX_PRECISION,
+            ..o.clone()
+        }
+        .levenberg_marquardt([D::ONE, D::ONE], bowl),
+        Err(Range)
+    );
     for bad in [
         Options {
             initial_damping: D::ZERO,

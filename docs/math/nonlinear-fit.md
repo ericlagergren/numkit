@@ -92,7 +92,7 @@ sum of squares near 0.00296003153324.
 
 Other cases include Rosenbrock residuals, dependent columns, an
 underdetermined fit, an almost singular Jacobian, changes hidden by
-rounded costs, nonfinite trials and the maximum dimensions.
+rounded costs, nonfinite trials and dimensions past the former caps.
 
 ```sh
 python3 -B tools/nonlinear_fit.py

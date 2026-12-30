@@ -56,6 +56,15 @@ fn difference(cx: &mut Context, new: &[D], old: &[D]) -> Result<Vec<D>> {
     Ok(step)
 }
 
+/// Extract constraint values without an infallible reallocation.
+fn strip_gradients<const N: usize>(rows: Vec<(D, [D; N])>) -> Result<Vec<D>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(rows.len())
+        .map_err(|_| Error::Range)?;
+    out.extend(rows.into_iter().map(|(v, _)| v));
+    Ok(out)
+}
+
 /// Return a value clipped to the supplied exact bounds.
 fn clip(x: D, lo: &D, hi: &D) -> D {
     if x < *lo {
