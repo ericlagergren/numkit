@@ -2,7 +2,7 @@
 
 [`s.dirichlet_beta_at(p)`](../../crates/numkit/src/real/sets/dirichlet.rs) encloses the
 Dirichlet L-function for the nonprincipal character modulo four
-at 1 through 96 digits. For example, β(0) = 1/2 and β(1) = π/4.
+at any supported positive precision. For example, β(0) = 1/2 and β(1) = π/4.
 At five digits the measurement [0, 1] gives [0.5, 0.78540].
 
 ## Why two endpoints suffice
@@ -29,21 +29,23 @@ their exact endpoints. For a nontrivial ball check center ≥ radius
 before projecting outward at p+16 digits. A lower bound rounded to
 zero gives the safe value 1/2. An upper projection overflowing to
 positive infinity gives the safe limit 1. The [scalar kernel](../math/dirichlet-beta.md)
-uses a bounded polynomial remainder and requires rounding agreement.
-It permits 256 working digits and 564 terms, with one-sided bounds
-near 0 and at large arguments.
+uses a bounded polynomial remainder with checked working growth and
+requires rounding agreement, with one-sided bounds near 0 and at large
+arguments.
 
 ## Negative arguments and limits
 
 For isolated negative integers use the continuation β(−k) = Eₖ/2
-with signed Euler numbers. All odd k give zero. Even k through 256
-use exact integer arithmetic followed by directed division.
-The function is entire. A nonsingleton measurement reaching below
-zero, an unsupported negative singleton or inconclusive scalar
-rounding gives `RealError::Limit`. No part of a measurement is clipped.
+with signed Euler numbers. All odd k give zero. Even k use exact
+integer arithmetic with checked workspace reservation followed by
+directed division. The function is entire. A nonsingleton measurement
+reaching below zero, an unsupported negative singleton, storage limits
+or inconclusive scalar rounding gives `RealError::Limit`. No part of a
+measurement is clipped.
 
 The [tests](../../crates/numkit/tests/real/dirichlet.rs) use [Acb character bounds](../../crates/numkit/tests/dirichlet_beta.txt)
 and a [near-boundary argument](../../crates/numkit/tests/dirichlet_beta_hard.txt)
 from the [generator](../../tools/dirichlet_beta.py). The last case lies
-within 10⁻²⁸⁰ of 0.75 in the output, exhausting the scalar budget at
-two directed digits. Run `cargo test --locked --features alloc --test real dirichlet::`.
+within 10⁻²⁸⁰ of 0.75 in the output and resolves to `[0.74, 0.75]` at
+two directed digits once working precision grows past 256. Run
+`cargo test --locked --features alloc --test real dirichlet::`.

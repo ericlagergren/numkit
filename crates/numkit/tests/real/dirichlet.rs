@@ -87,8 +87,15 @@ fn negative_singletons_and_unsupported_work() -> Result {
     assert_eq!(defined(&ball(D::from(-99999), D::ZERO)?, 5)?, zero);
     let euler = Bounds::new(D::from(2), D::from(3))?;
     assert_eq!(defined(&ball(D::from(-4), D::ZERO)?, 1)?, euler);
+    let e258_half: D = "-911800276891797148555775256584607298473526496573768724584487234385168064963013710277520343389479232924889386826417297830461593915845639157474560740682060185020064688089747592210781516735262847845224710430042781494940359142296908423926415911246817478200148621882237128441918613205511702539998127897019166775310002710642426483297398097295804005445129825505554130023404544793327347995169520816033016604238380510095119256461977495082672246735336936323236550765715205e-1".parse()?;
+    let expected_258 = Bounds::singleton(e258_half)?.round_with(&mut Context::new(16)?)?;
+    assert_eq!(defined(&ball(D::from(-258), D::ZERO)?, 16)?, expected_258);
+    let mut high = Context::new(120)?;
+    let pi = high.pi();
+    let expected_one =
+        Bounds::singleton(high.div(&pi, &D::from(4)))?.round_with(&mut Context::new(97)?)?;
+    assert_eq!(defined(&ball(D::ONE, D::ZERO)?, 97)?, expected_one);
     for (a, b) in [
-        (D::from(-258), D::from(-258)),
         (D::new(-5, 1), D::new(-5, 1)),
         (-D::ONE, D::ZERO),
         (D::new(-1, 200), D::ONE),
@@ -98,18 +105,18 @@ fn negative_singletons_and_unsupported_work() -> Result {
         }
     }
     assert_eq!(RealSet::Empty.dirichlet_beta_at(1)?, SetImage::Empty);
-    for p in [0, 97, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(RealSet::Empty.dirichlet_beta_at(p), Err(RealError::Limit));
     }
     Ok(())
 }
 
 #[test]
-fn unresolved_directed_grid_boundary() -> Result {
+fn resolved_directed_grid_boundary() -> Result {
     // β(s) lies less than 10^-280 below 0.75. At two digits,
-    // 0.75 is a boundary for both directed rounding modes.
+    // 0.75 is a boundary for both directed rounding modes and resolves past 256.
     let s = include_str!("../dirichlet_beta_hard.txt").trim().parse()?;
     let x = ball(s, D::ZERO)?;
-    assert_eq!(x.dirichlet_beta_at(2), Err(RealError::Limit));
+    assert_eq!(defined(&x, 2)?, Bounds::new(D::new(74, 2), D::new(75, 2))?);
     Ok(())
 }
