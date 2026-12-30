@@ -167,18 +167,20 @@ mod nd {
                 actual: 1
             }))
         );
-        for (n, p) in [(33, 2), (0, 0), (1, 4097)] {
+        let a0 = Array2::from_elem((0, 0), point(1));
+        assert_eq!(
+            a0.verified_component_solve(&b.broadcast(0).unwrap(), 0),
+            Err(VerificationError::Limit)
+        );
+        for (n, p) in [(33, 2), (1, 4097)] {
             let a = Array2::from_elem((n, n), point(1));
-            assert_eq!(
-                a.verified_component_solve(&b.broadcast(n).unwrap(), p),
-                Err(VerificationError::Limit)
+            assert!(
+                a.verified_component_solve(&b.broadcast(n).unwrap(), p)
+                    .is_ok()
             );
         }
         let huge = I::singleton(D::new(1, 1025))?;
-        assert_eq!(
-            arr2(&[[huge]]).verified_component_solve(&b, 2),
-            Err(VerificationError::Limit)
-        );
+        assert!(arr2(&[[huge]]).verified_component_solve(&b, 2).is_ok());
         Ok(())
     }
 }

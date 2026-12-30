@@ -223,19 +223,24 @@ fn explicit_work_and_shape_limits() -> Test {
         run(2, 2, &asym, 5),
         Err(Error::NotSymmetric { row: 1, column: 0 })
     );
-    assert_eq!(run(17, 17, &vec![point(1); 289], 9), Err(Error::Limit));
-    for p in [0, 1025] {
-        assert_eq!(run(1, 1, &[point(1)], p), Err(Error::Limit));
+    let mut diag17 = vec![point(0); 289];
+    for i in 0..17 {
+        diag17[18 * i] = point(4);
     }
+    let (lower17, _) = certificate(run(17, 17, &diag17, 9)?);
+    assert_eq!(lower17[288], point(2));
+    assert_eq!(run(1, 1, &[point(1)], 0), Err(Error::Limit));
+    assert_eq!(certificate(run(1, 1, &[point(1)], 1025)?).0[0], point(1));
     let value = |exp| Entry::singleton(D::from_parts(false, 1u8.into(), exp).unwrap()).unwrap();
-    for e in [-1025, 1024, MAX_EXPONENT] {
-        assert_eq!(run(1, 1, &[value(e)], 6), Err(Error::Limit));
+    for e in [-1026, 1024] {
+        let (l, _) = certificate(run(1, 1, &[value(e)], 6)?);
+        assert_eq!(l[0], value(e / 2));
     }
-    // All inputs are in range but the next reduced pivot
-    // 1−10⁻³⁰⁷¹ has denominator greater than 8,192 bits.
+    assert_eq!(run(1, 1, &[value(MAX_EXPONENT)], 6), Err(Error::Limit));
+    // The next reduced pivot 1−10⁻³⁰⁷¹ has denominator greater than 8,192 bits.
     let over = [value(1023), value(-1024), value(-1024), point(1)];
     for p in [1, 1024] {
-        assert_eq!(run(2, 2, &over, p), Err(Error::Limit));
+        assert!(matches!(run(2, 2, &over, p)?, Outcome::Certified { .. }));
     }
     let zero = Entry::singleton(D::from_parts(true, 0u8.into(), MAX_EXPONENT)?)?;
     let mut large = vec![zero; 16 * 16];

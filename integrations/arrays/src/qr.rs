@@ -81,10 +81,7 @@ pub trait DecimalQr {
     ///
     /// # Errors
     ///
-    /// Each dimension is limited to 64, precision to 1024, and each nonzero
-    /// input to 1024 digits and absolute adjusted exponent 1024.
-    /// Rejects nonfinite inputs, excessive intermediate exponents or dot
-    /// product spans, overflow and underflow.
+    /// Rejects nonfinite entries, capacity overflows, underflow and overflow.
     fn decimal_qr(&self, cx: &mut Context) -> Result<Qr<Self::Output>, QrError>;
 }
 

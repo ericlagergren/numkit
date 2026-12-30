@@ -1,8 +1,6 @@
 //! Exact and irrational Ritz values and error certificates.
 use numkit::Rational as Q;
-use numkit_arrays::{
-    CsrMatrix, LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
-};
+use numkit_arrays::{CsrMatrix, LanczosReport, LanczosStop, SparseError, SparseSolveError};
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn checked(
@@ -191,17 +189,22 @@ fn invalid_seeds_shapes_and_limits() -> Test {
             actual: 0
         }))
     );
-    for (k, b) in [(0, 0), (65, 0), (1, 129)] {
-        assert_eq!(a.lanczos(&seed, k, b), Err(LanczosLimit));
-    }
-    let required = 9 * size_of::<Q>() + 2 * size_of::<RitzEstimate>();
-    let limit = required - 1;
+    assert_eq!(a.lanczos(&seed, 0, 0), Err(LanczosLimit));
     assert_eq!(
-        a.lanczos_with_limit(&seed, 64, 128, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
+        checked(&a, &seed, 65, 129)?.stop,
+        LanczosStop::InvariantSubspace
     );
+    let tridiag = CsrMatrix::new(
+        2,
+        2,
+        vec![0, 2, 4],
+        vec![0, 1, 0, 1],
+        vec![Q::from_integer(2), Q::ONE, Q::ONE, Q::from_integer(3)],
+    )?;
+    let bisected = checked(&tridiag, &[Q::ONE, Q::ZERO], 65, 129)?;
+    assert_eq!(bisected.estimates.len(), 2);
+    assert!(bisected.estimates[0].upper >= bisected.estimates[0].lower);
     let zero = checked(&a, &seed, 64, 128)?;
-    assert_eq!(a.lanczos_with_limit(&seed, 64, 128, required)?, zero);
     assert_eq!(zero.diagonal, [Q::ZERO]);
     assert_eq!(zero.stop, LanczosStop::InvariantSubspace);
     Ok(())

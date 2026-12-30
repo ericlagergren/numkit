@@ -48,9 +48,7 @@ pub trait VerifiedSingularValues {
     /// # Errors
     ///
     /// Requires finite tolerance in [0, 1) and a finite nonnegative
-    /// cutoff. Dimensions are limited to 16, sweeps to 64, and precision
-    /// to 1 through 512 digits. Nonzero endpoints and thresholds require
-    /// at most 512 digits and absolute adjusted exponent at most 512.
+    /// cutoff. Precision must be in `1..=Context::MAX_PRECISION`.
     /// Propagates arithmetic limits and nonconvergence of the midpoint SVD.
     fn verified_singular_values(
         &self,
@@ -74,7 +72,7 @@ mod verify {
     };
 
     fn count(n: usize) -> Result<Decimal, Error> {
-        Ok(Decimal::from(u32::try_from(n).map_err(|_| Error::Limit)?))
+        Ok(Decimal::from(u64::try_from(n).map_err(|_| Error::Limit)?))
     }
 
     fn bounds(l: Decimal, h: Decimal) -> Result<Interval<Decimal>, Error> {
@@ -91,12 +89,17 @@ mod verify {
         wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
     ) -> Result<SingularValueBounds<M>, Error> {
         let mut cx = Context::new(precision).map_err(|_| Error::Limit)?;
-        let thresholds = kernel::parameters((m, n), tolerance, cutoff, max_sweeps, &cx)?;
-        let mut up = Context::new(precision + 16)
+        let thresholds = kernel::parameters(tolerance, cutoff)?;
+        let up_precision = precision.checked_add(16).ok_or(Error::Limit)?;
+        let mut up = Context::new(up_precision)
             .map_err(|_| Error::Limit)?
             .with_rounding(Rounding::Ceiling);
-        let mut a = Vec::with_capacity(m * n);
-        let mut columns = vec![Decimal::ZERO; n];
+        let len = m.checked_mul(n).ok_or(Error::Limit)?;
+        let mut a = Vec::new();
+        a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        let mut columns = Vec::new();
+        columns.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        columns.resize(n, Decimal::ZERO);
         let mut max_row = Decimal::ZERO;
         for i in 0..m {
             let mut row = Decimal::ZERO;
@@ -157,7 +160,8 @@ mod verify {
         // Include omitted columns in the additive perturbation via the
         // exact reconstruction residual. The product has rank at most r
         // and zeros thereafter, even if the input has full rank.
-        let scale = finite(up.sqrt_round(&count(m * n)?, Rounding::Ceiling), &up)?;
+        let mn = m.checked_mul(n).ok_or(Error::Limit)?;
+        let scale = finite(up.sqrt_round(&count(mn)?, Rounding::Ceiling), &up)?;
         let residual_radius = finite(up.mul(&scale, &approximation.max_residual), &up)?;
         let radius = finite(up.add(&input_radius, &residual_radius), &up)?;
         let mut lower = cx.with_rounding(Rounding::Floor);

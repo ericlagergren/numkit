@@ -248,16 +248,12 @@ mod nd {
             ));
         }
         for (tol, steps) in [(D::new(1, 513), 0), (D::ZERO, 513)] {
-            assert!(matches!(
-                a.decimal_schur(&tol, steps, &mut cx),
-                Err(Error::Hessenberg(HessenbergError::Limit))
-            ));
+            let r = a.decimal_schur(&tol, steps, &mut cx).unwrap();
+            assert_eq!(r.t, a);
         }
         let over = Array2::from_elem((17, 17), D::ZERO);
-        assert!(matches!(
-            over.decimal_schur(&D::ZERO, 1, &mut cx),
-            Err(Error::Hessenberg(HessenbergError::Limit))
-        ));
+        let r17 = over.decimal_schur(&D::ZERO, 1, &mut cx).unwrap();
+        assert_eq!(r17.t, over);
         let wide = Array2::from_elem((1, 2), D::ONE);
         assert!(matches!(
             wide.decimal_schur(&D::ZERO, 1, &mut cx),

@@ -58,15 +58,26 @@ fn measure(
     y: &[Z],
 ) -> Result<CorrectionEvidence, VerificationError> {
     let n = y.len();
-    let mut comparison = Vec::with_capacity(2 * n);
-    let mut residual = Vec::with_capacity(2 * n);
+    let doubled = n.checked_mul(2).ok_or(VerificationError::Limit)?;
+    doubled
+        .checked_mul(doubled)
+        .ok_or(VerificationError::Limit)?;
+    let mut comparison = Vec::new();
+    comparison
+        .try_reserve_exact(doubled)
+        .map_err(|_| VerificationError::Limit)?;
+    let mut residual = Vec::new();
+    residual
+        .try_reserve_exact(doubled)
+        .map_err(|_| VerificationError::Limit)?;
     for i in 0..n {
-        let mut row: Vec<_> = (0..n)
-            .map(|_| BoxData {
-                center: ZERO,
-                radius: ZERO,
-            })
-            .collect();
+        let mut row = Vec::new();
+        row.try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        row.resize_with(n, || BoxData {
+            center: ZERO,
+            radius: ZERO,
+        });
         row[i].center.re = Q::ONE;
         let mut error = BoxData {
             center: ZERO,
@@ -94,8 +105,12 @@ fn measure(
         }
         let z = error.maxima();
         residual.extend([z.re, z.im]);
-        let mut real = Vec::with_capacity(2 * n);
-        let mut imag = Vec::with_capacity(2 * n);
+        let mut real = Vec::new();
+        real.try_reserve_exact(doubled)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut imag = Vec::new();
+        imag.try_reserve_exact(doubled)
+            .map_err(|_| VerificationError::Limit)?;
         for entry in row {
             // The two rows of the absolute real block are permutations.
             let bound = entry.maxima();
@@ -120,15 +135,20 @@ pub(super) fn prepare<'a>(
 ) -> Result<kernel::Prepared, CorrectionError> {
     let cx = kernel::context(shapes, rhs.len(), y.len(), precision)?;
     let n = rhs.len();
-    if n > 16 {
-        return Err(VerificationError::Limit.into());
-    }
+    n.checked_mul(n).ok_or(VerificationError::Limit)?;
     let y = y.map(point).collect::<Result<Vec<_>, _>>()?;
-    let mut rows = Vec::with_capacity(n);
-    let mut right = Vec::with_capacity(n);
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(n)
+        .map_err(|_| VerificationError::Limit)?;
+    let mut right = Vec::new();
+    right
+        .try_reserve_exact(n)
+        .map_err(|_| VerificationError::Limit)?;
     for (i, b) in rhs.enumerate() {
         let mut b = BoxData::read(b)?;
-        let mut row = Vec::with_capacity(n);
+        let mut row = Vec::new();
+        row.try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for (j, v) in y.iter().enumerate() {
             let a = BoxData::read(&matrix[(i, j)])?;
             // Shift only the center. The contribution from A's

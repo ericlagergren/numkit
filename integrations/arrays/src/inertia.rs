@@ -77,10 +77,8 @@ pub trait VerifiedInertia {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare or asymmetric matrices, order above 32 and
-    /// nonfinite shifts. Nonzero endpoints and shifts require at most
-    /// 1,024 coefficient digits, adjusted exponent below 1,024 and
-    /// scale at most 1,024. Exact arithmetic errors propagate.
+    /// Rejects nonsquare or asymmetric matrices and nonfinite shifts.
+    /// Exact arithmetic errors propagate.
     fn verified_inertia(&self, shift: &Decimal) -> Result<InertiaBounds, InertiaError>;
 }
 
@@ -188,16 +186,20 @@ mod kernel {
             return Err(VerificationError::System(SolveError::NonSquare { rows, columns }).into());
         }
         let n = rows;
-        if n > 32 {
-            return Err(VerificationError::Limit.into());
-        }
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
         if !shift.is_finite() {
             return Err(InertiaError::NonFiniteShift);
         }
         let shift = verification_endpoint(shift)?;
         let half = Q::new(1, 2).map_err(VerificationError::from)?;
-        let mut mid = Vec::with_capacity(n * n);
-        let mut radii = vec![Q::ZERO; n];
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        radii.resize(n, Q::ZERO);
         for i in 0..n {
             for j in 0..n {
                 let (lo, hi) = a[(i, j)].as_bounds();

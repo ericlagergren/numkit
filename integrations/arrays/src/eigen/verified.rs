@@ -49,11 +49,9 @@ pub trait VerifiedSymmetricEigenvalues {
     ///
     /// # Errors
     ///
-    /// Rejects mismatched intervals, nonsquare inputs, order above 16,
-    /// precision outside 1 through 512 and more than 64 sweeps. Nonzero
-    /// endpoints and the nonnegative finite tolerance must have at most
-    /// 512 digits and absolute adjusted exponent at most 512. Propagates
-    /// arithmetic limits and nonconvergence from the midpoint solve.
+    /// Rejects mismatched intervals, nonsquare inputs and precision outside
+    /// `1..=Context::MAX_PRECISION`. Propagates
+    /// arithmetic errors and nonconvergence from the midpoint solve.
     fn verified_symmetric_eigenvalues(
         &self,
         tolerance: &Decimal,
@@ -84,10 +82,13 @@ mod verify {
     ) -> Result<EigenvalueVerification<M>, Error> {
         let mut cx = Context::new(precision).map_err(|_| Error::Limit)?;
         let t = kernel::parameters((n, cols), tolerance, max_sweeps, &cx)?;
-        let mut up = Context::new(precision + 12)
+        let up_precision = precision.checked_add(12).ok_or(Error::Limit)?;
+        let mut up = Context::new(up_precision)
             .map_err(|_| Error::Limit)?
             .with_rounding(Rounding::Ceiling);
-        let mut a = Vec::with_capacity(n * n);
+        let len = n.checked_mul(n).ok_or(Error::Limit)?;
+        let mut a = Vec::new();
+        a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
         let mut input_radius = Decimal::ZERO;
         for i in 0..n {
             let mut row = Decimal::ZERO;
@@ -116,7 +117,7 @@ mod verify {
         cx: Context,
         mut up: Context,
     ) -> Result<EigenvalueVerification<M>, Error> {
-        let n = Decimal::from(u32::try_from(approximation.values.len()).map_err(|_| Error::Limit)?);
+        let n = Decimal::from(u64::try_from(approximation.values.len()).map_err(|_| Error::Limit)?);
         let defect = finite(up.mul(&n, &approximation.max_orthogonality_error), &up)?;
         if defect >= Decimal::ONE {
             return Ok(EigenvalueVerification::Unresolved {

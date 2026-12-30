@@ -154,7 +154,7 @@ fn every_prefix_matches_exact_krylov_least_squares() -> Test {
 fn inputs_and_exact_memory_limits() -> Test {
     use SparseSolveError::{NegativeTolerance, NonSquare, Storage, ZeroRestart};
     let empty = CsrMatrix::new(0, 0, vec![0], vec![], vec![])?;
-    let r = empty.gmres_with_limit(&[], &Q::ZERO, usize::MAX, usize::MAX, 0)?;
+    let r = empty.gmres(&[], &Q::ZERO, usize::MAX, usize::MAX)?;
     assert_eq!(r.stop, GmresStop::Converged);
     assert_eq!(r.steps, 0);
     assert_eq!(empty.gmres(&[], &Q::ZERO, 0, 1), Err(ZeroRestart));
@@ -180,22 +180,6 @@ fn inputs_and_exact_memory_limits() -> Test {
         checked(&a, &b, &Q::from_integer(5), 1, 0)?.stop,
         GmresStop::Converged
     );
-    let required = 8 * size_of::<Q>();
-    let limit = required - 1;
-    assert_eq!(
-        a.gmres_with_limit(&b, &Q::ZERO, usize::MAX, 1, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
-    );
-    assert_eq!(
-        a.gmres_with_limit(&b, &Q::ZERO, usize::MAX, 1, required)?
-            .solution,
-        b
-    );
-    let n = 4096;
-    let large = CsrMatrix::new(n, n, vec![0; n + 1], vec![], vec![])?;
-    assert!(matches!(
-        large.gmres(&vec![Q::ONE; n], &Q::ZERO, n, n),
-        Err(Storage(SparseError::Limit { .. }))
-    ));
+    assert_eq!(a.gmres(&b, &Q::ZERO, usize::MAX, 1)?.solution, b);
     Ok(())
 }

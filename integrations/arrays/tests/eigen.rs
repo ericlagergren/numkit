@@ -47,6 +47,65 @@ fn verify(
 // Eigenvalues of the second-difference matrix are 2 - √2, 2, 2 + √2.
 const SECOND: [[i128; 3]; 3] = [[2, -1, 0], [-1, 2, -1], [0, -1, 2]];
 
+#[cfg(feature = "ndarray")]
+#[allow(unsafe_code, reason = "a global allocator needs it")]
+mod storage {
+    use std::{
+        alloc::{GlobalAlloc, Layout, System},
+        cell::Cell,
+    };
+
+    use ndarray::Array2;
+
+    use super::{Context, D, DecimalSymmetricEigen, Error};
+
+    const SQUARE_BYTES: usize = 9 * size_of::<D>();
+
+    thread_local! {
+        static SQUARE_REQUESTS_LEFT: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct RefuseSquare;
+
+    #[global_allocator]
+    static ALLOCATOR: RefuseSquare = RefuseSquare;
+
+    // SAFETY: Non-refused allocations and all deallocations are forwarded to System.
+    unsafe impl GlobalAlloc for RefuseSquare {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if layout.size() == SQUARE_BYTES {
+                let left = SQUARE_REQUESTS_LEFT.get();
+                SQUARE_REQUESTS_LEFT.set(left.saturating_sub(1));
+                if left == 1 {
+                    return std::ptr::null_mut();
+                }
+            }
+            // SAFETY: The caller upholds System's allocation contract.
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: The caller upholds System's deallocation contract.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[test]
+    fn reports_refused_dense_workspace() {
+        let a = Array2::from_shape_fn((3, 3), |(i, j)| if i == j { D::ONE } else { D::ZERO });
+        let mut cx = Context::new(24).unwrap();
+        // Refuse the input, rotation basis, working copy and sorted output in turn.
+        for request in 1..=4 {
+            SQUARE_REQUESTS_LEFT.set(request);
+            let result = a.decimal_symmetric_eigen(&D::ZERO, 0, &mut cx);
+            let remaining = SQUARE_REQUESTS_LEFT.replace(0);
+            assert_eq!(remaining, 0);
+            assert_eq!(result.unwrap_err(), Error::Limit);
+            assert!(cx.status().is_empty());
+        }
+    }
+}
+
 fn algebraic(result: &Eigenpairs<impl Index<(usize, usize), Output = D>>) {
     assert_eq!(result.values.len(), 3);
     assert!(result.values[0] < d(1) && result.values[2] > d(3));
@@ -224,31 +283,30 @@ mod nd {
                 .unwrap_err(),
             Error::NotSymmetric { row: 1, column: 0 }
         );
-        for matrix in [
-            Array2::from_elem((17, 17), D::NAN),
-            arr2(&[[D::new(1, 513)]]),
-            arr2(&[[D::new(1, -513)]]),
-            arr2(&[["7".repeat(513).parse().unwrap()]]),
+        let diag17 = Array2::from_shape_fn((17, 17), |(i, j)| if i == j { d(2) } else { D::ZERO });
+        let r17 = diag17
+            .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
+            .unwrap();
+        assert_eq!(r17.values.len(), 17);
+        assert!(r17.values.iter().all(|v| *v == d(2)));
+        for value in [
+            D::new(1, 513),
+            D::new(1, -513),
+            "7".repeat(513).parse().unwrap(),
         ] {
-            assert_eq!(
-                matrix
-                    .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
-                    .unwrap_err(),
-                Error::Limit
-            );
+            let r = arr2(&[[value.clone()]])
+                .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
+                .unwrap();
+            assert_eq!(r.values, [cx.round(&value)]);
         }
-        assert_eq!(
-            a.decimal_symmetric_eigen(&D::ZERO, 65, &mut cx)
-                .unwrap_err(),
-            Error::Limit
-        );
+        let r65 = a.decimal_symmetric_eigen(&D::ZERO, 65, &mut cx).unwrap();
+        assert_eq!(r65.values.len(), 1);
         let mut huge = Context::new(513).unwrap();
-        assert_eq!(
-            a.decimal_symmetric_eigen(&D::ZERO, 1, &mut huge)
-                .unwrap_err(),
-            Error::Limit
-        );
-        assert!(cx.status().is_empty());
+        let r513 = arr2(&[[d(3)]])
+            .decimal_symmetric_eigen(&D::ZERO, 1, &mut huge)
+            .unwrap();
+        assert_eq!(r513.values, [d(3)]);
+        assert!(cx.status().contains(Status::INEXACT));
     }
 
     #[test]

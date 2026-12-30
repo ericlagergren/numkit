@@ -35,8 +35,8 @@ pub(super) fn finite(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
 }
 
 // Both solvers have validated each endpoint and the precision. Clamp to
-// the actual interval even when the rounded mean falls outside it. If
-// cancellation gives a center too small for Jacobi, zero is admissible.
+// the actual interval even when the rounded mean falls outside it. Exact
+// zero midpoints normalize to zero.
 pub(super) fn entry(
     lo: &Decimal,
     hi: &Decimal,
@@ -54,7 +54,7 @@ pub(super) fn entry(
         lo.clone()
     } else if &m > hi {
         hi.clone()
-    } else if m.is_zero() || m.adjusted() < -512 {
+    } else if m.is_zero() {
         Decimal::ZERO
     } else {
         m

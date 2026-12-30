@@ -95,8 +95,8 @@ pub trait DecimalSchur {
     ///
     /// # Errors
     ///
-    /// Order must be ≤16, `max_steps` ≤512 and tolerance finite
-    /// in [0, 1). The precision, entry and arithmetic limits of
+    /// Tolerance must be finite and in `[0, 1)`. The precision, entry and
+    /// arithmetic limits of
     /// [`crate::DecimalHessenberg`] apply, including to the tolerance.
     /// Also rejects exhausted budgets and unresolved rounded pairs.
     fn decimal_schur(

@@ -62,9 +62,9 @@ pub trait VerifiedDeterminant {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices, order above 32 and precision outside
-    /// 1..=4096. Nonzero endpoints require at most 4096 digits and
-    /// adjusted exponent in −4096..=4096. Arithmetic errors propagate.
+    /// Rejects nonsquare matrices and precision outside
+    /// `1..=Context::MAX_PRECISION`. Overflow, capacity errors and
+    /// arithmetic errors propagate.
     fn verified_determinant(&self, precision: usize)
     -> Result<Interval<Decimal>, DeterminantError>;
 }
@@ -83,9 +83,6 @@ mod kernel {
     fn endpoint(x: &Decimal) -> Result<Decimal, DeterminantError> {
         if x.is_zero() {
             return Ok(Decimal::ZERO);
-        }
-        if x.precision() > 4096 || x.adjusted().unsigned_abs() > 4096 {
-            return Err(DeterminantError::Limit);
         }
         Ok(x.clone())
     }
@@ -274,16 +271,16 @@ mod kernel {
         if rows != columns {
             return Err(DeterminantError::NonSquare { rows, columns });
         }
-        if rows > 32 || !(1..=4096).contains(&precision) {
-            return Err(DeterminantError::Limit);
-        }
-        let mut work = Context::new(precision + 16)
-            .and_then(|cx| cx.with_exponents(-524_288, 524_288))
-            .map_err(|_| DeterminantError::Limit)?;
+        let work_precision = precision.checked_add(16).ok_or(DeterminantError::Limit)?;
+        let mut work = Context::new(work_precision).map_err(|_| DeterminantError::Limit)?;
         let mut output = Context::new(precision).map_err(|_| DeterminantError::Limit)?;
-        let mut a = Vec::with_capacity(rows);
+        let mut a = Vec::new();
+        a.try_reserve_exact(rows)
+            .map_err(|_| DeterminantError::Limit)?;
         for i in 0..rows {
-            let mut row = Vec::with_capacity(rows);
+            let mut row = Vec::new();
+            row.try_reserve_exact(rows)
+                .map_err(|_| DeterminantError::Limit)?;
             for j in 0..rows {
                 row.push(matrix[(i, j)].checked()?);
             }

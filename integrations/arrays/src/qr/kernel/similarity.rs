@@ -67,21 +67,20 @@ fn add(sum: &mut DecimalDot, x: &Decimal, y: &Decimal) -> Result<(), Error> {
     sum.add_product(x, y).map_err(|_| Error::Limit)
 }
 
-// At most 64 terms per sum. Two carry digits above the 32768-place
-// accumulator span suffice. Also check that no digit was lost.
+// Compute exact residuals and orthogonality errors without a fixed span cap.
 fn diagnostics(
     n: usize,
     a: &[Decimal],
     q: &[Decimal],
     h: &[Decimal],
 ) -> Result<(Decimal, Decimal), Error> {
-    let mut exact = Context::new(32768 + 2).map_err(|_| Error::Limit)?;
+    let mut exact = Context::UNLIMITED;
     let mut residual = Decimal::ZERO;
     let mut orthogonality = Decimal::ZERO;
     for i in 0..n {
         for j in 0..n {
-            let mut r = accumulator().map_err(failure)?;
-            let mut o = accumulator().map_err(failure)?;
+            let mut r = accumulator();
+            let mut o = accumulator();
             for k in 0..n {
                 add(&mut r, &a[i * n + k], &q[k * n + j])?;
                 add(&mut r, &-&q[i * n + k], &h[k * n + j])?;
@@ -129,25 +128,25 @@ fn prepare(
         return Err(Error::NonSquare { rows, columns });
     }
     let n = rows;
-    if n > 32 || cx.precision() > 512 {
-        return Err(Error::Limit);
-    }
-    let mut a = Vec::with_capacity(n * n);
+    let len = n.checked_mul(n).ok_or(Error::Limit)?;
+    let mut a = Vec::new();
+    a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
     for i in 0..n {
         for j in 0..n {
-            let x = input(&matrix[(i, j)]).map_err(failure)?;
-            if x.precision() > 512 || x.adjusted().unsigned_abs() > 512 {
-                return Err(Error::Limit);
-            }
-            a.push(x);
+            a.push(input(&matrix[(i, j)]).map_err(failure)?);
         }
     }
-    let mut h = a.clone();
-    let mut q = vec![Decimal::ZERO; n * n];
+    let mut h = Vec::new();
+    h.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+    h.extend_from_slice(&a);
+    let mut q = Vec::new();
+    q.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+    q.resize(len, Decimal::ZERO);
     for i in 0..n {
         q[i * n + i] = Decimal::ONE;
     }
-    let mut work = Context::new(cx.precision() + 16).map_err(|_| Error::Limit)?;
+    let work_precision = cx.precision().checked_add(16).ok_or(Error::Limit)?;
+    let mut work = Context::new(work_precision).map_err(|_| Error::Limit)?;
     let result = reduce(n, &mut h, &mut q, &mut work);
     cx.raise(work.status());
     let reflections = result.map_err(failure)?;

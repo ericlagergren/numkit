@@ -200,26 +200,25 @@ mod nd {
     }
 
     #[test]
-    fn resource_and_exponent_limits() {
+    fn past_old_limits_and_exponent_bounds() {
         let mut cx = Context::DEFAULT;
         let big = D::new(1, -1024);
         let tiny = D::new(1, 1024);
-        // All inputs fit. The second exact pivot 1 - 10^-3072 does not.
+        // The second exact pivot is 1 - 10^-3072 (> 8192 bits).
         let growth = arr2(&[[big, tiny.clone()], [tiny, D::ONE]]);
-        for a in [
-            growth,
-            Array2::from_elem((33, 33), D::NAN),
-            arr2(&[[D::new(1, -1025)]]),
-            arr2(&[[D::new(1, 1025)]]),
-        ] {
-            assert_eq!(a.decimal_cholesky(&mut cx).unwrap_err(), Error::Limit);
+        let f_growth = growth.decimal_cholesky(&mut cx).unwrap();
+        assert_eq!(f_growth.lower()[(0, 0)], D::new(1, -512));
+        let diag33 = Array2::from_shape_fn((33, 33), |(i, j)| if i == j { d(4) } else { D::ZERO });
+        let f33 = diag33.decimal_cholesky(&mut cx).unwrap();
+        assert_eq!(f33.lower()[(32, 32)], d(2));
+        for exp in [-1026, 1026] {
+            let f = arr2(&[[D::new(1, exp)]]).decimal_cholesky(&mut cx).unwrap();
+            assert_eq!(f.lower()[(0, 0)], D::new(1, exp / 2));
         }
-        assert!(cx.status().is_empty());
+        assert!(cx.status().contains(Status::INEXACT));
         let mut huge = Context::new(1025).unwrap();
-        assert_eq!(
-            arr2(&[[d(1)]]).decimal_cholesky(&mut huge).unwrap_err(),
-            Error::Limit
-        );
+        let f_huge = arr2(&[[d(2)]]).decimal_cholesky(&mut huge).unwrap();
+        assert_eq!(f_huge.lower()[(0, 0)].precision(), 1025);
         for (exp, flag) in [(10, Status::UNDERFLOW), (-10, Status::OVERFLOW)] {
             let mut narrow = Context::new(2)
                 .unwrap()
@@ -228,6 +227,38 @@ mod nd {
                 .with_rounding(Rounding::Down);
             let result = arr2(&[[D::new(1, exp)]]).decimal_cholesky(&mut narrow);
             assert!(matches!(result, Err(Error::Arithmetic(flags)) if flags.contains(flag)));
+            assert!(narrow.status().contains(flag));
+        }
+    }
+
+    #[test]
+    fn zero_five_up_rejects_schur_overflow_and_underflow() {
+        for (a, flag) in [
+            (
+                arr2(&[
+                    [D::new(1, -2), D::new(1, -10)],
+                    [D::new(1, -10), D::new(1, -20)],
+                ]),
+                Status::OVERFLOW,
+            ),
+            (
+                arr2(&[
+                    [D::new(1, -1), D::new(1, 10)],
+                    [D::new(1, 10), D::new(1, 0)],
+                ]),
+                Status::UNDERFLOW,
+            ),
+        ] {
+            let mut narrow = Context::new(2)
+                .unwrap()
+                .with_exponents(-1, 1)
+                .unwrap()
+                .with_rounding(Rounding::ZeroFiveUp);
+            let result = a.decimal_cholesky(&mut narrow);
+            assert!(
+                matches!(result, Err(Error::Arithmetic(flags)) if flags.contains(flag)),
+                "expected {flag:?}, got {result:?}"
+            );
             assert!(narrow.status().contains(flag));
         }
     }

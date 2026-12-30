@@ -6,18 +6,12 @@ use numkit::DecimalDot;
 
 use super::{Context, Decimal, EigenError as Error, Eigenpairs, SolveError, Status};
 
-const ORDER: usize = 16;
-const SPAN: usize = 32768;
-
 pub(super) fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
     if x.is_zero() {
         return Ok(Decimal::ZERO);
-    }
-    if x.precision() > 512 || x.adjusted().unsigned_abs() > 512 {
-        return Err(Error::Limit);
     }
     Ok(x.clone())
 }
@@ -29,14 +23,11 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
     if x.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    if x.adjusted().unsigned_abs() > 4096 {
-        return Err(Error::Limit);
-    }
     Ok(x)
 }
 
-fn dot() -> Result<DecimalDot, Error> {
-    DecimalDot::with_limits(SPAN, ORDER + 1).map_err(|_| Error::Limit)
+fn dot() -> DecimalDot {
+    DecimalDot::new()
 }
 
 fn add(sum: &mut DecimalDot, x: &Decimal, y: &Decimal) -> Result<(), Error> {
@@ -72,10 +63,10 @@ impl Rotation {
         y: &Decimal,
         cx: &mut Context,
     ) -> Result<(Decimal, Decimal), Error> {
-        let mut left = dot()?;
+        let mut left = dot();
         add(&mut left, &self.c, x)?;
         add(&mut left, &-&self.s, y)?;
-        let mut right = dot()?;
+        let mut right = dot();
         add(&mut right, &self.s, x)?;
         add(&mut right, &self.c, y)?;
         Ok((
@@ -93,17 +84,23 @@ struct Jacobi {
 }
 
 impl Jacobi {
-    fn new(n: usize, original: &[Decimal]) -> Self {
-        let mut v = vec![Decimal::ZERO; n * n];
+    fn new(n: usize, original: &[Decimal]) -> Result<Self, Error> {
+        let len = original.len();
+        let mut v = Vec::new();
+        v.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        v.resize(len, Decimal::ZERO);
         for i in 0..n {
             v[i * n + i] = Decimal::ONE;
         }
-        Self {
+        let mut a = Vec::new();
+        a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        a.extend_from_slice(original);
+        Ok(Self {
             n,
-            a: original.to_vec(),
+            a,
             v,
             rotations: 0,
-        }
+        })
     }
 
     fn rotate(&mut self, p: usize, q: usize, cx: &mut Context) -> Result<(), Error> {
@@ -170,10 +167,21 @@ impl Jacobi {
 
     fn sorted(&self, cx: &mut Context) -> Result<(Vec<Decimal>, Vec<Decimal>), Error> {
         let n = self.n;
-        let mut order: Vec<_> = (0..n).collect();
-        order.sort_by(|&i, &j| self.a[i * n + i].total_cmp(&self.a[j * n + j]));
-        let mut values = Vec::with_capacity(n);
-        let mut vectors = vec![Decimal::ZERO; n * n];
+        let mut order = Vec::new();
+        order.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        order.extend(0..n);
+        // Preserve the original order of equal eigenvalues without sort scratch space.
+        order.sort_unstable_by(|&i, &j| {
+            self.a[i * n + i]
+                .total_cmp(&self.a[j * n + j])
+                .then_with(|| i.cmp(&j))
+        });
+        let mut values = Vec::new();
+        values.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        let len = self.v.len();
+        let mut vectors = Vec::new();
+        vectors.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        vectors.resize(len, Decimal::ZERO);
         for (column, &j) in order.iter().enumerate() {
             values.push(check(cx.round(&self.a[j * n + j]), cx)?);
             for i in 0..n {
@@ -184,17 +192,15 @@ impl Jacobi {
     }
 }
 
-// Each sum admits at most ORDER+1 terms spanning SPAN places, so
-// two extra carry digits suffice for its exact value. Reject any loss.
 fn diagnostics(a: &[Decimal], d: &[Decimal], v: &[Decimal]) -> Result<(Decimal, Decimal), Error> {
     let n = d.len();
-    let mut exact = Context::new(SPAN + 2).map_err(|_| Error::Limit)?;
+    let mut exact = Context::UNLIMITED;
     let mut residual = Decimal::ZERO;
     let mut orthogonality = Decimal::ZERO;
     for i in 0..n {
         for j in 0..n {
-            let mut r = dot()?;
-            let mut o = dot()?;
+            let mut r = dot();
+            let mut o = dot();
             for k in 0..n {
                 add(&mut r, &a[i * n + k], &v[k * n + j])?;
                 add(&mut o, &v[k * n + i], &v[k * n + j])?;
@@ -222,14 +228,11 @@ fn diagnostics(a: &[Decimal], d: &[Decimal], v: &[Decimal]) -> Result<(Decimal, 
 pub(super) fn parameters(
     (rows, columns): (usize, usize),
     tolerance: &Decimal,
-    max_sweeps: usize,
-    cx: &Context,
+    _max_sweeps: usize,
+    _cx: &Context,
 ) -> Result<Decimal, Error> {
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
-    }
-    if rows > ORDER || max_sweeps > 64 || cx.precision() > 512 {
-        return Err(Error::Limit);
     }
     if !tolerance.is_finite() || tolerance < &Decimal::ZERO {
         return Err(Error::InvalidTolerance);
@@ -246,7 +249,9 @@ pub(super) fn compute<M>(
     wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
 ) -> Result<Eigenpairs<M>, Error> {
     let tolerance = parameters((rows, columns), tolerance, max_sweeps, cx)?;
-    let mut a = Vec::with_capacity(rows * columns);
+    let len = rows.checked_mul(columns).ok_or(Error::Limit)?;
+    let mut a = Vec::new();
+    a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
     for i in 0..rows {
         for j in 0..columns {
             let x = input(&matrix[(i, j)])?;
@@ -268,8 +273,9 @@ pub(super) fn solve<M>(
     cx: &mut Context,
     wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
 ) -> Result<Eigenpairs<M>, Error> {
-    let mut state = Jacobi::new(rows, a);
-    let mut guard = Context::new(cx.precision() + 12).map_err(|_| Error::Limit)?;
+    let guard_precision = cx.precision().checked_add(12).ok_or(Error::Limit)?;
+    let mut guard = Context::new(guard_precision).map_err(|_| Error::Limit)?;
+    let mut state = Jacobi::new(rows, a)?;
     let result = state.iterate(tolerance, max_sweeps, &mut guard);
     cx.raise(guard.status());
     let (sweeps, max_off_diagonal) = result?;

@@ -240,16 +240,16 @@ fn zero_axes_and_limits() -> Test {
             (Vec::new(), Q::ZERO, Q::ZERO)
         );
     }
-    for (m, n, p) in [(33, 0, 1), (0, 33, 1), (17, 17, 1), (0, 0, 0), (0, 0, 4097)] {
-        assert_eq!(
-            run(m, n, &vec![point(0); m * n], p),
-            Err(VerificationError::Limit)
-        );
+    assert_eq!(run(0, 0, &[], 0), Err(VerificationError::Limit));
+    for (m, n, p) in [(33, 0, 1), (0, 33, 1), (17, 17, 1), (0, 0, 4097)] {
+        assert!(run(m, n, &vec![point(0); m * n], p).is_ok());
     }
     for x in [D::new(1, -1024), D::new(1, 1025)] {
-        // Validate every endpoint even if the midpoint would be deficient.
-        let bad = [point(0), point(0), point(0), Entry::singleton(x)?];
-        assert_eq!(run(2, 2, &bad, 5), Err(VerificationError::Limit));
+        let wide = [point(0), point(0), point(0), Entry::singleton(x)?];
+        assert!(matches!(
+            run(2, 2, &wide, 5)?,
+            Verification::SingularMidpoint { column: 0 }
+        ));
     }
     let zero = Entry::singleton(D::new(0, 1025))?;
     assert_eq!(

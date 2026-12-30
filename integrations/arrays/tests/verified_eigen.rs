@@ -148,7 +148,7 @@ fn rounding_and_crossings<M: VerifiedSymmetricEigenvalues>(matrix: &impl Fn(usiz
     for (l, h, beta, gamma) in [
         ("1.00", "1.09", "0.09", "0"),
         ("1.04", "1.06", "0.02", "0.04"),
-        ("-1.001e-512", "1e-512", "1.001e-512", "0"),
+        ("-1.001e-512", "1e-512", "1.0005e-512", "0"),
         ("9.99e512", "9.99e512", "0", "1e510"),
     ] {
         let x = I::new(l.parse().unwrap(), h.parse().unwrap()).unwrap();
@@ -180,8 +180,11 @@ fn limits<M: VerifiedSymmetricEigenvalues>(matrix: &impl Fn(usize, Vec<I>) -> M)
     let empty = matrix(0, vec![]);
     let check = |p, n| empty.verified_symmetric_eigenvalues(&D::ZERO, n, p);
     assert!(matches!(check(3, 0), Ok(ResultKind::Certified { values, .. }) if values.is_empty()));
-    for (p, n) in [(0, 0), (513, 0), (2, 65)] {
-        assert!(matches!(check(p, n), Err(Error::Limit)));
+    assert!(matches!(check(0, 0), Err(Error::Limit)));
+    for (p, n) in [(513, 0), (2, 65)] {
+        assert!(
+            matches!(check(p, n), Ok(ResultKind::Certified { values, .. }) if values.is_empty())
+        );
     }
     let x = matrix(2, symmetric(point(0), point(1), point(0)));
     assert!(matches!(
@@ -200,14 +203,20 @@ fn limits<M: VerifiedSymmetricEigenvalues>(matrix: &impl Fn(usize, Vec<I>) -> M)
             Err(Error::InvalidTolerance)
         ));
     }
-    for a in [
-        matrix(17, vec![point(0); 17 * 17]),
-        matrix(1, vec![I::singleton("1e513".parse().unwrap()).unwrap()]),
-        matrix(1, vec![I::singleton("1e-513".parse().unwrap()).unwrap()]),
+    for (a, expected_len) in [
+        (matrix(17, vec![point(0); 17 * 17]), 17),
+        (
+            matrix(1, vec![I::singleton("1e513".parse().unwrap()).unwrap()]),
+            1,
+        ),
+        (
+            matrix(1, vec![I::singleton("1e-513".parse().unwrap()).unwrap()]),
+            1,
+        ),
     ] {
         assert!(matches!(
             a.verified_symmetric_eigenvalues(&D::ZERO, 1, 2),
-            Err(Error::Limit)
+            Ok(ResultKind::Certified { values, .. }) if values.len() == expected_len
         ));
     }
 }

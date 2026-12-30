@@ -165,6 +165,23 @@ fn independent_draws_extreme_cancellation_and_empty_sum() {
     let mut sum = ComplexBoxDot::default();
     sum.add_product(&s, &s).unwrap();
     assert_eq!(sum.finish_bounds(&mut cx).unwrap(), s);
+    let mut sparse = ComplexBoxDot::default();
+    let huge = D::from_parts(false, 1u8.into(), 1_000_000_000_000).unwrap();
+    let tiny = D::from_parts(false, 1u8.into(), -1_000_000_000_000).unwrap();
+    sparse
+        .add_product(&point(huge.clone(), tiny.clone()), &z(1, 0))
+        .unwrap();
+    sparse.add_product(&z(0, 0), &z(1, 0)).unwrap();
+    let mut wide_cx = Context::new(8).unwrap();
+    assert_eq!(
+        sparse.finish_bounds(&mut wide_cx).unwrap(),
+        point(huge.clone(), tiny.clone())
+    );
+    let balls = sparse.finish_balls(&mut wide_cx).unwrap();
+    assert_eq!(balls.re.center(), &huge);
+    assert_eq!(balls.im.center(), &tiny);
+    assert!(balls.re.is_singleton());
+    assert!(balls.im.is_singleton());
 }
 
 #[test]
@@ -192,20 +209,23 @@ fn signed_underflow_and_transactional_limits() {
     let mut exact = Context::UNLIMITED;
     let before = sum.finish_bounds(&mut exact).unwrap();
     let good = Rect(Axis(0, 100), Axis(-100, 0)).balls();
-    for bad in [
+    for wide in [
         D::new(1, 4097),
         D::new(1, -4097),
         "9".repeat(4097).parse().unwrap(),
     ] {
-        assert_eq!(
-            sum.add_product(&z(1, 2), &point(D::ZERO, bad.clone())),
-            Err(ConversionError::Range)
-        );
-        let invalid = Complex::new(good.re.clone(), Ball::new(D::ZERO, bad).unwrap());
-        assert_eq!(
-            sum.add_ball_product(&good, &invalid),
-            Err(ConversionError::Range)
-        );
+        let mut trial = sum.clone();
+        trial
+            .add_product(&z(1, 2), &point(D::ZERO, wide.clone()))
+            .unwrap();
+        let out = trial.finish_bounds(&mut exact).unwrap();
+        let two_wide = &wide + &wide;
+        assert_eq!(out.re.as_bounds().0, &(before.re.as_bounds().0 - &two_wide));
+        assert_eq!(out.im.as_bounds().1, &(before.im.as_bounds().1 + &wide));
+        let valid = Complex::new(good.re.clone(), Ball::new(D::ZERO, wide).unwrap());
+        let mut ball_trial = ComplexBoxDot::default();
+        ball_trial.add_ball_product(&good, &valid).unwrap();
+        assert!(ball_trial.finish_bounds(&mut exact).is_ok());
     }
     assert_eq!(sum.finish_bounds(&mut exact).unwrap(), before);
 }
@@ -250,8 +270,12 @@ mod nd {
             Err(Error::Shape { .. })
         ));
         let a = Array2::from_elem((2, 1), z(1, 0));
+        let wide = a.verified_complex_matmul(&b, &mut cx).unwrap();
+        assert_eq!(wide[(0, 1)], point(D::new(1, -4097), D::ZERO));
+        let mut narrow = Context::new(2).unwrap().with_exponents(-1, 1).unwrap();
+        let over = arr2(&[[z(1, 0), point(D::new(1, -5), D::ZERO)]]);
         assert_eq!(
-            a.verified_complex_matmul(&b, &mut cx),
+            a.verified_complex_matmul(&over, &mut narrow),
             Err(Error::Element {
                 index: 1,
                 source: ConversionError::Range
@@ -289,8 +313,12 @@ mod na {
         );
         let a = DMatrix::from_element(2, 1, z(1, 0));
         let b = DMatrix::from_row_slice(1, 2, &[z(1, 0), point(D::new(1, -4097), D::ZERO)]);
+        let wide = a.verified_complex_matmul(&b, &mut cx).unwrap();
+        assert_eq!(wide[(0, 1)], point(D::new(1, -4097), D::ZERO));
+        let mut narrow = Context::new(2).unwrap().with_exponents(-1, 1).unwrap();
+        let over = DMatrix::from_row_slice(1, 2, &[z(1, 0), point(D::new(1, -5), D::ZERO)]);
         assert_eq!(
-            a.verified_complex_matmul(&b, &mut cx),
+            a.verified_complex_matmul(&over, &mut narrow),
             Err(Error::Element {
                 index: 2,
                 source: ConversionError::Range

@@ -3,7 +3,7 @@ use numkit::{
     Bid64, Context, ConversionError, Decimal, Rational as Q, RationalDot, Rounding, Scaled128,
     Status,
 };
-use numkit_arrays::{CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError};
+use numkit_arrays::{CscMatrix, CsrMatrix, SparseError};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -251,44 +251,23 @@ fn structural_zeros_and_nonfinite_inputs() -> Test {
 }
 
 #[test]
-fn checked_lengths_and_buffer_budgets() -> Test {
+fn checked_lengths_and_capacity() -> Test {
     let a = CsrMatrix::new(2, 3, vec![0, 1, 1], vec![1], vec![Q::ONE])?;
-    let conversion = 5 * size_of::<usize>();
-    assert_eq!(
-        a.clone().into_csc_with_limit(conversion - 1),
-        Err(SparseError::Limit {
-            required: conversion,
-            limit: conversion - 1
-        })
-    );
-    let c = a.clone().into_csc_with_limit(conversion)?;
-    let size = 2 * size_of::<RationalDot>();
+    let c = a.clone().into_csc()?;
     assert!(matches!(
-        a.exact_matvec_with_limit(&[], 0),
+        a.exact_matvec(&[]),
         Err(SparseError::Length {
             expected: 3,
             actual: 0
         })
     ));
     let x = vec![Q::ONE; 3];
-    assert!(
-        matches!(c.exact_matvec_with_limit(&x,size-1),Err(SparseError::Limit{required,..}) if required==size)
-    );
-    assert_eq!(c.exact_matvec_with_limit(&x, size)?.len(), 2);
+    assert_eq!(c.exact_matvec(&x)?.len(), 2);
     let empty = CsrMatrix::<Q>::new(0, usize::MAX, vec![0], vec![], vec![])?;
     assert_eq!(empty.clone().into_csc(), Err(SparseError::Capacity));
     assert!(matches!(
         empty.transpose().exact_matvec(&[]),
         Err(SparseError::Capacity)
-    ));
-    let large = CsrMatrix::<Q>::new(0, DEFAULT_SPARSE_BYTES, vec![0], vec![], vec![])?;
-    assert!(matches!(
-        large.clone().into_csc(),
-        Err(SparseError::Limit { .. })
-    ));
-    assert!(matches!(
-        large.transpose().exact_matvec(&[]),
-        Err(SparseError::Limit { .. })
     ));
     Ok(())
 }

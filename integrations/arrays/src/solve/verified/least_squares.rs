@@ -33,10 +33,8 @@ pub trait VerifiedLeastSquares<Rhs> {
     ///
     /// # Errors
     ///
-    /// Rejects response length mismatches, more than 32 rows or 16
-    /// columns, and precision outside 1..=4096. Nonzero endpoints require
-    /// at most 1,024 coefficient digits, adjusted exponent below 1,024 and
-    /// scale at most 1,024. Arithmetic and workspace errors propagate.
+    /// Rejects response length mismatches and precision outside
+    /// `1..=Context::MAX_PRECISION`. Arithmetic and workspace errors propagate.
     fn verified_least_squares(
         &self,
         rhs: &Rhs,
@@ -151,9 +149,16 @@ mod normal {
 
     // G = MᵀCM and v = MᵀCd, with M, C and d the exact midpoints.
     // Absence of a weight represents a unit weight.
-    fn normal_equations(rows: &[Row], n: usize) -> (Vec<Q>, Vec<Q>) {
-        let mut gram = vec![Q::ZERO; n * n];
-        let mut v = vec![Q::ZERO; n];
+    fn normal_equations(rows: &[Row], n: usize) -> Result<(Vec<Q>, Vec<Q>), VerificationError> {
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut gram = Vec::new();
+        gram.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        gram.resize(len, Q::ZERO);
+        let mut v = Vec::new();
+        v.try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        v.resize(n, Q::ZERO);
         for row in rows {
             for (i, a) in row.mid.iter().enumerate() {
                 let weighted;
@@ -169,7 +174,7 @@ mod normal {
                 }
             }
         }
-        (gram, v)
+        Ok((gram, v))
     }
 
     struct Bounds {
@@ -183,15 +188,26 @@ mod normal {
     // |P| C E + S (|M| + E) and the preconditioned residual bound
     // |P| C w + S (|e| + w). For weight radii F, the perturbation
     // of RAᵀW is bounded by S = |P| F + |R| Eᵀ (C + F).
-    fn bounds(rows: &[Row], inverse: &[Vec<Q>], y: &[Q]) -> Bounds {
+    fn bounds(rows: &[Row], inverse: &[Vec<Q>], y: &[Q]) -> Result<Bounds, VerificationError> {
         let n = y.len();
         let abs_inverse: Vec<Vec<Q>> = inverse
             .iter()
             .map(|column| column.iter().map(absolute).collect())
             .collect();
-        let mut growth = vec![Q::ZERO; n];
-        let mut forcing = vec![Q::ZERO; n];
-        let mut distances = Vec::with_capacity(rows.len());
+        let mut growth = Vec::new();
+        growth
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        growth.resize(n, Q::ZERO);
+        let mut forcing = Vec::new();
+        forcing
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        forcing.resize(n, Q::ZERO);
+        let mut distances = Vec::new();
+        distances
+            .try_reserve_exact(rows.len())
+            .map_err(|_| VerificationError::Limit)?;
         let mut loss_upper = Q::ZERO;
 
         for row in rows {
@@ -228,12 +244,12 @@ mod normal {
             loss_upper += term;
             distances.push(e - w);
         }
-        Bounds {
+        Ok(Bounds {
             growth,
             forcing,
             distances,
             loss_upper,
-        }
+        })
     }
 
     fn outward(lo: &Q, hi: &Q, cx: &mut Context) -> Result<Entry, VerificationError> {
@@ -275,16 +291,19 @@ mod normal {
         rhs: impl ExactSizeIterator<Item = &'a Entry>,
         precision: usize,
     ) -> Result<(Vec<Row>, Context), VerificationError> {
-        // Apply the solve kernel's row, response and precision limits.
         let cx = checked_context((m, m), Some(rhs.len()), precision)?;
-        if n > 16 {
-            return Err(VerificationError::Limit);
-        }
-        let mut rows = Vec::with_capacity(m);
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(m)
+            .map_err(|_| VerificationError::Limit)?;
         for (i, b) in rhs.enumerate() {
             let (response, noise) = split(b)?;
-            let mut mid = Vec::with_capacity(n);
-            let mut radii = Vec::with_capacity(n);
+            let mut mid = Vec::new();
+            mid.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            let mut radii = Vec::new();
+            radii
+                .try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
             for j in 0..n {
                 let (a, r) = split(&matrix[(i, j)])?;
                 mid.push(a);
@@ -353,7 +372,7 @@ mod normal {
         mut cx: Context,
         output: impl FnOnce(Vec<Entry>) -> V,
     ) -> Result<Verification<LeastSquaresEnclosure<V>>, VerificationError> {
-        let (gram, v) = normal_equations(rows, n);
+        let (gram, v) = normal_equations(rows, n)?;
         let inverse = match elimination::inverse(&gram, n) {
             Ok(inverse) => inverse,
             Err(SolveError::Singular { column }) => {
@@ -362,14 +381,20 @@ mod normal {
             Err(e) => return Err(VerificationError::System(e)),
         };
         let y = apply(&inverse, &v);
-        let b = bounds(rows, &inverse, &y);
+        let b = bounds(rows, &inverse, &y)?;
         let defect = max(&b.growth);
         if defect >= Q::ONE {
             return Ok(Verification::Unresolved { defect });
         }
         let radius = max(&b.forcing).checked_div(&(Q::ONE - &defect))?;
-        let mut coefficients = Vec::with_capacity(n);
-        let mut radii = Vec::with_capacity(n);
+        let mut coefficients = Vec::new();
+        coefficients
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for ((x, h), q) in y.iter().zip(&b.forcing).zip(&b.growth) {
             let r = h + q * &radius;
             coefficients.push(outward(&(x - &r), &(x + &r), &mut cx)?);

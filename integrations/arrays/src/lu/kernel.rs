@@ -9,9 +9,6 @@ fn input(x: &Decimal) -> Result<(), Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
-    if !x.is_zero() && (x.precision() > 1024 || x.adjusted().unsigned_abs() > 1024) {
-        return Err(Error::Limit);
-    }
     Ok(())
 }
 
@@ -84,20 +81,14 @@ pub(super) enum Plan {
 }
 
 impl Plan {
-    fn width(self, n: usize, p: usize) -> Result<usize, Error> {
-        // Same total rounded coefficient-digit budget as the original
-        // 128 × 128 factorization at its maximum precision.
-        if n > 512 || p > 1024 || n * n * p > 128 * 128 * 1024 {
-            return Err(Error::Limit);
-        }
+    fn width(self, n: usize) -> Result<usize, Error> {
         let block = match self {
-            Self::Plain if n > 128 => return Err(Error::Limit),
             Self::Plain => n.max(1),
             Self::Blocked(w) => w,
             #[cfg(feature = "rayon")]
             Self::Parallel(w) => w,
         };
-        if !(1..=128).contains(&block) {
+        if block == 0 {
             return Err(Error::Limit);
         }
         Ok(block)
@@ -197,14 +188,16 @@ pub(super) fn factor(
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
     }
-    let width = plan.width(rows, cx.precision())?;
+    let width = plan.width(rows)?;
+    let len = rows.checked_mul(columns).ok_or(Error::Limit)?;
     for i in 0..rows {
         for j in 0..columns {
             input(&matrix[(i, j)])?;
         }
     }
     operation(cx, |work| {
-        let mut a = Vec::with_capacity(rows * columns);
+        let mut a = Vec::new();
+        a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
         for i in 0..rows {
             for j in 0..columns {
                 let value = &matrix[(i, j)];
@@ -215,7 +208,11 @@ pub(super) fn factor(
                 });
             }
         }
-        let mut permutation: Vec<_> = (0..rows).collect();
+        let mut permutation = Vec::new();
+        permutation
+            .try_reserve_exact(rows)
+            .map_err(|_| Error::Limit)?;
+        permutation.extend(0..rows);
         eliminate(&mut a, &mut permutation, plan, width, work)?;
         Ok((a, permutation))
     })
@@ -233,9 +230,6 @@ pub(super) fn solve<'a>(
             expected: n,
             actual: rhs.len(),
         }));
-    }
-    if cx.precision() > 1024 {
-        return Err(Error::Limit);
     }
     let b: Vec<_> = rhs.collect();
     for entry in &b {
@@ -256,7 +250,7 @@ pub(super) fn solve<'a>(
             for step in 0..n {
                 let i = if upper { n - 1 - step } else { step };
                 let known = if upper { i + 1..n } else { 0..i };
-                let mut sum = DecimalDot::with_limits(32768, n + 1).map_err(|_| Error::Limit)?;
+                let mut sum = DecimalDot::new();
                 sum.add_product(&Decimal::ONE, &x[i])
                     .map_err(|_| Error::Limit)?;
                 for j in known {

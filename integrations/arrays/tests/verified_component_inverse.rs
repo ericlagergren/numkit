@@ -187,18 +187,16 @@ fn empty_and_limits() -> Test {
             columns: vec![]
         }
     );
-    for (n, p) in [(33, 8), (1, 0), (1, 4097)] {
-        let a = DMatrix::from_element(n, n, point(0));
-        assert_eq!(
-            a.verified_component_inverse(p),
-            Err(VerificationError::Limit)
-        );
-    }
-    let z = DMatrix::from_element(17, 17, pair(0, 0));
     assert_eq!(
-        z.verified_complex_component_inverse(12),
+        DMatrix::from_element(1, 1, point(0)).verified_component_inverse(0),
         Err(VerificationError::Limit)
     );
+    for (n, p) in [(33, 8), (1, 4097)] {
+        let a = DMatrix::from_element(n, n, point(0));
+        assert!(a.verified_component_inverse(p).is_ok());
+    }
+    let z = DMatrix::from_element(17, 17, pair(0, 0));
+    assert!(z.verified_complex_component_inverse(12).is_ok());
     let rect = DMatrix::from_element(1, 2, pair(0, 1));
     assert_eq!(
         rect.verified_complex_component_inverse(12),
@@ -209,9 +207,6 @@ fn empty_and_limits() -> Test {
     );
     let huge = Axis::singleton(D::new(1, 1025))?;
     let z = DMatrix::from_element(1, 1, Complex::new(point(1), huge));
-    assert_eq!(
-        z.verified_complex_component_inverse(12),
-        Err(VerificationError::Limit)
-    );
+    assert!(z.verified_complex_component_inverse(12).is_ok());
     Ok(())
 }

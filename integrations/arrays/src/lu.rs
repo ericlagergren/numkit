@@ -82,29 +82,26 @@ pub trait DecimalLu {
     /// # Errors
     ///
     /// Rejects nonsquare or nonfinite inputs and zero pivots at working
-    /// precision. Order is limited to 128, precision to 1024, and each
-    /// nonzero input to 1024 digits and absolute adjusted exponent 1024.
-    /// Underflow and overflow return [`LuError::Arithmetic`]. The context
+    /// precision. Underflow and overflow return [`LuError::Arithmetic`]. The context
     /// retains new and earlier flags. Traps remain deferred.
     fn decimal_lu(&self, cx: &mut Context) -> Result<Lu<Self::Output>, LuError>;
 }
 
-/// Panel factorization of square decimal matrices up to order 512.
+/// Panel factorization of square decimal matrices.
 ///
 /// Uses the same pivot rule, working precision, fused updates and
 /// factor storage as [`DecimalLu`]. Only independent operations change
 /// order. For inputs accepted by both algorithms, successful results
 /// agree with the unblocked factors and accumulated conditions.
 pub trait DecimalBlockedLu: DecimalLu {
-    /// Choose a panel width from 1 through 128. Within each panel
+    /// Choose a positive panel width. Within each panel
     /// perform pivoted elimination, solve for the remaining U entries
     /// and update tiles of the trailing matrix.
     ///
     /// # Errors
     ///
-    /// Order n must be at most 512, precision p at most 1,024 and
-    /// n²p at most 16,777,216. Other input and arithmetic limits are as
-    /// for [`DecimalLu::decimal_lu`]. The blocked visit order can change
+    /// Rejects a zero panel width, capacity overflows and the input and
+    /// arithmetic errors of [`DecimalLu::decimal_lu`]. The blocked visit order can change
     /// which failure is encountered first and which flags precede it.
     fn decimal_lu_blocked(
         &self,
@@ -185,7 +182,7 @@ mod nd {
         /// # Errors
         ///
         /// Rejects a length mismatch, nonfinite entries, input limits as
-        /// for [`DecimalLu`], residual span above 32,768 places, overflow
+        /// for [`DecimalLu`], overflow
         /// and underflow.
         pub fn solve<S: Data<Elem = Decimal>>(
             &self,
@@ -252,7 +249,7 @@ mod na {
         /// # Errors
         ///
         /// Rejects a length mismatch, nonfinite entries, input limits as
-        /// for [`DecimalLu`], residual span above 32,768 places, overflow
+        /// for [`DecimalLu`], overflow
         /// and underflow.
         pub fn solve<N: Dim, S: Storage<Decimal, N, U1>>(
             &self,

@@ -11,11 +11,9 @@ pub trait VerifiedHermitianInertia {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices, order above 16 and nonfinite shifts.
+    /// Rejects nonsquare matrices and nonfinite shifts.
     /// Returns [`InertiaError::NotSymmetric`] on violations of Hermitian
-    /// symmetry. Nonzero endpoints and shifts require at most 1,024
-    /// coefficient digits, adjusted exponent below 1,024 and scale at
-    /// most 1,024. Exact arithmetic errors propagate.
+    /// symmetry. Exact arithmetic errors propagate.
     fn verified_hermitian_inertia(&self, shift: &Decimal) -> Result<InertiaBounds, InertiaError>;
 }
 
@@ -59,17 +57,22 @@ mod kernel {
         if rows != columns {
             return Err(VerificationError::System(SolveError::NonSquare { rows, columns }).into());
         }
-        if rows > 16 {
-            return Err(VerificationError::Limit.into());
-        }
         if !shift.is_finite() {
             return Err(InertiaError::NonFiniteShift);
         }
+        let n = rows.checked_mul(2).ok_or(VerificationError::Limit)?;
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
         let shift = verification_endpoint(shift)?;
         let half = Q::new(1, 2).map_err(VerificationError::from)?;
-        let n = rows * 2;
-        let mut mid = vec![Q::ZERO; n * n];
-        let mut radii = vec![Q::ZERO; n];
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        mid.resize(len, Q::ZERO);
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        radii.resize(n, Q::ZERO);
         for i in 0..rows {
             let row = 2 * i;
             for j in 0..columns {

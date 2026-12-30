@@ -10,16 +10,10 @@ fn input(x: &Decimal) -> Result<(), Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
-    if !x.is_zero() && (x.precision() > 1024 || x.adjusted().unsigned_abs() > 1024) {
-        return Err(Error::Limit);
-    }
     Ok(())
 }
 
 pub(super) fn bounded(x: Rational) -> Result<Rational, Error> {
-    if x.numerator().bits() > 8192 || x.denominator().bits() > 8192 {
-        return Err(Error::Limit);
-    }
     Ok(x)
 }
 
@@ -35,9 +29,11 @@ fn squares(
             input(&matrix[(i, j)])?;
         }
     }
-    let mut a = Vec::with_capacity(n);
+    let mut a = Vec::new();
+    a.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     for i in 0..n {
-        let mut row = Vec::with_capacity(i + 1);
+        let mut row = Vec::new();
+        row.try_reserve_exact(i + 1).map_err(|_| Error::Limit)?;
         for j in 0..=i {
             let x = &matrix[(i, j)];
             if *x != matrix[(j, i)] {
@@ -101,7 +97,15 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
 // 2p+2 significant decimal digits. Keep two more places and use ZeroFiveUp
 // so an inexact radicand cannot land on a boundary by rounding to a tail of
 // zeros. This also avoids applying the caller's exponent limits before sqrt.
-pub(super) fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Result<Decimal, Error> {
+// When `allow_guard_saturation` is false (used by `DecimalCholesky` with
+// `Rounding::ZeroFiveUp`), reject guard `OVERFLOW`/`UNDERFLOW` because
+// `ZeroFiveUp` saturates to finite `max_finite` / `10^etiny`.
+pub(super) fn root(
+    x: &Rational,
+    guard: &mut Context,
+    cx: &mut Context,
+    allow_guard_saturation: bool,
+) -> Result<Decimal, Error> {
     if x == &Rational::ZERO {
         return Ok(Decimal::ZERO);
     }
@@ -113,7 +117,19 @@ pub(super) fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Resul
         (true, Rounding::HalfFloor) => Rounding::HalfCeiling,
         (_, mode) => mode,
     };
+    guard.clear_status();
     let square = x.to_decimal(guard).abs();
+    let status = guard.status();
+    if !square.is_finite()
+        || (!allow_guard_saturation && status.intersects(Status::OVERFLOW | Status::UNDERFLOW))
+    {
+        cx.raise(status);
+        return if status.contains(Status::INSUFFICIENT_STORAGE) {
+            Err(Error::Limit)
+        } else {
+            Err(Error::Arithmetic(cx.status()))
+        };
+    }
     let value = cx.sqrt_round(&square, mode).with_sign(negative);
     check(value, cx)
 }
@@ -126,18 +142,23 @@ pub(super) fn factor(
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
     }
-    if rows > 32 || cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
+    let len = rows.checked_mul(rows).ok_or(Error::Limit)?;
     let squares = squares(rows, matrix)?;
-    let mut guard = Context::new(2 * cx.precision() + 4)
+    let guard_precision = cx
+        .precision()
+        .checked_mul(2)
+        .and_then(|p| p.checked_add(4))
+        .ok_or(Error::Limit)?;
+    let mut guard = Context::new(guard_precision)
         .map_err(|_| Error::Limit)?
         .with_rounding(Rounding::ZeroFiveUp);
     operation(cx, |work| {
-        let mut lower = vec![Decimal::ZERO; rows * rows];
+        let mut lower = Vec::new();
+        lower.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        lower.resize(len, Decimal::ZERO);
         for (i, row) in squares.iter().enumerate() {
             for (j, square) in row.iter().enumerate() {
-                lower[i * rows + j] = root(square, &mut guard, work)?;
+                lower[i * rows + j] = root(square, &mut guard, work, false)?;
             }
         }
         Ok(lower)
@@ -156,10 +177,8 @@ pub(super) fn solve<'a>(
             actual: rhs.len(),
         }));
     }
-    if cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
-    let mut x = Vec::with_capacity(n);
+    let mut x = Vec::new();
+    x.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     for value in rhs {
         input(value)?;
         x.push(if value.is_zero() {
@@ -173,8 +192,7 @@ pub(super) fn solve<'a>(
             for step in 0..n {
                 let i = if transpose { n - 1 - step } else { step };
                 let known = if transpose { i + 1..n } else { 0..i };
-                let mut residual =
-                    DecimalDot::with_limits(32768, n + 1).map_err(|_| Error::Limit)?;
+                let mut residual = DecimalDot::new();
                 residual
                     .add_product(&Decimal::ONE, &x[i])
                     .map_err(|_| Error::Limit)?;
@@ -190,4 +208,51 @@ pub(super) fn solve<'a>(
         }
         Ok(x)
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+mod tests {
+    use super::{Context, Decimal, Error, Rational, Rounding, Status, root};
+
+    #[test]
+    fn root_checks_guard_overflow_and_underflow_only_when_strict() {
+        let big = Rational::from_integer(1_000);
+        let tiny = Rational::new(1, 1_000_000_000_000).unwrap();
+        let mut guard = Context::new(8)
+            .unwrap()
+            .with_exponents(-1, 1)
+            .unwrap()
+            .with_rounding(Rounding::ZeroFiveUp);
+        for (value, flag) in [(&big, Status::OVERFLOW), (&tiny, Status::UNDERFLOW)] {
+            let mut cx = Context::new(2).unwrap();
+            let err = root(value, &mut guard, &mut cx, false).unwrap_err();
+            assert!(
+                matches!(err, Error::Arithmetic(flags) if flags.contains(flag)),
+                "expected {flag:?}, got {err:?}"
+            );
+            assert!(cx.status().contains(flag));
+        }
+        // Outward rounding (`verified.rs`) keeps finite guard saturation.
+        let mut floor = guard.with_rounding(Rounding::Floor);
+        let mut down = Context::new(2).unwrap().with_rounding(Rounding::Floor);
+        assert_eq!(
+            root(&big, &mut floor, &mut down, true).unwrap(),
+            Decimal::new(99, 1)
+        );
+        assert_eq!(
+            root(&tiny, &mut floor, &mut down, true).unwrap(),
+            Decimal::ZERO
+        );
+        let mut ceiling = guard.with_rounding(Rounding::Ceiling);
+        let mut up = Context::new(2).unwrap().with_rounding(Rounding::Ceiling);
+        assert_eq!(
+            root(&tiny, &mut ceiling, &mut up, true).unwrap(),
+            Decimal::new(1, 4)
+        );
+        assert!(matches!(
+            root(&big, &mut ceiling, &mut up, true),
+            Err(Error::Arithmetic(flags)) if flags.contains(Status::OVERFLOW)
+        ));
+    }
 }

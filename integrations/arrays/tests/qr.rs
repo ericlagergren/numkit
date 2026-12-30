@@ -243,9 +243,9 @@ mod nd {
     }
 
     #[test]
-    fn substitution_growth_is_bounded() {
+    fn substitution_growth_past_old_exponent_limit() {
         // Each substitution moves another 2,048 powers of ten.
-        // The first entry of the solution would be 1e9216.
+        // The first entry of the solution is 1e9216.
         let a = Array2::from_shape_fn((5, 5), |(i, j)| {
             if i == j {
                 D::new(1, 1024)
@@ -258,30 +258,34 @@ mod nd {
         let mut cx = Context::DEFAULT;
         let f = a.decimal_qr(&mut cx).unwrap();
         let b = arr1(&[0, 0, 0, 0, 1]).mapv(d);
-        assert_eq!(f.least_squares(&b, &D::ZERO, &mut cx), Err(Error::Limit));
+        let x = f.least_squares(&b, &D::ZERO, &mut cx).unwrap();
+        assert_eq!(x[0].abs(), D::new(1, -9216));
     }
 
     #[test]
-    fn size_and_precision_limits() {
+    fn past_old_size_and_precision_limits() {
         let mut cx = Context::DEFAULT;
-        for a in [
-            Array2::from_elem((65, 1), D::NAN),
-            Array2::from_elem((0, 65), D::ZERO),
-            arr2(&[[D::new(1, 1025)]]),
-            arr2(&[[D::new(1, -1025)]]),
-            arr2(&[["1".repeat(1025).parse().unwrap()]]),
+        let tall = Array2::from_shape_fn((65, 1), |(i, _)| if i == 0 { D::ONE } else { D::ZERO });
+        let f_tall = tall.decimal_qr(&mut cx).unwrap();
+        assert_eq!(f_tall.r()[(0, 0)].abs(), D::ONE);
+        let wide_empty = Array2::from_elem((0, 65), D::ZERO);
+        assert_eq!(wide_empty.decimal_qr(&mut cx).unwrap().r().dim(), (0, 65));
+        for value in [
+            D::new(1, 1025),
+            D::new(1, -1025),
+            "1".repeat(1025).parse().unwrap(),
         ] {
-            assert_eq!(a.decimal_qr(&mut cx).unwrap_err(), Error::Limit);
+            let f = arr2(&[[value.clone()]]).decimal_qr(&mut cx).unwrap();
+            assert_eq!(f.r()[(0, 0)].abs(), cx.round(&value));
         }
-        let a = arr2(&[[d(1)]]);
-        let f = a.decimal_qr(&mut cx).unwrap();
+        let a = arr2(&[[d(3)]]);
         let mut huge = Context::new(1025).unwrap();
-        assert_eq!(a.decimal_qr(&mut huge).unwrap_err(), Error::Limit);
-        assert_eq!(
-            f.least_squares(&a.column(0), &D::ZERO, &mut huge),
-            Err(Error::Limit)
-        );
-        assert!(cx.status().is_empty());
+        let f = a.decimal_qr(&mut huge).unwrap();
+        let x = f
+            .least_squares(&arr1(&[d(1)]), &D::ZERO, &mut huge)
+            .unwrap();
+        assert_eq!(x[0].precision(), 1025);
+        assert!(cx.status().contains(Status::INEXACT));
     }
 }
 

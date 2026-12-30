@@ -176,9 +176,7 @@ fn validate_shape_symmetry_and_workspace() -> Test {
     use SparseSolveError::{Asymmetric, NegativeTolerance, NonSquare, Storage};
     let empty = CsrMatrix::new(0, 0, vec![0], vec![], vec![])?;
     assert_eq!(
-        empty
-            .conjugate_gradient_at_with_limit(&[], &D::ZERO, 0, 1, 0)?
-            .stop,
+        empty.conjugate_gradient_at(&[], &D::ZERO, 0, 1)?.stop,
         DecimalCgStop::Converged
     );
     let wide = CsrMatrix::new(1, 2, vec![0, 0], vec![], vec![])?;
@@ -211,17 +209,7 @@ fn validate_shape_symmetry_and_workspace() -> Test {
         a.conjugate_gradient_at(&b, &-D::ONE, 1, 1),
         Err(NegativeTolerance)
     );
-    let required = 12 * size_of::<Q>() + 2 * size_of::<D>();
-    let limit = required - 1;
-    assert_eq!(
-        a.conjugate_gradient_at_with_limit(&b, &D::ZERO, 1, 1, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
-    );
-    assert_eq!(
-        a.conjugate_gradient_at_with_limit(&b, &D::ZERO, 1, 1, required)?
-            .solution,
-        b
-    );
+    assert_eq!(a.conjugate_gradient_at(&b, &D::ZERO, 1, 1)?.solution, b);
     Ok(())
 }
 
@@ -229,36 +217,42 @@ fn validate_shape_symmetry_and_workspace() -> Test {
 fn decimal_limits_and_extreme_nonzero_directions() -> Test {
     use SparseSolveError::{DecimalLimit, NonFinite};
     let a = CsrMatrix::new(1, 1, vec![0, 1], vec![0], vec![D::ONE])?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(
             a.conjugate_gradient_at(&[D::ONE], &D::ZERO, 1, p),
             Err(DecimalLimit)
         );
     }
-    for (v, error) in [
-        (D::NAN, NonFinite),
-        (D::INFINITY, NonFinite),
-        (D::new(1, 1025), DecimalLimit),
-        (D::new(1, -1025), DecimalLimit),
-        ("1".repeat(1025).parse()?, DecimalLimit),
-    ] {
+    assert_eq!(
+        checked(&a, &[D::ONE], &D::ZERO, 1, 4097)?.stop,
+        DecimalCgStop::Converged
+    );
+    for v in [D::NAN, D::INFINITY] {
         let bad = CsrMatrix::new(1, 1, vec![0, 1], vec![0], vec![v.clone()])?;
         assert_eq!(
             bad.conjugate_gradient_at(&[D::ZERO], &D::ZERO, 0, 1),
-            Err(error.clone())
+            Err(NonFinite)
         );
         assert_eq!(
             a.conjugate_gradient_at(&[D::ZERO], &v, 0, 1),
-            Err(error.clone())
+            Err(NonFinite)
         );
-        assert_eq!(a.conjugate_gradient_at(&[v], &D::ZERO, 0, 1), Err(error));
+        assert_eq!(
+            a.conjugate_gradient_at(&[v], &D::ZERO, 0, 1),
+            Err(NonFinite)
+        );
+    }
+    for v in [D::new(1, 1025), D::new(1, -1025), "1".repeat(1025).parse()?] {
+        assert_eq!(
+            checked(&a, &[v], &D::ZERO, 1, 1025)?.stop,
+            DecimalCgStop::Converged
+        );
     }
     assert_eq!(
         checked(&a, &["9".repeat(1024).parse()?], &D::ZERO, 1, 4096)?.stop,
         DecimalCgStop::Converged
     );
-    // The first update fits. Its next direction would have a first
-    // coordinate near −10⁻⁵¹²⁰, below the adjusted exponent guard.
+    // The second direction has a first coordinate near −10⁻⁵¹²⁰, past the old 4096 cap.
     let b = [D::new(1, -1024), D::new(1, 1024)];
     let a = CsrMatrix::new(2, 2, vec![0, 1, 2], vec![0, 1], b.to_vec())?;
     assert_eq!(
@@ -266,8 +260,8 @@ fn decimal_limits_and_extreme_nonzero_directions() -> Test {
         DecimalCgStop::StepLimit
     );
     assert_eq!(
-        a.conjugate_gradient_at(&b, &D::ZERO, 2, 32),
-        Err(DecimalLimit)
+        checked(&a, &b, &D::ZERO, 2, 32)?.stop,
+        DecimalCgStop::Converged
     );
     Ok(())
 }

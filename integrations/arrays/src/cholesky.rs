@@ -88,9 +88,7 @@ pub trait DecimalCholesky {
     /// # Errors
     ///
     /// Rejects shape errors, nonfinite entries, unequal triangles and
-    /// nonpositive pivots. Limits are order 32, context precision 1024,
-    /// input precision 1024, absolute adjusted exponent 1024 for nonzero
-    /// entries and 8192 bits per stored rational component. Overflow and
+    /// nonpositive pivots. Overflow and
     /// underflow return [`CholeskyError::Arithmetic`]. The context keeps
     /// newly raised flags and its original flags, with traps deferred.
     fn decimal_cholesky(&self, cx: &mut Context) -> Result<Cholesky<Self::Output>, CholeskyError>;

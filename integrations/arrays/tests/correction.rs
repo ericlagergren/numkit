@@ -313,25 +313,14 @@ fn shapes_limits_and_empty() -> Test {
             actual: 2
         })
     );
-    for (n, p) in [(33, 1), (1, 0), (1, 4097)] {
-        assert_eq!(solve(n, n, n, n, n, n, p), Err(E::Verification(V::Limit)));
+    assert_eq!(solve(1, 1, 1, 1, 1, 1, 0), Err(E::Verification(V::Limit)));
+    for (n, p) in [(33, 1), (1, 4097)] {
+        assert!(solve(n, n, n, n, n, n, p).is_ok());
     }
     let a = Array2::from_elem((1, 1), interval(10, 10));
     let b = Array1::from_elem(1, interval(0, 0));
     let oversize = format!("{}e-512", "2".repeat(1025)).parse::<D>()?;
-    for bad in [
-        D::NAN,
-        D::NEG_INFINITY,
-        D::INFINITY,
-        D::new(1, -1024),
-        D::new(1, 1025),
-        oversize,
-    ] {
-        let err = if bad.is_finite() {
-            V::Limit
-        } else {
-            V::Arithmetic(ConversionError::NonFinite)
-        };
+    for bad in [D::NAN, D::NEG_INFINITY, D::INFINITY] {
         for (r, y) in [(bad.clone(), D::ZERO), (D::ZERO, bad)] {
             assert_eq!(
                 a.verified_correction(
@@ -340,7 +329,20 @@ fn shapes_limits_and_empty() -> Test {
                     &Array1::from_elem(1, y),
                     1
                 ),
-                Err(E::Verification(err.clone()))
+                Err(E::Verification(V::Arithmetic(ConversionError::NonFinite)))
+            );
+        }
+    }
+    for wide in [D::new(1, -1024), D::new(1, 1025), oversize] {
+        for (r, y) in [(wide.clone(), D::ZERO), (D::ZERO, wide)] {
+            assert!(
+                a.verified_correction(
+                    &b,
+                    &Array2::from_elem((1, 1), r),
+                    &Array1::from_elem(1, y),
+                    1
+                )
+                .is_ok()
             );
         }
     }

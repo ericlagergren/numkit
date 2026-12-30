@@ -233,30 +233,39 @@ mod nd {
                 Error::NonFinite
             );
         }
-        for matrix in [
-            Array2::from_elem((17, 1), D::NAN),
-            Array2::from_elem((0, 17), D::ZERO),
-            arr2(&[[D::new(1, 513)]]),
-            arr2(&[[D::new(1, -513)]]),
-            arr2(&[["8".repeat(513).parse().unwrap()]]),
+        let tall = Array2::from_shape_fn((17, 1), |(i, _)| if i == 0 { D::ONE } else { D::ZERO });
+        assert_eq!(
+            tall.decimal_svd(&D::ZERO, &D::ZERO, 1, &mut cx)
+                .unwrap()
+                .singular_values,
+            [D::ONE]
+        );
+        let wide_empty = Array2::from_elem((0, 17), D::ZERO);
+        assert!(
+            wide_empty
+                .decimal_svd(&D::ZERO, &D::ZERO, 1, &mut cx)
+                .unwrap()
+                .singular_values
+                .is_empty()
+        );
+        for value in [
+            D::new(1, 513),
+            D::new(1, -513),
+            "8".repeat(513).parse().unwrap(),
         ] {
-            assert_eq!(
-                matrix
-                    .decimal_svd(&D::ZERO, &D::ZERO, 1, &mut cx)
-                    .unwrap_err(),
-                Error::Limit
-            );
+            let r = arr2(&[[value.clone()]])
+                .decimal_svd(&D::ZERO, &D::ZERO, 1, &mut cx)
+                .unwrap();
+            assert_eq!(r.singular_values, [cx.round(&value)]);
         }
-        assert_eq!(
-            a.decimal_svd(&D::ZERO, &D::ZERO, 65, &mut cx).unwrap_err(),
-            Error::Limit
-        );
+        let err65 = a.decimal_svd(&D::ZERO, &D::ZERO, 65, &mut cx).unwrap_err();
+        assert!(matches!(err65, Error::NoConvergence { sweeps: 65, .. }));
         let mut huge = Context::new(513).unwrap();
-        assert_eq!(
-            a.decimal_svd(&D::ZERO, &D::ZERO, 1, &mut huge).unwrap_err(),
-            Error::Limit
-        );
-        assert!(cx.status().is_empty());
+        let r513 = arr2(&[[d(3)]])
+            .decimal_svd(&D::ZERO, &D::ZERO, 1, &mut huge)
+            .unwrap();
+        assert_eq!(r513.singular_values, [d(3)]);
+        assert!(cx.status().contains(Status::INEXACT));
         for budget in 0..=1 {
             let err = a
                 .decimal_svd(&D::new(1, 20), &D::ZERO, budget, &mut cx)

@@ -95,9 +95,7 @@ pub trait DecimalSvd {
     /// # Errors
     ///
     /// Requires finite entries, a tolerance in `[0, 1)`, and a finite
-    /// nonnegative cutoff. Dimensions are limited to 16, sweeps to 64,
-    /// precision to 512, and nonzero inputs to 512 digits and absolute
-    /// adjusted exponent 512. Also checks workspace limits, exhaustion of
+    /// nonnegative cutoff. Also checks capacity, exhaustion of
     /// the sweep budget, overflow and underflow.
     fn decimal_svd(
         &self,

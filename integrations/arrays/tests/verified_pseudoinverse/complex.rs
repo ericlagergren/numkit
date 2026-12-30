@@ -135,13 +135,11 @@ fn empty_and_excessive_dimensions() -> Test {
             (Vec::new(), Q::ZERO, Q::ZERO)
         );
     }
-    for (m, n, p) in [(17, 0, 1), (0, 17, 1), (9, 9, 1), (1, 1, 0), (0, 0, 4097)] {
-        assert_eq!(
-            run(m, n, &vec![z(0, 0); m * n], p),
-            Err(VerificationError::Limit)
-        );
+    assert_eq!(run(1, 1, &[z(0, 0)], 0), Err(VerificationError::Limit));
+    for (m, n, p) in [(17, 0, 1), (0, 17, 1), (9, 9, 1), (0, 0, 4097)] {
+        assert!(run(m, n, &vec![z(0, 0); m * n], p).is_ok());
     }
-    let bad = BoxEntry::new(point(1), Entry::singleton(D::new(1, 1025))?);
-    assert_eq!(run(1, 1, &[bad], 1), Err(VerificationError::Limit));
+    let wide = BoxEntry::new(point(1), Entry::singleton(D::new(1, 1025))?);
+    assert!(run(1, 1, &[wide], 1).is_ok());
     Ok(())
 }

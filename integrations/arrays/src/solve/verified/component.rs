@@ -62,9 +62,8 @@ pub trait VerifiedComponentSolve<Rhs> {
     ///
     /// # Errors
     ///
-    /// Shape, precision and input limits match
-    /// [`crate::VerifiedSolve::verified_solve`]. Order is at most 32 and
-    /// precision is 1 through 4,096. Arithmetic and workspace errors
+    /// Shape and precision limits match
+    /// [`crate::VerifiedSolve::verified_solve`]. Arithmetic and workspace errors
     /// propagate. Singular and unresolved outcomes are returned separately.
     fn verified_component_solve(
         &self,
@@ -90,8 +89,8 @@ pub trait VerifiedComplexComponentSolve<Rhs> {
     ///
     /// # Errors
     ///
-    /// The shape, order (at most 16), precision (1 to 4,096 digits) and
-    /// endpoint limits match [`crate::VerifiedComplexSolve::verified_complex_solve`].
+    /// Shape and precision limits match
+    /// [`crate::VerifiedComplexSolve::verified_complex_solve`].
     /// Arithmetic and workspace errors propagate.
     fn verified_complex_component_solve(
         &self,
@@ -227,8 +226,9 @@ mod kernel {
         output: impl FnOnce(Vec<BoxEntry>) -> V,
     ) -> Result<ComponentVerification<V>, VerificationError> {
         let cx = complex_context(shape, Some(rhs.len()), precision)?;
+        let n = shape.0.checked_mul(2).ok_or(VerificationError::Limit)?;
         let result = enclose(
-            2 * shape.0,
+            n,
             |i, j| complex_entry(matrix, i, j),
             rhs.flat_map(|z| [&z.re, &z.im]),
             cx,
@@ -246,8 +246,14 @@ mod kernel {
         n: usize,
         entry: impl Fn(usize, usize) -> Result<(Q, Q), VerificationError>,
     ) -> Result<(Vec<Q>, Vec<Vec<Q>>), VerificationError> {
-        let mut mid = Vec::with_capacity(n * n);
-        let mut delta = Vec::with_capacity(n);
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut delta = Vec::new();
+        delta
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..n {
             let mut row = Vec::with_capacity(n);
             for j in 0..n {
@@ -324,8 +330,9 @@ mod kernel {
         output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
     ) -> Result<Inverse<V>, VerificationError> {
         let cx = complex_context(shape, None, precision)?;
+        let n = shape.0.checked_mul(2).ok_or(VerificationError::Limit)?;
         invert(
-            2 * shape.0,
+            n,
             2,
             |i, j| complex_entry(matrix, i, j),
             cx,

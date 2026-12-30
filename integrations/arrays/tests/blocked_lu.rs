@@ -195,29 +195,25 @@ mod nd {
     }
 
     #[test]
-    fn reject_limits_before_rounding() -> Test {
+    fn reject_zero_width_and_accept_large_widths_and_precision() -> Test {
         let mut cx = Context::new(65)?;
         let bad = Array2::from_elem((1, 1), D::NAN);
-        for width in [0, 129, usize::MAX] {
+        assert_eq!(
+            bad.decimal_lu_blocked(0, &mut cx).unwrap_err(),
+            Error::Limit
+        );
+        for width in [128, 129, usize::MAX] {
             assert_eq!(
                 bad.decimal_lu_blocked(width, &mut cx).unwrap_err(),
-                Error::Limit
+                Error::NonFinite
             );
         }
-        for (n, p) in [(512, 65), (513, 1), (1, 1025)] {
-            let mut limited = Context::new(p)?;
-            assert_eq!(
-                Array2::from_elem((n, n), D::NAN)
-                    .decimal_lu_blocked(8, &mut limited)
-                    .unwrap_err(),
-                Error::Limit
-            );
-            assert!(limited.status().is_empty());
-        }
-        assert_eq!(
-            bad.decimal_lu_blocked(128, &mut cx).unwrap_err(),
-            Error::NonFinite
-        );
+        let mut huge = Context::new(1025)?;
+        let f = Array2::from_shape_fn((2, 2), |(i, j)| if i == j { D::from(3) } else { D::ZERO })
+            .decimal_lu_blocked(129, &mut huge)?;
+        let x = f.solve(&Array1::from_elem(2, D::ONE), &mut huge)?;
+        assert_eq!(x[0].precision(), 1025);
+        assert_eq!(x[1].precision(), 1025);
         let wide = Array2::from_elem((1, 2), D::NAN);
         assert_eq!(
             wide.decimal_lu_blocked(1, &mut cx).unwrap_err(),

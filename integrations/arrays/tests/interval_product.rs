@@ -44,10 +44,11 @@ fn directed_underflow_and_transactional_limits() -> Test {
     let signed = I::new(-D::ONE, D::ONE)?;
     dot.add_product(&small, &signed)?;
     dot.add_product(&I::singleton(D::new(0, i32::MAX))?, &signed)?;
-    for invalid in [D::new(1, 4097), D::new(1, -4097), "9".repeat(4097).parse()?] {
-        let invalid = I::singleton(invalid)?;
-        for (x, y) in [(&invalid, &signed), (&signed, &invalid)] {
-            assert_eq!(dot.add_product(x, y), Err(ConversionError::Range));
+    for wide in [D::new(1, 4097), D::new(1, -4097), "9".repeat(4097).parse()?] {
+        let wide_i = I::singleton(wide)?;
+        for (x, y) in [(&wide_i, &signed), (&signed, &wide_i)] {
+            let mut trial = dot.clone();
+            trial.add_product(x, y)?;
         }
     }
     let mut cx = Context::new(2)?.with_exponents(-2, 2)?;
@@ -58,6 +59,17 @@ fn directed_underflow_and_transactional_limits() -> Test {
         I::new(D::new(-1, 3), D::new(1, 3))?
     );
     assert_eq!(cx.check(), Err(Status::UNDERFLOW));
+    let mut sparse = IntervalDot::default();
+    let huge = I::singleton(D::from_parts(false, 1u8.into(), 1_000_000_000_000)?)?;
+    let tiny = I::singleton(D::from_parts(false, 1u8.into(), -1_000_000_000_000)?)?;
+    sparse.add_product(&huge, &I::singleton(D::ONE)?)?;
+    sparse.add_product(&I::singleton(D::ZERO)?, &I::singleton(D::ONE)?)?;
+    let mut wide_cx = Context::new(8)?;
+    assert_eq!(sparse.finish_round(&mut wide_cx)?, huge);
+    let mut sparse_neg = IntervalDot::default();
+    sparse_neg.add_product(&tiny, &I::singleton(D::ONE)?)?;
+    sparse_neg.add_product(&I::singleton(D::ZERO)?, &I::singleton(D::ONE)?)?;
+    assert_eq!(sparse_neg.finish_round(&mut wide_cx)?, tiny);
     Ok(())
 }
 
@@ -119,7 +131,7 @@ mod nd {
     use ndarray::{Array2, arr2, s};
     use numkit_arrays::{CheckedArray, Error, VerifiedMatMul};
 
-    use super::{Context, ConversionError, D, I, Test, matrices, point};
+    use super::{Context, D, I, Test, matrices, point};
 
     #[test]
     fn reversed_rows_stepped_columns_and_transpose() -> Test {
@@ -150,13 +162,10 @@ mod nd {
             a.verified_matmul(&a, &mut cx),
             Err(Error::Shape { .. })
         ));
-        assert_eq!(
-            a.verified_matmul(&b, &mut cx),
-            Err(Error::Element {
-                index: 3,
-                source: ConversionError::Range
-            })
-        );
+        let wide = a.verified_matmul(&b, &mut cx)?;
+        assert_eq!(wide[(0, 0)], point(1));
+        assert_eq!(wide[(1, 0)], I::singleton(D::new(1, 5000))?);
+        assert_eq!(wide[(1, 2)], I::singleton(D::new(1, 5000))?);
         let a = Array2::from_elem((isize::MAX as usize, 0), point(0));
         let b = Array2::from_elem((0, 3), point(0));
         assert!(matches!(

@@ -123,14 +123,11 @@ pub trait ExactQuadraticProgram<Hessian> {
     /// The linear feasibility phase uses at most `max_pivots` pivots.
     /// For feasible problems, try at most `max_active_sets` subsets of the
     /// rows of A followed by −I, by increasing size then lexicographic order.
-    /// A full search requires at most 14,893 subsets.
     ///
     /// # Errors
     ///
-    /// Rejects incompatible lengths, invalid Hessians, more than 10 rows
-    /// or 6 columns of A, budgets above 4096 pivots or 16,384 subsets,
-    /// input components above 512 bits or reduced arithmetic components
-    /// above 8192 bits. Also reports exhausted budgets and failed checks.
+    /// Rejects incompatible lengths and invalid Hessians. Also reports
+    /// exhausted budgets and failed checks.
     fn exact_minimize(
         &self,
         hessian: &Hessian,

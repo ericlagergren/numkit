@@ -94,20 +94,25 @@ fn limits(make: impl Fn(usize, usize, I) -> Box<dyn VerifiedDeterminant>) -> Tes
             columns: 2
         })
     );
-    for (n, p, value) in [
-        (33, 20, point(1)),
-        (0, 0, point(1)),
-        (0, usize::MAX, point(1)),
-        (1, 4097, point(1)),
-        (1, 2, outside),
-        (1, 2, I::singleton(D::new(1, 4097))?),
-        (1, 2, I::singleton("9".repeat(4097).parse()?)?),
-    ] {
+    for (n, p, value) in [(0, 0, point(1)), (0, usize::MAX, point(1))] {
         assert_eq!(
             make(n, n, value).verified_determinant(p),
             Err(DeterminantError::Limit)
         );
     }
+    assert_eq!(
+        make(1, 1, outside.clone()).verified_determinant(2)?,
+        outside
+    );
+    assert_eq!(make(33, 33, point(1)).verified_determinant(20)?, point(0));
+    assert_eq!(make(0, 0, point(0)).verified_determinant(4097)?, point(1));
+    assert_eq!(
+        make(1, 1, I::singleton(D::new(1, 4097))?).verified_determinant(2)?,
+        I::singleton(D::new(1, 4097))?
+    );
+    let long: D = "9".repeat(4097).parse()?;
+    let det_long = make(1, 1, I::singleton(long.clone())?).verified_determinant(4097)?;
+    assert_eq!(det_long, I::singleton(long)?);
     assert_eq!(make(0, 0, point(0)).verified_determinant(4096)?, point(1));
     assert_eq!(
         make(1, 1, I::singleton(D::new(0, i32::MAX))?).verified_determinant(1)?,

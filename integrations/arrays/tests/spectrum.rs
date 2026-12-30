@@ -202,15 +202,11 @@ mod nd {
             Err(SchurError::Hessenberg(HessenbergError::UnresolvedBasis))
         ));
         let a = arr2(&[[D::new(1, 513)]]);
-        assert!(matches!(
-            a.decimal_spectrum(&D::ZERO, 0, &mut low),
-            Err(SchurError::Hessenberg(HessenbergError::Limit))
-        ));
+        let s = a.decimal_spectrum(&D::ZERO, 0, &mut low).unwrap();
+        assert_eq!(s.eigenvalues[0].re.as_bounds().0, &D::new(1, 513));
         let a = arr2(&[[0, -1], [1, 0]]).mapv(d);
-        assert!(matches!(
-            a.decimal_spectrum(&D::ZERO, 513, &mut low),
-            Err(SchurError::Hessenberg(HessenbergError::Limit))
-        ));
+        let s = a.decimal_spectrum(&D::ZERO, 513, &mut low).unwrap();
+        assert_eq!(s.schur.complex_pairs, 1);
     }
 }
 

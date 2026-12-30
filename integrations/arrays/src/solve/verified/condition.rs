@@ -54,9 +54,7 @@ pub trait VerifiedCondition {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices and orders outside 1 through 32.
-    /// Nonzero endpoints require at most 1,024 coefficient digits,
-    /// adjusted exponent below 1,024 and scale at most 1,024.
+    /// Rejects nonsquare and empty matrices.
     /// Arithmetic and workspace errors propagate. Singular midpoints and
     /// inconclusive contractions are [`ConditionVerification`] outcomes.
     fn verified_condition(&self) -> Result<ConditionVerification, VerificationError>;
@@ -73,7 +71,7 @@ pub trait VerifiedComplexCondition {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices and orders outside 1 through 16.
+    /// Rejects nonsquare and empty matrices.
     /// Endpoint and arithmetic limits match [`VerifiedCondition::verified_condition`].
     fn verified_complex_condition(&self) -> Result<ConditionVerification, VerificationError>;
 }
@@ -100,12 +98,20 @@ mod implementation {
         entry: impl Fn(usize, usize) -> Result<(Rational, Rational), VerificationError>,
     ) -> Outcome {
         elimination::dimensions(shape, None).map_err(VerificationError::System)?;
-        if shape.0 == 0 || shape.0 > 32 / stride {
+        if shape.0 == 0 {
             return Err(VerificationError::Limit);
         }
-        let n = stride * shape.0;
-        let mut mid = Vec::with_capacity(n * n);
-        let mut radii = Vec::with_capacity(n);
+        let n = stride
+            .checked_mul(shape.0)
+            .ok_or(VerificationError::Limit)?;
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         let mut matrix_norm_lower = Rational::ZERO;
         let mut matrix_norm_upper = Rational::ZERO;
         for i in 0..n {

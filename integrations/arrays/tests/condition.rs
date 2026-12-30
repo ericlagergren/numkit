@@ -190,13 +190,22 @@ fn shape_and_endpoint_limits() -> Test {
     }));
     assert_eq!(real(1, 2, &[point(1), point(2)]), bad);
     assert_eq!(complex(1, 2, &[zi.clone(), zi.clone()]), bad);
-    assert_eq!(real(33, 33, &vec![point(0); 33 * 33]), limit);
-    assert_eq!(complex(17, 17, &vec![zi; 17 * 17]), limit);
-    for e in [-1025, 1024, MAX_EXPONENT] {
+    assert!(real(33, 33, &vec![point(0); 33 * 33]).is_ok());
+    assert!(complex(17, 17, &vec![zi; 17 * 17]).is_ok());
+    for e in [-1025, 1024] {
         let x = Bounds::singleton(D::from_parts(false, 1u8.into(), e)?)?;
-        assert_eq!(real(1, 1, core::slice::from_ref(&x)), limit);
-        assert_eq!(complex(1, 1, &[Entry::new(point(1), x)]), limit);
+        assert!(real(1, 1, core::slice::from_ref(&x)).is_ok());
+        assert!(complex(1, 1, &[Entry::new(point(1), x)]).is_ok());
     }
+    let max_x = Bounds::singleton(D::from_parts(false, 1u8.into(), MAX_EXPONENT)?)?;
+    assert!(matches!(
+        real(1, 1, core::slice::from_ref(&max_x)),
+        Err(VerificationError::Arithmetic(_))
+    ));
+    assert!(matches!(
+        complex(1, 1, &[Entry::new(point(1), max_x)]),
+        Err(VerificationError::Arithmetic(_))
+    ));
     // A zero's extreme scale carries no magnitude and needs no power of ten.
     let zero = Bounds::singleton(D::from_parts(false, 0u8.into(), MAX_EXPONENT)?)?;
     let identity = |n: usize| {

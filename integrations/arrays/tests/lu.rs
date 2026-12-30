@@ -164,20 +164,22 @@ mod nd {
     }
 
     #[test]
-    fn limits_and_finite_directed_overflow() {
+    fn past_old_limits_and_finite_directed_overflow() {
         let mut cx = Context::DEFAULT;
-        for a in [
-            Array2::from_elem((129, 129), D::NAN),
-            arr2(&[[D::new(1, 1025)]]),
-            arr2(&[[D::new(1, -1025)]]),
-        ] {
-            assert_eq!(a.decimal_lu(&mut cx).unwrap_err(), Error::Limit);
+        let big = Array2::from_shape_fn((129, 129), |(i, j)| if i == j { d(2) } else { D::ZERO });
+        let f_big = big.decimal_lu(&mut cx).unwrap();
+        let x_big = f_big.solve(&Array1::from_elem(129, d(4)), &mut cx).unwrap();
+        assert!(x_big.iter().all(|v| *v == d(2)));
+        for value in [D::new(1, 1025), D::new(1, -1025)] {
+            let f = arr2(&[[value.clone()]]).decimal_lu(&mut cx).unwrap();
+            let x = f.solve(&arr1(&[value]), &mut cx).unwrap();
+            assert_eq!(x[0], D::ONE);
         }
         let mut huge = Context::new(1025).unwrap();
-        let a = arr2(&[[D::ONE]]);
-        assert_eq!(a.decimal_lu(&mut huge).unwrap_err(), Error::Limit);
-        let f = a.decimal_lu(&mut cx).unwrap();
-        assert_eq!(f.solve(&arr1(&[d(1)]), &mut huge), Err(Error::Limit));
+        let a = arr2(&[[D::from(3)]]);
+        let f = a.decimal_lu(&mut huge).unwrap();
+        let x = f.solve(&arr1(&[D::ONE]), &mut huge).unwrap();
+        assert_eq!(x[0].precision(), 1025);
         assert!(cx.status().is_empty());
         for (e, flag) in [(-10, Status::OVERFLOW), (10, Status::UNDERFLOW)] {
             let mut narrow = Context::new(2)

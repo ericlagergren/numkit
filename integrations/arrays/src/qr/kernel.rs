@@ -6,8 +6,6 @@ use numkit::{Decimal, DecimalDot};
 
 use super::{Context, Qr, QrError as Error, Status};
 
-const SIDE: usize = 64;
-
 pub(crate) mod similarity;
 
 fn input(x: &Decimal) -> Result<Decimal, Error> {
@@ -16,9 +14,6 @@ fn input(x: &Decimal) -> Result<Decimal, Error> {
     }
     if x.is_zero() {
         return Ok(Decimal::ZERO);
-    }
-    if x.precision() > 1024 || x.adjusted().unsigned_abs() > 1024 {
-        return Err(Error::Limit);
     }
     Ok(x.clone())
 }
@@ -42,14 +37,11 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
     if x.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    if x.adjusted().unsigned_abs() > 8192 {
-        return Err(Error::Limit);
-    }
     Ok(x)
 }
 
-fn accumulator() -> Result<DecimalDot, Error> {
-    DecimalDot::with_limits(32768, 2 * SIDE).map_err(|_| Error::Limit)
+fn accumulator() -> DecimalDot {
+    DecimalDot::new()
 }
 
 fn dot<'a>(
@@ -57,7 +49,7 @@ fn dot<'a>(
     column: impl Iterator<Item = &'a Decimal>,
     cx: &mut Context,
 ) -> Result<Decimal, Error> {
-    let mut sum = accumulator()?;
+    let mut sum = accumulator();
     for (x, y) in v.iter().zip(column) {
         sum.add_product(x, y).map_err(|_| Error::Limit)?;
     }
@@ -129,7 +121,10 @@ fn householder(
     r.truncate(k * n);
     // R = H_last ... H_first A. Form only the first k columns of
     // Q = H_first ... H_last by applying the reflectors in reverse.
-    let mut q = vec![Decimal::ZERO; m * k];
+    let q_len = m.checked_mul(k).ok_or(Error::Limit)?;
+    let mut q = Vec::new();
+    q.try_reserve_exact(q_len).map_err(|_| Error::Limit)?;
+    q.resize(q_len, Decimal::ZERO);
     for i in 0..k {
         q[i * k + i] = Decimal::ONE;
     }
@@ -144,17 +139,17 @@ pub(super) fn factor(
     matrix: &impl Index<(usize, usize), Output = Decimal>,
     cx: &mut Context,
 ) -> Result<(Vec<Decimal>, Vec<Decimal>), Error> {
-    if m.max(n) > SIDE || cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
-    let mut r = Vec::with_capacity(m * n);
+    let len = m.checked_mul(n).ok_or(Error::Limit)?;
+    let mut r = Vec::new();
+    r.try_reserve_exact(len).map_err(|_| Error::Limit)?;
     for i in 0..m {
         for j in 0..n {
             r.push(input(&matrix[(i, j)])?);
         }
     }
     operation(cx, |work| {
-        let mut guard = Context::new(work.precision() + 12).map_err(|_| Error::Limit)?;
+        let guard_precision = work.precision().checked_add(12).ok_or(Error::Limit)?;
+        let mut guard = Context::new(guard_precision).map_err(|_| Error::Limit)?;
         let result = householder((m, n), &mut r, &mut guard);
         work.raise(guard.status());
         let mut q = result?;
@@ -184,9 +179,6 @@ pub(super) fn solve<'a>(
     if !cutoff.is_finite() || cutoff < &Decimal::ZERO {
         return Err(Error::InvalidCutoff);
     }
-    if cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
     let cutoff = input(cutoff)?;
     let b = rhs.map(input).collect::<Result<Vec<_>, _>>()?;
     for i in 0..n {
@@ -195,10 +187,12 @@ pub(super) fn solve<'a>(
         }
     }
     operation(cx, |work| {
-        let mut x = vec![Decimal::ZERO; n];
+        let mut x = Vec::new();
+        x.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        x.resize(n, Decimal::ZERO);
         for i in (0..n).rev() {
             // Round the projection minus the known terms only once.
-            let mut sum = accumulator()?;
+            let mut sum = accumulator();
             for (row, bi) in b.iter().enumerate() {
                 sum.add_product(&factors.q[(row, i)], bi)
                     .map_err(|_| Error::Limit)?;

@@ -274,18 +274,25 @@ fn diagonal_conjugacy_and_limits() -> Test {
             columns: 2
         }))
     );
-    assert_eq!(run(17, 17, &vec![point(0, 0); 289], 4), Err(Error::Limit));
+    let mut diag17 = vec![point(0, 0); 289];
+    for i in 0..17 {
+        diag17[18 * i] = point(4, 0);
+    }
+    assert!(matches!(
+        run(17, 17, &diag17, 4)?,
+        Outcome::Certified { .. }
+    ));
     let x = |e| D::from_parts(false, 1u8.into(), e).unwrap();
     let over = Entry::new(pair(0, 0), Axis::singleton(x(MAX_EXPONENT))?);
     assert_eq!(run(1, 1, &[over], 4), Err(Error::Limit));
-    // The exact second pivot 1−10⁻³⁰⁷¹ exceeds the reduced bit cap.
+    // The exact second pivot 1−10⁻³⁰⁷¹ exceeds the old reduced bit cap.
     let tiny = x(-1024);
     let high = Entry::new(Axis::singleton(x(1023))?, pair(0, 0));
     let pos = Entry::new(pair(0, 0), Axis::singleton(tiny.clone())?);
     let neg = Entry::new(pair(0, 0), Axis::singleton(-tiny)?);
-    assert_eq!(
-        run(2, 2, &[high, neg, pos, point(1, 0)], 4),
-        Err(Error::Limit)
-    );
+    assert!(matches!(
+        run(2, 2, &[high, neg, pos, point(1, 0)], 4)?,
+        Outcome::Certified { .. }
+    ));
     Ok(())
 }

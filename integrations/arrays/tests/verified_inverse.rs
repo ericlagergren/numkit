@@ -213,24 +213,26 @@ mod nd {
                 columns: 3
             }))
         );
-        assert_eq!(
-            a.broadcast((33, 33)).unwrap().verified_inverse(1),
-            Err(VerificationError::Limit)
-        );
-        for p in [0, 4097, usize::MAX] {
+        assert!(a.broadcast((33, 33)).unwrap().verified_inverse(1).is_ok());
+        for p in [0, usize::MAX] {
             assert_eq!(a.verified_inverse(p), Err(VerificationError::Limit));
         }
+        assert!(a.verified_inverse(4097).is_ok());
         for t in [
             D::new(1, -1024),
             D::new(1, 1025),
-            D::new(1, i32::MAX),
             D::new(1, -1023) + D::new(1, 1),
         ] {
-            assert_eq!(
-                arr2(&[[Bounds::singleton(t)?]]).verified_inverse(32),
-                Err(VerificationError::Limit)
-            );
+            assert!(matches!(
+                arr2(&[[Bounds::singleton(t)?]]).verified_inverse(32)?,
+                Verification::Certified { .. }
+            ));
         }
+        let max_exp = D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?;
+        assert!(matches!(
+            arr2(&[[Bounds::singleton(max_exp)?]]).verified_inverse(32),
+            Err(VerificationError::Arithmetic(_))
+        ));
         Ok(())
     }
 }

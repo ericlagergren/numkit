@@ -101,9 +101,7 @@ pub trait ExactLinearProgram {
     ///
     /// # Errors
     ///
-    /// Rejects inconsistent lengths, dimensions above 32, budgets above
-    /// 4096, reduced input components above 512 bits or arithmetic results
-    /// above 8192 bits per reduced component. Also reports exhaustion of
+    /// Rejects inconsistent lengths. Also reports exhaustion of
     /// the pivot budget and unsuccessful certificate checks.
     fn exact_maximize(
         &self,

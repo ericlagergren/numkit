@@ -22,9 +22,7 @@ pub trait VerifiedPseudoinverse {
     ///
     /// # Errors
     ///
-    /// The longer axis is limited to 32 entries and the shorter to 16.
-    /// Precision must lie in 1..=4096. Nonzero endpoints require at most
-    /// 1,024 digits, adjusted exponent below 1,024 and scale at most 1,024.
+    /// Precision must lie in `1..=Context::MAX_PRECISION`.
     /// Arithmetic and workspace errors propagate.
     fn verified_pseudoinverse(
         &self,
@@ -50,9 +48,8 @@ pub trait VerifiedComplexPseudoinverse {
     ///
     /// # Errors
     ///
-    /// Limits the longer axis to 16 and the shorter to 8. Precision
-    /// and endpoint limits match [`VerifiedPseudoinverse`]. Arithmetic
-    /// and workspace errors propagate.
+    /// Precision and capacity limits match [`VerifiedPseudoinverse`].
+    /// Arithmetic and workspace errors propagate.
     fn verified_complex_pseudoinverse(
         &self,
         precision: usize,
@@ -88,8 +85,13 @@ mod normal {
         sensitivity: Vec<Q>,
     }
 
-    fn gram(rows: &[Row], n: usize) -> Vec<Q> {
-        let mut result = vec![Q::ZERO; n * n];
+    fn gram(rows: &[Row], n: usize) -> Result<Vec<Q>, VerificationError> {
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        result.resize(len, Q::ZERO);
         for row in rows {
             for (i, a) in row.mid.iter().enumerate() {
                 for (j, b) in row.mid.iter().enumerate() {
@@ -97,7 +99,7 @@ mod normal {
                 }
             }
         }
-        result
+        Ok(result)
     }
 
     // With R = (MᵀM)⁻¹, bound the absolute row sums of R BᵀB − I
@@ -176,12 +178,10 @@ mod normal {
         precision: usize,
         output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
-        // Check before doubling, including extremely long empty shapes.
-        if height.max(width) > 16 {
-            return Err(VerificationError::Limit);
-        }
+        let doubled_height = height.checked_mul(2).ok_or(VerificationError::Limit)?;
+        let doubled_width = width.checked_mul(2).ok_or(VerificationError::Limit)?;
         enclose(
-            (2 * height, 2 * width),
+            (doubled_height, doubled_width),
             2,
             |i, j| complex_entry(a, i, j),
             precision,
@@ -200,14 +200,25 @@ mod normal {
     ) -> Result<Verification<V>, VerificationError> {
         let (m, n) = (height.max(width), height.min(width));
         let mut cx = checked_context((m, m), None, precision)?;
-        if n > 16 {
-            return Err(VerificationError::Limit);
+        if n == 0 {
+            return Ok(Verification::Certified {
+                bounds: output(Vec::new())?,
+                defect: Q::ZERO,
+                radius: Q::ZERO,
+            });
         }
         let wide = height < width;
-        let mut rows = Vec::with_capacity(m);
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(m)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..m {
-            let mut mid = Vec::with_capacity(n);
-            let mut radii = Vec::with_capacity(n);
+            let mut mid = Vec::new();
+            mid.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            let mut radii = Vec::new();
+            radii
+                .try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
             for j in 0..n {
                 // Real block transposition is complex conjugate transposition.
                 let (x, e) = if wide { entry(j, i)? } else { entry(i, j)? };
@@ -216,7 +227,7 @@ mod normal {
             }
             rows.push(Row { mid, radii });
         }
-        let inverse = match elimination::inverse(&gram(&rows, n), n) {
+        let inverse = match elimination::inverse(&gram(&rows, n)?, n) {
             Ok(r) => r,
             Err(SolveError::Singular { column }) => {
                 return Ok(Verification::SingularMidpoint {
@@ -233,7 +244,13 @@ mod normal {
 
         let gap = Q::ONE - &defect;
         let mut radius = Q::ZERO;
-        let mut data = vec![Entry::singleton(Decimal::ZERO)?; m * n / stride];
+        let out_len = (m / stride)
+            .checked_mul(n)
+            .ok_or(VerificationError::Limit)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(out_len)
+            .map_err(|_| VerificationError::Limit)?;
+        data.resize(out_len, Entry::singleton(Decimal::ZERO)?);
         for (j, column) in columns.iter().enumerate() {
             if !wide && !j.is_multiple_of(stride) {
                 continue;

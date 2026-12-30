@@ -215,18 +215,34 @@ fn empty_shape_and_endpoint_limits() -> Test {
             Err(InertiaError::NonFiniteShift)
         );
     }
-    let limit = Err(InertiaError::Verification(VerificationError::Limit));
-    assert_eq!(run(17, 17, &vec![z(0, 0); 289], &D::ONE), limit);
-    for e in [1024, -1025, MAX_EXPONENT] {
+    assert_eq!(run(17, 17, &vec![z(0, 0); 289], &D::ONE)?, exact(17, 0, 0));
+    for e in [1024, -1025] {
         let x = D::from_parts(false, 1u8.into(), e)?;
-        assert_eq!(run(1, 1, &[z(1, 0)], &x), limit);
-        let bad = Axis::singleton(x)?;
+        assert!(run(1, 1, &[z(1, 0)], &x).is_ok());
+        let ok = Axis::singleton(x)?;
         assert_eq!(
-            run(1, 1, &[Entry::new(bad.clone(), point(0))], &D::ZERO),
-            limit
+            run(1, 1, &[Entry::new(ok.clone(), point(0))], &D::ZERO)?,
+            exact(0, 0, 1)
         );
-        assert_eq!(run(1, 1, &[Entry::new(point(0), bad)], &D::ZERO), limit);
+        assert_eq!(
+            run(1, 1, &[Entry::new(point(0), ok)], &D::ZERO),
+            Err(InertiaError::NotSymmetric { row: 0, column: 0 })
+        );
     }
+    let max_x = D::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
+    assert!(matches!(
+        run(1, 1, &[z(1, 0)], &max_x),
+        Err(InertiaError::Verification(VerificationError::Arithmetic(_)))
+    ));
+    let bad = Axis::singleton(max_x)?;
+    assert!(matches!(
+        run(1, 1, &[Entry::new(bad.clone(), point(0))], &D::ZERO),
+        Err(InertiaError::Verification(VerificationError::Arithmetic(_)))
+    ));
+    assert!(matches!(
+        run(1, 1, &[Entry::new(point(0), bad)], &D::ZERO),
+        Err(InertiaError::Verification(VerificationError::Arithmetic(_)))
+    ));
     let zero = Axis::singleton(D::from_parts(true, 0u8.into(), MAX_EXPONENT)?)?;
     let tiny = D::from_parts(false, 1u8.into(), -1024)?;
     let mut data = vec![Entry::new(zero.clone(), zero.clone()); 256];

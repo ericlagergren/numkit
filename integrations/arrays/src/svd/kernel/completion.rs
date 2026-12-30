@@ -81,15 +81,18 @@ pub(crate) fn extend(
     compact: &impl Index<(usize, usize), Output = Decimal>,
     cx: &mut Context,
 ) -> Result<(Vec<Decimal>, Decimal), FullSvdError> {
-    // The compact solve has already checked d ≤ 16 and p ≤ 512.
-    let mut matrix = vec![Decimal::ZERO; d * d];
+    let len = d.checked_mul(d).ok_or(Error::Limit)?;
+    let mut matrix = Vec::new();
+    matrix.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+    matrix.resize(len, Decimal::ZERO);
     for j in 0..retained {
         for i in 0..d {
             matrix[i * d + j] = compact[(i, j)].clone();
         }
     }
     if retained < d {
-        let mut work = Context::new(cx.precision() + 16).map_err(|_| Error::Limit)?;
+        let work_precision = cx.precision().checked_add(16).ok_or(Error::Limit)?;
+        let mut work = Context::new(work_precision).map_err(|_| Error::Limit)?;
         let mut output = *cx;
         output.clear_status();
         let result = fill(d, retained, &mut matrix, &mut work, &mut output);
