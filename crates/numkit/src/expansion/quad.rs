@@ -79,7 +79,8 @@ impl QuadDouble {
         })
     }
 
-    /// Add exactly, returning positive zero on cancellation.
+    /// Add exactly, returning positive zero on cancellation and negative zero
+    /// for the sum of two negative zeros.
     ///
     /// # Errors
     ///
@@ -87,6 +88,9 @@ impl QuadDouble {
     /// [`ConversionError::Inexact`]. Intermediate overflow gives
     /// [`ConversionError::Range`].
     pub fn try_add(self, rhs: Self) -> Result<Self, ConversionError> {
+        if self.hi() == 0.0 && rhs.hi() == 0.0 {
+            return Self::from_f64(self.hi() + rhs.hi());
+        }
         // Allow opposite high components to cancel before touching the tails.
         let [a, b, c, d] = self.parts;
         let [x, y, z, w] = rhs.parts;
@@ -94,7 +98,8 @@ impl QuadDouble {
         Self::collect(&mut [d, w, c, z, b, y, high.lo(), high.hi()])
     }
 
-    /// Subtract exactly, returning positive zero on cancellation.
+    /// Subtract exactly, returning positive zero on cancellation and negative
+    /// zero for negative zero minus positive zero.
     ///
     /// # Errors
     ///
