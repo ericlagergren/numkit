@@ -68,6 +68,7 @@ def odd_cases():
         ("log", "1.7"),  # The kernel must accept 7/27.
         ("log", "0.76"),  # Negative logarithm with decade and binary reduction.
         ("atan", "0.37"),
+        ("atan", "0.373"),  # The reciprocal-only decomposition exceeds u32.
         ("atan", "-0.84"),  # Negative result after the pi/4 transformation.
     ]:
         yield 1400, 6144, op, value
