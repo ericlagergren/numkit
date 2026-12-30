@@ -64,7 +64,7 @@ fn decimal_stream_peak(positions: usize, repeats: usize) -> usize {
 
 /// Check the allocation cost of a short Real arithmetic pass.
 #[cfg(feature = "count")]
-fn check_real_arithmetic<T: numkit::real::RealEndpoint>() {
+fn check_real_arithmetic<T: numkit::real::RealEndpoint>(endpoint_scratch: usize) {
     use core::sync::atomic::Ordering::Relaxed;
 
     use numkit::real::Real;
@@ -79,7 +79,7 @@ fn check_real_arithmetic<T: numkit::real::RealEndpoint>() {
     assert!(work <= 4);
     // Basic directed arithmetic needs storage for the cache, traversal
     // and proofs, plus at most one endpoint arithmetic allocation.
-    assert!(unrestricted_allocations <= work + 3);
+    assert!(unrestricted_allocations <= work + 3 + endpoint_scratch);
 
     let initial = counter::LIVE.load(Relaxed);
     let before = counter::calls();
@@ -729,8 +729,11 @@ fn main() {
         "fixed-width operations allocated"
     );
 
-    check_real_arithmetic::<numkit::Decimal>();
-    check_real_arithmetic::<numkit::binary::Float>();
+    check_real_arithmetic::<numkit::Decimal>(0);
+    // The shifted radicand and its truncated root squared each need
+    // two 32-bit limbs, in both directed binary square roots.
+    let binary_scratch = if usize::BITS == 32 { 4 } else { 0 };
+    check_real_arithmetic::<numkit::binary::Float>(binary_scratch);
     resumption::verify_shared_cache::<numkit::Decimal>().unwrap();
     resumption::verify_shared_cache::<numkit::binary::Float>().unwrap();
 
