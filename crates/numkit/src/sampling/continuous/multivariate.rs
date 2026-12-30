@@ -2,8 +2,8 @@
 
 use alloc::vec::Vec;
 
-use super::{ConversionError, Decimal, NORMAL_GUARDS, Pcg32, context, input, score};
-use crate::{Context, DecimalDot};
+use super::{ConversionError, Decimal, Pcg32, context, input, normal::Scores};
+use crate::Context;
 mod wishart;
 
 /// Check the full factor before using its rows or reserving storage.
@@ -25,38 +25,6 @@ fn check_lower(d: usize, lower: &[Decimal]) -> Result<(), ConversionError> {
     Ok(())
 }
 
-/// Sum the exact products of guarded scores and factor entries.
-/// Ignore zeros even when encoded with extreme exponents.
-fn project(
-    location: &Decimal,
-    row: &[Decimal],
-    scores: &[Decimal],
-    guard: usize,
-    out: &mut Context,
-) -> Result<Option<Decimal>, ConversionError> {
-    let mut dot = DecimalDot::new();
-    let mut top = i64::MIN;
-    let mut terms = 0;
-    for (factor, z) in row.iter().zip(scores) {
-        if !factor.is_zero() {
-            dot.add_product(factor, z)?;
-            top = top.max(factor.adjusted() + z.adjusted() + 1);
-            terms += 1;
-        }
-    }
-    if !location.is_zero() {
-        dot.add_product(location, &Decimal::ONE)?;
-    }
-    // The positive diagonal supplies at least one score. At most
-    // 16 score errors can add, so allow two more places for their sum.
-    let reserve = if terms == 1 { 8 } else { 10 };
-    let value = dot.finish_round(out);
-    Ok(
-        (value.is_finite() && !value.is_zero() && top - value.adjusted() <= guard as i64 - reserve)
-            .then_some(value),
-    )
-}
-
 impl Pcg32 {
     /// Draw a multivariate normal vector from a supplied Cholesky factor.
     ///
@@ -68,9 +36,8 @@ impl Pcg32 {
     /// This computes μ + Lz for d standard scores z in coordinate order.
     /// Each score uses the discrete midpoint grid of [`Self::unit_open`].
     /// The finite grid truncates the tails. Each output rounds the exact
-    /// affine sum of guarded scores to nearest even. Guarding against
-    /// cancellation is heuristic and does not guarantee correct rounding.
-    /// Cost is d inverse evaluations and O(d²) products per attempt.
+    /// grid transform to nearest, ties to even. Rows share verified score
+    /// brackets. Only an ambiguous row needs further refinement.
     ///
     /// A successful vector consumes 2d raw words. Retries reuse those
     /// words. An error consumes none.
@@ -82,8 +49,8 @@ impl Pcg32 {
     /// Nonfinite entries give [`ConversionError::NonFinite`]. Use 1–16
     /// coordinates and 1–96 significant output digits. Nonzero inputs
     /// have at most 128 digits and absolute adjusted exponent at most
-    /// 128. A limit or unresolved projection after 24, 80 and 160
-    /// guard digits gives [`ConversionError::Range`].
+    /// 128. Exceeding a limit or failing to certify any row within the
+    /// Gaussian inverse seed limit gives [`ConversionError::Range`].
     ///
     /// ```
     /// use numkit::{Decimal as D, sampling::Pcg32};
@@ -112,30 +79,63 @@ impl Pcg32 {
             input(x, false)?;
         }
 
+        self.normal_rows(mean, lower, context(precision)?, Context::MAX_GAUSSIAN_SEED)
+    }
+
+    /// All inputs are validated. Keep the stream private until every
+    /// row has a certificate, including at the final permitted width.
+    fn normal_rows(
+        &mut self,
+        mean: &[Decimal],
+        lower: &[Decimal],
+        mut out: Context,
+        limit: usize,
+    ) -> Result<Vec<Decimal>, ConversionError> {
+        let d = mean.len();
         let mut trial = self.clone();
         let words: Vec<_> = (0..d).map(|_| trial.next_u64()).collect();
-        let mut out = context(precision)?;
-        for guard in NORMAL_GUARDS {
-            let mut work = context(precision + guard)?;
-            let Some(scores) = words
-                .iter()
-                .map(|&w| score(w, &mut work))
-                .collect::<Option<Vec<_>>>()
-            else {
-                continue;
-            };
-            let mut values = Vec::with_capacity(d);
-            for (location, row) in mean.iter().zip(lower.chunks_exact(d)) {
-                let Some(value) = project(location, row, &scores, guard, &mut out)? else {
-                    break;
-                };
-                values.push(value);
-            }
-            if values.len() == d {
-                *self = trial;
-                return Ok(values);
-            }
+        let mut scores = Scores::default();
+        let mut values = Vec::with_capacity(d);
+        for (location, row) in mean.iter().zip(lower.chunks_exact(d)) {
+            let terms = words.iter().copied().zip(row);
+            values.push(scores.project(location, terms, &mut out, limit)?);
         }
-        Err(ConversionError::Range)
+        *self = trial;
+        Ok(values)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConversionError, Decimal as D, Pcg32, context};
+
+    #[test]
+    fn exhausted_second_row_does_not_commit() -> Result<(), Box<dyn std::error::Error>> {
+        let mut g = Pcg32::new(42, 54)?;
+        let saved = g.clone();
+        let mean = [
+            D::ZERO,
+            "0.046221960039621362936024374746449947904738676493006497".parse()?,
+        ];
+        let lower = [D::ONE, D::ZERO, D::ONE, D::new(1, 100)];
+        // The first score resolves at 32 digits, but the second row
+        // cancels over 50 digits. Exercise exhaustion at the clamped retry.
+        assert!(
+            g.clone()
+                .normal_rows(&[D::ZERO], &[D::ONE], context(16)?, 32)
+                .is_ok()
+        );
+        assert_eq!(
+            g.normal_rows(&mean, &lower, context(16)?, 64),
+            Err(ConversionError::Range)
+        );
+        assert_eq!(g, saved);
+        // The last step clamps 112 to the supplied limit and still runs.
+        let expected = g.clone().multivariate_normal(&mean, &lower, 16)?;
+        assert_eq!(g.normal_rows(&mean, &lower, context(16)?, 90)?, expected);
+        let mut replay = saved;
+        replay.advance(4);
+        assert_eq!(g, replay);
+        Ok(())
     }
 }

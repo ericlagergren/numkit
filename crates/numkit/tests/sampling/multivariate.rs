@@ -70,7 +70,7 @@ fn diagonal_matches_scalar_with_extreme_zero_quanta() -> Test {
 }
 
 #[test]
-fn guard_retries_and_late_failure_are_atomic() -> Test {
+fn deep_cancellation_reuses_vector_words() -> Test {
     let mut g = Pcg32::new(42, 54)?;
     let mut replay = g.clone();
     let tiny: D = "1e-128".parse()?;
@@ -84,18 +84,19 @@ fn guard_retries_and_late_failure_are_atomic() -> Test {
     assert_eq!(g, replay);
 
     // A rational approximation to the first score cancels over 230
-    // digits. The second component remains unresolved even at the
-    // largest guard and the first component must not advance the stream.
+    // digits. The second component includes the other score at 1e-128.
+    // Independent erfinv evaluations at 370 and 600 digits agree.
     let mean: D = "45719510852927033088618843931226360630776686897470698806337903286828934781008630144373941883424140691162336804006551".parse()?;
     let scale: D = "989129643436504390883483162648433177290689491893043062441752026546654708038175111583396112786073187955835311365597846".parse()?;
     let lower = [D::ONE, D::ZERO, scale, tiny];
     let initial = Pcg32::new(42, 54)?;
     let mut g = initial.clone();
+    let values = g.multivariate_normal(&[D::ZERO, mean], &lower, 34)?;
     assert_eq!(
-        g.multivariate_normal(&[D::ZERO, mean], &lower, 34),
-        Err(Range)
+        values[1],
+        "5.001498489193606668701567252375210e-118".parse::<D>()?
     );
-    assert_eq!(g, initial);
+    assert_eq!(g, replay);
     Ok(())
 }
 

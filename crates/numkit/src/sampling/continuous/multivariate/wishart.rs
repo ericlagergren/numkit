@@ -4,8 +4,9 @@ use alloc::{vec, vec::Vec};
 
 use super::{
     super::shapes::check_shape, Context, ConversionError, Decimal, Pcg32, check_lower, context,
-    input, project,
+    input,
 };
+use crate::DecimalDot;
 
 /// Extra precision for the scalar draws before triangular projection.
 const GUARD: usize = 24;
@@ -30,6 +31,34 @@ fn shapes(d: usize, df: &Decimal) -> Result<Vec<Decimal>, ConversionError> {
         values.push(shape);
     }
     Ok(values)
+}
+
+/// Bartlett factors are guarded approximations. Reject entries with
+/// fewer than eight estimated spare digits after cancellation.
+/// Ignore zeros even when encoded with extreme exponents.
+fn project(
+    row: &[Decimal],
+    scores: &[Decimal],
+    out: &mut Context,
+) -> Result<Option<Decimal>, ConversionError> {
+    let mut dot = DecimalDot::new();
+    let mut top = i64::MIN;
+    let mut terms = 0;
+    for (factor, z) in row.iter().zip(scores) {
+        if !factor.is_zero() {
+            dot.add_product(factor, z)?;
+            top = top.max(factor.adjusted() + z.adjusted() + 1);
+            terms += 1;
+        }
+    }
+    // The positive diagonal supplies at least one score. At most
+    // 16 score errors can add, so allow two more places for their sum.
+    let reserve = if terms == 1 { 8 } else { 10 };
+    let value = dot.finish_round(out);
+    Ok(
+        (value.is_finite() && !value.is_zero() && top - value.adjusted() <= GUARD as i64 - reserve)
+            .then_some(value),
+    )
 }
 
 impl Pcg32 {
@@ -118,8 +147,7 @@ impl Pcg32 {
                 // L[i,k] A[k,j] can contribute only at j ≤ k ≤ i.
                 let factors = row.get(j..=i).ok_or(ConversionError::Range)?;
                 let scores = column.get(j..=i).ok_or(ConversionError::Range)?;
-                *value = project(&Decimal::ZERO, factors, scores, GUARD, &mut out)?
-                    .ok_or(ConversionError::Range)?;
+                *value = project(factors, scores, &mut out)?.ok_or(ConversionError::Range)?;
             }
         }
         *self = trial;
