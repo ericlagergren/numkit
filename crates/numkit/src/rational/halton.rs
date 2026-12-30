@@ -12,10 +12,8 @@ const BASES: [u16; 64] = [
     311,
 ];
 
-/// Conservative upper bound on the number of primes representable in `u64`.
-/// By Rosser's theorem, pₙ > n ln n > 2⁶⁴ for all n ≥ 458,000,000,000,000,000,
-/// and π(2⁶⁴) > 4.25 × 10¹⁷ > 420,000,000,000,000,000.
-const MAX_U64_PRIMES: u64 = 420_000_000_000_000_000;
+/// Exact number of primes representable in `u64`, π(2⁶⁴) (OEIS A007053).
+const MAX_U64_PRIMES: u64 = 425_656_284_035_217_743;
 
 /// An unscrambled Halton sequence for quasi-Monte Carlo sampling.
 ///
@@ -219,8 +217,8 @@ impl DoubleEndedIterator for HaltonPoint {
             return None;
         }
         let target = self.back - 1 - n;
-        self.back = target;
         if let Some(&base) = BASES.get(target) {
+            self.back = target;
             return Some(radical_inverse(self.index, u64::from(base)));
         }
         let p = if self.back_prime == 0 {
@@ -240,6 +238,7 @@ impl DoubleEndedIterator for HaltonPoint {
             }
             p
         };
+        self.back = target;
         self.back_prime = p;
         Some(radical_inverse(self.index, p))
     }
@@ -248,25 +247,90 @@ impl DoubleEndedIterator for HaltonPoint {
 impl ExactSizeIterator for HaltonPoint {}
 impl FusedIterator for HaltonPoint {}
 
-/// Exact primality test using 6k ± 1 trial division.
+/// Modular exponentiation `(base^exp) % modulus` for `modulus >= 2`.
+const fn mod_pow(base: u64, mut exp: u64, modulus: u64) -> u64 {
+    let m = modulus as u128;
+    let mut res = 1u128;
+    let mut b = (base as u128) % m;
+    while exp > 0 {
+        if exp & 1 == 1 {
+            res = (res * b) % m;
+        }
+        b = (b * b) % m;
+        exp >>= 1;
+    }
+    res as u64
+}
+
+/// Miller-Rabin witness test for odd `n > 2` with `n - 1 = d * 2^s`.
+const fn mr_witness(a: u64, n: u64, d: u64, s: u32) -> bool {
+    if a.is_multiple_of(n) {
+        return true;
+    }
+    let mut x = mod_pow(a, d, n);
+    if x == 1 || x == n - 1 {
+        return true;
+    }
+    let m = n as u128;
+    let mut r = 1u32;
+    while r < s {
+        x = ((x as u128 * x as u128) % m) as u64;
+        if x == n - 1 {
+            return true;
+        }
+        r += 1;
+    }
+    false
+}
+
+/// Deterministic primality test for all `u64` using small prime divisors and
+/// the 7-base Miller-Rabin witness set exact below 2⁶⁴.
 const fn is_prime(n: u64) -> bool {
     if n < 2 {
         return false;
     }
-    if n == 2 || n == 3 {
+    if n == 2
+        || n == 3
+        || n == 5
+        || n == 7
+        || n == 11
+        || n == 13
+        || n == 17
+        || n == 19
+        || n == 23
+        || n == 29
+        || n == 31
+        || n == 37
+    {
         return true;
     }
-    if n.is_multiple_of(2) || n.is_multiple_of(3) {
+    if n.is_multiple_of(2)
+        || n.is_multiple_of(3)
+        || n.is_multiple_of(5)
+        || n.is_multiple_of(7)
+        || n.is_multiple_of(11)
+        || n.is_multiple_of(13)
+        || n.is_multiple_of(17)
+        || n.is_multiple_of(19)
+        || n.is_multiple_of(23)
+        || n.is_multiple_of(29)
+        || n.is_multiple_of(31)
+        || n.is_multiple_of(37)
+    {
         return false;
     }
-    let mut d = 5u64;
-    while d <= n / d {
-        if n.is_multiple_of(d) || n.is_multiple_of(d + 2) {
-            return false;
-        }
-        d += 6;
+    if n < 41 * 41 {
+        return true;
     }
-    true
+    let s = (n - 1).trailing_zeros();
+    let d = (n - 1) >> s;
+    mr_witness(2, n, d, s)
+        && mr_witness(325, n, d, s)
+        && mr_witness(9375, n, d, s)
+        && mr_witness(28178, n, d, s)
+        && mr_witness(450775, n, d, s)
+        && mr_witness(9780504, n, d, s)
+        && mr_witness(1795265022, n, d, s)
 }
 
 /// Next prime strictly above `p` for `p >= 5`.

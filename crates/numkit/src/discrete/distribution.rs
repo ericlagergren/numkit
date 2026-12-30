@@ -50,7 +50,8 @@ impl Binomial {
     ///
     /// Returns [`ConversionError::Invalid`] for p outside [0, 1] and
     /// [`ConversionError::Range`] if the common denominator `dⁿ` exceeds
-    /// integer storage or cannot be reserved.
+    /// integer storage or cannot be reserved. Later allocations during
+    /// `BigUint::pow` or tail summation can still exhaust memory.
     pub fn new(n: u32, p: Rational) -> Result<Self, ConversionError> {
         if p < Rational::ZERO || p > Rational::ONE {
             return Err(ConversionError::Invalid);
@@ -61,17 +62,24 @@ impl Binomial {
         let total = if n == 0 || denominator == BigUint::ONE {
             BigUint::ONE
         } else {
-            // d >= 2^(d.bits() - 1) implies d^n requires at least (d.bits() - 1) * n + 1 bits.
-            let min_bits = u128::from(denominator.bits().saturating_sub(1)) * u128::from(n);
+            // If d = 2^(b - 1), (d^n).bits() == (b - 1) * n + 1. Otherwise d < 2^b
+            // so (d^n).bits() <= b * n.
+            let bits = denominator.bits();
+            let upper_bits = if denominator.trailing_zeros() == Some(bits - 1) {
+                u128::from(bits - 1) * u128::from(n) + 1
+            } else {
+                u128::from(bits) * u128::from(n)
+            };
             let limit = if cfg!(target_pointer_width = "32") {
                 (isize::MAX as u128 / size_of::<u32>() as u128) * u128::from(u32::BITS)
             } else {
                 u128::from(u64::MAX)
             };
-            if min_bits >= limit {
+            if upper_bits > limit {
                 return Err(ConversionError::Range);
             }
-            let words = usize::try_from(min_bits / 64).map_err(|_| ConversionError::Range)?;
+            let words =
+                usize::try_from(upper_bits.div_ceil(64)).map_err(|_| ConversionError::Range)?;
             if words > 1 << 16 {
                 let mut probe = Vec::<u64>::new();
                 probe

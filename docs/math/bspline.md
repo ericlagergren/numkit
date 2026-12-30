@@ -128,7 +128,7 @@ preceding axis i. There are Aᵢ active rows along i, so the total blend
 count per pass is at most `Σᵢ Aᵢ pᵢ(pᵢ + 1)/2`. A complete gradient and
 value take at most d+1 passes in d dimensions. The same local rows are
 reused across passes, storing Σᵢ (pᵢ+1) rationals plus the output and
-O(d) metadata and recursion frames.
+O(d) metadata and an explicit heap frame stack.
 
 The historical `MAX_DIMENSIONS` (16) and `MAX_BLENDS` (130,816)
 constants are retained for source compatibility and are no longer

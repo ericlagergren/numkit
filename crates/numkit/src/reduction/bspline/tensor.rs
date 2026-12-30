@@ -187,38 +187,77 @@ impl<'a> TensorBSpline<'a> {
     }
 }
 
-/// Contract the active rows of the remaining axes. Some(i) differentiates
-/// the axis at relative position i. All other rows use their ordinary
-/// values, so the innermost controls still come from the original tensor.
+/// One active axis frame during iterative tensor contraction.
+struct Frame {
+    /// Starting index in the flat coefficient slice for this axis's sub-tensor.
+    base: usize,
+    /// Next control index along this axis, in `span - degree ..= span + 1`.
+    next: usize,
+}
+
+/// Contract the active rows of all axes iteratively using a pre-reserved
+/// heap frame stack. `Some(i)` differentiates axis `i`; all other axes
+/// evaluate their ordinary spline values.
 fn contract(
     slices: &mut [Slice<'_>],
     coefficients: &[Q],
     derivative: Option<usize>,
 ) -> Result<Q, ConversionError> {
-    let Some((s, rest)) = slices.split_first_mut() else {
+    let len = slices.len();
+    let Some(first) = slices.first_mut() else {
         return coefficients
             .first()
             .cloned()
             .ok_or(ConversionError::Invalid);
     };
-    let axis = s.dimension.axis;
-    s.row.clear();
-    for i in s.span - axis.degree..=s.span {
-        // i is less than the full control count on this axis. The
-        // checked total shape bounds each successive offset.
-        let offset = i
-            .checked_mul(s.dimension.stride)
-            .ok_or(ConversionError::Range)?;
-        let tail = coefficients.get(offset..).ok_or(ConversionError::Invalid)?;
-        s.row.push(contract(
-            rest,
-            tail,
-            derivative.and_then(|i| i.checked_sub(1)),
-        )?);
+    let mut stack = reserve::<Frame>(len)?;
+    first.row.clear();
+    stack.push(Frame {
+        base: 0,
+        next: first.span - first.dimension.axis.degree,
+    });
+    while !stack.is_empty() {
+        let depth = stack.len() - 1;
+        let frame = stack.last_mut().ok_or(ConversionError::Invalid)?;
+        let s = slices.get_mut(depth).ok_or(ConversionError::Invalid)?;
+        let axis = s.dimension.axis;
+        if frame.next <= s.span {
+            let i = frame.next;
+            frame.next += 1;
+            // i is less than the full control count on this axis. The
+            // checked total shape bounds each successive offset.
+            let step = i
+                .checked_mul(s.dimension.stride)
+                .ok_or(ConversionError::Range)?;
+            let child_base = frame.base.checked_add(step).ok_or(ConversionError::Range)?;
+            if depth + 1 == len {
+                let value = coefficients
+                    .get(child_base)
+                    .cloned()
+                    .ok_or(ConversionError::Invalid)?;
+                s.row.push(value);
+            } else {
+                let child = slices.get_mut(depth + 1).ok_or(ConversionError::Invalid)?;
+                child.row.clear();
+                let start = child.span - child.dimension.axis.degree;
+                stack.push(Frame {
+                    base: child_base,
+                    next: start,
+                });
+            }
+        } else {
+            let differentiate = derivative == Some(depth);
+            let (value, slope) = axis.blend(s.x, s.span, &mut s.row, differentiate)?;
+            let result = if differentiate { slope } else { value };
+            stack.pop();
+            if stack.is_empty() {
+                return Ok(result);
+            }
+            let parent = slices.get_mut(depth - 1).ok_or(ConversionError::Invalid)?;
+            parent.row.push(result);
+        }
     }
-    let differentiate = derivative == Some(0);
-    let (value, slope) = axis.blend(s.x, s.span, &mut s.row, differentiate)?;
-    Ok(if differentiate { slope } else { value })
+    Err(ConversionError::Invalid)
 }
 
 /// Reserve scratch space without growing the vector during contraction.

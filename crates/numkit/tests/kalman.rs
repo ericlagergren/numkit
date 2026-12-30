@@ -317,6 +317,8 @@ fn all_principal_minors_oracle() {
 
 #[test]
 fn failure_in_the_last_state_component_is_atomic() -> Test {
+    // Updates past the former component bit limit succeed, and singular
+    // observations or invalid predictions retain the exact prior filter state.
     let last = int(2).checked_powi(i32::try_from(Filter::MAX_COMPONENT_BITS)? - 1)?;
     let mut f = Filter::new(&[R::ZERO, last.clone()], &[1; 4].map(int))?;
     f.observe(&[1, 0].map(int), &last, &R::ZERO)?;

@@ -119,10 +119,15 @@ fn bounds_are_checked_before_exponentiation() -> Test {
         Binomial::new(1, Q::from_integer(2)),
         Err(ConversionError::Invalid)
     ));
-    let huge_denom = BigUint::from(1u8) << 1_000_000_000usize;
-    let tiny_p = Q::from_ratio(BigInt::from(1u8), huge_denom)?;
+    let wide_denom = BigUint::from(1u8) << 1_000_000usize;
+    let tiny_p = Q::from_ratio(BigInt::from(1u8), wide_denom)?;
     assert!(matches!(
         Binomial::new(u32::MAX, tiny_p),
+        Err(ConversionError::Range)
+    ));
+    #[cfg(target_pointer_width = "32")]
+    assert!(matches!(
+        Binomial::new(3_500_000_000, Q::new(1, 31)?),
         Err(ConversionError::Range)
     ));
     let ones = Binomial::new(u32::MAX, Q::ONE)?;

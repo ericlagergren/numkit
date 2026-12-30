@@ -15,7 +15,16 @@ fn dimensions_and_absolute_indexing() -> Test {
     assert!(matches!(Halton::new(0, 0), Err(Invalid)));
     assert_eq!(Halton::new(Halton::MAX_DIMENSION + 1, 0)?.dimensions(), 65);
     #[cfg(target_pointer_width = "64")]
-    assert!(matches!(Halton::new(usize::MAX, 0), Err(Range)));
+    {
+        const PI_2_64: usize = 425_656_284_035_217_743;
+        assert_eq!(Halton::new(PI_2_64, 0)?.dimensions(), PI_2_64);
+        assert!(matches!(Halton::new(PI_2_64 + 1, 0), Err(Range)));
+        assert!(matches!(Halton::new(usize::MAX, 0), Err(Range)));
+        assert_eq!(
+            Halton::new(10_000, 1)?.point_at(1).nth(9_999),
+            Some(R::new(1, 104_729)?)
+        );
+    }
     let mut sequence = FIRST?;
     assert_eq!(sequence.dimensions(), 2);
     assert!(sequence.point_at(0).eq([R::ZERO; 2]));

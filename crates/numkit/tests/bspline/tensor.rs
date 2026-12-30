@@ -293,5 +293,18 @@ fn twenty_dimensions_high_degree_and_wide_rationals() -> Test {
         wide_table.at_with_gradient(&[Q::new(1, 2)?, &tiny / Q::from_integer(2)])?,
         (&wide / Q::from_integer(2), vec![Q::ZERO, &wide / &tiny])
     );
+
+    // High-dimensional constant spline (d = 5_000) evaluates without overflowing the call stack.
+    let d = 5_000usize;
+    let high_degrees = vec![0usize; d];
+    let high_knots = vec![const_knots.as_slice(); d];
+    let high_controls = [Q::new(7, 11)?];
+    let high_table = TensorBSpline::new(&high_degrees, &high_knots, &high_controls)?;
+    let high_point = vec![Q::new(1, 3)?; d];
+    assert_eq!(high_table.at(&high_point)?, high_controls[0]);
+    assert_eq!(
+        high_table.at_with_gradient(&high_point)?,
+        (high_controls[0].clone(), vec![Q::ZERO; d])
+    );
     Ok(())
 }

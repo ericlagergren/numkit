@@ -1521,8 +1521,9 @@ length can exceed `usize`. The iterator skips directly to `nth` and
 cursor. The returned `HaltonPoint` iterates lazily in either direction,
 yielding exact `Rational128` values. For any `u64` prime base, the
 numerator fits in `i128` and the denominator fits in `u128`. Each
-coordinate costs at most 64 digit steps, and neither iterator allocates.
-Both are available in the core build.
+coordinate costs at most 64 digit steps (with dynamic prime stepping
+past 64 dimensions), and neither iterator allocates. Both are available
+in the core build.
 
 The [tests](crates/numkit/tests/halton.rs) recover each coordinate's
 digits and check one point per cell in a grid with 8 × 9 × 5 bins.
@@ -2956,8 +2957,8 @@ heuristic.
   evaluates exact rational controls on a nondecreasing knot sequence.
   It accepts arbitrary degrees within available memory. At jumps it uses
   the right-hand polynomial, except at the last endpoint. The
-  [B-spline notes](docs/math/bspline.md) cover multiplicities, one-sided
-  derivatives and component limits.
+  [B-spline notes](docs/math/bspline.md) cover multiplicities and one-sided
+  derivatives.
   [`TensorBSpline`](crates/numkit/src/reduction/bspline/tensor.rs)
   extends these rules to exact values and gradients in one or more
   dimensions within available memory.
@@ -2971,7 +2972,7 @@ heuristic.
   fits one polynomial to distinct rational coordinates in any order.
   Use `at` or `at_with_derivative` on the closed domain and `at_decimal`
   for one final context rounding. The [interpolation notes](docs/math/barycentric.md)
-  cover Chebyshev grids, exact weights, growth and work limits.
+  cover Chebyshev grids, exact weights and component growth.
 - `try_integrate` uses equally spaced samples. `Quadrature::Trapezoid`
   takes at least two and `Simpson` takes an odd count of at least three.
   Negative spacing reverses direction. One final rounding applies to the
