@@ -323,8 +323,7 @@ fn one_sided_shortcuts_and_boundaries() -> Test {
     // and 1 - 3^(-s) lies in (0, 1).
     let small: Decimal = "1e-3".parse()?;
     let near_one: Decimal = "4.2".parse()?;
-    let subnormal_flags =
-        Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED;
+    let subnormal_flags = Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED;
     for mode in MODES {
         let mut narrow = Context::new(1)?
             .with_exponents(0, 0)?
@@ -374,9 +373,7 @@ fn one_sided_shortcuts_and_boundaries() -> Test {
     // Normal one-digit boundaries at p = 1, emin = -1.
     let small_normal: Decimal = "9e-3".parse()?;
     for mode in MODES {
-        let mut normal = Context::new(1)?
-            .with_exponents(-1, 0)?
-            .with_rounding(mode);
+        let mut normal = Context::new(1)?.with_exponents(-1, 0)?.with_rounding(mode);
         let expected_small = if matches!(
             mode,
             Rounding::Ceiling | Rounding::Up | Rounding::ZeroFiveUp

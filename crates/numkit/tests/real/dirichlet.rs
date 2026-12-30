@@ -117,9 +117,6 @@ fn resolved_directed_grid_boundary() -> Result {
     // 0.75 is a boundary for both directed rounding modes and resolves past 256.
     let s = include_str!("../dirichlet_beta_hard.txt").trim().parse()?;
     let x = ball(s, D::ZERO)?;
-    assert_eq!(
-        defined(&x, 2)?,
-        Bounds::new(D::new(74, 2), D::new(75, 2))?
-    );
+    assert_eq!(defined(&x, 2)?, Bounds::new(D::new(74, 2), D::new(75, 2))?);
     Ok(())
 }

@@ -255,7 +255,7 @@ impl Context {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Context, ConversionError, Decimal, Vec, euler, reserve_powers, term_count};
 
     #[test]
     fn checked_indices_and_storage_preflight() {
