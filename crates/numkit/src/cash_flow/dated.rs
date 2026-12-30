@@ -9,16 +9,51 @@ use num_integer::Integer;
 
 use super::{exact, growth, rate_from_growth};
 use crate::{
-    CivilDate, Context, ConversionError, DayCount, Decimal, Interval, MAX_EXPONENT, Operand,
-    RootBracket, Rounding, Status, roots::bisect,
+    CivilDate, Coeff, Context, ConversionError, DayCount, Decimal, Interval, MAX_EXPONENT, Operand,
+    RootBracket, Rounding, Small, Status, coeff::fits, interval::directed, roots::bisect,
 };
 
-/// Budget for the exact rational test before falling back to enclosures.
-const MAX_DIGITS: usize = 100_000;
-/// Cap the working digits of each logarithm and exponential.
-const WORKING_DIGITS: usize = 10_000;
 /// First working precision when only the sign is needed.
 const SIGN_DIGITS: usize = 32;
+/// Initial exact-power digit budget before falling back to enclosures.
+const DIRECT_DIGITS: u64 = 100_000;
+
+/// Double the working precision after an undecided attempt. `None` means
+/// the allocator refuses the space or no context has so many digits.
+fn finer(places: usize) -> Option<usize> {
+    let next = places.checked_mul(2)?;
+    (next <= Context::MAX_PRECISION && fits(next as u64)).then_some(next)
+}
+
+/// Starting working precision for an enclosure, with guard digits.
+fn start_precision(base: usize, guard: usize) -> Option<usize> {
+    let p = base.saturating_add(guard).min(Context::MAX_PRECISION);
+    (p >= base && fits(p as u64)).then_some(p)
+}
+
+/// Conservative upper bound on the decimal digits of `coeff^n`, or `None` on overflow.
+fn power_digits(coeff: &Coeff, n: u64) -> Option<u64> {
+    if matches!(coeff, Small(0 | 1)) {
+        return Some(1);
+    }
+    let bits = match coeff {
+        Small(v) => u128::from(128 - v.leading_zeros()),
+        Coeff::Large(w) => 64u128.checked_mul(w.len() as u128)?,
+    };
+    let digits = bits
+        .checked_mul(u128::from(n))?
+        .checked_mul(30_103)?
+        .div_ceil(100_000);
+    u64::try_from(digits).ok()
+}
+
+/// Why an exact rational evaluation did not finish.
+enum ExactError {
+    /// The soft digit budget ran out; a larger budget may succeed.
+    Budget,
+    /// A hard limit (allocator, exponent range, integer overflow, or root degree) was hit.
+    Limit,
+}
 
 /// Exact value of a schedule at one growth factor.
 enum Value {
@@ -26,8 +61,10 @@ enum Value {
     Rational(Decimal, Decimal),
     /// The sum is not a rational number, so it is neither zero nor a tie.
     Irrational,
-    /// The exact calculation exceeds its budget.
-    Unknown,
+    /// The exact calculation exceeded the soft budget and may succeed with more.
+    BudgetExceeded,
+    /// The exact calculation hit a hard limit.
+    Unavailable,
 }
 
 /// Payments sorted by time.
@@ -44,46 +81,92 @@ fn horner(
     flows: impl IntoIterator<Item = (i64, Decimal)>,
     base: &Decimal,
     rounding: Rounding,
-) -> Result<Decimal, ConversionError> {
+    mut left: Option<u64>,
+) -> Result<Decimal, ExactError> {
     let mut cx = Context::UNLIMITED.with_rounding(rounding);
     let mut flows = flows.into_iter();
     let Some((mut last, mut sum)) = flows.next() else {
         return Ok(Decimal::ZERO);
     };
-    let mut left = MAX_DIGITS;
     for (t, amount) in flows {
-        let q = power(base, t - last, &mut left)?;
+        let step = t.checked_sub(last).ok_or(ExactError::Limit)?;
+        let q = power(base, step, &mut left)?;
+        if let Some(budget) = left.as_ref()
+            && !sum.is_zero()
+            && !amount.is_zero()
+        {
+            // Guard against aligning a wide exponent gap inside a soft-budget probe.
+            let prod_top = i128::from(sum.adjusted()) + i128::from(q.adjusted()) + 1;
+            let prod_low = i128::from(sum.exp) + i128::from(q.exp);
+            let top = prod_top.max(i128::from(amount.adjusted()));
+            let low = prod_low.min(i128::from(amount.exp));
+            let span = top.abs_diff(low).saturating_add(1);
+            let span = u64::try_from(span).map_err(|_| ExactError::Limit)?;
+            if !fits(span) {
+                return Err(ExactError::Limit);
+            }
+            if span > *budget {
+                return Err(ExactError::Budget);
+            }
+        }
         sum = cx.fma(&sum, &q, &amount);
+        if !sum.is_finite()
+            || cx
+                .status()
+                .intersects(Status::INEXACT | Status::INSUFFICIENT_STORAGE | Status::OVERFLOW)
+        {
+            return Err(ExactError::Limit);
+        }
         last = t;
     }
-    exact(&cx, sum)
+    exact(&cx, sum).map_err(|_| ExactError::Limit)
 }
 
-/// Raise a positive base exactly, spending from a digit budget.
-fn power(base: &Decimal, n: i64, left: &mut usize) -> Result<Decimal, ConversionError> {
+/// Raise a positive base exactly, spending from an optional soft digit budget.
+fn power(base: &Decimal, n: i64, left: &mut Option<u64>) -> Result<Decimal, ExactError> {
     if n == 0 || *base == Decimal::ONE {
         return Ok(Decimal::ONE);
     }
-    let digits = usize::try_from(n)
-        .ok()
-        .and_then(|n| n.checked_mul(base.precision()))
-        .ok_or(ConversionError::Range)?;
-    *left = left.checked_sub(digits).ok_or(ConversionError::Range)?;
-    // The growth factor bounds the exponent and the budget bounds n.
-    Ok(Decimal::raw(
-        false,
-        base.coeff.pow(n as usize),
-        base.exp * n,
-    ))
+    let n_u64 = u64::try_from(n).map_err(|_| ExactError::Limit)?;
+    let n_usize = usize::try_from(n_u64).map_err(|_| ExactError::Limit)?;
+    let exp = base.exp.checked_mul(n).ok_or(ExactError::Limit)?;
+    if exp.unsigned_abs() > MAX_EXPONENT as u64 {
+        return Err(ExactError::Limit);
+    }
+    let digits = power_digits(&base.coeff, n_u64).ok_or(ExactError::Limit)?;
+    if !fits(digits) {
+        return Err(ExactError::Limit);
+    }
+    if let Some(budget) = left.as_mut() {
+        let exp_digits = base
+            .exp
+            .unsigned_abs()
+            .checked_mul(n_u64)
+            .ok_or(ExactError::Limit)?;
+        let cost = digits.max(exp_digits);
+        *budget = budget.checked_sub(cost).ok_or(ExactError::Budget)?;
+    }
+    if n_u64 == 1 {
+        return Ok(base.clone());
+    }
+    let coeff = if matches!(base.coeff, Small(1)) {
+        Small(1)
+    } else {
+        base.coeff.pow(n_usize)
+    };
+    Ok(Decimal::raw(false, coeff, exp))
 }
 
 /// Take exact roots for as long as the degree allows. On return the base
 /// is not a perfect p-th power for any prime p dividing the degree.
 /// A rational root of a terminating decimal also terminates.
 fn extract(mut base: Decimal, mut degree: i64) -> Result<(Decimal, i64), ConversionError> {
-    let (mut rest, mut prime) = (degree, 2);
+    if base == Decimal::ONE {
+        return Ok((base, 1));
+    }
+    let (mut rest, mut prime) = (degree, 2i64);
     while rest > 1 {
-        if prime * prime > rest {
+        if prime > rest / prime {
             prime = rest;
         }
         if rest % prime != 0 {
@@ -93,10 +176,10 @@ fn extract(mut base: Decimal, mut degree: i64) -> Result<(Decimal, i64), Convers
         while rest % prime == 0 {
             rest /= prime;
         }
+        let n = u32::try_from(prime).map_err(|_| ConversionError::Range)?;
         while degree % prime == 0 {
             let mut cx = Context::UNLIMITED;
-            // A larger degree exceeds the limit of the root itself.
-            let root = cx.nth_root(&base, u32::try_from(prime).unwrap_or(u32::MAX));
+            let root = cx.nth_root(&base, n);
             if cx.status().contains(Status::INVALID_OPERATION) {
                 break;
             }
@@ -115,7 +198,10 @@ impl<'a> Schedule<'a> {
             return Err(ConversionError::Invalid);
         };
         let mut unit = 1i64;
-        let mut times = Vec::with_capacity(flows.len());
+        let mut times = Vec::new();
+        times
+            .try_reserve_exact(flows.len())
+            .map_err(|_| ConversionError::Range)?;
         for (date, amount) in flows {
             let t = basis.year_fraction(*start, *date)?;
             let d = i64::try_from(t.denominator()).map_err(|_| ConversionError::Range)?;
@@ -124,13 +210,15 @@ impl<'a> Schedule<'a> {
                 .ok_or(ConversionError::Range)?;
             times.push((t.numerator(), d, amount));
         }
-        let mut flows = times
-            .into_iter()
-            .map(|(n, d, amount)| Some((n.checked_mul(unit / d)?, amount)))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(ConversionError::Range)?;
-        flows.sort_by_key(|(t, _)| *t);
-        Ok(Self { flows, unit })
+        let mut out = Vec::new();
+        out.try_reserve_exact(times.len())
+            .map_err(|_| ConversionError::Range)?;
+        for (n, d, amount) in times {
+            let scaled = n.checked_mul(unit / d).ok_or(ConversionError::Range)?;
+            out.push((scaled, amount));
+        }
+        out.sort_by_key(|(t, _)| *t);
+        Ok(Self { flows: out, unit })
     }
 
     /// Whether every payment is due on the valuation date.
@@ -141,7 +229,13 @@ impl<'a> Schedule<'a> {
     /// Add the payments without discounting them.
     fn total(&self, rounding: Rounding) -> Result<Decimal, ConversionError> {
         let flows = self.flows.iter().map(|(_, c)| (0, (*c).clone()));
-        horner(flows, &Decimal::ONE, rounding)
+        horner(flows, &Decimal::ONE, rounding, None).map_err(|_| ConversionError::Range)
+    }
+
+    /// Add the payments without discounting them, within a soft digit budget.
+    fn total_within(&self, rounding: Rounding, budget: u64) -> Result<Decimal, ExactError> {
+        let flows = self.flows.iter().map(|(_, c)| (0, (*c).clone()));
+        horner(flows, &Decimal::ONE, rounding, Some(budget))
     }
 
     /// Decide whether the present value is rational, and find it if so.
@@ -150,32 +244,45 @@ impl<'a> Schedule<'a> {
     /// m = unit/e. The powers s^(−j/m) for 0 ≤ j < m are linearly
     /// independent over the rationals. Group the payments by j. The sum
     /// is rational if and only if every group with j ≠ 0 cancels.
-    fn value(&self, q: &Decimal, rounding: Rounding) -> Value {
+    fn value(&self, q: &Decimal, rounding: Rounding, budget: Option<u64>) -> Value {
         let Ok((base, degree)) = extract(q.clone(), self.unit) else {
-            return Value::Unknown;
+            return Value::Unavailable;
         };
-        let mut flows = Vec::with_capacity(self.flows.len());
+        let mut flows = Vec::new();
+        if flows.try_reserve_exact(self.flows.len()).is_err() {
+            return Value::Unavailable;
+        }
         flows.extend(self.flows.iter().map(|(t, c)| (t.mod_floor(&degree), t, c)));
         // The stable sort leaves each group in order of time.
         flows.sort_by_key(|(j, ..)| *j);
-        let mut value = Value::Unknown;
-        let mut unknown = false;
-        for group in flows.chunk_by(|a, b| a.0 == b.0) {
+        let mut budget_exceeded = false;
+        let mut unavailable = false;
+        // Check j ≠ 0 groups first: any nonzero group proves irrationality
+        // without evaluating the j = 0 group.
+        for group in flows.chunk_by(|a, b| a.0 == b.0).rev() {
             let whole = group
                 .iter()
                 .map(|(_, t, c)| (t.div_floor(&degree), (**c).clone()));
-            let last = whole.clone().next_back().map_or(0, |(t, _)| t);
             if group.first().is_some_and(|(j, ..)| *j == 0) {
-                // Time zero is in this group, so the last is not negative.
-                let mut left = MAX_DIGITS;
-                match (
-                    horner(whole, &base, rounding),
-                    power(&base, last, &mut left),
-                ) {
-                    (Ok(n), Ok(d)) => value = Value::Rational(n, d),
-                    _ => unknown = true,
+                if unavailable {
+                    return Value::Unavailable;
                 }
-                continue;
+                if budget_exceeded {
+                    return Value::BudgetExceeded;
+                }
+                // Time zero is in this group, so the last is not negative.
+                let last = whole.clone().next_back().map_or(0, |(t, _)| t);
+                let mut left = budget;
+                let d = match power(&base, last, &mut left) {
+                    Ok(d) => d,
+                    Err(ExactError::Budget) => return Value::BudgetExceeded,
+                    Err(ExactError::Limit) => return Value::Unavailable,
+                };
+                return match horner(whole, &base, rounding, budget) {
+                    Ok(n) => Value::Rational(n, d),
+                    Err(ExactError::Budget) => Value::BudgetExceeded,
+                    Err(ExactError::Limit) => Value::Unavailable,
+                };
             }
             // One nonzero payment has nothing to cancel with.
             let mut whole = whole.filter(|(_, c)| !c.is_zero());
@@ -185,18 +292,30 @@ impl<'a> Schedule<'a> {
                 }
                 continue;
             }
-            match horner(whole, &base, rounding) {
+            match horner(whole, &base, rounding, budget) {
                 Ok(n) if n.is_zero() => {}
                 Ok(_) => return Value::Irrational,
-                Err(_) => unknown = true,
+                Err(ExactError::Budget) => budget_exceeded = true,
+                Err(ExactError::Limit) => unavailable = true,
             }
         }
-        if unknown { Value::Unknown } else { value }
+        if unavailable {
+            Value::Unavailable
+        } else if budget_exceeded {
+            Value::BudgetExceeded
+        } else {
+            Value::Unavailable
+        }
     }
 
     /// Enclose the present value with p-digit outward arithmetic, using
-    /// q^(−t) = exp(−t ln q). Equal times share one exponential.
+    /// q^(−t) = exp(−t ln q). Near q = 1 with small exponents, split off the
+    /// undiscounted sum and enclose expm1(−t ln(1 + r)) to avoid cancellation.
+    /// Equal times share one exponential.
     fn enclose(&self, q: &Decimal, p: usize) -> Result<Interval<Decimal>, ConversionError> {
+        if p == 0 || p > Context::MAX_PRECISION || !fits(p as u64) {
+            return Err(ConversionError::Range);
+        }
         // Leave headroom outside the range of any destination context.
         let mut cx = Context {
             p,
@@ -204,18 +323,88 @@ impl<'a> Schedule<'a> {
             emax: 2 * MAX_EXPONENT,
             ..Context::DEFAULT
         };
-        let ln = Interval::singleton(q.clone())?.ln_with(&mut cx)?;
+        let near_one = if (q.adjusted() == 0 && *q < Decimal::from(2))
+            || (q.adjusted() == -1 && *q >= Decimal::new(5, 1))
+        {
+            rate_from_growth(q).ok()
+        } else {
+            None
+        };
+        let ln = if let Some(ref r) = near_one {
+            Interval::new(
+                directed(&mut cx, Rounding::Floor, |c| c.ln_1p_certified(r))?,
+                directed(&mut cx, Rounding::Ceiling, |c| c.ln_1p_certified(r))?,
+            )?
+        } else {
+            Interval::singleton(q.clone())?.ln_with(&mut cx)?
+        };
         let unit = Interval::singleton(Decimal::from(self.unit))?;
+        let (ln_lo, ln_hi) = ln.as_bounds();
+        let max_t = self
+            .flows
+            .first()
+            .map_or(0, |(t, _)| t.unsigned_abs())
+            .max(self.flows.last().map_or(0, |(t, _)| t.unsigned_abs()));
+        let use_expm1 =
+            near_one.is_some() && max_t > 0 && (!ln_lo.is_zero() || !ln_hi.is_zero()) && {
+                let ln_mag = ln_lo.adjusted().max(ln_hi.adjusted());
+                let t_scale = i64::from(max_t.ilog10()) + 1;
+                let u_scale = i64::from(self.unit.unsigned_abs().ilog10());
+                ln_mag.saturating_add(t_scale).saturating_sub(u_scale) < -1
+            };
+        if use_expm1 {
+            let mut sum = match self.total_within(
+                Rounding::HalfEven,
+                (p as u64).saturating_mul(4).max(DIRECT_DIGITS),
+            ) {
+                Ok(total) => Interval::singleton(total)?,
+                Err(_) => {
+                    let mut s = Interval::singleton(Decimal::ZERO)?;
+                    for (_, c) in &self.flows {
+                        if !c.is_zero() {
+                            s = s.add_with(&Interval::singleton((*c).clone())?, &mut cx)?;
+                        }
+                    }
+                    s
+                }
+            };
+            for group in self.flows.chunk_by(|a, b| a.0 == b.0) {
+                let mut group = group.iter().filter(|(_, c)| !c.is_zero()).peekable();
+                let Some((t, _)) = group.peek() else {
+                    continue;
+                };
+                if *t == 0 {
+                    continue;
+                }
+                let arg = Interval::singleton(Decimal::from(-i128::from(*t)))?
+                    .mul_with(&ln, &mut cx)?
+                    .div_with(&unit, &mut cx)?;
+                let (arg_lo, arg_hi) = arg.as_bounds();
+                let delta = Interval::new(
+                    directed(&mut cx, Rounding::Floor, |c| c.exp_m1_certified(arg_lo))?,
+                    directed(&mut cx, Rounding::Ceiling, |c| c.exp_m1_certified(arg_hi))?,
+                )?;
+                for (_, c) in group {
+                    let c = Interval::singleton((*c).clone())?;
+                    sum = delta.mul_add_with(&c, &sum, &mut cx)?;
+                }
+            }
+            return Ok(sum);
+        }
         let mut sum = Interval::singleton(Decimal::ZERO)?;
         for group in self.flows.chunk_by(|a, b| a.0 == b.0) {
             let mut group = group.iter().filter(|(_, c)| !c.is_zero()).peekable();
             let Some((t, _)) = group.peek() else {
                 continue;
             };
-            let factor = Interval::singleton(Decimal::from(-*t))?
-                .mul_with(&ln, &mut cx)?
-                .div_with(&unit, &mut cx)?
-                .exp_with(&mut cx)?;
+            let factor = if *t == 0 {
+                Interval::singleton(Decimal::ONE)?
+            } else {
+                Interval::singleton(Decimal::from(-i128::from(*t)))?
+                    .mul_with(&ln, &mut cx)?
+                    .div_with(&unit, &mut cx)?
+                    .exp_with(&mut cx)?
+            };
             for (_, c) in group {
                 let c = Interval::singleton((*c).clone())?;
                 sum = factor.mul_add_with(&c, &sum, &mut cx)?;
@@ -224,27 +413,40 @@ impl<'a> Schedule<'a> {
         Ok(sum)
     }
 
-    /// Find the sign, or `None` when the working digits run out. Zero
+    /// Find the sign, or `None` when working precision runs out. Zero
     /// requires the exact test, since no enclosure can establish it.
     fn sign(&self, q: &Decimal) -> Result<Option<Ordering>, ConversionError> {
-        // A rate very close to zero can exhaust the logarithm's
-        // fractional places even when the exact numerator is small.
-        let exact_sign = || match self.value(q, Rounding::HalfEven) {
-            Value::Rational(n, _) => n.partial_cmp(&Decimal::ZERO),
-            _ => None,
-        };
+        let initial_budget = DIRECT_DIGITS.max((q.precision() as u64).saturating_mul(4));
+        let mut tried_budget = 0u64;
+        let mut retry_exact = true;
+        let try_exact =
+            |budget: Option<u64>, retry: &mut bool| match self.value(q, Rounding::HalfEven, budget)
+            {
+                Value::Rational(n, _) => n.partial_cmp(&Decimal::ZERO),
+                Value::Irrational | Value::Unavailable => {
+                    *retry = false;
+                    None
+                }
+                Value::BudgetExceeded => None,
+            };
+
         let integral = self.unit == 1;
-        if integral && let Some(sign) = exact_sign() {
-            return Ok(Some(sign));
+        if integral {
+            tried_budget = initial_budget;
+            if let Some(sign) = try_exact(Some(tried_budget), &mut retry_exact) {
+                return Ok(Some(sign));
+            }
         }
         let mut p = SIGN_DIGITS;
         loop {
             let x = match self.enclose(q, p) {
                 Ok(x) => x,
-                Err(ConversionError::Range) if p == SIGN_DIGITS && !integral => {
-                    return Ok(exact_sign());
+                Err(ConversionError::Range) => {
+                    if retry_exact {
+                        return Ok(try_exact(None, &mut retry_exact));
+                    }
+                    return Ok(None);
                 }
-                Err(ConversionError::Range) => return Ok(None),
                 Err(error) => return Err(error),
             };
             let (lo, hi) = x.as_bounds();
@@ -254,16 +456,28 @@ impl<'a> Schedule<'a> {
             if lo.is_zero() && hi.is_zero() {
                 return Ok(Some(Ordering::Equal));
             }
-            if p == SIGN_DIGITS
-                && !integral
-                && let Some(sign) = exact_sign()
-            {
-                return Ok(Some(sign));
+            if retry_exact {
+                let next_budget = if tried_budget == 0 {
+                    initial_budget
+                } else {
+                    tried_budget.saturating_mul(2)
+                };
+                if next_budget > tried_budget && fits(next_budget) {
+                    tried_budget = next_budget;
+                    if let Some(sign) = try_exact(Some(tried_budget), &mut retry_exact) {
+                        return Ok(Some(sign));
+                    }
+                } else {
+                    retry_exact = false;
+                }
             }
-            if p == WORKING_DIGITS {
+            let Some(next) = finer(p) else {
+                if retry_exact {
+                    return Ok(try_exact(None, &mut retry_exact));
+                }
                 return Ok(None);
-            }
-            p = (2 * p).min(WORKING_DIGITS);
+            };
+            p = next;
         }
     }
 }
@@ -285,8 +499,8 @@ impl Context {
     /// `basis` signals invalid operation.
     ///
     /// An exact context rejects irrational sums and repeating quotients.
-    /// The enclosure path limits context precision and working digits to 10,000.
-    /// Exceeding a limit signals insufficient storage.
+    /// Rounded contexts refine directed enclosures up to [`Self::MAX_PRECISION`]
+    /// and allocator capacity. Exceeding a limit signals insufficient storage.
     ///
     /// ```
     /// use numkit::{CivilDate, Context, DayCount, Decimal};
@@ -330,24 +544,57 @@ impl Context {
         let Ok(q) = growth(&rate) else {
             return self.limit();
         };
-        match schedule.value(&q, self.rounding) {
+        let initial_budget = (self.p as u64)
+            .saturating_mul(4)
+            .max(DIRECT_DIGITS)
+            .max((q.precision() as u64).saturating_mul(4));
+        let budget = (!self.exact).then_some(initial_budget);
+        let mut retry_exact = false;
+        match schedule.value(&q, self.rounding, budget) {
             Value::Rational(n, d) => return self.div(&n, &d),
             Value::Irrational if self.exact => return self.invalid(),
-            _ if self.exact || self.p > WORKING_DIGITS => return self.limit(),
-            _ => {}
+            _ if self.exact => return self.limit(),
+            Value::Irrational | Value::Unavailable => {}
+            Value::BudgetExceeded => retry_exact = true,
         }
-        let mut p = (self.p + 20).min(WORKING_DIGITS);
+        let Some(mut p) = start_precision(self.p, 20) else {
+            return self.limit();
+        };
+        let mut tried_budget = initial_budget;
         loop {
             let Ok(x) = schedule.enclose(&q, p) else {
+                if retry_exact
+                    && let Value::Rational(n, d) = schedule.value(&q, self.rounding, None)
+                {
+                    return self.div(&n, &d);
+                }
                 return self.limit();
             };
             if let Some(x) = self.decide(&x) {
                 return x;
             }
-            if p == WORKING_DIGITS {
-                return self.limit();
+            if retry_exact {
+                let next_budget = tried_budget.saturating_mul(2);
+                if next_budget > tried_budget && fits(next_budget) {
+                    tried_budget = next_budget;
+                    match schedule.value(&q, self.rounding, Some(tried_budget)) {
+                        Value::Rational(n, d) => return self.div(&n, &d),
+                        Value::Irrational | Value::Unavailable => retry_exact = false,
+                        Value::BudgetExceeded => {}
+                    }
+                } else {
+                    retry_exact = false;
+                }
             }
-            p = (2 * p).min(WORKING_DIGITS);
+            let Some(next) = finer(p) else {
+                if retry_exact
+                    && let Value::Rational(n, d) = schedule.value(&q, self.rounding, None)
+                {
+                    return self.div(&n, &d);
+                }
+                return self.limit();
+            };
+            p = next;
         }
     }
 
@@ -381,11 +628,11 @@ impl Decimal {
     ///
     /// Each step decides the sign from an outward enclosure that excludes
     /// zero, or from an exact calculation. [`RootStop::Exact`] therefore
-    /// certifies a return. If neither decides within 10,000 working digits,
-    /// stop with [`RootStop::UncertainSign`] and keep the last valid
-    /// bracket. A schedule with several sign changes may have multiple
-    /// returns. A bracket does not guarantee uniqueness or detect all
-    /// even-multiplicity roots.
+    /// certifies a return. If working precision reaches [`Context::MAX_PRECISION`]
+    /// or allocator capacity without deciding the sign, stop with
+    /// [`RootStop::UncertainSign`] and keep the last valid bracket. A schedule
+    /// with several sign changes may have multiple returns. A bracket does not
+    /// guarantee uniqueness or detect all even-multiplicity roots.
     ///
     /// ```
     /// use numkit::{CivilDate, DayCount, Decimal, RootStop};
@@ -432,5 +679,54 @@ impl Decimal {
         bracket.lower = rate_from_growth(&bracket.lower)?;
         bracket.upper = rate_from_growth(&bracket.upper)?;
         Ok(bracket)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CivilDate, Context, ConversionError, DayCount, Decimal, ExactError, MAX_EXPONENT, Schedule,
+        Small, extract, power,
+    };
+
+    #[test]
+    fn extract_rejects_prime_above_u32_max() {
+        // Smallest prime above u32::MAX is 4_294_967_311.
+        let big_prime = 4_294_967_311i64;
+        assert_eq!(
+            extract(Decimal::from(2), big_prime),
+            Err(ConversionError::Range)
+        );
+        assert_eq!(extract(Decimal::ONE, big_prime), Ok((Decimal::ONE, 1)));
+    }
+
+    #[test]
+    fn enclose_validates_precision() -> Result<(), ConversionError> {
+        let flows = [
+            (CivilDate::new(2024, 1, 1)?, -Decimal::ONE),
+            (CivilDate::new(2024, 7, 1)?, Decimal::ONE),
+        ];
+        let schedule = Schedule::new(&flows, DayCount::Thirty360)?;
+        let q = Decimal::new(11, 1);
+        assert_eq!(schedule.enclose(&q, 0), Err(ConversionError::Range));
+        assert_eq!(
+            schedule.enclose(&q, Context::MAX_PRECISION + 1),
+            Err(ConversionError::Range)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn power_guards_exponent_overflow() {
+        let base = Decimal::raw(false, Small(1), MAX_EXPONENT);
+        let mut budget = None;
+        assert!(matches!(
+            power(&base, 2, &mut budget),
+            Err(ExactError::Limit)
+        ));
+        assert!(matches!(
+            power(&base, i64::MAX, &mut budget),
+            Err(ExactError::Limit)
+        ));
     }
 }

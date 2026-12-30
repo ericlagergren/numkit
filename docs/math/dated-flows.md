@@ -12,8 +12,7 @@ The first entry sets the valuation date. The others can be in any order.
 A payment before the first date has a negative time and grows to it.
 Spreadsheet functions that use actual/365 correspond to `Actual365Fixed`.
 
-Special values, the 100,000-digit limits on aligning the rate and on exact
-powers, and flags follow `npv`. If tᵢ = i for each entry starting at zero,
+Special values, rate alignment and flags follow `npv`. If tᵢ = i for each entry starting at zero,
 both methods compute the same exact quotient. For skipped years, insert
 zero payments in the periodic schedule before calling `npv`. A zero rate, or payments all at time zero,
 give the undiscounted sum.
@@ -37,29 +36,29 @@ Each group is a rational multiple of s^(−j/m), so
 q is a terminating decimal, so any rational root also terminates. Exact
 root tests for the primes dividing D find s. Horner evaluation in powers of s
 decides each group exactly. A rational sum needs one division in the
-destination context. An exact context rejects an irrational sum.
+destination context. An exact context rejects an irrational sum, and allows
+exact powers up to allocator and exponent limits.
 
 ## Rounding an irrational sum
 
 Enclose q^(−t) = exp(−t ln q) using the directed bounds of
 [`ln_certified`](certified-log.md) and [`exp_certified`](certified-exp.md).
-Multiply and add outwards. Round both ends of the enclosure in copies of
-the destination context. Accept a result if they agree on it and on the
-flags, including inexactness, and the result lies outside the enclosure.
-Rounding is monotone, so the enclosed sum rounds to the same result. The
-last condition proves that it is inexact.
+Near q = 1 with small exponents, split off the undiscounted sum and enclose
+`expm1(−t ln(1 + r))` with `ln_1p_certified` and `exp_m1_certified` to avoid
+cancellation against the constant term. Multiply and add outwards. Round both
+ends of the enclosure in copies of the destination context. Accept a result if
+they agree on it and on the flags, including inexactness, and the result lies
+outside the enclosure. Rounding is monotone, so the enclosed sum rounds to the
+same result. The last condition proves that it is inexact.
 
 Otherwise double the working precision, starting at the destination
-precision plus 20 digits. An irrational sum is never exact or a midpoint,
-so refinement would eventually decide. The limit is 10,000 working digits.
-Beyond it `xnpv` returns a quiet NaN with `INSUFFICIENT_STORAGE`. **Every
-other result is correctly rounded, once, in any rounding mode.** Reaching
-the limit takes extreme cancellation, such as payments that sum to
-zero at a rate below 10^(−10000), or a term that is smaller than the
-total by thousands of digits.
-
-If the exact test exceeds its budget, the enclosures alone still give a
-correct result. They cannot decide an exact or midpoint sum.
+precision plus 20 digits, up to `Context::MAX_PRECISION` and allocator
+capacity. An irrational sum is never exact or a midpoint, so refinement
+decides once precision suffices. If the initial exact test exceeded its soft
+digit budget, retry it with a growing budget alongside refinement so exact
+values and midpoints still resolve. Exhausting `Context::MAX_PRECISION` or
+memory returns a quiet NaN with `INSUFFICIENT_STORAGE`. **Every other result
+is correctly rounded, once, in any rounding mode.**
 
 ## Finding a return
 
@@ -69,9 +68,11 @@ first tries the exact numerator. For fractional times it first tries a
 undecided. A logarithm that exhausts its precision budget cannot rule
 out an exact root.
 `RootStop::Exact` therefore certifies a return. Otherwise refine the
-enclosure up to the same limit. If the sign remains unknown, stop with
-`RootStop::UncertainSign` and keep the last valid bracket. An unknown sign
-at an endpoint returns `ConversionError::Inexact`.
+enclosure up to `Context::MAX_PRECISION` and allocator capacity, retrying
+the exact test with a growing budget if it exceeded its initial soft
+budget. If the sign remains unknown, stop with `RootStop::UncertainSign`
+and keep the last valid bracket. An unknown sign at an endpoint returns
+`ConversionError::Inexact`.
 
 Several sign changes in the payments can give several returns. As with
 `irr`, use separate brackets. A bracket does not prove that a return is
