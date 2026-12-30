@@ -202,7 +202,10 @@ fn pair_norms(
     let s = magnitudes(sine, cx)?;
     let c = magnitudes(cosine, cx)?;
     let zero = integer(0)?;
-    let len = s.len().max(c.len()).max(usize::from(matches!(pair, Pair::Circular)));
+    let len = s
+        .len()
+        .max(c.len())
+        .max(usize::from(matches!(pair, Pair::Circular)));
     let mut q = Vec::new();
     q.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
     if matches!(pair, Pair::Circular) {

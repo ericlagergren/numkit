@@ -213,7 +213,8 @@ fn high_degree_limits_and_overflow() -> Result {
     assert_eq!(BallPolynomial::new(&vec![point(0)?; 66])?, exact(&[])?);
     assert_eq!(x.mul_truncated_at(&x, usize::MAX, 8), Err(RealError::Limit));
     assert_eq!(
-        x.truncated_product_on(&x, 65, &domain, 8)?.bounds_at(8, 0)?,
+        x.truncated_product_on(&x, 65, &domain, 8)?
+            .bounds_at(8, 0)?,
         Bounds::singleton(Decimal::from(4))?
     );
     assert_eq!(

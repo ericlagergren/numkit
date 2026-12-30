@@ -176,8 +176,10 @@ impl BallPolynomial {
             if sum.is_singleton() && sum.contains_zero() {
                 sum
             } else {
-                let power =
-                    domain.powi_with(i32::try_from(order + 1).map_err(|_| RealError::Limit)?, &mut cx)?;
+                let power = domain.powi_with(
+                    i32::try_from(order + 1).map_err(|_| RealError::Limit)?,
+                    &mut cx,
+                )?;
                 sum.mul_with(&power, &mut cx)?.round_with(&mut output)?
             }
         };

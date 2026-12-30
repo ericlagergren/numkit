@@ -321,8 +321,12 @@ pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealErr
 
 /// Make a working context with up to 24 guard digits within context capacity.
 pub(super) fn guard_context(cx: &Context) -> Result<Context, RealError> {
-    Context::new(cx.precision().saturating_add(24).min(Context::MAX_PRECISION))
-        .map_err(|_| RealError::Limit)
+    Context::new(
+        cx.precision()
+            .saturating_add(24)
+            .min(Context::MAX_PRECISION),
+    )
+    .map_err(|_| RealError::Limit)
 }
 
 /// Multiply ascending coefficients, keeping powers through `order`.

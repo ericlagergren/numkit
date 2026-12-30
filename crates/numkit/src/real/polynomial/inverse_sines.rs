@@ -1,9 +1,7 @@
 //! Principal inverse sine, cosine and hyperbolic series from reciprocal roots.
 use alloc::vec::Vec;
 
-use super::{
-    BallPolynomial, TruncatedPolynomial, context, convolve, guard_context, roots::Root,
-};
+use super::{BallPolynomial, TruncatedPolynomial, context, convolve, guard_context, roots::Root};
 use crate::{
     Context, Decimal,
     real::{Bounds, Limits, RealError, adaptive::Meter, series::Inverse, taylor},
@@ -252,8 +250,10 @@ impl Kind {
                     tail = tail.mul_add_with(domain, coeff, &mut cx)?;
                 }
                 if !(tail.is_singleton() && tail.contains_zero()) {
-                    let power = domain
-                        .powi_with(i32::try_from(order + 1).map_err(|_| RealError::Limit)?, &mut cx)?;
+                    let power = domain.powi_with(
+                        i32::try_from(order + 1).map_err(|_| RealError::Limit)?,
+                        &mut cx,
+                    )?;
                     tail = tail.mul_with(&power, &mut cx)?.round_with(&mut out)?;
                 }
             }

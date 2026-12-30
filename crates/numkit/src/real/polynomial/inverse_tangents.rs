@@ -157,9 +157,7 @@ impl Kind {
             // D = 1 ± P². A tail needs all powers, including those above
             // the requested prefix. The formal recurrence needs only n−1.
             let limit = if need_tail {
-                p.degree_bound()
-                    .checked_mul(2)
-                    .ok_or(RealError::Limit)?
+                p.degree_bound().checked_mul(2).ok_or(RealError::Limit)?
             } else {
                 order.saturating_sub(1)
             };

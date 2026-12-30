@@ -111,9 +111,7 @@ impl<T: RealEndpoint> RealSet<T> {
         let center = midpoint(&domain, &mut cx)?;
         let remainder = Bounds::singleton(T::ZERO)?;
         let mut terms = Vec::new();
-        terms
-            .try_reserve_exact(len)
-            .map_err(|_| RealError::Limit)?;
+        terms.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
         terms.resize(len, remainder.clone());
         terms[0] = center.clone();
         terms[1] = Bounds::singleton(T::ONE)?;

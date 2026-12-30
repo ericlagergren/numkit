@@ -167,9 +167,7 @@ impl Function {
     ) -> Result<Vec<Bounds<T>>, RealError> {
         let len = degree.checked_add(1).ok_or(RealError::Limit)?;
         let mut terms = Vec::new();
-        terms
-            .try_reserve_exact(len)
-            .map_err(|_| RealError::Limit)?;
+        terms.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
         let one = Bounds::singleton(T::ONE)?;
         let square = value.square_with(cx)?;
         terms.push(value);

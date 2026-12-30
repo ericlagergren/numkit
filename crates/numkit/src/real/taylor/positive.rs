@@ -157,9 +157,7 @@ fn root_weights<T: RealEndpoint>(
     cx: &mut T::Context,
 ) -> Result<Vec<Bounds<T>>, RealError> {
     let mut weights = Vec::new();
-    weights
-        .try_reserve_exact(m)
-        .map_err(|_| RealError::Limit)?;
+    weights.try_reserve_exact(m).map_err(|_| RealError::Limit)?;
     let one = Bounds::singleton(T::ONE)?;
     let two = Bounds::singleton(T::from(2usize))?;
     let mut current = one.div_with(&two, cx)?;

@@ -190,8 +190,7 @@ fn unproved_inputs_and_limits() -> Test {
         );
     }
     assert_eq!(
-        f.refine_simple_root_at(&domain, 4097, &D::ZERO, 1)?
-            .bounds,
+        f.refine_simple_root_at(&domain, 4097, &D::ZERO, 1)?.bounds,
         Bounds::singleton(D::ZERO)?
     );
     for (t, e) in [

@@ -151,9 +151,7 @@ fn coefficients<T: RealEndpoint>(
     let mut previous = Bounds::singleton(T::ZERO)?;
     let mut current = one.div_with(&gap.sqrt_with(cx)?, cx)?;
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(n)
-        .map_err(|_| RealError::Limit)?;
+    result.try_reserve_exact(n).map_err(|_| RealError::Limit)?;
     result.push(current.clone());
     for k in 1..n {
         let left = Bounds::singleton(T::from(k - 1))?.mul_with(&previous, cx)?;

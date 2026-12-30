@@ -167,7 +167,10 @@ fn high_order_models_above_i128_factorials_and_binary_endpoints() -> Test {
     let pyth = s.mul(&s)?.add(&c.mul(&c)?)?.sub(&xs.constant(D::ONE)?)?;
     assert!(pyth.range()?.contains(D::ZERO));
     let (sh, ch) = xs.sinh_cosh()?;
-    let hyp = ch.mul(&ch)?.sub(&sh.mul(&sh)?)?.sub(&xs.constant(D::ONE)?)?;
+    let hyp = ch
+        .mul(&ch)?
+        .sub(&sh.mul(&sh)?)?
+        .sub(&xs.constant(D::ONE)?)?;
     assert!(hyp.range()?.contains(D::ZERO));
 
     // Binary TaylorModel at order 17 and 4097+ bits.
@@ -177,7 +180,12 @@ fn high_order_models_above_i128_factorials_and_binary_endpoints() -> Test {
     )?);
     let xb = bin_input.taylor(17, 4097)?.ok_or(RealError::Domain)?;
     let rb = xb.sqrt()?;
-    assert!(rb.mul(&rb)?.sub(&xb)?.range()?.contains(binary::Float::ZERO));
+    assert!(
+        rb.mul(&rb)?
+            .sub(&xb)?
+            .range()?
+            .contains(binary::Float::ZERO)
+    );
     let (sb, cb) = xb.sin_cos()?;
     assert!(
         sb.mul(&sb)?

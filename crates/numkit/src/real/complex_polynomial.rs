@@ -6,9 +6,7 @@ use alloc::vec::Vec;
 
 pub use product::TruncatedComplexPolynomial;
 
-use crate::{
-    Ball, Complex, Context, ConversionError, Decimal, real::RealError,
-};
+use crate::{Ball, Complex, Context, ConversionError, Decimal, real::RealError};
 
 /// Highest supported degree and series order.
 const DEGREE: usize = 64;
