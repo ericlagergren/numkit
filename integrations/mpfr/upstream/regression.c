@@ -581,6 +581,176 @@ static void check_scaled_arithmetic(void) {
     mpfr_clears(a, b, v, (mpfr_ptr)0);
 }
 
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_BETA)
+static void check_unit_beta(void) {
+    mpfr_t a, b, out;
+    mpfr_inits2(21, a, b, out, (mpfr_ptr)0);
+    /* First unit-square pair in the stock randomized loop. */
+    for (int reverse = 0; reverse < 2; ++reverse) {
+        assert(mpfr_set_ui_2exp(a, 1, -1, MPFR_RNDN) == 0);
+        assert(mpfr_set_ui_2exp(b, 1, -16, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        mpfr_set_erangeflag();
+        int t = reverse ? mpfr_beta(a, b, a, MPFR_RNDD) : mpfr_beta(a, a, b, MPFR_RNDD);
+        assert(t < 0 && mpfr_cmp_ui_2exp(a, 1048598, -4) == 0);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+    }
+
+    /* Arb bounds put consecutive dyadics on opposite sides of the
+     * midpoint 2684.5 × 2^-9 for B(a,1/2), which decreases with a. */
+    mpz_t m;
+    mpz_init(m);
+    assert(mpz_set_str(m, "748461663327024516888826517833036162115367910954529", 10) == 0);
+    mpfr_set_prec(a, 171);
+    mpfr_set_prec(out, 12);
+    assert(mpfr_set_ui_2exp(b, 1, -1, MPFR_RNDN) == 0);
+    for (int j = 0; j < 2; ++j) {
+        assert(mpfr_set_z_2exp(a, m, -171, MPFR_RNDN) == 0);
+        mpfr_clear_flags();
+        int t = mpfr_beta(out, a, b, MPFR_RNDN);
+        assert(j ? t < 0 : t > 0);
+        assert(mpfr_cmp_ui_2exp(out, 2685 - j, -9) == 0);
+        assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+        mpz_add_ui(m, m, 1);
+    }
+    mpz_clear(m);
+
+    /* At the denominator limit, B(a,a) lies just below 2/a for tiny a,
+     * whereas B(a,1-a) is just above 1/a. Resolve the directions even
+     * when nearly all bits of the small correction disappear. */
+    mpfr_set_prec(a, 512);
+    mpfr_set_prec(b, 512);
+    mpfr_set_prec(out, 53);
+    assert(mpfr_set_ui_2exp(a, 1, -512, MPFR_RNDN) == 0);
+    assert(mpfr_set_ui(b, 1, MPFR_RNDN) == 0);
+    mpfr_nextbelow(b);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, a, MPFR_RNDN) > 0);
+    assert(mpfr_cmp_ui_2exp(out, 1, 513) == 0);
+    assert(mpfr_beta(out, a, b, MPFR_RNDN) < 0);
+    assert(mpfr_cmp_ui_2exp(out, 1, 512) == 0);
+    assert(mpfr_beta(out, b, b, MPFR_RNDN) < 0);
+    assert(mpfr_cmp_ui(out, 1) == 0);
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+
+    mpfr_exp_t high = mpfr_get_emax();
+    assert(mpfr_set_emax(512) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, b, MPFR_RNDU) > 0 && mpfr_inf_p(out));
+    assert(!mpfr_signbit(out));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_emax(high) == 0);
+    mpfr_clear_flags();
+    mpfr_clears(a, b, out, (mpfr_ptr)0);
+}
+
+static void check_beta(void) {
+    check_unit_beta();
+    mpfr_t a, b, out, expected;
+    mpfr_inits2(53, a, b, out, expected, (mpfr_ptr)0);
+    mpq_t q;
+    mpq_init(q);
+    const struct {
+        long twice_x, n, numerator, denominator;
+    } cases[] = {
+        {6, 3, 1, 30}, {1, 3, 16, 15}, {-1, 3, -16, 3},
+        {-8, 2, 1, 12}, {-10, 3, -1, 30}, {-6, 3, 1, 3}, {-4, 2, 1, 2},
+    };
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        mpq_set_si(q, cases[i].numerator, cases[i].denominator);
+        for (unsigned j = 0; j < sizeof modes / sizeof *modes; ++j) {
+            mpfr_rnd_t r = modes[j];
+            for (int reverse = 0; reverse <= 1; ++reverse) {
+                mpfr_set_si_2exp(a, cases[i].twice_x, -1, MPFR_RNDN);
+                mpfr_set_si(b, cases[i].n, MPFR_RNDN);
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int want = mpfr_set_q(expected, q, r);
+                mpfr_flags_t status = mpfr_flags_save();
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int got = reverse ? mpfr_beta(b, b, a, r) : mpfr_beta(a, a, b, r);
+                assert(mpfr_flags_save() == status);
+                assert((got > 0) - (got < 0) == (want > 0) - (want < 0));
+                assert(mpfr_equal_p(reverse ? b : a, expected));
+            }
+        }
+    }
+    mpq_clear(q);
+
+    mpfr_set_si(a, -2, MPFR_RNDN);
+    mpfr_set_ui(b, 3, MPFR_RNDN);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, b, MPFR_RNDN) == 0 && mpfr_nan_p(out));
+    assert(mpfr_flags_save() == MPFR_FLAGS_NAN);
+    mpfr_set_zero(a, -1);
+    mpfr_clear_flags();
+    assert(mpfr_beta(a, a, b, MPFR_RNDN) == 0 && mpfr_inf_p(a) && mpfr_signbit(a));
+    assert(mpfr_flags_save() == MPFR_FLAGS_DIVBY0);
+    mpfr_set_inf(a, -1);
+    mpfr_clear_flags();
+    assert(mpfr_beta(a, b, a, MPFR_RNDN) == 0 && mpfr_zero_p(a) && mpfr_signbit(a));
+    assert(mpfr_flags_save() == 0);
+
+    /* 1/6 underflows and 64/9 overflows with both inputs in range. */
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    mpfr_set_ui(a, 2, MPFR_RNDN);
+    assert(mpfr_set_emin(0) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, a, MPFR_RNDN) < 0);
+    assert(mpfr_zero_p(out) && !mpfr_signbit(out));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_UNDERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_emin(low) == 0);
+    mpfr_set_ui_2exp(b, 1, -3, MPFR_RNDN);
+    assert(mpfr_set_emax(2) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_beta(out, a, b, MPFR_RNDU) > 0 && mpfr_inf_p(out));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    assert(mpfr_set_emax(high) == 0);
+
+#ifdef NUMKIT_MPFR_STANDALONE
+    /* Check the factor-count limit independently via a binomial. */
+    mpfr_set_ui(a, 4096, MPFR_RNDN);
+    mpq_init(q);
+    mpz_set_ui(mpq_numref(q), 1);
+    mpz_bin_uiui(mpq_denref(q), 8190, 4095);
+    mpz_mul_ui(mpq_denref(q), mpq_denref(q), 8191);
+    for (unsigned i = 0; i < sizeof modes / sizeof *modes; ++i) {
+        int want = mpfr_set_q(expected, q, modes[i]);
+        int got = mpfr_beta(out, a, a, modes[i]);
+        assert(got * want > 0 && mpfr_equal_p(expected, out));
+    }
+    mpq_clear(q);
+
+    /* The arguments sum to -1 despite a 4096-bit exponent gap. */
+    mpfr_set_prec(a, 4097);
+    mpfr_set_si(a, -1, MPFR_RNDN);
+    mpfr_nextbelow(a);
+    mpfr_set_ui_2exp(b, 1, -4096, MPFR_RNDN);
+    mpfr_clear_flags();
+    assert(mpfr_beta(a, b, a, MPFR_RNDN) == 0 && mpfr_zero_p(a) && !mpfr_signbit(a));
+    assert(mpfr_flags_save() == 0);
+
+    /* Equal and opposite tiny inputs cancel without materializing their
+     * denominator. B(1,x) at the opposite extreme is a sparse reciprocal. */
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    assert(mpfr_set_si_2exp(a, -1, mpfr_get_emin() - 1, MPFR_RNDN) == 0);
+    assert(mpfr_neg(b, a, MPFR_RNDN) == 0);
+    assert(mpfr_beta(out, a, b, MPFR_RNDN) == 0 && mpfr_zero_p(out));
+    mpfr_set_ui(a, 1, MPFR_RNDN);
+    assert(mpfr_set_ui_2exp(b, 1, mpfr_get_emax() - 1, MPFR_RNDN) == 0);
+    assert(mpfr_beta(b, a, b, MPFR_RNDN) == 0);
+    assert(mpfr_cmp_ui_2exp(b, 1, 1 - mpfr_get_emax()) == 0);
+    assert(mpfr_flags_save() == 0);
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+#endif
+    mpfr_clear_flags();
+    mpfr_clears(a, b, out, expected, (mpfr_ptr)0);
+}
+#endif
+
 static void power_limits(void) {
     mpfr_t x, y, z;
     mpfr_init2(x, 256);
@@ -1127,6 +1297,9 @@ int main(void) {
     check_sparse_sum();
     trig_ranges();
     check_hyperbolic();
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_BETA)
+    check_beta();
+#endif
     power_limits();
     check_scaled_arithmetic();
     check_rounding_range();
