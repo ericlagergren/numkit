@@ -146,7 +146,7 @@ fn specials_and_limits() -> Test {
     }
     let mut c = Context::DEFAULT.with_traps(Status::INVALID_OPERATION);
     for s in [
-        Decimal::from(-10_000_000),
+        -Decimal::from(usize::MAX - 1),
         Decimal::new(-5, 1),
         Decimal::new(-1, -1000),
         Decimal::new(-2, -1000),
