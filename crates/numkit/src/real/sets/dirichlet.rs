@@ -21,8 +21,9 @@ impl RealSet {
     /// Enclose Dirichlet beta β(s) on a nonnegative measurement.
     /// For positive s this is 1 − 3^−s + 5^−s − 7^−s + … .
     /// At zero the continuation is 1/2. Negative odd integer singletons
-    /// give zero. Negative even integer singletons through −256 use
-    /// exact signed Euler numbers with outward division by two.
+    /// give zero. Negative even integer singletons use exact signed
+    /// Euler numbers with outward division by two when their index and
+    /// workspace fit.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -36,11 +37,12 @@ impl RealSet {
     ///
     /// # Errors
     ///
-    /// Requires 1 through 96 output digits. Unsupported negative inputs,
-    /// invalid precision or unresolved scalar rounding give [`RealError::Limit`].
-    /// The function has no real singularity. No input is discarded.
+    /// Requires a positive precision. Unsupported negative inputs,
+    /// invalid precision, storage limits or unresolved scalar rounding give
+    /// [`RealError::Limit`]. The function has no real singularity. No input
+    /// is discarded.
     pub fn dirichlet_beta_at(&self, precision: usize) -> Result<SetImage, RealError> {
-        if !(1..=96).contains(&precision) {
+        if !(1..=Context::MAX_PRECISION).contains(&precision) {
             return Err(RealError::Limit);
         }
         let out = Context::new(precision).map_err(|_| RealError::Limit)?;
@@ -59,7 +61,10 @@ impl RealSet {
                 if c < r {
                     return Err(RealError::Limit);
                 }
-                let work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
+                let work = precision
+                    .checked_add(16)
+                    .and_then(|p| Context::new(p).ok())
+                    .ok_or(RealError::Limit)?;
                 let lo = work.with_rounding(Rounding::Floor).sub(c, r);
                 let hi = work.with_rounding(Rounding::Ceiling).add(c, r);
                 image(&lo, &hi, out)
