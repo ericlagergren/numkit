@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 pub use certificate::{RootCover, RootDisk};
 
-use crate::{Complex, Context, ConversionError, Decimal, Polynomial};
+use crate::{Complex, Context, ConversionError, Decimal, Polynomial, Status};
 
 /// A polynomial evaluation and simultaneous correction use this precision.
 type Z = Complex<Decimal>;
@@ -80,13 +80,22 @@ fn collision(points: &[Z]) -> bool {
         .any(|(i, z)| points.iter().take(i).any(|w| z == w))
 }
 
+/// Reserve an exact vector capacity, reporting allocation failure as range.
+fn reserve<T>(count: usize) -> Result<Vec<T>, ConversionError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| ConversionError::Range)?;
+    Ok(values)
+}
+
 /// Seed the Cauchy circle with a phase offset to break conjugate and
 /// coordinate symmetries. Rounding the radius is harmless for an estimate.
 fn circle(lead: &Decimal, rest: &[Decimal], cx: &mut Context) -> Result<Vec<Z>, ConversionError> {
     let mut radius = Decimal::ZERO;
     for coefficient in rest {
         let ratio = cx.div(coefficient, lead).abs();
-        if !ratio.is_finite() {
+        if !ratio.is_finite() || cx.status().intersects(Status::INSUFFICIENT_STORAGE) {
             return Err(ConversionError::Range);
         }
         if ratio > radius {
@@ -95,13 +104,27 @@ fn circle(lead: &Decimal, rest: &[Decimal], cx: &mut Context) -> Result<Vec<Z>, 
     }
     radius = cx.add(&radius, &Decimal::ONE);
     let pi = cx.pi();
-    let denominator = Decimal::from(4 * rest.len());
-    let mut points = Vec::with_capacity(rest.len());
-    for i in 0..rest.len() {
-        let angle = cx.mul_div(&pi, &Decimal::from(8 * i + 1), &denominator);
+    if !radius.is_finite()
+        || !pi.is_finite()
+        || cx.status().intersects(Status::INSUFFICIENT_STORAGE)
+    {
+        return Err(ConversionError::Range);
+    }
+    let count = rest.len();
+    let denominator = Decimal::from(count.checked_mul(4).ok_or(ConversionError::Range)?);
+    let mut points = reserve(count)?;
+    for i in 0..count {
+        let numerator = i
+            .checked_mul(8)
+            .and_then(|x| x.checked_add(1))
+            .ok_or(ConversionError::Range)?;
+        let angle = cx.mul_div(&pi, &Decimal::from(numerator), &denominator);
         let (s, c) = cx.sin_cos(&angle);
         let z = Z::new(cx.mul(&radius, &c), cx.mul(&radius, &s));
-        if !z.re.is_finite() || !z.im.is_finite() {
+        if !z.re.is_finite()
+            || !z.im.is_finite()
+            || cx.status().intersects(Status::INSUFFICIENT_STORAGE)
+        {
             return Err(ConversionError::Range);
         }
         points.push(z);
@@ -167,7 +190,7 @@ fn denominator(
 }
 
 impl Polynomial<'_, Decimal> {
-    /// Estimate all roots of a real polynomial with up to 64 degrees.
+    /// Estimate all roots of a real polynomial.
     ///
     /// Ignore leading zeros. Supply one finite complex starting point
     /// per degree, or `None` for a rotated regular polygon of radius
@@ -182,8 +205,7 @@ impl Polynomial<'_, Decimal> {
     /// estimates with the corresponding [`Stop`] reason. This is an
     /// approximation. Repeated or clustered roots can converge slowly
     /// and rounding can hide a residual even far from a root. Check
-    /// residuals at higher precision or use [`Report::certify`] within
-    /// its degree and input limits.
+    /// residuals at higher precision or use [`Report::certify`].
     ///
     /// ```
     /// use numkit::{Decimal, Polynomial, complex_roots::{Method, Stop}};
@@ -199,8 +221,8 @@ impl Polynomial<'_, Decimal> {
     ///
     /// Returns [`ConversionError::Invalid`] for the zero polynomial, a
     /// negative tolerance or mismatched seed count, [`ConversionError::NonFinite`]
-    /// for nonfinite inputs and [`ConversionError::Range`] for degree above
-    /// 64, precision outside 1 through 4096 or arithmetic limits.
+    /// for nonfinite inputs and [`ConversionError::Range`] for precision outside
+    /// `1..=Context::MAX_PRECISION`, arithmetic limits or storage limits.
     /// A nonzero constant returns an empty report with [`Stop::Zero`].
     pub fn complex_roots(
         &self,
@@ -215,15 +237,15 @@ impl Polynomial<'_, Decimal> {
             return Err(ConversionError::NonFinite);
         }
         let degree = self.degree().ok_or(ConversionError::Invalid)?;
-        if degree > 64 || !(1..=4096).contains(&precision) {
-            return Err(ConversionError::Range);
-        }
         if *tolerance < Decimal::ZERO || seeds.is_some_and(|s| s.len() != degree) {
             return Err(ConversionError::Invalid);
         }
+        let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
+        if !crate::coeff::fits(precision as u64) {
+            return Err(ConversionError::Range);
+        }
         let (head, rest) = coefficients.split_at(coefficients.len() - degree);
         let lead = head.last().ok_or(ConversionError::Invalid)?;
-        let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
         let mut roots = if let Some(points) = seeds {
             if points
                 .iter()
@@ -231,15 +253,17 @@ impl Polynomial<'_, Decimal> {
             {
                 return Err(ConversionError::NonFinite);
             }
-            points.to_vec()
+            let mut copy = reserve(degree)?;
+            copy.extend_from_slice(points);
+            copy
         } else if degree == 0 {
             Vec::new()
         } else {
             circle(lead, rest, &mut cx)?
         };
-        let mut residuals = Vec::with_capacity(degree);
-        let mut slopes = Vec::with_capacity(degree);
-        let mut next = Vec::with_capacity(degree);
+        let mut residuals = reserve(degree)?;
+        let mut slopes = reserve(degree)?;
+        let mut next = reserve(degree)?;
         let mut sweeps = 0;
         let mut last_step = None;
         let stop = 'search: loop {
