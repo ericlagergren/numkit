@@ -4,11 +4,110 @@
 #endif
 #include <assert.h>
 #include <limits.h>
+#include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "standalone-native.h"
 #include <mpfr.h>
+
+static uint32_t float_bits(float v) {
+    uint32_t bits;
+    memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
+
+static void check_flt_modes(mpfr_srcptr x, int sign, uint32_t nearest, uint32_t toward,
+                            uint32_t away) {
+    uint32_t sign_bit = sign < 0 ? 0x80000000u : 0u;
+    mpfr_rnd_t to_zero = sign > 0 ? MPFR_RNDD : MPFR_RNDU;
+    mpfr_rnd_t away_dir = sign > 0 ? MPFR_RNDU : MPFR_RNDD;
+    mpfr_clear_flags();
+    assert(float_bits(mpfr_get_flt(x, MPFR_RNDN)) == (sign_bit | nearest));
+    assert(float_bits(mpfr_get_flt(x, MPFR_RNDZ)) == (sign_bit | toward));
+    assert(float_bits(mpfr_get_flt(x, to_zero)) == (sign_bit | toward));
+    assert(float_bits(mpfr_get_flt(x, MPFR_RNDA)) == (sign_bit | away));
+    assert(float_bits(mpfr_get_flt(x, away_dir)) == (sign_bit | away));
+    assert(mpfr_flags_save() == 0);
+}
+
+static void get_flt_cases(void) {
+    mpfr_t x, t, narrow;
+    mpfr_inits2(64, x, t, (mpfr_ptr)0);
+    mpfr_init2(narrow, 1);
+
+    mpfr_set_nan(x);
+    mpfr_clear_flags();
+    assert(isnan(mpfr_get_flt(x, MPFR_RNDN)));
+    assert(mpfr_flags_save() == 0);
+
+    for (int sign = -1; sign <= 1; sign += 2) {
+        mpfr_set_inf(x, sign);
+        check_flt_modes(x, sign, 0x7f800000u, 0x7f800000u, 0x7f800000u);
+        mpfr_set_zero(x, sign);
+        check_flt_modes(x, sign, 0x00000000u, 0x00000000u, 0x00000000u);
+
+        /* Normal midpoints and double-rounding traps near 1. */
+        assert(mpfr_set_si_2exp(x, sign * ((1L << 24) + 1), -24, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x3f800000u, 0x3f800000u, 0x3f800001u);
+        assert(mpfr_set_si_2exp(t, sign, -54, MPFR_RNDN) == 0);
+        assert(mpfr_add(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x3f800001u, 0x3f800000u, 0x3f800001u);
+
+        assert(mpfr_set_si_2exp(x, sign * ((1L << 24) + 3), -24, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x3f800002u, 0x3f800001u, 0x3f800002u);
+        assert(mpfr_sub(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x3f800001u, 0x3f800001u, 0x3f800002u);
+
+        /* Deep underflow and subnormal midpoints. */
+        assert(mpfr_set_si_2exp(x, sign, -2000, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000000u, 0x00000000u, 0x00000001u);
+        assert(mpfr_set_si_2exp(x, sign, -151, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000000u, 0x00000000u, 0x00000001u);
+
+        assert(mpfr_set_si_2exp(x, sign, -150, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000000u, 0x00000000u, 0x00000001u);
+        assert(mpfr_set_si_2exp(t, sign, -205, MPFR_RNDN) == 0);
+        assert(mpfr_add(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000001u, 0x00000000u, 0x00000001u);
+
+        assert(mpfr_set_si_2exp(x, sign, -149, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000001u, 0x00000001u, 0x00000001u);
+        assert(mpfr_set_si_2exp(x, sign * 3L, -150, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000002u, 0x00000001u, 0x00000002u);
+        assert(mpfr_set_si_2exp(x, sign * 5L, -150, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000002u, 0x00000002u, 0x00000003u);
+        assert(mpfr_add(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00000003u, 0x00000002u, 0x00000003u);
+
+        /* Subnormal-to-normal boundary midpoint and double-rounding trap. */
+        assert(mpfr_set_si_2exp(x, sign * ((1L << 24) - 1), -150, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x00800000u, 0x007fffffu, 0x00800000u);
+        assert(mpfr_set_si_2exp(t, sign, -180, MPFR_RNDN) == 0);
+        assert(mpfr_sub(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x007fffffu, 0x007fffffu, 0x00800000u);
+
+        /* Overflow boundary midpoint and double-rounding trap. */
+        assert(mpfr_set_si_2exp(x, sign * ((1L << 24) - 1), 104, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x7f7fffffu, 0x7f7fffffu, 0x7f7fffffu);
+        assert(mpfr_set_si_2exp(x, sign * ((1L << 25) - 1), 103, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x7f800000u, 0x7f7fffffu, 0x7f800000u);
+        assert(mpfr_set_si_2exp(t, sign, 73, MPFR_RNDN) == 0);
+        assert(mpfr_sub(x, x, t, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x7f7fffffu, 0x7f7fffffu, 0x7f800000u);
+        assert(mpfr_set_si_2exp(x, sign, 200, MPFR_RNDN) == 0);
+        check_flt_modes(x, sign, 0x7f800000u, 0x7f7fffffu, 0x7f800000u);
+
+        /* Minimal 1-bit precision subnormal boundary values. */
+        assert(mpfr_set_si_2exp(narrow, sign, -150, MPFR_RNDN) == 0);
+        check_flt_modes(narrow, sign, 0x00000000u, 0x00000000u, 0x00000001u);
+        assert(mpfr_set_si_2exp(narrow, sign, -149, MPFR_RNDN) == 0);
+        check_flt_modes(narrow, sign, 0x00000001u, 0x00000001u, 0x00000001u);
+    }
+
+    mpfr_clears(x, t, narrow, (mpfr_ptr)0);
+}
 
 #if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_GAMMA_INC)
 static void check_large_gamma_inc(void) {
@@ -1969,6 +2068,7 @@ int main(void) {
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);
     exponent_limits(a, b, v);
+    get_flt_cases();
 
     /* Bare special names are ordinary digits above base 16. */
     assert(mpfr_set_str(a, "inf", 36, MPFR_RNDN) == 0 && mpfr_cmp_ui(a, 24171) == 0);

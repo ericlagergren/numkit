@@ -2285,13 +2285,26 @@ int mpfr_sum(mpfr_ptr x, const mpfr_ptr *a, unsigned long count, mpfr_rnd_t r) {
 
 int mpfr_set_flt(mpfr_ptr x, float v, mpfr_rnd_t r) { return mpfr_set_d(x, v, r); }
 float mpfr_get_flt(mpfr_srcptr x, mpfr_rnd_t r) {
-    double d = mpfr_get_d(x, r);
-    float f = (float)d;
-    if (!isfinite(d) || f == d || r == MPFR_RNDN) return f;
-    int up = r == MPFR_RNDU || (r == MPFR_RNDZ && d < 0) || (r == MPFR_RNDA && d > 0);
-    if (up && f < d) return nextafterf(f, INFINITY);
-    if (!up && f > d) return nextafterf(f, -INFINITY);
-    return f;
+    int s = x->_mpfr_sign;
+    if (mpfr_nan_p(x)) return NAN;
+    if (mpfr_inf_p(x)) return s * INFINITY;
+    if (mpfr_zero_p(x)) return s * 0.0f;
+    long e = x->_mpfr_exp;
+    if (e > FLT_MAX_EXP) return s * (r == MPFR_RNDN || away(s, r) ? INFINITY : FLT_MAX);
+    long min_step = FLT_MIN_EXP - FLT_MANT_DIG;
+    if (e < min_step) return s * (away(s, r) ? FLT_TRUE_MIN : 0.0f);
+    mpz_t m, d;
+    mpz_inits(m, d, NULL);
+    long step = (e < FLT_MIN_EXP ? FLT_MIN_EXP : e) - FLT_MANT_DIG;
+    long k = unpack(m, x) - step;
+    if (k < 0) {
+        mpz_setbit(d, -k);
+        quotient(m, d, s < 0, r, 0);
+    } else mpz_mul_2exp(m, m, k);
+    unsigned long u = mpz_get_ui(m);
+    mpz_clears(m, d, NULL);
+    float y = e == FLT_MAX_EXP && u == (1UL << FLT_MANT_DIG) ? INFINITY : ldexpf((float)u, (int)step);
+    return s * y;
 }
 
 /* Keep mixed rational operands exact through the numerator calculation,
