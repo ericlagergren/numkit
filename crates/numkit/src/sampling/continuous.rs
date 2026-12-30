@@ -4,6 +4,7 @@ use super::{ConversionError, Pcg32};
 use crate::{BigUint, Context, Decimal};
 
 mod dirichlet;
+mod normal;
 mod shapes;
 
 /// (2w+1)/2^65 = ((2w+1)·5^65)·10^-65. The odd numerator
@@ -14,7 +15,7 @@ fn midpoint(word: u64) -> Decimal {
     Decimal::raw(false, coefficient.into(), -65)
 }
 
-/// Keep input storage and cancellation budgets independent of exponents.
+/// Bound the nonzero parameter sizes and the span of exact sums.
 fn input(x: &Decimal, positive: bool) -> Result<(), ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
@@ -33,45 +34,14 @@ fn context(precision: usize) -> Result<Context, ConversionError> {
     Context::new(precision).map_err(|_| ConversionError::Range)
 }
 
-/// Both scalar and vector projections revisit the same words at most twice.
-const NORMAL_GUARDS: [usize; 3] = [24, 80, 160];
-
-/// Reflect at one half before inversion so complementary words give
-/// exactly opposite standard scores.
-fn score(word: u64, work: &mut Context) -> Option<Decimal> {
-    let lower = word.min(!word);
-    let z = work.normal_inv(&midpoint(lower));
-    if !z.is_finite() || z.is_zero() {
-        return None;
-    }
-    Some(if word == lower { z } else { -z })
-}
-
-/// Retry cancellation against μ without consuming further words.
-/// This guard is an accuracy heuristic.
+/// A scalar normal is a single row with a positive factor.
 fn normal(
     word: u64,
     mean: &Decimal,
     sigma: &Decimal,
     out: &mut Context,
 ) -> Result<Decimal, ConversionError> {
-    let zero = Decimal::ZERO;
-    let location = if mean.is_zero() { &zero } else { mean };
-    for guard in NORMAL_GUARDS {
-        let mut work = context(out.precision() + guard)?;
-        let Some(z) = score(word, &mut work) else {
-            continue;
-        };
-        let projected = out.fma(sigma, &z, location);
-        let top = sigma.adjusted() + z.adjusted() + 1;
-        if projected.is_finite()
-            && !projected.is_zero()
-            && top - projected.adjusted() <= guard as i64 - 8
-        {
-            return Ok(projected);
-        }
-    }
-    Err(ConversionError::Range)
+    normal::Scores::default().project(mean, [(word, sigma)], out, Context::MAX_GAUSSIAN_SEED)
 }
 
 /// The complement of U(w) is U(!w), computed exactly before the log.
@@ -113,17 +83,17 @@ impl Pcg32 {
 
     /// Draw a normal variate with mean μ and positive standard
     /// deviation σ. Apply μ+σΦ⁻¹(U) with U from [`Self::unit_open`].
-    /// The final fused multiply-add rounds the guarded approximation
-    /// to nearest, ties to even. Correct rounding is not guaranteed.
+    /// Round the exact grid transform to nearest, ties to even. Refine
+    /// the inverse bracket until both affine endpoints round alike.
     ///
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`]. A
     /// nonpositive deviation gives [`ConversionError::Invalid`].
-    /// Use positive precision. The normal inverse must support at
-    /// least 24 extra guard digits. Nonzero parameters have at most
-    /// 128 digits and absolute adjusted exponent at most 128. Exceeding
-    /// a limit or unresolved cancellation gives [`ConversionError::Range`].
+    /// Use positive precision within the Gaussian inverse seed limit.
+    /// Nonzero parameters have at most 128 digits and absolute adjusted
+    /// exponent at most 128. Exceeding a limit or failing to certify
+    /// the rounding within that limit gives [`ConversionError::Range`].
     pub fn normal(
         &mut self,
         mean: &Decimal,

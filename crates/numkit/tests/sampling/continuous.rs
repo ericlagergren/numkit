@@ -1,4 +1,4 @@
-//! Midpoint-grid sampling and guarded continuous quantiles.
+//! Midpoint-grid sampling and continuous quantiles.
 
 use numkit::{Context, ConversionError::NonFinite, Decimal as D};
 
@@ -52,7 +52,7 @@ fn cancellation_retries_are_atomic() -> Test {
     let original = Pcg32::new(42, 54)?;
     let mut g = original.clone();
     // 121-digit negated first standard score. Its tiny displacement
-    // from the true value requires the last guard setting.
+    // from the true value requires additional score precision.
     let mean:D="0.04622196003962136293602437474644994790473867649300649745871069209315637987002867205515810640360258642492619937351596297144".parse()?;
     let value:D="1.752575293483015280267722640496736393055938585885142739119186779338707332455396759745900758252585120896313662797341e-123".parse()?;
     assert_eq!(g.normal(&mean, &D::ONE, 96)?, c.round(&value));
@@ -61,13 +61,14 @@ fn cancellation_retries_are_atomic() -> Test {
     assert_eq!(g, expected);
 
     // A rational approximation to the same score cancels more than
-    // 230 leading digits. Rejection leaves both original words available.
+    // 230 leading digits. Independent erfinv results at 370 and 600
+    // digits agree on this residual after exact scaling and addition.
     let mean:D="45719510852927033088618843931226360630776686897470698806337903286828934781008630144373941883424140691162336804006551".parse()?;
     let scale:D="989129643436504390883483162648433177290689491893043062441752026546654708038175111583396112786073187955835311365597846".parse()?;
     let mut g = original.clone();
-    assert_eq!(g.normal(&mean, &scale, 34), Err(Range));
-    assert_eq!(g, original);
-    assert_eq!(g.unit_open(), original.clone().unit_open());
+    let residual: D = "5.001498489189861503747812577110716e-118".parse()?;
+    assert_eq!(g.normal(&mean, &scale, 34)?, residual);
+    assert_eq!(g, expected);
     Ok(())
 }
 
@@ -75,6 +76,10 @@ fn cancellation_retries_are_atomic() -> Test {
 fn validation_and_scale_extremes() -> Test {
     let initial = Pcg32::new(1234, 5678)?;
     let mut g = initial.clone();
+    assert_eq!(
+        g.normal(&D::ZERO, &D::ONE, Context::MAX_PRECISION),
+        Err(Range)
+    );
     for precision in [0, usize::MAX] {
         assert_eq!(g.normal(&D::ZERO, &D::ONE, precision), Err(Range));
         assert_eq!(g.exponential(&D::ONE, precision), Err(Range));

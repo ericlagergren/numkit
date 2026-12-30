@@ -81,3 +81,15 @@ when that commit is present. Set `EXP_REV` to choose another revision.
 The printed exponential revision matters for comparisons. The public
 logarithm retains the existing domain handling and final projection
 and does not depend on the experimental inversion or on #1298.
+
+### Near one
+
+When the denominator and numerator bit lengths of the original
+atanh argument differ by more than `floor(bits/16)`, the argument
+is below `2^−floor(bits/16)`. For `bits ≥ 4096` its seventeenth
+power is below one working unit. The original recurrence rounds
+powers down, so it stops within eight iterations. Keep that path:
+the initial Neoverse N2 run on `1 + 10^−(p/2+1)` took 2.71 s at a
+million digits, while converting the same input into prefixes took
+8.06 s. This dispatch decision changes cost only. The original
+directed series error allowance and final rounding check still apply.

@@ -22,8 +22,8 @@ z² = (1 + y)/(1 − y). Thus all three results are transcendental
 and their decimal roundings must be inexact.
 
 Working places w grow until the decision holds, which the transcendence
-of the results guarantees. Exact products may use twice the working
-digits plus carry space. For the final tangent division the scaled
+of the results guarantees. Binary splitting in the exponential can use
+several times the working precision. For the final tangent division the scaled
 numerator can have 2w + p digits plus carry and guard digits. For finite
 nonzero x, an exact context or an allocator that refuses the space yields
 a quiet NaN with only `INSUFFICIENT_STORAGE`. Existing conditions

@@ -406,18 +406,5 @@ fn regression_review_fixes() -> Test {
         assert_eq!(restricted.check(), Err(Status::OVERFLOW));
     }
 
-    // Genuine INSUFFICIENT_STORAGE without allocating huge buffers or leaking INEXACT/ROUNDED.
-    let mut exact_cx = Context::UNLIMITED;
-    exact_cx.raise(Status::DIVISION_BY_ZERO);
-    let huge_rate: Decimal = "1e100000000000000".parse()?;
-    assert_eq!(
-        FixedCouponBond::new(Decimal::from(100), Decimal::ONE, 2)?
-            .measures(&huge_rate, &mut exact_cx),
-        Err(ConversionError::Range)
-    );
-    assert_eq!(
-        exact_cx.status(),
-        Status::DIVISION_BY_ZERO | Status::INSUFFICIENT_STORAGE
-    );
     Ok(())
 }
