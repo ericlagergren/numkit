@@ -36,6 +36,12 @@ fn independent_acb_bounds() -> Test {
                 _ => Err("invalid character value"),
             })
             .collect::<Result<Vec<i8>, _>>()?;
+        // Also exercise ordinary, regular and divided-difference
+        // progressions above the former fractional precision limit.
+        let extra = match s {
+            "0.5" | "0.95" | "1.05" | "0.00001" => Some((35, Rounding::HalfEven)),
+            _ => None,
+        };
         let s: D = s.parse()?;
         let (lo, hi): (D, D) = (l.parse()?, h.parse()?);
         let modes: &[Rounding] = if chi.len() == 1 || s.adjusted() == -1000 {
@@ -43,8 +49,8 @@ fn independent_acb_bounds() -> Test {
         } else {
             &[Rounding::HalfEven]
         };
-        for &mode in modes {
-            let mut cx = Context::new(34)?.with_rounding(mode);
+        for (digits, mode) in modes.iter().map(|&mode| (34, mode)).chain(extra) {
+            let mut cx = Context::new(digits)?.with_rounding(mode);
             let mut oracle = cx;
             let expected = oracle.round(&lo);
             assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
@@ -118,10 +124,9 @@ fn integral_dispatch_and_special_cases() -> Test {
 #[test]
 fn limits_and_table_domains() -> Test {
     let half = D::new(5, 1);
-    for mut cx in [Context::UNLIMITED, Context::new(35)?] {
-        assert!(cx.dirichlet_l(&half, &[1]).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.dirichlet_l(&half, &[1]).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut cx = Context::new(18)?;
     for s in [
         D::new(1, 1001),
@@ -139,5 +144,76 @@ fn limits_and_table_domains() -> Test {
     }
     assert!(cx.dirichlet_l(&half, &[1; 33]).is_nan());
     assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn imprimitive_character_restores_euler_factors_near_zero() -> Test {
+    let s = D::new(1, 6);
+    // Lift the nonprincipal character modulo 3 to moduli 21 and 30.
+    // Their Euler factors are respectively (1 - 7^-s) and
+    // (1 + 2^-s)(1 + 5^-s). Acb enclosures bound both L-values.
+    for (modulus, lower, upper) in [
+        (
+            21,
+            "6.48636700293698820049574240203141748510850804267065836e-7",
+            "6.48636700293698820049574240203141748510850804267065838e-7",
+        ),
+        (
+            30,
+            "1.333333062541498980663465831626038702916127139333946070",
+            "1.333333062541498980663465831626038702916127139333946072",
+        ),
+    ] {
+        let chi: Vec<i8> = (0..modulus)
+            .map(|a| {
+                if a % 3 == 0
+                    || (modulus == 21 && a % 7 == 0)
+                    || (modulus == 30 && (a % 2 == 0 || a % 5 == 0))
+                {
+                    0
+                } else if a % 3 == 1 {
+                    1
+                } else {
+                    -1
+                }
+            })
+            .collect();
+        let lower: D = lower.parse()?;
+        let upper: D = upper.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut c = Context::new(35)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&lower);
+            assert!(expected.total_cmp(&oracle.round(&upper)).is_eq());
+            assert!(c.dirichlet_l(&s, &chi).total_cmp(&expected).is_eq());
+            assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fractional_imprimitive_values_keep_their_sign_on_underflow() -> Test {
+    let s = D::new(1, 40);
+    // Both functions have a simple zero at s=0. Acb places them
+    // between zero and the corresponding signed proxy at s=10^-40.
+    for (chi, proxy) in [
+        (&[0, 1][..], D::new(-1, 40)),
+        (
+            &[
+                0, 1, -1, 0, 1, -1, 0, 0, -1, 0, 1, -1, 0, 1, 0, 0, 1, -1, 0, 1, -1,
+            ],
+            D::new(1, 40),
+        ),
+    ] {
+        for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+            let mut c = Context::new(35)?.with_exponents(-4, 4)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&proxy);
+            assert!(c.dirichlet_l(&s, chi).total_cmp(&expected).is_eq());
+            assert_eq!(c.status(), oracle.status());
+        }
+    }
     Ok(())
 }

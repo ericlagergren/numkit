@@ -126,7 +126,12 @@ fn zero_contact_and_order_zero_limit() -> Result {
 #[test]
 fn extreme_shifts_and_limits() -> Result {
     let two = D::from(2);
-    for (shift, leading) in [("1e-1000", "1e2000"), ("1e1000", "1e-1000")] {
+    for (shift, leading) in [
+        ("1e-1000", "1e2000"),
+        ("1e1000", "1e-1000"),
+        ("1e-1001", "1e2002"),
+        ("1e1001", "1e-1001"),
+    ] {
         let a = ball(shift.parse()?, D::ZERO)?;
         let y: D = leading.parse()?;
         let next = Context::new(16)?.next_plus(&y);
@@ -143,15 +148,20 @@ fn extreme_shifts_and_limits() -> Result {
     for s in [D::NAN, D::INFINITY, -D::ONE, D::ONE] {
         assert_eq!(clipped.hurwitz_zeta_at(&s, 16), Err(RealError::Domain));
     }
-    for s in [D::new(6401, 2), D::new(1, 1001)] {
-        assert_eq!(clipped.hurwitz_zeta_at(&s, 16), Err(RealError::Limit));
+    for (s, y) in [
+        (D::new(6401, 2), D::ONE),
+        (
+            D::new(1, 1001),
+            Context::new(16)?.next_minus(&D::new(-5, 1)),
+        ),
+    ] {
+        assert_eq!(
+            clipped.hurwitz_zeta_at(&s, 16)?,
+            SetImage::Partial(PartialRange::AtLeast(y))
+        );
     }
     for p in [0, usize::MAX] {
         assert_eq!(clipped.hurwitz_zeta_at(&D::ZERO, p), Err(RealError::Limit));
-    }
-    for shift in [D::new(1, -1001), D::new(1, 1001)] {
-        let x = ball(shift, D::ZERO)?;
-        assert_eq!(x.hurwitz_zeta_at(&two, 20), Err(RealError::Limit));
     }
     // The displacement of the leading term requires more than 300 places.
     let hard: D = format!("1.{}1e-400", "0".repeat(299)).parse()?;

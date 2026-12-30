@@ -152,6 +152,60 @@ fn exact_specials_cancellation_and_tiny_results() {
 }
 
 #[test]
+fn maximum_precision_keeps_compact_sums_and_neighbors() -> Result<(), Box<dyn std::error::Error>> {
+    let mut cx = Context::new(Context::MAX_PRECISION)?;
+    let zero = Decimal::ZERO;
+    let least = Decimal::from_parts(false, 1u8.into(), cx.etiny())?;
+    let twice = Decimal::from_parts(false, 2u8.into(), cx.etiny())?;
+
+    assert_eq!(
+        cx.sub(&Decimal::new(15, 1), &Decimal::new(5, 1)),
+        Decimal::ONE
+    );
+    let padded: Decimal = format!("1{}1", "0".repeat(79)).parse()?;
+    assert_eq!(cx.add(&Decimal::new(1, -80), &Decimal::ONE), padded);
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    assert_eq!(cx.add(&zero, &least), least);
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+    assert_eq!(cx.sub(&least, &zero), least);
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+    assert_eq!(cx.sub(&zero, &least), -&least);
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+
+    assert_eq!(cx.next_plus(&zero), least);
+    assert_eq!(cx.next_minus(&zero), -&least);
+    assert_eq!(cx.next_plus(&least), twice);
+    assert_eq!(cx.next_minus(&least), zero);
+    assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn unavailable_alignment_signals_storage_failure() -> Result<(), Box<dyn std::error::Error>> {
+    // The rounded alignment needs about MAX_PRECISION decimal digits.
+    // On 32-bit targets this particular width may fit in memory.
+    let rounded = if cfg!(target_pointer_width = "64") {
+        Some(Context::new(Context::MAX_PRECISION)?)
+    } else {
+        None
+    };
+    let half = Decimal::new(5, 1);
+    for mut cx in [Context::UNLIMITED].into_iter().chain(rounded) {
+        for exponent in [-numkit::MAX_EXPONENT, numkit::MAX_EXPONENT] {
+            let shape = Decimal::from_parts(false, 1u8.into(), exponent)?;
+            let mut out = Decimal::ONE;
+            assert!(cx.add_into(&mut out, &half, &shape).is_nan());
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+            assert!(cx.sub(&half, &shape).is_nan());
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+            assert!(cx.hurwitz_zeta(&Decimal::ZERO, &shape).is_nan());
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn transform_products_with_reused_destinations() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::new();

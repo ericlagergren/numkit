@@ -1,9 +1,9 @@
 //! Real Hurwitz zeta from a finite sum and an Euler–Maclaurin tail.
 
-use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, discrete};
+use crate::{
+    Context, ConversionError, Decimal, Interval, Operand, Rounding, Status, coeff::fits, discrete,
+};
 
-/// Upper limit on requested significant digits.
-const PRECISION: usize = WORK - 64;
 /// Cap on directed working precision and initial summands.
 const WORK: usize = if Context::MAX_PRECISION < (u32::MAX / 2) as usize {
     Context::MAX_PRECISION
@@ -39,7 +39,7 @@ fn log(c: &Context, x: &Bounds) -> Evaluation {
 /// Enclose x^(-s) for x>0. Use repeated squaring at integral orders.
 fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evaluation {
     if let Some(mut n) = integer {
-        let mut base = x.clone();
+        let mut base = point(1)?.div_with(x, c)?;
         let mut product = point(1)?;
         while n != 0 {
             if n % 2 != 0 {
@@ -50,16 +50,42 @@ fn power(c: &mut Context, x: &Bounds, s: &Bounds, integer: Option<u32>) -> Evalu
                 base = base.square_with(c)?;
             }
         }
-        return point(1)?.div_with(&product, c);
+        return Ok(product);
     }
+    // x^(-s) decreases with x. Its dependence on s reverses at x=1.
+    // Directed certified powers retain exact results on decimal grids.
+    let (lo, hi) = x.as_bounds();
+    let (sl, sh) = s.as_bounds();
+    let lower_order = if *hi < Decimal::ONE { sl } else { sh };
+    let upper_order = if *lo < Decimal::ONE { sh } else { sl };
+    Bounds::new(
+        c.with_rounding(Rounding::Floor)
+            .pow_certified(hi, &-lower_order),
+        c.with_rounding(Rounding::Ceiling)
+            .pow_certified(lo, &-upper_order),
+    )
+}
+
+/// Enclose exp over an interval using monotonicity.
+fn exp(c: &Context, exponent: &Bounds) -> Evaluation {
     let mut down = c.with_rounding(Rounding::Floor);
     let mut up = c.with_rounding(Rounding::Ceiling);
-    let exponent = log(c, x)?.mul_with(s, c)?.try_neg()?;
     let (a, b) = exponent.as_bounds();
     Bounds::new(
         down.exp_certified_with_limit(a, PLACES),
         up.exp_certified_with_limit(b, PLACES),
     )
+}
+
+/// For s > 1, bound the integral of x^(-s) from t to infinity
+/// without projecting t^(-s) into the working exponent range first.
+fn positive_integral(
+    c: &mut Context,
+    t: &Bounds,
+    delta: &Bounds,
+    integer: Option<u32>,
+) -> Evaluation {
+    power(c, t, delta, integer.map(|n| n - 1))?.div_with(delta, c)
 }
 
 /// At t=a+N the leading terms are t^(1-s)/(s-1) and t^(-s)/2.
@@ -74,12 +100,16 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
     let delta = order_exact.sub_with(&point(1)?, c)?;
     let s = order_exact.round_with(c)?;
     let integer = u32::try_from(order).ok().filter(|_| order.is_integer());
-    let a = Bounds::singleton(shift.clone())?.round_with(c)?;
-    if *order >= Decimal::from(2) && shift.adjusted().unsigned_abs() > p as u64 + 8 {
+    let shift_exact = Bounds::singleton(shift.clone())?;
+    let a = shift_exact.round_with(c)?;
+    let extreme = p as i64 + 8;
+    if (*order > Decimal::ONE && shift.adjusted() > extreme)
+        || (*order >= Decimal::from(2) && shift.adjusted() < -extreme)
+    {
         // For extreme shifts the smaller contribution lies beyond the
         // working precision. Integral comparison gives strict bounds.
         let first = power(c, &a, &s, integer)?;
-        let integral = first.mul_with(&a, c)?.div_with(&delta, c)?;
+        let integral = positive_integral(c, &a, &delta, integer)?;
         let (_, hi) = first.add_with(&integral, c)?.into_bounds();
         let lo = if shift.adjusted() < 0 {
             first
@@ -90,12 +120,45 @@ fn bounds(order: &Decimal, shift: &Decimal, p: usize) -> Evaluation {
         .0;
         return Bounds::new(lo, hi);
     }
-    let steps = if *shift >= Decimal::from(p) {
+    let steps = if *shift >= Decimal::from(p) && order <= shift {
         0
     } else {
         p as u32
     };
-    series(c, &a, &s, &delta, integer, steps, Form::Ordinary)
+    if order.adjusted() < -(p as i64) && shift.adjusted() <= c.emax - 20 {
+        // ζ(0,a) = 1/2 − a. Keep the variation on the scale of s
+        // when the constant terms of the expansion could cancel it.
+        let half = Bounds::singleton(Decimal::new(5, 1))?;
+        // The first logarithm needs a strictly positive shift, even
+        // when its lower bound at working precision would be zero.
+        let slope = series(c, &shift_exact, &s, &delta, integer, steps, Form::Slope)?;
+        if shift.adjusted() < -extreme {
+            // Compare the two small contributions before adding 1/2.
+            return slope
+                .mul_add_with(&s, &shift_exact.try_neg()?, c)?
+                .add_with(&half, c);
+        }
+        let base = half.sub_with(&shift_exact, c)?;
+        return slope.mul_add_with(&s, &base, c);
+    }
+    if *order < Decimal::ONE && shift.adjusted() < -extreme {
+        // Isolate the first term so rounding the finite prefix cannot
+        // hide which side of that term the analytic continuation lies on.
+        // Use the exact shift for the first power: projecting a tiny
+        // positive shift first can produce a zero lower endpoint.
+        let tail_shift = a.add_with(&point(1)?, c)?;
+        let tail = series(c, &tail_shift, &s, &delta, integer, steps, Form::Ordinary)?;
+        return power(c, &shift_exact, &s, integer)?.add_with(&tail, c);
+    }
+    let value = series(c, &a, &s, &delta, integer, steps, Form::Ordinary)?;
+    if *order < Decimal::new(5, 1) && *shift >= Decimal::from(10) {
+        // −ln(1−s) < 2s < s ln a, so a^(-s) < 1−s. The integral
+        // alone exceeds −a, and the endpoint and remainder are positive.
+        let (lo, hi) = value.into_bounds();
+        let lower = -shift;
+        return Bounds::new(if lo < lower { lower } else { lo }, hi);
+    }
+    Ok(value)
 }
 
 /// A residue progression for a positive integer order, with shift a
@@ -149,7 +212,10 @@ pub(super) fn difference(c: &mut Context, x: &Bounds, u: &Bounds) -> Evaluation 
     let w = u.mul_with(&slope, c)?;
     let (lo, hi) = w.as_bounds();
     if *lo < Decimal::new(-5, 1) || *hi > Decimal::new(5, 1) {
-        return Err(ConversionError::Range);
+        // At large shifts near the pole the Taylor seed need not
+        // enclose the tail. The direct quotient avoids cancellation
+        // in this regime and u is bounded away from zero.
+        return exp(c, &w)?.sub_with(&point(1)?, c)?.div_with(u, c);
     }
     // Fewer steps suffice for tiny w. The seed bounds the remainder
     // at every possible stopping index.
@@ -177,7 +243,11 @@ fn series(
 ) -> Evaluation {
     let mut sum = point(0)?;
     for k in 0..steps {
-        let x = a.add_with(&point(k)?, c)?;
+        let x = if k == 0 {
+            a.clone()
+        } else {
+            a.add_with(&point(k)?, c)?
+        };
         let term = if form == Form::Slope {
             difference(c, &x, s)?
         } else {
@@ -187,6 +257,22 @@ fn series(
     }
     let t = a.add_with(&point(steps)?, c)?;
     let mut factor = power(c, &t, s, integer)?;
+    if form == Form::Ordinary && *delta.as_bounds().0 > Decimal::ZERO {
+        let underflows = factor.as_bounds().0.is_zero();
+        if underflows || s.as_bounds().0 > t.as_bounds().1 {
+            // The tail lies strictly between the integral and that
+            // integral plus t^(-s). Use this comparison when the first
+            // tail power underflows or the Bernoulli terms could grow.
+            let integral = if underflows {
+                positive_integral(c, &t, delta, integer)?
+            } else {
+                factor.mul_with(&t, c)?.div_with(delta, c)?
+            };
+            return sum
+                .add_with(&integral, c)?
+                .add_with(&factor.hull(point(0)?), c);
+        }
+    }
     let (integral, endpoint) = match form {
         Form::Slope => {
             // [t^(1−s)/(s−1) + t]/s = t (1 + D(t,s))/(s−1).
@@ -206,7 +292,9 @@ fn series(
     if steps != 0 {
         scale = scale.max(sum.as_bounds().1.adjusted());
     }
-    let cutoff = scale - c.p as i64 + 6;
+    // A nonzero correction cannot be enclosed more tightly than one
+    // unit at the working exponent floor.
+    let cutoff = (scale - c.p as i64 + 6).max(c.etiny() + 1);
     sum = sum.add_with(&integral, c)?;
     sum = sum.add_with(&endpoint.div_with(&point(2)?, c)?, c)?;
 
@@ -230,7 +318,10 @@ fn series(
         let coefficient = Bounds::from_rational(&discrete::bernoulli_even(j + 1)?, c)?;
         let term = factor.mul_with(&coefficient, c)?;
         let (a, b) = term.as_bounds();
-        if j == 2 * TERMS - 1 || a.adjusted().max(b.adjusted()) < cutoff {
+        if j == 2 * TERMS - 1
+            || factor.as_bounds().0.is_zero()
+            || a.adjusted().max(b.adjusted()) < cutoff
+        {
             // The exact remainder lies strictly between zero and
             // this first omitted term, even when the series diverges.
             return sum.add_with(&term.hull(point(0)?), c);
@@ -247,9 +338,8 @@ impl Context {
     /// s = 1 returns +∞ with [`Status::DIVISION_BY_ZERO`]. At s = 0
     /// the value is 1/2 − a. Other domains signal invalid operation.
     ///
-    /// The series supports s ≤ 64, finite precision and
-    /// input adjusted exponents from −1000 to 1000. An exceeded limit
-    /// or unresolved evaluation gives NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// The series requires finite precision. Unrepresentable work or
+    /// unresolved rounding gives NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -274,26 +364,66 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if *s > Decimal::from(64) || s.adjusted() < -1000 || a.adjusted().unsigned_abs() > 1000 {
+        if self.exact || self.p > WORK || !fits(self.p as u64) {
             return self.limit();
         }
-        self.refine_hurwitz(|p| bounds(&s, &a, p))
+        if *a == Decimal::ONE {
+            // At t=1 the first omitted correction is s/12, so
+            // -1/2 - 2s < zeta(s,1) < -1/2 for 0 < s < 1/2.
+            if s.adjusted() < -(self.p as i64 + 4) {
+                return self.near(&Decimal::new(-5, 1), true);
+            }
+            // The sum from 2 is strictly positive and at most
+            // 2^(-s) (1 + 2/(s-1)). Use 2^4 > 10.
+            if *s >= Decimal::from(4 * (self.p as u64 + 4)) {
+                return self.near(&Decimal::ONE, false);
+            }
+        }
+        let negative = if *s > Decimal::ONE {
+            Some(false)
+        } else if *a == Decimal::new(5, 1) {
+            // ζ(s,1/2) = (2^s−1) ζ(s,1). At t=1 the Euler–Maclaurin
+            // bound 1/(s−1) + 1/2 + s/12 is negative for 0 < s < 1.
+            Some(true)
+        } else {
+            None
+        };
+        self.refine_hurwitz_bounds(negative, |p| bounds(&s, &a, p))
     }
 
     /// Accept a strict Hurwitz bound or a linear combination with
     /// at least one nonzero weight only after rounding and flags agree.
     pub(super) fn refine_hurwitz(&mut self, evaluate: impl Fn(usize) -> Evaluation) -> Decimal {
-        if self.exact || self.p > PRECISION {
+        self.refine_hurwitz_bounds(None, evaluate)
+    }
+
+    /// Refine the bounds, using the sign when it is known analytically.
+    fn refine_hurwitz_bounds(
+        &mut self,
+        negative: Option<bool>,
+        evaluate: impl Fn(usize) -> Evaluation,
+    ) -> Decimal {
+        if self.exact || self.p > WORK {
             return self.limit();
         }
-        let mut p = self.p + 24;
+        let mut p = (self.p + 24).min(WORK);
         loop {
+            if !fits(p as u64) {
+                return self.limit();
+            }
             let Ok(interval) = evaluate(p) else {
                 return self.limit();
             };
+            let (l, h) = interval.as_bounds();
+            if let Some(negative) = negative
+                && (if negative { l } else { h }).adjusted() < self.etiny() - 1
+            {
+                // The magnitude lies below one tenth of the smallest
+                // positive value. The sign distinguishes it from zero.
+                return self.extreme(negative, false);
+            }
             if !interval.contains_zero() {
                 // Strict remainder bounds allow one-sided endpoint rounding.
-                let (l, h) = interval.as_bounds();
                 let round = |v, upper| {
                     let mut scratch = *self;
                     scratch.clear_status();
@@ -316,5 +446,29 @@ impl Context {
             }
             p = (2 * p).min(WORK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, Context, ConversionError, Decimal, difference};
+
+    #[test]
+    fn regular_part_at_large_shifts() -> Result<(), ConversionError> {
+        // |u ln x| exceeds the Taylor seed's range once x > exp(10)
+        // for u = ±0.05. Use (2²⁰)^(±0.05) = 2 or 1/2.
+        let x = Bounds::singleton(Decimal::from(1 << 20))?;
+        let target = Context::DEFAULT;
+        let mut work = Context { p: 40, ..target };
+        for (u, expected) in [(5, -10), (-5, -20)] {
+            let order = Bounds::singleton(Decimal::new(u, 2))?;
+            let result = difference(&mut work, &x, &order)?;
+            assert!(result.contains(Decimal::from(expected)));
+            assert_eq!(
+                result.try_round_with(&target)?,
+                Some(Decimal::from(expected))
+            );
+        }
+        Ok(())
     }
 }

@@ -120,9 +120,9 @@ impl Context {
     /// gives one. Negative infinity and invalid tables signal invalid
     /// operation. NaNs propagate before table validation.
     ///
-    /// Noninteger orders from 10⁻¹⁰⁰⁰ through 64 support 1 through 34
-    /// requested digits. Exceeding a limit or failing to prove rounding
-    /// gives quiet NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
+    /// Noninteger orders from 10⁻¹⁰⁰⁰ through 64 require finite precision
+    /// with room for Hurwitz refinement. Exceeding a limit or failing to
+    /// prove rounding gives quiet NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -155,7 +155,7 @@ impl Context {
                 Err(_) => self.limit(),
             };
         }
-        if s.neg || *s > Decimal::from(64) || s.adjusted() < -1000 || self.exact || self.p > 34 {
+        if s.neg || *s > Decimal::from(64) || s.adjusted() < -1000 {
             return self.limit();
         }
         let modulus = chi.len();

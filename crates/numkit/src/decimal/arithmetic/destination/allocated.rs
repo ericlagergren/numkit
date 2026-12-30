@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Operand, Status, coeff::fits, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
 
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
@@ -88,11 +88,6 @@ impl Context {
         };
         let ys = y.neg ^ subtract;
         if x.exp != y.exp {
-            // Leave oversized exact shifts to the shared expansion check,
-            // including its special handling of a zero coefficient.
-            if self.exact && !fits(x.exp.abs_diff(y.exp)) {
-                return None;
-            }
             // Next to a full significand only a guard digit and a sticky bit
             // of the other operand matter, unless cancellation exposes more.
             let full = if x.exp > y.exp { x } else { y };
@@ -275,12 +270,6 @@ impl Context {
         let mut a = core::mem::replace(&mut out.coeff, Small(0));
         let mut small = y.small;
         if self.exact {
-            if ((exp > ye && !matches!(a, Small(0))) || (ye > exp && !y.zero()))
-                && !fits(exp.abs_diff(ye))
-            {
-                self.flags |= Status::INSUFFICIENT_STORAGE;
-                return out.special(Kind::Quiet, false);
-            }
             if matches!(a, Small(0)) {
                 exp = exp.min(ye);
             }
@@ -314,15 +303,25 @@ impl Context {
             } {
             (Small(n), opposite && l < r)
         } else {
-            let mut words = match a {
-                Large(w) => w,
-                Small(_) => {
-                    let mut w = vec_in!(0, out.alloc.clone());
-                    w.extend_from_slice(a.words(&mut [0; 3]));
-                    w
-                }
+            let combine = || {
+                let mut words = match a {
+                    Large(w) => w,
+                    Small(_) => {
+                        let mut buffer = [0; 3];
+                        let seed = a.words(&mut buffer);
+                        let mut w = vec_in!(0, out.alloc.clone());
+                        w.try_reserve(seed.len()).ok()?;
+                        w.extend_from_slice(seed);
+                        w
+                    }
+                };
+                Coeff::try_combine_words(&mut words, b, gap, opposite)
             };
-            Coeff::combine_words(&mut words, b, gap, opposite)
+            let Some(result) = combine() else {
+                self.flags |= Status::INSUFFICIENT_STORAGE;
+                return out.special(Kind::Quiet, false);
+            };
+            result
         };
         let neg = if opposite && matches!(q, Small(0)) {
             self.rounding == Rounding::Floor
