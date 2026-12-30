@@ -238,34 +238,31 @@ fn validation_and_callback_errors() -> Test {
         o.levenberg_marquardt::<1, 0>([D::ZERO], |_, _| Err(Range)),
         Err(Invalid)
     );
-    assert_eq!(
-        o.levenberg_marquardt::<17, 1>([const { D::ZERO }; 17], |_, _| Err(Invalid)),
-        Err(Range)
-    );
-    assert_eq!(
-        o.levenberg_marquardt::<1, 33>([D::ZERO], |_, _| Err(Invalid)),
-        Err(Range)
-    );
     for bad in [
         Options {
             precision: 0,
             ..o.clone()
         },
         Options {
-            precision: 4097,
+            precision: Context::MAX_PRECISION + 1,
             ..o.clone()
         },
         Options {
             max_trials: 0,
             ..o.clone()
         },
-        Options {
-            max_trials: 65,
-            ..o.clone()
-        },
     ] {
         assert_eq!(bad.levenberg_marquardt([D::ONE, D::ONE], bowl), Err(Range));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        Options {
+            precision: Context::MAX_PRECISION,
+            ..o.clone()
+        }
+        .levenberg_marquardt([D::ONE, D::ONE], bowl),
+        Err(Range)
+    );
     for bad in [
         Options {
             initial_damping: D::ZERO,
@@ -344,5 +341,45 @@ fn maximum_dimensions() -> Test {
     assert_eq!(r.iterations, 1);
     assert_eq!(r.evaluations, 2);
     assert!(r.sum_squares < D::new(1, 4));
+    Ok(())
+}
+
+#[test]
+fn accepts_dimensions_and_budgets_past_former_limits() -> Test {
+    // 20 parameters (> 16), 40 residuals (> 32), max_trials > 64.
+    let o = Options {
+        max_trials: 80,
+        max_iterations: 8,
+        gradient_tolerance: D::new(1, 18),
+        ..Options::default()
+    };
+    let r = o.levenberg_marquardt([const { D::ONE }; 20], |cx, x| {
+        let residual = core::array::from_fn::<_, 40, _>(|i| cx.sub(&x[i % 20], &D::from(i % 20)));
+        let jacobian = core::array::from_fn(|i| {
+            core::array::from_fn(|j| if j == i % 20 { D::ONE } else { D::ZERO })
+        });
+        Ok((residual, jacobian))
+    })?;
+    assert!(
+        matches!(r.stop, Stop::Zero | Stop::Tolerance | Stop::Stationary),
+        "{r:?}"
+    );
+    for (j, value) in r.point.iter().enumerate() {
+        assert!((value - D::from(j)).abs() < D::new(1, 16));
+    }
+
+    // Precision > 4,096 on exact 1D linear residual x - 2.
+    let high = Options {
+        precision: 4100,
+        max_trials: 80,
+        initial_damping: D::new(1, 100),
+        gradient_tolerance: D::new(1, 20),
+        max_iterations: 4,
+    };
+    let r = high.levenberg_marquardt([D::ZERO], |cx, [x]| {
+        Ok(([cx.sub(x, &D::from(2))], [[D::ONE]]))
+    })?;
+    assert!(matches!(r.stop, Stop::Zero | Stop::Tolerance), "{r:?}");
+    assert!((&r.point[0] - D::from(2)).abs() < D::new(1, 19));
     Ok(())
 }

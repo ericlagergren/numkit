@@ -2,7 +2,10 @@
 
 use alloc::vec::Vec;
 
-use super::{Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, validate};
+use super::{
+    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, strip_gradients,
+    validate, vec_from_array, vec_from_slice, vec_to_array,
+};
 use crate::{DecimalDot, Status};
 
 /// Objective and smooth inequality values at a box-feasible point.
@@ -20,14 +23,14 @@ pub struct BarrierSample<const N: usize> {
 /// Controls for a sequence of bounded logarithmic barrier solves.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarrierOptions {
-    /// Box-constrained inner solve, with at most 4,096 accepted steps.
+    /// Box-constrained inner solve.
     /// Defaults to 64 line-search trials for short steps near a boundary.
     pub inner: Options,
     /// Absolute tolerance for stationarity and complementarity.
     pub tolerance: D,
-    /// Positive initial log-barrier weight τ, at most 10⁶⁴.
+    /// Positive initial log-barrier weight τ.
     pub initial_weight: D,
-    /// Maximum number of box solves, at most 256.
+    /// Maximum number of box solves.
     pub max_outer_iterations: u32,
 }
 
@@ -116,9 +119,6 @@ impl<const N: usize> BarrierSample<N> {
     /// Validate lengths and numerical budgets before entering the log domain.
     /// Only a line search may reject a point and try a shorter step.
     fn interior(&self, rows: usize, trial: bool) -> Result<bool> {
-        if self.inequalities.len() > 32 {
-            return Err(Error::Range);
-        }
         if self.inequalities.len() != rows {
             return Err(Error::Invalid);
         }
@@ -145,9 +145,12 @@ impl<const N: usize> BarrierSample<N> {
 
     /// The gradient of f − τ ∑ ln(−c) equals the Lagrangian gradient
     /// with μᵢ = τ / (−cᵢ). Every slack is strictly positive here.
-    fn derivatives(&self, cx: &mut Context, weight: &D) -> Result<([D; N], Vec<D>)> {
-        let mut gradient = self.gradient.clone();
-        let mut multipliers = Vec::with_capacity(self.inequalities.len());
+    fn derivatives(&self, cx: &mut Context, weight: &D) -> Result<(Vec<D>, Vec<D>)> {
+        let mut gradient = vec_from_slice(&self.gradient)?;
+        let mut multipliers = Vec::new();
+        multipliers
+            .try_reserve_exact(self.inequalities.len())
+            .map_err(|_| Error::Range)?;
         if self.inequalities.is_empty() {
             return Ok((gradient, multipliers));
         }
@@ -157,7 +160,7 @@ impl<const N: usize> BarrierSample<N> {
         // Opposing barrier terms can dwarf and then cancel the objective
         // derivative. Round once after summing the represented products.
         for (i, component) in gradient.iter_mut().enumerate() {
-            let mut sum = DecimalDot::with_limits(65_536, 64)?;
+            let mut sum = DecimalDot::new();
             sum.add_product(component, &D::ONE)?;
             for (mu, (_, row)) in multipliers.iter().zip(&self.inequalities) {
                 sum.add_product(mu, row.get(i).ok_or(Error::Invalid)?)?;
@@ -177,7 +180,7 @@ impl<const N: usize> BarrierSample<N> {
             value = finite(cx.fma(&scale, &log, &value))?;
         }
         let (gradient, _) = self.derivatives(cx, weight)?;
-        Ok((value, gradient))
+        Ok((value, vec_to_array(gradient)?))
     }
 
     /// Compute residuals from the represented multipliers and slacks
@@ -202,12 +205,6 @@ impl BarrierOptions {
         validate(&self.initial_weight)?;
         if self.tolerance < D::ZERO || self.initial_weight <= D::ZERO {
             return Err(Error::Invalid);
-        }
-        if self.inner.max_iterations > 4096
-            || self.max_outer_iterations > 256
-            || self.initial_weight > D::new(1, -64)
-        {
-            return Err(Error::Range);
         }
         Ok(())
     }
@@ -254,10 +251,10 @@ impl BarrierOptions {
     /// # Errors
     ///
     /// Applies [`Options::minimize_bounded`] limits. Rejects invalid
-    /// settings, changing counts and more than 32 rows. Nonfinite or
-    /// noninterior samples are errors on initialization and recheck,
-    /// and rejected in the line search. Explicit callback errors and
-    /// arithmetic limits, including barrier underflow, propagate.
+    /// settings and changing counts. Nonfinite or noninterior samples are
+    /// errors on initialization and recheck, and rejected in the line search.
+    /// Explicit callback errors, allocation failures and arithmetic limits,
+    /// including barrier underflow, propagate.
     pub fn minimize<const N: usize>(
         &self,
         start: [D; N],
@@ -270,7 +267,8 @@ impl BarrierOptions {
         let bounds = Bounds { lower, upper };
         let mut point = bounds.start(start)?;
         let mut initial = base;
-        let mut s = f(&mut initial, &point)?;
+        let coords: &[D; N] = point.as_slice().try_into().map_err(|_| Error::Invalid)?;
+        let mut s = f(&mut initial, coords)?;
         let rows = s.inequalities.len();
         s.interior(rows, false)?;
         let mut weight = self.initial_weight.clone();
@@ -303,12 +301,12 @@ impl BarrierOptions {
             };
             if let Some(stop) = stop {
                 return Ok(BarrierReport {
-                    point,
+                    point: vec_to_array(point)?,
                     value: s.value,
                     gradient: s.gradient,
-                    inequalities: s.inequalities.into_iter().map(|(c, _)| c).collect(),
+                    inequalities: strip_gradients(s.inequalities)?,
                     multipliers,
-                    projected_gradient,
+                    projected_gradient: vec_to_array(projected_gradient)?,
                     feasibility: D::ZERO,
                     stationarity,
                     complementarity,
@@ -324,24 +322,25 @@ impl BarrierOptions {
                 weight = positive(cx.mul(&weight, &D::new(1, 1)))?;
                 check_status(&cx)?;
             }
-            let solve = self
-                .inner
-                .minimize_bounded(point, lower, upper, |work, x| {
-                    evaluations += 1;
-                    let mut fresh = base;
-                    let trial = f(&mut fresh, x)?;
-                    if !trial.interior(rows, true)? {
-                        return Ok((D::NAN, core::array::from_fn(|_| D::ZERO)));
-                    }
-                    trial.barrier(work, &weight)
-                })?;
+            let solve =
+                self.inner
+                    .minimize_bounded(vec_to_array(point)?, lower, upper, |work, x| {
+                        evaluations += 1;
+                        let mut fresh = base;
+                        let trial = f(&mut fresh, x)?;
+                        if !trial.interior(rows, true)? {
+                            return Ok((D::NAN, core::array::from_fn(|_| D::ZERO)));
+                        }
+                        trial.barrier(work, &weight)
+                    })?;
             iterations += 1;
             inner_iterations += u64::from(solve.iterations);
             inner_stop = Some(solve.stop);
-            point = solve.point;
+            point = vec_from_array(solve.point)?;
             evaluations += 1;
             let mut fresh = base;
-            s = f(&mut fresh, &point)?;
+            let coords: &[D; N] = point.as_slice().try_into().map_err(|_| Error::Invalid)?;
+            s = f(&mut fresh, coords)?;
             s.interior(rows, false)?;
         }
     }

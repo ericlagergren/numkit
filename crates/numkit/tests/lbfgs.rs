@@ -191,17 +191,13 @@ fn invalid_inputs_and_callback_errors() -> Test {
     use ConversionError::{Invalid, NonFinite, Range};
     let o = Options::default();
     assert_eq!(o.minimize([], |_, _| Err(Range)), Err(Invalid));
-    assert_eq!(
-        o.minimize([const { D::ONE }; 65], |_, _| Err(Invalid)),
-        Err(Range)
-    );
     for bad in [
         Options {
             precision: 0,
             ..o.clone()
         },
         Options {
-            precision: 4097,
+            precision: Context::MAX_PRECISION + 1,
             ..o.clone()
         },
         Options {
@@ -209,20 +205,21 @@ fn invalid_inputs_and_callback_errors() -> Test {
             ..o.clone()
         },
         Options {
-            history: 33,
-            ..o.clone()
-        },
-        Options {
             max_line_search: 0,
-            ..o.clone()
-        },
-        Options {
-            max_line_search: 65,
             ..o.clone()
         },
     ] {
         assert_eq!(bad.minimize([D::ONE], |_, _| Err(Invalid)), Err(Range));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        Options {
+            precision: Context::MAX_PRECISION,
+            ..o.clone()
+        }
+        .minimize([D::ONE], |_, _| Ok((D::ZERO, [D::ZERO]))),
+        Err(Range)
+    );
     let bad = Options {
         gradient_tolerance: -D::ONE,
         ..o.clone()
@@ -237,8 +234,6 @@ fn invalid_inputs_and_callback_errors() -> Test {
         o.minimize([D::ONE], |_, _| Ok((D::NAN, [D::ZERO]))),
         Err(NonFinite)
     );
-    let large: D = "1".repeat(4097).parse()?;
-    assert_eq!(o.minimize([large], |_, _| Err(Invalid)), Err(Range));
     let mut calls = 0;
     let result = o.minimize([D::ONE], |_, _| {
         calls += 1;
@@ -249,14 +244,59 @@ fn invalid_inputs_and_callback_errors() -> Test {
     });
     assert_eq!(result, Err(ConversionError::DivisionByZero));
     assert_eq!(calls, 2);
-    // The exact dot accumulator has an explicit exponent span budget.
-    assert_eq!(
-        o.minimize([D::ONE, D::ONE], |_, _| Ok((
-            D::ONE,
-            [D::new(1, -40000), D::ONE]
-        ))),
-        Err(Range)
-    );
+    Ok(())
+}
+
+#[test]
+fn accepts_values_past_former_limits() -> Test {
+    // 70 coordinates (> 64), history > 32, max_line_search > 64.
+    let start: [D; 70] = core::array::from_fn(|i| D::from(i as i32 + 2));
+    let options = Options {
+        history: 40,
+        max_line_search: 80,
+        max_iterations: 8,
+        gradient_tolerance: D::new(1, 20),
+        ..Options::default()
+    };
+    let r = options.minimize(start, |cx, x| {
+        let mut value = D::ZERO;
+        let mut gradient = core::array::from_fn(|_| D::ZERO);
+        for (i, (coord, g)) in x.iter().zip(&mut gradient).enumerate() {
+            let d = cx.sub(coord, &D::from(i as i32));
+            value = cx.fma(&d, &d, &value);
+            *g = cx.add(&d, &d);
+        }
+        Ok((value, gradient))
+    })?;
+    assert!(matches!(r.stop, Stop::Zero | Stop::Tolerance), "{r:?}");
+    for (i, coord) in r.point.iter().enumerate() {
+        assert!((coord - D::from(i as i32)).abs() < D::new(1, 18));
+    }
+    // Wide coefficient (> 4,096 digits) and precision > 4,096.
+    let wide_start: D = format!("2{}1", "0".repeat(4095)).parse()?;
+    let high = Options {
+        precision: 4100,
+        history: 40,
+        max_line_search: 80,
+        max_iterations: 4,
+        gradient_tolerance: D::new(1, 20),
+    };
+    let r = high.minimize([wide_start.clone()], |cx, [x]| {
+        let d = cx.sub(x, &wide_start);
+        Ok((cx.mul(&d, &d), [cx.add(&d, &d)]))
+    })?;
+    assert_eq!(r.stop, Stop::Zero);
+    assert_eq!(r.point, [wide_start]);
+    // Huge exponent span (> 65,536 places) in the dot product succeeds
+    // instead of returning Range; constant objective stops at LineSearch.
+    let r = Options {
+        max_iterations: 1,
+        ..Options::default()
+    }
+    .minimize([D::ONE, D::ONE], |_, _| {
+        Ok((D::ONE, [D::new(1, -40_000), D::ONE]))
+    })?;
+    assert_eq!(r.stop, Stop::LineSearch);
     Ok(())
 }
 

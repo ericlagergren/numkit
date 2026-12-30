@@ -241,34 +241,10 @@ fn bounds_and_callback_errors() -> Test {
         ),
         (
             BarrierOptions {
-                initial_weight: D::new(1, -65),
-                ..o.clone()
-            },
-            Error::Range,
-        ),
-        (
-            BarrierOptions {
                 tolerance: -D::ONE,
                 ..o.clone()
             },
             Error::Invalid,
-        ),
-        (
-            BarrierOptions {
-                max_outer_iterations: 257,
-                ..o.clone()
-            },
-            Error::Range,
-        ),
-        (
-            BarrierOptions {
-                inner: Options {
-                    max_iterations: 4097,
-                    ..Default::default()
-                },
-                ..o.clone()
-            },
-            Error::Range,
         ),
     ] {
         assert_eq!(
@@ -305,14 +281,6 @@ fn bounds_and_callback_errors() -> Test {
         });
         assert_eq!(result, Err(error));
     }
-    let too_many = o.minimize([D::ZERO], &[D::ZERO], &[D::ONE], |_, _| {
-        Ok(BarrierSample {
-            value: D::ZERO,
-            gradient: [D::ZERO],
-            inequalities: vec![(-D::ONE, [D::ZERO]); 33],
-        })
-    });
-    assert_eq!(too_many, Err(Error::Range));
     for (change_rows, error) in [(true, Error::Invalid), (false, Error::DivisionByZero)] {
         let result = o.minimize([D::ZERO], &[D::ZERO], &[D::from(2)], |cx, [x]| {
             let mut s = linear(cx, x);
@@ -327,6 +295,48 @@ fn bounds_and_callback_errors() -> Test {
         });
         assert_eq!(result, Err(error));
     }
+    Ok(())
+}
+
+#[test]
+fn accepts_constraints_and_budgets_past_former_limits() -> Test {
+    // 36 identical rows x - 1 <= 0 give F(x) = -x - 36τ ln(1 - x),
+    // with exact central path x(τ) = 1 - 36τ and μᵢ = 1/36.
+    let o = BarrierOptions {
+        inner: Options {
+            max_iterations: 5000,
+            ..Options::default()
+        },
+        initial_weight: D::new(1, 2),
+        max_outer_iterations: 300,
+        tolerance: D::new(1, 1),
+    };
+    let r = o.minimize([D::ZERO], &[D::ZERO], &[D::from(2)], |cx, [x]| {
+        Ok(BarrierSample {
+            value: -x,
+            gradient: [-D::ONE],
+            inequalities: vec![(cx.sub(x, &D::ONE), [D::ONE]); 36],
+        })
+    })?;
+    assert_eq!(r.stop, BarrierStop::Tolerance, "{r:?}");
+    assert_eq!(r.inequalities.len(), 36);
+    assert!((&r.point[0] + &r.weight * D::from(36) - D::ONE).abs() < D::new(1, 11));
+    for mu in &r.multipliers {
+        assert!((mu * D::from(36) - D::ONE).abs() < D::new(1, 10));
+    }
+
+    // Initial weight past 10^64 with zero outer steps reports exact τ = 10^70.
+    let huge = BarrierOptions {
+        initial_weight: D::new(1, -70),
+        max_outer_iterations: 0,
+        ..BarrierOptions::default()
+    };
+    let r = huge.minimize([D::ZERO], &[D::ZERO], &[D::from(2)], |cx, [x]| {
+        Ok(linear(cx, x))
+    })?;
+    assert_eq!(r.stop, BarrierStop::OuterLimit);
+    assert_eq!(r.weight, D::new(1, -70));
+    assert_eq!(r.multipliers, [D::new(1, -70)]);
     Ok(())
 }
 

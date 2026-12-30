@@ -56,7 +56,11 @@ impl<const N: usize> Report<N> {
         predictors.iter().try_for_each(input)?;
         self.optimizer.point.iter().try_for_each(input)?;
         let mut cx = context(self.precision)?;
-        let mut work = context(self.precision + GUARD)?;
+        let guarded = self
+            .precision
+            .checked_add(GUARD)
+            .ok_or(ConversionError::Range)?;
+        let mut work = context(guarded)?;
         let z = score(&mut work, predictors, &self.optimizer.point)?;
         let t = tail(&mut work, &z)?;
         let denominator = finite(work.add(&Decimal::ONE, &t))?;
@@ -94,23 +98,21 @@ impl<const N: usize> Report<N> {
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
 ///
-/// Supports 1 to 64 columns. Each predictor, weight, penalty and
-/// coefficient is limited to 4,096 digits and [`MAX_ADJUSTED`] in
-/// absolute adjusted exponent. Scores must
-/// not exceed [`MAX_SCORE`] in magnitude. Likelihood calculations use
-/// 12 guard digits. A final evaluation to report deviance and penalty
-/// is additional to the optimizer's evaluation count. Both diagnostics
-/// round separately.
+/// Likelihood calculations use 12 guard digits, so `options.precision`
+/// must lie within `1..=Context::MAX_PRECISION - 12`. The historical
+/// [`MAX_ROWS`], [`MAX_ADJUSTED`] and [`MAX_SCORE`] constants remain
+/// available for source compatibility. A final evaluation to report
+/// deviance and penalty is additional to the optimizer's evaluation
+/// count. Both diagnostics round separately.
 ///
 /// # Errors
 ///
 /// Returns [`ConversionError::Invalid`] for negative weights or
 /// penalties, no positive-weight row or zero columns. Nonfinite data
 /// give [`ConversionError::NonFinite`]. Returns [`ConversionError::Range`]
-/// if reserving space for active rows fails, a size limit is exceeded,
-/// arithmetic fails at the start or an inner product spans over 65,536
-/// places. A later unsupported model evaluation
-/// rejects that trial in the line search. Optimizer errors propagate.
+/// if reserving space fails, precision is out of range or arithmetic
+/// fails at the start. A later unsupported model evaluation rejects that
+/// trial in the line search. Optimizer errors propagate.
 pub fn fit<const N: usize>(
     rows: &[Observation<N>],
     start: [Decimal; N],

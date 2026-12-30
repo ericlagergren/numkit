@@ -56,7 +56,11 @@ impl<const N: usize> Report<N> {
         check_exposure(exposure)?;
         predictors.iter().try_for_each(input)?;
         self.optimizer.point.iter().try_for_each(input)?;
-        let mut work = context(self.precision + GUARD)?;
+        let guarded = self
+            .precision
+            .checked_add(GUARD)
+            .ok_or(ConversionError::Range)?;
+        let mut work = context(guarded)?;
         let z = score(&mut work, predictors, &self.optimizer.point)?;
         let expected = mean(&mut work, &z, exposure)?;
         finite(context(self.precision)?.round(&expected))
@@ -89,22 +93,20 @@ impl<const N: usize> Report<N> {
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 ///
-/// Use 1–64 columns. Predictors, weights, penalties, exposures
-/// and coefficients have at most 4,096 digits and absolute adjusted
-/// exponent at most [`MAX_ADJUSTED`].
-/// The score xᵀβ must have magnitude at most [`MAX_SCORE`], before
-/// the exposure offset. Likelihood calculations use 12 guard digits.
-/// One evaluation beyond the optimizer's count supplies the separately
-/// rounded deviance and penalty.
+/// Likelihood calculations use 12 guard digits, so `options.precision`
+/// must lie within `1..=Context::MAX_PRECISION - 12`. The historical
+/// [`MAX_ROWS`], [`MAX_ADJUSTED`] and [`MAX_SCORE`] constants remain
+/// available for source compatibility. One evaluation beyond the
+/// optimizer's count supplies the separately rounded deviance and
+/// penalty.
 ///
 /// # Errors
 ///
 /// Returns [`ConversionError::Invalid`] for nonpositive exposures,
 /// negative weights or penalties, no active rows or zero columns.
 /// Nonfinite data give [`ConversionError::NonFinite`]. Returns
-/// [`ConversionError::Range`] if reserving space for active rows fails
-/// or if a size or arithmetic limit is exceeded at the start, including
-/// a reduction spanning over 65,536 places. Later model range errors
+/// [`ConversionError::Range`] if reserving space fails, precision is out
+/// of range or arithmetic fails at the start. Later model range errors
 /// reject the trial. Optimizer errors propagate.
 pub fn fit<const N: usize>(
     rows: &[Observation<N>],

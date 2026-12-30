@@ -2,15 +2,17 @@
 
 use alloc::vec::Vec;
 
-use super::{accumulator, dot, finite, validate};
+use super::{accumulator, dot, finite, try_vec, validate, vec_to_array};
 use crate::{Context, ConversionError, Decimal, lbfgs};
 
 /// Former observation limit, retained for source compatibility.
 /// Both fitting functions accept longer slices.
 pub const MAX_ROWS: usize = 4096;
-/// Maximum absolute adjusted exponent of each numerical input or coefficient.
+/// Former adjusted-exponent limit, retained for source compatibility.
+/// Both fitting functions accept larger and smaller finite exponents.
 pub const MAX_ADJUSTED: u64 = 8192;
-/// Maximum absolute linear predictor at guarded working precision.
+/// Former linear-predictor magnitude limit, retained for source compatibility.
+/// Both fitting functions evaluate scores until the underlying arithmetic fails.
 pub const MAX_SCORE: i32 = 32768;
 
 /// Additional significant digits for the likelihood and model diagnostics.
@@ -54,7 +56,7 @@ pub(super) fn fit<const N: usize, R: Family<N>>(
     penalties: &[Decimal; N],
     options: &lbfgs::Options,
 ) -> Result<Fit<N>, ConversionError> {
-    if N > 64 || !(1..=4096).contains(&options.precision) {
+    if options.precision == 0 || options.precision > Context::MAX_PRECISION.saturating_sub(GUARD) {
         return Err(ConversionError::Range);
     }
     let mut work = context(options.precision + GUARD)?;
@@ -108,13 +110,9 @@ struct Metrics<const N: usize> {
     penalty: Decimal,
 }
 
-/// Keep exponent spans and the size of the arithmetic bounded.
-pub(super) fn input(x: &Decimal) -> Result<(), ConversionError> {
-    validate(x)?;
-    if x.adjusted().unsigned_abs() > MAX_ADJUSTED {
-        return Err(ConversionError::Range);
-    }
-    Ok(())
+/// Reject nonfinite numerical inputs and coefficients.
+pub(super) const fn input(x: &Decimal) -> Result<(), ConversionError> {
+    validate(x)
 }
 
 /// Weights and penalties must be nonnegative and finite.
@@ -128,22 +126,19 @@ fn nonnegative(x: &Decimal) -> Result<(), ConversionError> {
 
 /// Use an isolated nearest-even context for model computations.
 pub(super) fn context(precision: usize) -> Result<Context, ConversionError> {
+    if !crate::coeff::fits((precision as u64).saturating_add(2052)) {
+        return Err(ConversionError::Range);
+    }
     Context::new(precision).map_err(|_| ConversionError::Range)
 }
 
-/// Evaluate the linear predictor with one rounding and bound its magnitude.
+/// Evaluate the linear predictor with one rounding.
 pub(super) fn score<const N: usize>(
     cx: &mut Context,
     x: &[Decimal; N],
     point: &[Decimal; N],
 ) -> Result<Decimal, ConversionError> {
-    let z = dot(cx, x.iter().zip(point))?;
-    let a = z.abs();
-    if a > Decimal::from(MAX_SCORE) {
-        return Err(ConversionError::Range);
-    }
-
-    Ok(z)
+    dot(cx, x.iter().zip(point))
 }
 
 /// Use a separate exact dot product per column. Round the combined loss
@@ -155,10 +150,18 @@ fn evaluate<const N: usize, R: Family<N>>(
     penalties: &[Decimal; N],
 ) -> Result<Metrics<N>, ConversionError> {
     point.iter().try_for_each(input)?;
-    let mut work = context(cx.precision() + GUARD)?;
-    let mut data = accumulator()?;
-    let mut regularizer = accumulator()?;
-    let mut slopes: [_; N] = core::array::from_fn(|_| data.clone());
+    let guarded = cx
+        .precision()
+        .checked_add(GUARD)
+        .ok_or(ConversionError::Range)?;
+    let mut work = context(guarded)?;
+    let mut data = accumulator();
+    let mut regularizer = accumulator();
+    let mut slopes = Vec::new();
+    slopes
+        .try_reserve_exact(N)
+        .map_err(|_| ConversionError::Range)?;
+    slopes.resize_with(N, accumulator);
     for (row, prepared) in rows {
         let (predictors, weight) = row.design();
         let z = score(&mut work, predictors, point)?;
@@ -169,7 +172,7 @@ fn evaluate<const N: usize, R: Family<N>>(
             slope.add_product(&signed, x)?;
         }
     }
-    let mut gradient = [const { Decimal::ZERO }; N];
+    let mut gradient = try_vec(Decimal::ZERO, N)?;
     for (((b, lambda), slope), g) in point
         .iter()
         .zip(penalties)
@@ -189,7 +192,7 @@ fn evaluate<const N: usize, R: Family<N>>(
     let penalty = finite(regularizer.finish_round(&mut work))?;
     Ok(Metrics {
         value: finite(cx.add(&deviance, &penalty))?,
-        gradient,
+        gradient: vec_to_array(gradient)?,
         deviance: finite(cx.round(&deviance))?,
         penalty: finite(cx.round(&penalty))?,
     })

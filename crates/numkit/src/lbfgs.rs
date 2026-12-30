@@ -16,15 +16,15 @@ pub use bounded::{
 /// Working precision and budgets for a local search.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
-    /// Working significant digits, from 1 to 4,096.
+    /// Working significant digits, at least 1 and within [`Context::MAX_PRECISION`].
     pub precision: usize,
-    /// Number of recent displacement and gradient-change pairs to keep, 1 to 32.
+    /// Number of recent displacement and gradient-change pairs to keep, at least 1.
     pub history: usize,
     /// Tolerance on gradient components, projected for bounded problems.
     pub gradient_tolerance: Decimal,
     /// Maximum number of accepted steps.
     pub max_iterations: u32,
-    /// Maximum trial steps per iteration, from 1 to 64.
+    /// Maximum trial steps per iteration, at least 1.
     pub max_line_search: u32,
 }
 
@@ -75,35 +75,65 @@ pub struct Report<const N: usize> {
 }
 
 /// Objective and derivatives from the same evaluation.
-struct Sample<const N: usize> {
+struct Sample {
     /// Current coordinates.
-    point: [Decimal; N],
+    point: Vec<Decimal>,
     /// Objective.
     value: Decimal,
     /// Gradient in coordinate order.
-    gradient: [Decimal; N],
+    gradient: Vec<Decimal>,
 }
 
 /// One positive-curvature update to the inverse Hessian approximation.
-struct Pair<const N: usize> {
+struct Pair {
     /// Displacement of the actual rounded coordinates.
-    s: [Decimal; N],
+    s: Vec<Decimal>,
     /// Corresponding gradient change.
-    y: [Decimal; N],
+    y: Vec<Decimal>,
     /// Inner product sᵀ y.
     sy: Decimal,
     /// Squared gradient change yᵀ y.
     yy: Decimal,
 }
 
-/// Limit externally supplied coefficient sizes.
+/// Reserve a vector of repeated values without panicking on allocation failure.
+fn try_vec<T: Clone>(value: T, len: usize) -> Result<Vec<T>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len)
+        .map_err(|_| ConversionError::Range)?;
+    out.resize(len, value);
+    Ok(out)
+}
+
+/// Copy a slice into a heap vector with fallible exact reservation.
+fn vec_from_slice<T: Clone>(slice: &[T]) -> Result<Vec<T>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(slice.len())
+        .map_err(|_| ConversionError::Range)?;
+    out.extend_from_slice(slice);
+    Ok(out)
+}
+
+/// Move a fixed-size array into a heap vector without cloning its elements.
+fn vec_from_array<const N: usize>(array: [Decimal; N]) -> Result<Vec<Decimal>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(N)
+        .map_err(|_| ConversionError::Range)?;
+    out.extend(array);
+    Ok(out)
+}
+
+/// Convert a heap vector back to the public fixed-size array.
+fn vec_to_array<const N: usize>(values: Vec<Decimal>) -> Result<[Decimal; N], ConversionError> {
+    values.try_into().map_err(|_| ConversionError::Invalid)
+}
+
+/// Reject nonfinite externally supplied values.
 const fn validate(x: &Decimal) -> Result<(), ConversionError> {
-    if !x.is_finite() {
-        Err(ConversionError::NonFinite)
-    } else if x.precision() > 4096 {
-        Err(ConversionError::Range)
-    } else {
+    if x.is_finite() {
         Ok(())
+    } else {
+        Err(ConversionError::NonFinite)
     }
 }
 
@@ -122,9 +152,9 @@ fn norm(g: &[Decimal]) -> Decimal {
         .map_or(Decimal::ZERO, Decimal::abs)
 }
 
-/// Single-rounded inner product, with an explicit exponent span limit.
+/// Single-rounded inner product backed by an unbounded exact accumulator.
 fn dot(cx: &mut Context, x: &[Decimal], y: &[Decimal]) -> Result<Decimal, ConversionError> {
-    let mut sum = DecimalDot::with_limits(65_536, 64)?;
+    let mut sum = DecimalDot::new();
     for (a, b) in x.iter().zip(y) {
         sum.add_product(a, b)?;
     }
@@ -144,16 +174,25 @@ fn axpy(
     Ok(())
 }
 
+/// Negate a slice into a heap vector with fallible exact reservation.
+fn negate(values: &[Decimal]) -> Result<Vec<Decimal>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(values.len())
+        .map_err(|_| ConversionError::Range)?;
+    out.extend(values.iter().map(|x| -x));
+    Ok(out)
+}
+
 /// Save a correction only when rounded secant information has positive curvature.
-fn update<const N: usize>(
+fn update(
     cx: &mut Context,
-    history: &mut VecDeque<Pair<N>>,
+    history: &mut VecDeque<Pair>,
     capacity: usize,
-    old: &Sample<N>,
-    new: &Sample<N>,
+    old: &Sample,
+    new: &Sample,
 ) -> Result<(), ConversionError> {
-    let mut s = new.point.clone();
-    let mut y = new.gradient.clone();
+    let mut s = vec_from_slice(&new.point)?;
+    let mut y = vec_from_slice(&new.gradient)?;
     axpy(cx, &mut s, &(-Decimal::ONE), &old.point)?;
     axpy(cx, &mut y, &(-Decimal::ONE), &old.gradient)?;
     let sy = dot(cx, &s, &y)?;
@@ -163,6 +202,7 @@ fn update<const N: usize>(
             if history.len() == capacity {
                 history.pop_front();
             }
+            history.try_reserve(1).map_err(|_| ConversionError::Range)?;
             history.push_back(Pair { s, y, sy, yy });
         }
     }
@@ -171,13 +211,16 @@ fn update<const N: usize>(
 
 /// Two-loop recursion for −H g. Apply the newest pair first on the
 /// backward pass, then the oldest first on the forward pass.
-fn direction<const N: usize>(
+fn direction(
     cx: &mut Context,
-    g: &[Decimal; N],
-    history: &VecDeque<Pair<N>>,
-) -> Result<[Decimal; N], ConversionError> {
-    let mut q = g.clone();
-    let mut alpha = Vec::with_capacity(history.len());
+    g: &[Decimal],
+    history: &VecDeque<Pair>,
+) -> Result<Vec<Decimal>, ConversionError> {
+    let mut q = vec_from_slice(g)?;
+    let mut alpha = Vec::new();
+    alpha
+        .try_reserve_exact(history.len())
+        .map_err(|_| ConversionError::Range)?;
     for pair in history.iter().rev() {
         let inner = dot(cx, &pair.s, &q)?;
         let a = finite(cx.div(&inner, &pair.sy))?;
@@ -195,13 +238,16 @@ fn direction<const N: usize>(
         let factor = finite(cx.sub(&a, &beta))?;
         axpy(cx, &mut q, &factor, &pair.s)?;
     }
-    Ok(q.map(|x| -x))
+    for v in &mut q {
+        *v = -&*v;
+    }
+    Ok(q)
 }
 
 /// Outcome of a strong Wolfe search.
-enum Step<const N: usize> {
+enum Step {
     /// A finite strictly improving trial satisfying both tests.
-    Accept(Sample<N>),
+    Accept(Sample),
     /// No acceptable trial. Retain the original sample.
     Reject(Stop),
 }
@@ -209,15 +255,15 @@ enum Step<const N: usize> {
 /// Expand or bisect the step length. A lower endpoint has sufficient
 /// decrease but a slope still too negative. An upper endpoint fails
 /// decrease, has a slope too positive or is outside the finite domain.
-fn search<const N: usize>(
+fn search(
     cx: &mut Context,
-    current: &Sample<N>,
-    d: &[Decimal; N],
+    current: &Sample,
+    d: &[Decimal],
     slope: &Decimal,
     mut step: Decimal,
     trials: u32,
-    evaluate: &mut impl FnMut([Decimal; N]) -> Result<Option<Sample<N>>, ConversionError>,
-) -> Result<Step<N>, ConversionError> {
+    evaluate: &mut impl FnMut(Vec<Decimal>) -> Result<Option<Sample>, ConversionError>,
+) -> Result<Step, ConversionError> {
     let armijo = finite(cx.mul(slope, &Decimal::new(1, 4)))?;
     let curvature = finite(cx.mul(&slope.abs(), &Decimal::new(9, 1)))?;
     let mut lo = Decimal::ZERO;
@@ -225,7 +271,7 @@ fn search<const N: usize>(
     let mut hi = None;
     let half = Decimal::new(5, 1);
     for _ in 0..trials {
-        let mut point = current.point.clone();
+        let mut point = vec_from_slice(&current.point)?;
         for (x, v) in point.iter_mut().zip(d) {
             *x = cx.fma(&step, v, x);
         }
@@ -269,31 +315,29 @@ fn search<const N: usize>(
 /// result lets either line search reject a trial without losing its start.
 fn sample<const N: usize>(
     base: Context,
-    point: [Decimal; N],
+    point: Vec<Decimal>,
     f: &mut impl FnMut(&mut Context, &[Decimal; N]) -> Result<(Decimal, [Decimal; N]), ConversionError>,
-) -> Result<Option<Sample<N>>, ConversionError> {
+) -> Result<Option<Sample>, ConversionError> {
     let mut fresh = base;
-    let (value, gradient) = f(&mut fresh, &point)?;
+    let coords: &[Decimal; N] = point
+        .as_slice()
+        .try_into()
+        .map_err(|_| ConversionError::Invalid)?;
+    let (value, gradient) = f(&mut fresh, coords)?;
     if !value.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
         return Ok(None);
     }
-    validate(&value)?;
-    gradient.iter().try_for_each(validate)?;
     Ok(Some(Sample {
         point,
         value,
-        gradient,
+        gradient: vec_from_array(gradient)?,
     }))
 }
 
 impl Options {
     /// Validate common settings and starting coordinates before any callback.
     fn prepare<const N: usize>(&self, start: &[Decimal; N]) -> Result<Context, ConversionError> {
-        if N > 64
-            || self.precision > 4096
-            || !(1..=32).contains(&self.history)
-            || !(1..=64).contains(&self.max_line_search)
-        {
+        if self.history == 0 || self.max_line_search == 0 {
             return Err(ConversionError::Range);
         }
         validate(&self.gradient_tolerance)?;
@@ -301,11 +345,14 @@ impl Options {
             return Err(ConversionError::Invalid);
         }
         start.iter().try_for_each(validate)?;
+        if !crate::coeff::fits((self.precision as u64).saturating_add(2052)) {
+            return Err(ConversionError::Range);
+        }
         Context::new(self.precision).map_err(|_| ConversionError::Range)
     }
 
     /// Estimate an unconstrained local minimum by limited-memory BFGS.
-    /// Supply 1 through 64 coordinates. Return the objective and its gradient
+    /// Supply at least one coordinate. Return the objective and its gradient
     /// in one callback, using a fresh nearest-even context on each call.
     /// Keep the objective consistent and differentiable. A small gradient
     /// is a stationarity test and does not certify a minimum.
@@ -333,9 +380,9 @@ impl Options {
     /// Returns [`ConversionError::Invalid`] for empty input or negative
     /// tolerance and [`ConversionError::NonFinite`] for nonfinite inputs
     /// or a nonfinite initial evaluation. Returns [`ConversionError::Range`]
-    /// for invalid limits, more than 64 coordinates, inputs or callback
-    /// values over 4,096 digits, inner products spanning over 65,536 places
-    /// or arithmetic limits. Propagates callback errors.
+    /// for zero history or line-search budgets, precision outside
+    /// `1..=Context::MAX_PRECISION`, allocation failure or arithmetic limits.
+    /// Propagates callback errors.
     pub fn minimize<const N: usize>(
         &self,
         start: [Decimal; N],
@@ -347,12 +394,12 @@ impl Options {
         let base = self.prepare(&start)?;
         let mut cx = base;
         let mut evaluations = 0;
-        let mut evaluate = |point: [Decimal; N]| {
+        let mut evaluate = |point: Vec<Decimal>| {
             evaluations += 1;
             sample(base, point, &mut f)
         };
-        let mut current = evaluate(start)?.ok_or(ConversionError::NonFinite)?;
-        let mut history = VecDeque::with_capacity(self.history);
+        let mut current = evaluate(vec_from_array(start)?)?.ok_or(ConversionError::NonFinite)?;
+        let mut history = VecDeque::new();
         let mut iterations = 0;
         let stop = loop {
             let magnitude = norm(&current.gradient);
@@ -369,7 +416,7 @@ impl Options {
             let mut slope = dot(&mut cx, &current.gradient, &d)?;
             if slope >= Decimal::ZERO && !history.is_empty() {
                 history.clear();
-                d = current.gradient.each_ref().map(|g| -g);
+                d = negate(&current.gradient)?;
                 slope = dot(&mut cx, &current.gradient, &d)?;
             }
             if slope >= Decimal::ZERO {
@@ -399,9 +446,9 @@ impl Options {
             current = next;
         };
         Ok(Report {
-            point: current.point,
+            point: vec_to_array(current.point)?,
             value: current.value,
-            gradient: current.gradient,
+            gradient: vec_to_array(current.gradient)?,
             iterations,
             evaluations,
             stop,

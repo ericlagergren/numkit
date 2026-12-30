@@ -2,21 +2,21 @@
 
 With `alloc`, [`lbfgs::Options::minimize`](../../crates/numkit/src/lbfgs.rs)
 estimates a local minimum of a smooth unconstrained scalar function.
-Supply a point of 1 through 64 decimal coordinates and a callback that
+Supply a point of at least one decimal coordinate and a callback that
 returns the objective and gradient together. Each evaluation receives
 a fresh nearest-even context. The initial coordinates are passed as
 supplied. Subsequent coordinates round in the working precision.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `precision` | 34 | Working digits, 1 through 4,096 |
+| `precision` | 34 | Working digits, at least 1 and within `Context::MAX_PRECISION` |
 | `gradient_tolerance` | 10⁻¹² | Absolute tolerance for every gradient component |
-| `history` | 8 | Number of recent curvature pairs, 1 through 32 |
+| `history` | 8 | Number of recent curvature pairs, at least 1 |
 | `max_iterations` | 128 | Maximum accepted steps |
-| `max_line_search` | 32 | Trials per iteration, 1 through 64 |
+| `max_line_search` | 32 | Trials per iteration, at least 1 |
 
-The start, tolerance, objective and gradient components must each have
-at most 4,096 coefficient digits. A nonfinite initial evaluation is an
+The start, tolerance, objective and gradient components may use any
+finite decimal coefficient. A nonfinite initial evaluation is an
 error. At a trial point nonfinite coordinates or callback values cause
 the search to shorten the step. Explicit callback errors always abort.
 The search makes at most 1 + max_iterations × max_line_search calls.
@@ -37,9 +37,10 @@ the history and retry with −g if the computed initial slope is
 nonnegative.
 
 The recursion uses O(nm) arithmetic operations and stored decimals for
-n variables and m pairs. Inner products use [`DecimalDot`](../../crates/numkit/src/reduction/big/stream.rs)
-with a 65,536-place span limit and a single rounding. Vector updates use
-fused multiply-add. Arithmetic limits can still fail the search.
+n variables and m pairs, stored on the heap with fallible reservations.
+Inner products use an unbounded [`DecimalDot`](../../crates/numkit/src/reduction/big/stream.rs)
+with a single rounding. Vector updates use
+fused multiply-add. Arithmetic or allocation limits can still fail the search.
 
 ## Step length
 
@@ -105,9 +106,8 @@ F(x) = f(x) − τ ∑ᵢ ln(−cᵢ(x)).
 ```
 
 The gradient is ∇f + ∑ᵢ μᵢ ∇cᵢ with μᵢ = τ/(−cᵢ). Each component
-uses an exact sum of products of the represented derivatives and
-multipliers, rounded once with the same 65,536-place span limit as the
-box solver. Start each inner
+uses an unbounded exact sum of products of the represented derivatives and
+multipliers, rounded once. Start each inner
 [box solve](#finite-box-constraints) with a fresh L-BFGS history at
 the last returned point. After an inner stationarity exit, reduce τ
 by a factor of ten if another solve is needed. Each inner solve starts
@@ -131,16 +131,15 @@ feasibility or a bound on the optimal value.
 
 ### Settings and scaling
 
-The tolerance defaults to 10⁻¹⁰, the starting weight to 1 (maximum 10⁶⁴)
-and the outer iteration count to 32 (maximum 256). Each inner solve
-allows at most 4,096 steps. The inner defaults are those of `Options`
-with 64 line-search trials to allow short steps near the boundary.
-At most 32 rows and 64 coordinates are supported, with the same
-coefficient and dot-product limits as the box solver. The callback
-bound is 1 + max_outer_iterations × (2 + inner.max_iterations ×
-inner.max_line_search). Besides the bounded solver and callback, each
-trial uses one logarithm per row and O(nk) work and storage for
-n variables and k inequalities.
+The tolerance defaults to 10⁻¹⁰, the starting weight to 1 (any positive
+finite decimal) and the outer iteration count to 32 (any `u32`). The
+inner defaults are those of `Options` with 64 line-search trials to allow
+short steps near the boundary. Any number of inequality rows and
+coordinates are accepted subject to available memory and arithmetic
+range. The callback bound is 1 + max_outer_iterations × (2 +
+inner.max_iterations × inner.max_line_search). Besides the bounded solver
+and callback, each trial uses one logarithm per row and O(nk) work and
+storage for n variables and k inequalities.
 
 Rescaling f changes its balance with τ. Positive row scaling changes
 the multipliers inversely and ideally adds a constant to F, but can
@@ -165,7 +164,7 @@ digits than the working precision. A hit uses its supplied value.
 
 This L-BFGS-B variant uses a generalized Cauchy point, an iterative
 subspace solve, and Armijo backtracking. The same limits on input
-precision, memory, dot-product span and callbacks apply. A bound
+precision, memory and callbacks apply. A bound
 distance or positive breakpoint outside the supported arithmetic
 range can fail the solve. The [report](../../crates/numkit/src/lbfgs/bounded.rs)
 includes the raw gradient and the signed projected gradient
@@ -237,8 +236,7 @@ f(x) + λᵀh + ρ ‖h‖²/2 + (‖max(0, μ + ρ c)‖² − ‖μ‖²)/(2ρ
 At each trial, form λ′ = λ + ρ h and μ′ = max(0, μ + ρ c) componentwise.
 Use ∇f + J_hᵀλ′ + J_cᵀμ′ as the inner gradient. For both the inner gradient
 and the stationarity test, sum each objective derivative and its weighted
-constraint derivatives exactly before rounding once. These dot products
-have the same 65,536-place span limit as the bounded solver.
+constraint derivatives exactly with an unbounded accumulator before rounding once.
 
 For each active inequality the change in the squared terms divided by
 2ρ is cᵢ(μᵢ + μ′ᵢ)/2. An inactive row contributes the constant −μᵢ²/(2ρ).
@@ -264,10 +262,11 @@ minimum. Failure to converge does not establish infeasibility.
 
 ### Limits and reports
 
-Allow at most 32 constraints total, 256 outer iterations (default 32)
-and 4,096 inner steps per solve. The box limits also apply to settings,
-values and derivatives. The initial penalty defaults to 10 and must be
-positive and at most the cap (default 10²⁰, maximum 10⁶⁴).
+Any number of constraints, outer iterations (default 32) and inner steps
+are accepted subject to available memory and arithmetic range. The box
+settings apply to inner solves, values and derivatives. The initial
+penalty defaults to 10 and must be positive and at most the cap
+(default 10²⁰, any finite decimal at least `initial_penalty`).
 When the feasibility residual still exceeds tolerance and has failed to
 halve from the previous point, multiply the next penalty by ten up to
 the cap. The reported penalty is the last one used.

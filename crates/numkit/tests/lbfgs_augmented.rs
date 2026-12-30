@@ -317,30 +317,6 @@ fn invalid_settings_and_row_contracts() {
         ),
         (
             AugmentedOptions {
-                max_penalty: D::new(1, -65),
-                ..o.clone()
-            },
-            Error::Range,
-        ),
-        (
-            AugmentedOptions {
-                max_outer_iterations: 257,
-                ..o.clone()
-            },
-            Error::Range,
-        ),
-        (
-            AugmentedOptions {
-                inner: Options {
-                    max_iterations: 4097,
-                    ..Options::default()
-                },
-                ..o.clone()
-            },
-            Error::Range,
-        ),
-        (
-            AugmentedOptions {
                 tolerance: D::NAN,
                 ..o.clone()
             },
@@ -354,13 +330,6 @@ fn invalid_settings_and_row_contracts() {
             Err(error)
         );
     }
-    let row = (D::ZERO, [D::ONE]);
-    let over = o.minimize([D::ZERO], &[D::ZERO], &[D::ONE], |cx, [x]| {
-        let mut s = scalar(cx, x);
-        s.inequalities = vec![row.clone(); 32];
-        Ok(s)
-    });
-    assert_eq!(over, Err(Error::Range));
     let changed = o.minimize([D::ZERO], &[D::ZERO], &[D::ONE], |cx, [x]| {
         let mut s = scalar(cx, x);
         if x > &D::ZERO {
@@ -383,4 +352,47 @@ fn invalid_settings_and_row_contracts() {
         Ok(scalar(cx, x))
     });
     assert_eq!(trial, Err(Error::DivisionByZero));
+}
+
+#[test]
+fn accepts_constraints_and_budgets_past_former_limits() -> Test {
+    // 1 equality + 35 strictly inactive inequalities = 36 constraints (> 32).
+    let o = AugmentedOptions {
+        inner: Options {
+            max_iterations: 5000,
+            ..Options::default()
+        },
+        max_outer_iterations: 300,
+        max_penalty: D::new(1, -80),
+        ..AugmentedOptions::default()
+    };
+    let r = o.minimize([D::ZERO], &[D::ZERO], &[D::from(3)], |cx, [x]| {
+        let mut s = scalar(cx, x);
+        s.inequalities = vec![(cx.sub(x, &D::from(10)), [D::ONE]); 35];
+        Ok(s)
+    })?;
+    assert_eq!(r.stop, AugmentedStop::Tolerance, "{r:?}");
+    assert_eq!(r.inequalities.len(), 35);
+    assert!((&r.point[0] - D::ONE).abs() < D::new(1, 9));
+    assert!((&r.equality_multipliers[0] - D::ONE).abs() < D::new(1, 9));
+    assert!(r.inequality_multipliers.iter().all(D::is_zero));
+
+    // Penalty cap past 10^64 reaches PenaltyLimit at 10^80.
+    let big_penalty = AugmentedOptions {
+        initial_penalty: D::new(1, -70),
+        max_penalty: D::new(1, -80),
+        max_outer_iterations: 300,
+        ..AugmentedOptions::default()
+    };
+    let r = big_penalty.minimize([D::ZERO], &[D::ZERO], &[D::ONE], |_, _| {
+        Ok(AugmentedSample {
+            value: D::ZERO,
+            gradient: [D::ZERO],
+            equalities: vec![],
+            inequalities: vec![(D::ONE, [D::ZERO])],
+        })
+    })?;
+    assert_eq!(r.stop, AugmentedStop::PenaltyLimit);
+    assert_eq!(r.penalty, D::new(1, -80));
+    Ok(())
 }
