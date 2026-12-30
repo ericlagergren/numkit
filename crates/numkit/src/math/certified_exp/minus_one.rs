@@ -51,8 +51,12 @@ impl Context {
         // The test above fails only if x has more than |a| digits or if
         // |a| is below about p, so the input bounds these places.
         let start = self.p + 12 + a.unsigned_abs() as usize;
-        self.refine_exp(x, start, Self::MAX_PRECISION, |work, endpoint| {
-            work.sub(endpoint, &Decimal::ONE)
-        })
+        self.refine_exp(
+            x,
+            start,
+            Self::MAX_PRECISION,
+            super::signed_bounds,
+            |work, endpoint| work.sub(endpoint, &Decimal::ONE),
+        )
     }
 }

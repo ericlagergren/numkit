@@ -195,6 +195,82 @@ fn four_component_range_and_zero() -> Result<(), ConversionError> {
     Ok(())
 }
 
+#[test]
+fn signed_zero_add_and_sub() -> Result<(), ConversionError> {
+    let pos_bits = 0.0f64.to_bits();
+    let neg_bits = (-0.0f64).to_bits();
+    let dd_pos = DoubleDouble::from_f64(0.0)?;
+    let dd_neg = DoubleDouble::from_f64(-0.0)?;
+    for (a, b, expected) in [
+        (dd_pos, dd_pos, pos_bits),
+        (dd_pos, dd_neg, pos_bits),
+        (dd_neg, dd_pos, pos_bits),
+        (dd_neg, dd_neg, neg_bits),
+    ] {
+        let sum = a.try_add(b)?;
+        assert_eq!(sum.hi().to_bits(), expected);
+        assert_eq!(sum.lo().to_bits(), pos_bits);
+    }
+    for (a, b, expected) in [
+        (dd_pos, dd_pos, pos_bits),
+        (dd_pos, dd_neg, pos_bits),
+        (dd_neg, dd_pos, neg_bits),
+        (dd_neg, dd_neg, pos_bits),
+    ] {
+        let diff = a.try_sub(b)?;
+        assert_eq!(diff.hi().to_bits(), expected);
+        assert_eq!(diff.lo().to_bits(), pos_bits);
+    }
+    let dd_x = DoubleDouble::two_sum(1.0, HALF)?;
+    let dd_neg_x = DoubleDouble::two_sum(-1.0, -HALF)?;
+    assert_eq!(dd_x.try_add(dd_neg_x)?.hi().to_bits(), pos_bits);
+    assert_eq!(dd_x.try_add(dd_neg_x)?.lo().to_bits(), pos_bits);
+    assert_eq!(dd_x.try_sub(dd_x)?.hi().to_bits(), pos_bits);
+    assert_eq!(dd_x.try_sub(dd_x)?.lo().to_bits(), pos_bits);
+    assert_eq!(dd_neg.try_add(dd_x)?, dd_x);
+    assert_eq!(dd_x.try_add(dd_neg)?, dd_x);
+    assert_eq!(dd_x.try_sub(dd_neg)?, dd_x);
+    assert_eq!(dd_neg.try_sub(dd_x)?, dd_neg_x);
+
+    let qd_pos = QuadDouble::from_f64(0.0)?;
+    let qd_neg = QuadDouble::from_f64(-0.0)?;
+    for (a, b, expected) in [
+        (qd_pos, qd_pos, pos_bits),
+        (qd_pos, qd_neg, pos_bits),
+        (qd_neg, qd_pos, pos_bits),
+        (qd_neg, qd_neg, neg_bits),
+    ] {
+        assert_eq!(
+            a.try_add(b)?.components().map(f64::to_bits),
+            [expected, 0, 0, 0]
+        );
+    }
+    for (a, b, expected) in [
+        (qd_pos, qd_pos, pos_bits),
+        (qd_pos, qd_neg, pos_bits),
+        (qd_neg, qd_pos, neg_bits),
+        (qd_neg, qd_neg, pos_bits),
+    ] {
+        assert_eq!(
+            a.try_sub(b)?.components().map(f64::to_bits),
+            [expected, 0, 0, 0]
+        );
+    }
+    let gap = f64::EPSILON * f64::EPSILON;
+    let qd_x = QuadDouble::from_components([1.0, gap, gap * gap, U])?;
+    let qd_neg_x = QuadDouble::from_components([-1.0, -gap, -gap * gap, -U])?;
+    assert_eq!(
+        qd_x.try_add(qd_neg_x)?.components().map(f64::to_bits),
+        [0; 4]
+    );
+    assert_eq!(qd_x.try_sub(qd_x)?.components().map(f64::to_bits), [0; 4]);
+    assert_eq!(qd_neg.try_add(qd_x)?, qd_x);
+    assert_eq!(qd_x.try_add(qd_neg)?, qd_x);
+    assert_eq!(qd_x.try_sub(qd_neg)?, qd_x);
+    assert_eq!(qd_neg.try_sub(qd_x)?, qd_neg_x);
+    Ok(())
+}
+
 #[cfg(feature = "alloc")]
 mod reference {
     use numkit::{BigInt, BigUint, FloatExpansion, Rational};
@@ -476,6 +552,48 @@ mod reference {
                 Err(ConversionError::NonFinite)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn variable_width_signed_zero_add_and_sub() -> Result<(), ConversionError> {
+        let pos_bits = 0.0f64.to_bits();
+        let neg_bits = (-0.0f64).to_bits();
+        let pos = FloatExpansion::from_f64(0.0)?;
+        let neg = FloatExpansion::from_f64(-0.0)?;
+        for (a, b, expected) in [
+            (&pos, &pos, pos_bits),
+            (&pos, &neg, pos_bits),
+            (&neg, &pos, pos_bits),
+            (&neg, &neg, neg_bits),
+        ] {
+            let sum = a.try_add(b)?;
+            assert_eq!(sum.components().len(), 1);
+            assert_eq!(sum.hi().to_bits(), expected);
+        }
+        for (a, b, expected) in [
+            (&pos, &pos, pos_bits),
+            (&pos, &neg, pos_bits),
+            (&neg, &pos, neg_bits),
+            (&neg, &neg, pos_bits),
+        ] {
+            let diff = a.try_sub(b)?;
+            assert_eq!(diff.components().len(), 1);
+            assert_eq!(diff.hi().to_bits(), expected);
+        }
+        let d = f64::EPSILON * f64::EPSILON;
+        let x = FloatExpansion::from(DoubleDouble::two_sum(1.0, d)?);
+        let neg_x = FloatExpansion::from(DoubleDouble::two_sum(-1.0, -d)?);
+        let cancel_add = x.try_add(&neg_x)?;
+        assert_eq!(cancel_add.components().len(), 1);
+        assert_eq!(cancel_add.hi().to_bits(), pos_bits);
+        let cancel_sub = x.try_sub(&x)?;
+        assert_eq!(cancel_sub.components().len(), 1);
+        assert_eq!(cancel_sub.hi().to_bits(), pos_bits);
+        assert_eq!(neg.try_add(&x)?, x);
+        assert_eq!(x.try_add(&neg)?, x);
+        assert_eq!(x.try_sub(&neg)?, x);
+        assert_eq!(neg.try_sub(&x)?, neg_x);
         Ok(())
     }
 }

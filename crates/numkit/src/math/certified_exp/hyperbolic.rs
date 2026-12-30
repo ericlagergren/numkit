@@ -119,8 +119,8 @@ impl Context {
     /// Correctly round the hyperbolic sine in the context's rounding
     /// mode. Signed zero and infinity retain their signs. Working places
     /// grow until directed bounds decide the result and its conditions.
-    /// Exact products and divisions can need twice these places plus
-    /// carry space. An exact context gives a quiet NaN and raises only
+    /// Exact products can use several times the working precision.
+    /// An exact context gives a quiet NaN and raises only
     /// [`Status::INSUFFICIENT_STORAGE`] for other inputs.
     ///
     /// ```

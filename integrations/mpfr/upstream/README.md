@@ -678,12 +678,13 @@ C API checks measure which numkit functions were called.
 
 ## Standalone upper incomplete gamma
 
-The [private implementation](standalone-gamma-inc.inc) lets
-`tgamma_inc` link without libmpfr. The program still exits 86. With
-the stock MPFR 4.2.1 objects on x86-64 Linux, the first unsupported
-call is now Γ(−½, ½), rounded to nearest at one bit, after 627 calls.
-The program completes its negative integer loop, including all 300
-comparisons across precisions. Repeat with
+The [private implementation](standalone-gamma-inc.inc) passes
+`tgamma_inc` without libmpfr using stock MPFR 4.2.1 test objects
+on x86-64 Linux. The default run completed 4145 calls, counted by
+relinking with `-Wl,--wrap=mpfr_gamma_inc` and incrementing a counter
+before each call. Previously call 628 stopped at Γ(−½, ½). At one
+bit, nearest returns ½ with negative ternary and the inexact flag.
+Repeat the uninstrumented test with
 `standalone.py ROOT OUT --tests tgamma_inc`.
 Either sign of zero for x delegates to the existing complete gamma
 function, with its existing limitations.
@@ -731,61 +732,137 @@ covers a sparse x at the minimum exponent without expanding its digits.
 Require equal values, nonzero directions and new flags on both sides.
 Stop as unsupported if the enclosure does not decide rounding.
 
-### Nonpositive integer shapes
+### General real shapes
 
-For integer 0 ≤ n ≤ 256 and x > 0, substitute t = x(1+u) in the integral
-from x to infinity of t^(−n−1) exp(−t). Then Γ(−n,x) = x^(−n) exp(−x) F₀.
-Define
+For finite positive x, define Γ(a,x) by integrating t^(a−1) exp(−t)
+from x to infinity. The integrand is positive for every real shape.
+The general path accepts |a| ≤ 256, with |a| ≥ 2⁻¹⁰²⁴ when nonzero,
+2⁻²⁵⁶ ≤ x < 4096, up to 4096 significant input bits after removing
+trailing zeros and up to 512 output bits. These are work limits.
+An undecided rounding still reports unsupported (exit 86).
+
+Reduce a > 1 to 0 < s ≤ 1 by subtracting integers. When x < 1, also
+raise a ≤ −½ to −½ < s ≤ ½ by adding integers. In all other cases
+set s = a. First compute Γ(s,y) at y = max(x,1).
+
+#### Positive continued fraction
+
+Substitute t = y(1+u). Then Γ(s,y) = y^s exp(−y) F₀. Define
 
 ```text
-fⱼ(u) = exp(−xu) u^j / (1+u)^(n+j+1)
+fⱼ(u) = exp(−yu) u^j / (1+u)^(1−s+j)
 Fⱼ = ∫₀^∞ fⱼ(u) du
 Gⱼ = ∫₀^∞ fⱼ(u)/(1+u) du
-dⱼ = (n+j+1) Gⱼ/Fⱼ
+dⱼ = (1−s+j) Gⱼ/Fⱼ
 ```
 
 Splitting 1+u in the numerator gives Fⱼ = Gⱼ + Fⱼ₊₁. The derivative
-of fⱼ is j fⱼ₋₁/(1+u) − x fⱼ − (n+j+1) fⱼ/(1+u), omitting the first
+of fⱼ is j fⱼ₋₁/(1+u) − y fⱼ − (1−s+j) fⱼ/(1+u), omitting the first
 term at j = 0. The boundary at infinity vanishes. At zero only f₀
 contributes. Integrating the derivative gives
 
 ```text
-(x+d₀) F₀ = 1
-(x+dⱼ₊₁) Fⱼ₊₁ = (j+1) Gⱼ
-dⱼ = (n+j+1)(x+dⱼ₊₁)/(x+dⱼ₊₁+j+1).
+(y+d₀) F₀ = 1
+(y+dⱼ₊₁) Fⱼ₊₁ = (j+1) Gⱼ
+dⱼ = (1−s+j)(y+dⱼ₊₁)/(y+dⱼ₊₁+j+1).
 ```
 
-Since 0 < Gⱼ < Fⱼ, at any depth D we have `0 < d_D < n+D+1`.
-Each step is strictly increasing
-in its last argument. Propagating both endpoint values with outward
-integer division therefore gives strict bounds at zero. Taking the
-reciprocal reverses them. The [C exponential](../../capi/src/decimal.rs)
-uses `Context::exp_certified` on the exact dyadic input −x. Decode
-the floor and ceiling results as rational numbers and combine them
-with x^(−n) and the reciprocal bounds before rounding to binary.
+Since s ≤ 1 and 0 < Gⱼ < Fⱼ, the interval [0,1−s+D] encloses d_D
+at any depth D. Each step is nondecreasing in y, 1−s and the previous
+bound. On the grid S = 2^bits, round all three down for a lower bound
+and up for an upper bound. The integer step multiplies two scaled
+numerators and divides by one scaled denominator, retaining scale S.
+Taking the reciprocal reverses the bounds. At s = 1, d₀ = 0 exactly.
 
-Accept only equal binary results, equal nonzero ternary signs and
-equal newly raised flags. The common sign puts the rounded value
-strictly outside the enclosure. Prior flags are restored separately.
-The depth doubles from 16 through 32,768. Each finite depth encloses
-the result regardless of convergence speed. An unresolved comparison
-stops the test. No rate of convergence is assumed.
+For x^s, multiply directed bounds on ln x by the exact s, reversing
+them for negative s, then exponentiate outward. Handle x = 1 and
+s = 0 or 1 directly. At s = ±½ use integer square root after scaling
+x by an even power of two. The floor and its successor bracket the
+scaled root. Inversion exchanges endpoints for s = −½. The
+[C API](../../capi/src/decimal.rs) uses certified logarithms and
+exponentials. Decode directed Decimal results as exact rationals.
+Only the final binary rounding uses the caller's exponent limits.
 
-The recurrence accepts 1/256 ≤ x < 4096 and at most 512 result bits.
-The bounds above apply for every x > 0, but convergence can be slow
-near zero. In a nearest-rounding check at x = 2^−k for 3 ≤ k ≤ 8 and
-n = 0, 1, 2, 16, 64, 256, all 36 cases resolved at 1, 24 and 53 bits.
-At 64 bits Γ(0, 1/256) exhausted the depth limit and stopped with
-status 86.
+#### Small arguments and the erfc recurrence
 
-For x = m × 2^e in lowest terms, m has at most 2,048 bits and
-e ≥ −2,048. Check these limits before shifting. Thus mⁿ uses at most
-524,288 bits and the binary grid uses at most 2,048 fractional bits.
-Two range checks avoid expanding sparse exponents. For x ≥ 2⁶³,
-Γ(−n,x) < exp(−x) < 2^(−x), below half the smallest magnitude even
-at the widest MPFR exponent range. For x < 1/4, integrating just
-from x to 2x gives Γ(−n,x) > 2^(−n−2) x^(−n). Use this bound only
-when it proves overflow.
+For x < 1 add the integral from x to 1 to Γ(s,1). The alternating
+Taylor polynomials of exp(−t) of odd and even degree bound it below
+and above throughout this interval. Multiply by the positive weight
+t^(s−1) and integrate each term. Its contribution is
+
+```text
+(−1)^k Mₖ / k!
+Mₖ = (1 − x^(s+k))/(s+k)   if s+k ≠ 0
+M₀ = −ln x                 if s = 0.
+```
+
+Update both grid bounds for x^(s+k) by multiplication by the exact
+positive x and outward division. The coefficient of that power is
+negative precisely when (s+k > 0) differs from the parity bit of k.
+Use the opposite endpoint in that case. For s zero or very close
+to zero, bound M₀ by multiplying −ln x by the smaller and larger of
+1 and x^s, since these enclose t^s on [x,1]. This avoids division by
+a vanishing shape. Stop the lower sum at the first odd k with k! > S
+and the upper sum one term earlier. The inequalities hold for every
+such pair, independently of the stopping rule.
+
+Integration by parts gives Γ(r+1,x) = r Γ(r,x) + Eᵣ, where
+Eᵣ = x^r exp(−x). Upward steps have r > 0 and add positive terms.
+For downward steps, use (Eᵣ − Γ(r+1,x))/(−r), pairing opposite
+endpoints. In particular, substituting t = v² gives
+
+```text
+Γ(½,x)  = √π erfc(√x)
+Γ(−½,x) = 2 (exp(−x)/√x − √π erfc(√x)).
+```
+
+The fraction and integral enclose the erfc product directly. The
+subtraction is used only when x < 1. For every downward step r ≤ −½,
+the fraction identity at x gives
+
+```text
+Eᵣ − Γ(r+1,x) = (−r) Γ(r,x) ≥ (−r) Eᵣ/(x+1−r) ≥ Eᵣ/5.
+```
+
+Thus the difference retains at least a fifth of the leading term.
+For larger x and negative shapes evaluate the positive fraction at
+the requested shape. Within the recurrence align both intervals on
+a common binary grid with extra fractional bits for a small Eₛ.
+Multiplication or division by x updates Eᵣ. Round each step outward
+to bound denominator growth.
+
+#### Rounding and limits
+
+Import both inputs before writing the destination. The
+[endpoint check](standalone-origin.inc) requires equal binary
+values, equal nonzero ternary signs and equal newly raised flags.
+Monotonicity of rounding and the common sign put the rounded value
+strictly outside the enclosure. The range flags agree throughout
+that interval. Restore prior flags on every retry and merge only
+the accepted flags. Faithful rounding uses nearest. Increase the
+grid precision and fraction depth up to 2048 bits and 32768 steps.
+No rate of convergence or fixed guard count certifies the result.
+
+For nonpositive integers −n with 0 ≤ n ≤ 256 and ¼ ≤ x < 4096,
+retain the exact power path. It uses the same fraction at y = x
+with s = −n. In lowest terms x = m × 2^e with at most 2048 bits
+in m and e ≥ −2048, so m^n uses at most 524288 bits. Below ¼ the
+integrated series also resolves Γ(0,1/256) at 64 bits, which used to
+exhaust the depth limit.
+
+Two checks avoid expanding sparse exponents. For |a| < 512 and
+x ≥ 2⁶³, t^511 ≤ exp(t/4) throughout the tail since ln(t)/t decreases
+there. Thus Γ(a,x) ≤ (4/3) exp(−3x/4) < 2^(−x), below half the
+minimum even at the widest exponent range. For a ≤ 0 and x < ¼ set
+m = floor(−2a). Integrating only over [x,2x], where exp(−t) > ½ and
+t^(a−1) ≥ (2x)^(−m/2−1), gives Γ(a,x) > 2^(−2) (2x)^(−m/2).
+Use this bound only when it proves overflow.
+
+Run `python3 integrations/mpfr/upstream/gamma_inc_proof.py` with
+`z3-solver==4.15.4.0` to check the [real-algebra implications](gamma_inc_proof.py)
+for the fraction, square root, signed moments, shifts and cancellation
+bound. These checks assume the analytic identities above and leave the
+correspondence to C and GMP for review.
 
 The [regressions](regression.c) include neighboring dyadics on two
 sides of a binary midpoint, aliases, sparse exponents, restricted

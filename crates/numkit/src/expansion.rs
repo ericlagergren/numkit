@@ -135,13 +135,17 @@ impl DoubleDouble {
         })
     }
 
-    /// Add two expansions exactly. Exact cancellation returns positive zero.
+    /// Add two expansions exactly. Exact cancellation returns positive zero;
+    /// adding two negative zeros returns negative zero.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::Inexact`] if the sum needs more than
     /// two components and [`ConversionError::Range`] on intermediate overflow.
     pub fn try_add(self, rhs: Self) -> Result<Self, ConversionError> {
+        if self.hi == 0.0 && rhs.hi == 0.0 {
+            return Self::from_f64(self.hi + rhs.hi);
+        }
         // Cancel large opposite components before adding the tails.
         // Combining tails with one high component first can overflow
         // even when the two high components cancel exactly.
@@ -149,7 +153,8 @@ impl DoubleDouble {
         Self::collect([self.lo, rhs.lo, high.lo, high.hi])
     }
 
-    /// Subtract two expansions exactly. Exact cancellation returns positive zero.
+    /// Subtract two expansions exactly. Exact cancellation returns positive zero;
+    /// subtracting positive zero from negative zero returns negative zero.
     ///
     /// # Errors
     ///
