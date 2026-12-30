@@ -2,16 +2,19 @@
 
 use alloc::vec::Vec;
 
-use super::{ConversionError, Decimal, Pcg32, context, input, normal::Scores};
-use crate::Context;
+use super::{
+    Context, ConversionError, Decimal, Decision, Interval, Pcg32, context, input, mark_needed,
+    next_score_precision, project_bounds, score_bounds, start_precision,
+};
 mod wishart;
 
 /// Check the full factor before using its rows or reserving storage.
-fn check_lower(d: usize, lower: &[Decimal]) -> Result<(), ConversionError> {
-    if d > 16 {
-        return Err(ConversionError::Range);
+fn check_lower(d: usize, lower: &[Decimal]) -> Result<usize, ConversionError> {
+    if d == 0 {
+        return Err(ConversionError::Invalid);
     }
-    if d == 0 || lower.len() != d * d {
+    let size = d.checked_mul(d).ok_or(ConversionError::Range)?;
+    if lower.len() != size {
         return Err(ConversionError::Invalid);
     }
     for (i, row) in lower.chunks_exact(d).enumerate() {
@@ -22,7 +25,16 @@ fn check_lower(d: usize, lower: &[Decimal]) -> Result<(), ConversionError> {
             }
         }
     }
-    Ok(())
+    Ok(size)
+}
+
+/// Reserve and fill a vector without aborting on huge requested sizes.
+fn alloc_filled<T: Clone>(len: usize, value: T) -> Result<Vec<T>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len)
+        .map_err(|_| ConversionError::Range)?;
+    out.resize(len, value);
+    Ok(out)
 }
 
 impl Pcg32 {
@@ -35,22 +47,22 @@ impl Pcg32 {
     ///
     /// This computes μ + Lz for d standard scores z in coordinate order.
     /// Each score uses the discrete midpoint grid of [`Self::unit_open`].
-    /// The finite grid truncates the tails. Each output rounds the exact
-    /// grid transform to nearest, ties to even. Rows share verified score
-    /// brackets. Only an ambiguous row needs further refinement.
+    /// The finite grid truncates the tails. Directed score enclosures and
+    /// exact affine dot products refine working precision until every
+    /// coordinate's nearest-even rounding is proven.
+    /// Cost is at most d inverse evaluations and O(d²) products per pass.
     ///
-    /// A successful vector consumes 2d raw words. Retries reuse those
+    /// A successful vector consumes 2d raw words. Refinement reuses those
     /// words. An error consumes none.
     ///
     /// # Errors
     ///
     /// Empty input, a wrong matrix length or a nontriangular or
     /// nonpositive-diagonal factor gives [`ConversionError::Invalid`].
-    /// Nonfinite entries give [`ConversionError::NonFinite`]. Use 1–16
-    /// coordinates and 1–96 significant output digits. Nonzero inputs
-    /// have at most 128 digits and absolute adjusted exponent at most
-    /// 128. Exceeding a limit or failing to certify any row within the
-    /// Gaussian inverse seed limit gives [`ConversionError::Range`].
+    /// Nonfinite entries give [`ConversionError::NonFinite`]. Zero
+    /// precision, precision above [`crate::Context::MAX_PRECISION`],
+    /// overflow, underflow to zero, or exhausted storage give
+    /// [`ConversionError::Range`].
     ///
     /// ```
     /// use numkit::{Decimal as D, sampling::Pcg32};
@@ -71,37 +83,96 @@ impl Pcg32 {
         precision: usize,
     ) -> Result<Vec<Decimal>, ConversionError> {
         let d = mean.len();
-        if !(1..=96).contains(&precision) {
-            return Err(ConversionError::Range);
-        }
         check_lower(d, lower)?;
         for x in mean {
             input(x, false)?;
         }
-
         self.normal_rows(mean, lower, context(precision)?, Context::MAX_GAUSSIAN_SEED)
     }
 
-    /// All inputs are validated. Keep the stream private until every
-    /// row has a certificate, including at the final permitted width.
+    /// Commit the stream only after every row has a certificate.
     fn normal_rows(
         &mut self,
         mean: &[Decimal],
         lower: &[Decimal],
-        mut out: Context,
+        out: Context,
         limit: usize,
     ) -> Result<Vec<Decimal>, ConversionError> {
+        if out.precision() > limit {
+            return Err(ConversionError::Range);
+        }
         let d = mean.len();
         let mut trial = self.clone();
-        let words: Vec<_> = (0..d).map(|_| trial.next_u64()).collect();
-        let mut scores = Scores::default();
-        let mut values = Vec::with_capacity(d);
-        for (location, row) in mean.iter().zip(lower.chunks_exact(d)) {
-            let terms = words.iter().copied().zip(row);
-            values.push(scores.project(location, terms, &mut out, limit)?);
+        let mut words = Vec::new();
+        words
+            .try_reserve_exact(d)
+            .map_err(|_| ConversionError::Range)?;
+        let mut tags = Vec::new();
+        tags.try_reserve_exact(d)
+            .map_err(|_| ConversionError::Range)?;
+        for _ in 0..d {
+            let word = trial.next_u64();
+            words.push(word);
+            tags.push(Some(word));
         }
-        *self = trial;
-        Ok(values)
+
+        let mut values: Vec<Option<Decimal>> = alloc_filled(d, None)?;
+        let mut scores: Vec<Option<Interval<Decimal>>> = alloc_filled(d, None)?;
+        let mut needed = alloc_filled(d, true)?;
+        let mut resolved = 0usize;
+        let mut work_p = start_precision(out.precision())?.min(limit);
+        loop {
+            for ((&word, slot), &refine) in words.iter().zip(&mut scores).zip(&needed) {
+                if !refine {
+                    continue;
+                }
+                match score_bounds(word, work_p) {
+                    Ok(bounds) => *slot = Some(bounds),
+                    Err(ConversionError::Inexact) => *slot = None,
+                    Err(err) => return Err(err),
+                }
+            }
+            needed.fill(false);
+            for (i, ((location, row), slot)) in mean
+                .iter()
+                .zip(lower.chunks_exact(d))
+                .zip(&mut values)
+                .enumerate()
+            {
+                if slot.is_some() {
+                    continue;
+                }
+                let factors = row.get(..=i).ok_or(ConversionError::Range)?;
+                let active = scores.get(..=i).ok_or(ConversionError::Range)?;
+                let row_tags = tags.get(..=i).ok_or(ConversionError::Range)?;
+                match project_bounds(location, factors, active, row_tags, &out, false)? {
+                    Decision::Exact(value) => {
+                        *slot = Some(value);
+                        resolved += 1;
+                    }
+                    Decision::OutOfRange => return Err(ConversionError::Range),
+                    Decision::Ambiguous => {
+                        let flags = needed.get_mut(..=i).ok_or(ConversionError::Range)?;
+                        mark_needed(factors, row_tags, flags)?;
+                    }
+                }
+            }
+            if resolved == d {
+                let mut output = Vec::new();
+                output
+                    .try_reserve_exact(d)
+                    .map_err(|_| ConversionError::Range)?;
+                for value in values {
+                    output.push(value.ok_or(ConversionError::Range)?);
+                }
+                *self = trial;
+                return Ok(output);
+            }
+            let Some(next) = next_score_precision(work_p, limit) else {
+                return Err(ConversionError::Range);
+            };
+            work_p = next;
+        }
     }
 }
 
@@ -130,7 +201,7 @@ mod tests {
             Err(ConversionError::Range)
         );
         assert_eq!(g, saved);
-        // The last step clamps 112 to the supplied limit and still runs.
+        // The last step clamps to the supplied limit and still runs.
         let expected = g.clone().multivariate_normal(&mean, &lower, 16)?;
         assert_eq!(g.normal_rows(&mean, &lower, context(16)?, 90)?, expected);
         let mut replay = saved;

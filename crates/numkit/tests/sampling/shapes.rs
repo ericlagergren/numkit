@@ -60,7 +60,14 @@ fn elementary_laws_and_rounded_endpoint() -> Test {
     }
 
     let mut start = Pcg32::new(42, 54)?;
-    for (scale, rate) in [("1", "1"), ("1e-128", "1e128"), ("1e128", "1e-128")] {
+    for (scale, rate) in [
+        ("1", "1"),
+        ("1e-128", "1e128"),
+        ("1e128", "1e-128"),
+        ("1e-129", "1e129"),
+        ("1e129", "1e-129"),
+        ("1e-1000", "1e1000"),
+    ] {
         let mut g = start.clone();
         let mut e = start.clone();
         assert_eq!(
@@ -96,20 +103,18 @@ fn parameters_and_inverse_rejections_are_atomic() -> Test {
         (D::ZERO, Invalid),
         (-D::ZERO, Invalid),
         (-D::ONE, Invalid),
-        ("1e-129".parse()?, Range),
-        ("1e129".parse()?, Range),
-        (format!("1.{}", "0".repeat(128)).parse()?, Range),
     ] {
         assert_eq!(g.gamma(&x, &D::ONE, 16), Err(error));
         assert_eq!(g.gamma(&D::ONE, &x, 16), Err(error));
         assert_eq!(g.beta(&x, &D::ONE, 16), Err(error));
         assert_eq!(g.beta(&D::ONE, &x, 16), Err(error));
     }
-    for x in [D::new(1, 17), "1000000.0001".parse()?] {
-        assert_eq!(g.gamma(&x, &D::ONE, 16), Err(Range));
-        assert_eq!(g.beta(&x, &D::ONE, 16), Err(Range));
-        assert_eq!(g.beta(&D::ONE, &x, 16), Err(Range));
-    }
+    // Genuine arithmetic underflow and overflow fail atomically with Range.
+    let underflowing = D::new(1, 25);
+    assert_eq!(g.gamma(&underflowing, &D::ONE, 16), Err(Range));
+    assert_eq!(g.beta(&underflowing, &D::ONE, 16), Err(Range));
+    let max_scale = D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?;
+    assert_eq!(g.gamma(&D::from(100), &max_scale, 16), Err(Range));
     assert_eq!(g, initial);
     assert_eq!(g.unit_open(), initial.clone().unit_open());
     Ok(())
@@ -126,5 +131,67 @@ fn tiny_beta_quantile_consumes_one_midpoint() -> Test {
     let expected = "4.725139422568395e-3173435791075664".parse::<D>()?;
     assert_eq!(stream.beta(&D::new(1, 16), &D::ONE, 16)?, expected);
     assert_eq!(stream, replay);
+    Ok(())
+}
+
+#[test]
+fn inputs_beyond_former_shape_and_width_cutoffs() -> Test {
+    let initial = Pcg32::new(42, 54)?;
+    let u = initial.clone().unit_open();
+    let mut replay = initial.clone();
+    replay.advance(2);
+
+    // One step below old 10^-16 shape cutoff: 10^-17.
+    let tiny_shape = D::new(1, 17);
+    let mut g = initial.clone();
+    let mut cx = Context::new(16)?;
+    assert_eq!(
+        g.beta(&tiny_shape, &D::ONE, 16)?,
+        cx.beta_inv(&u, &tiny_shape, &D::ONE)
+    );
+    assert_eq!(g, replay);
+    let mut g = initial.clone();
+    assert_eq!(
+        g.gamma(&tiny_shape, &D::ONE, 16)?,
+        cx.gamma_inv(&u, &tiny_shape, &D::ONE)
+    );
+    assert_eq!(g, replay);
+
+    // One step above old 10^6 shape cutoff: 1000000.0001 and 1_000_001.
+    for large in ["1000000.0001".parse::<D>()?, D::from(1_000_001)] {
+        let mut g = initial.clone();
+        assert_eq!(
+            g.beta(&large, &D::ONE, 16)?,
+            cx.beta_inv(&u, &large, &D::ONE)
+        );
+        assert_eq!(g, replay);
+        let mut g = initial.clone();
+        assert_eq!(
+            g.beta(&D::ONE, &large, 16)?,
+            cx.beta_inv(&u, &D::ONE, &large)
+        );
+        assert_eq!(g, replay);
+    }
+    let large_gamma = D::from(1_000_001);
+    let mut g = initial.clone();
+    let got = g.gamma(&large_gamma, &D::ONE, 12)?;
+    assert_eq!(got, Context::new(12)?.gamma_inv(&u, &large_gamma, &D::ONE));
+    assert_eq!(g, replay);
+
+    // One step above old 128-digit parameter cutoff.
+    let wide: D = format!("1.{}1", "0".repeat(127)).parse()?;
+    assert_eq!(wide.precision(), 129);
+    let mut g = initial.clone();
+    assert_eq!(
+        g.gamma(&wide, &D::new(1, 129), 16)?,
+        cx.gamma_inv(&u, &wide, &D::new(1, 129))
+    );
+    assert_eq!(g, replay);
+    let mut g = initial.clone();
+    assert_eq!(
+        g.beta(&wide, &D::from(2), 16)?,
+        cx.beta_inv(&u, &wide, &D::from(2))
+    );
+    assert_eq!(g, replay);
     Ok(())
 }

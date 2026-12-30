@@ -386,7 +386,7 @@ uses strictly separated forward bounds. The model assumes those bounds
 enclose the increasing erf or decreasing erfc at each probe and checks the
 resulting inverse enclosure, positive interval scaling and negation.
 
-For the [weighted sum](../crates/numkit/src/sampling/continuous/normal.rs),
+For the [weighted sum](../crates/numkit/src/sampling/continuous.rs),
 the model checks that signed weights for a shared score combine exactly, a
 zero combined weight removes its whole contribution, and exact addition of
 the signed weighted bounds preserves the sum enclosure. Agreement of rounded
