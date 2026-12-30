@@ -1,6 +1,8 @@
 //! Reduce a small rational offset using an explicit quarter turn.
 
-use super::{BinaryOp, Bounds, Meter, Node, Pair, RealEndpoint, RealError, UnaryOp, series};
+use super::{
+    BinaryOp, Bounds, Meter, Node, Pair, RealEndpoint, RealError, UnaryOp, kernel, series,
+};
 
 /// The original sum or difference has already passed ordinary evaluation.
 /// The residual enclosure is a borrow from the current pass's node cache.
@@ -49,6 +51,26 @@ impl UnaryOp {
             quadrant,
             reflect,
         })
+    }
+
+    /// Evaluate a quarter-turn operation without pauses.
+    pub(in crate::real) fn evaluate_offset_unrestricted<T: RealEndpoint>(
+        self,
+        offset: &Offset<'_, T>,
+        cx: &mut T::Context,
+        meter: &Meter,
+    ) -> Result<Bounds<T>, RealError> {
+        kernel::run(|| self.evaluate_offset(offset, cx, meter))
+    }
+
+    /// Construct the continuation for a quarter-turn operation.
+    pub(in crate::real) fn evaluate_offset_kernel<'a, T: RealEndpoint>(
+        self,
+        offset: &'a Offset<'_, T>,
+        cx: &'a mut T::Context,
+        meter: &'a Meter,
+    ) -> kernel::PointKernel<'a, T> {
+        kernel::boxed(|| self.evaluate_offset(offset, cx, meter))
     }
 
     /// Evaluate a circular operation on a reduced quarter-turn offset.

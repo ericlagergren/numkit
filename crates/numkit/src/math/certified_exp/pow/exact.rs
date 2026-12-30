@@ -17,7 +17,10 @@ fn bounded(e: i128) -> i64 {
 }
 
 /// Whether the allocator can supply the digits of m^n.
-pub(in crate::math) fn power_fits(m: &Coeff, n: u64) -> bool {
+pub(crate) fn power_fits(m: &Coeff, n: u64) -> bool {
+    if matches!(m, Small(0 | 1)) {
+        return true;
+    }
     // m < 2^bits and log10(2) < 0.30103.
     let bits = match m {
         Small(v) => u128::from(128 - v.leading_zeros()),

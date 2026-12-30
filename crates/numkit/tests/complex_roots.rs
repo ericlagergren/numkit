@@ -158,7 +158,6 @@ fn invalid_and_degenerate() -> Test {
     assert_eq!(solve(&[]), Err(Invalid));
     assert_eq!(solve(&[D::ZERO]), Err(Invalid));
     assert_eq!(solve(&[D::NAN]), Err(NonFinite));
-    assert_eq!(solve(&[const { D::ONE }; 66]), Err(Range));
     assert!(solve(&[D::ONE])?.roots.is_empty());
     let c = [D::ONE, D::ONE];
     let p = Polynomial::new(&c);
@@ -177,7 +176,10 @@ fn invalid_and_degenerate() -> Test {
         Err(NonFinite)
     );
     assert_eq!(p.complex_roots(method, 0, &D::ZERO, 5, None), Err(Range));
-    assert_eq!(p.complex_roots(method, 4097, &D::ZERO, 5, None), Err(Range));
+    assert_eq!(
+        p.complex_roots(method, Context::MAX_PRECISION + 1, &D::ZERO, 5, None),
+        Err(Range)
+    );
     assert_eq!(
         p.complex_roots(method, 16, &(-D::ONE), 5, None),
         Err(Invalid)
@@ -186,6 +188,44 @@ fn invalid_and_degenerate() -> Test {
         p.complex_roots(method, 16, &D::NAN, 5, None),
         Err(NonFinite)
     );
+    Ok(())
+}
+
+#[test]
+fn degree_above_64() -> Test {
+    // z^70 - 1 has 70 distinct roots on the unit circle separated by > 0.089.
+    let mut c = vec![D::ZERO; 71];
+    c[0] = D::ONE;
+    c[70] = -D::ONE;
+    let p = Polynomial::new(&c);
+    let r = p.complex_roots(Method::AberthEhrlich, 40, &D::new(1, 25), 80, None)?;
+    assert!(matches!(r.stop, Stop::Tolerance | Stop::Zero), "{r:?}");
+    assert_eq!(r.roots.len(), 70);
+    let mut cx = Context::new(60)?;
+    let min_gap = D::new(5, 2);
+    for (i, z) in r.roots.iter().enumerate() {
+        let mut power = real(1);
+        for _ in 0..70 {
+            power = power.mul_with(z, &mut cx)?;
+        }
+        assert!(power.sub_with(&real(1), &mut cx)?.abs_with(&mut cx)? < D::new(1, 20));
+        for other in r.roots.iter().take(i) {
+            assert!(z.sub_with(other, &mut cx)?.abs_with(&mut cx)? > min_gap);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn precision_above_4096() -> Test {
+    let c = [1, 0, -2].map(D::from);
+    let p = Polynomial::new(&c);
+    let mut cx = Context::new(4120)?;
+    let root2 = cx.sqrt(&D::from(2));
+    let expected = [Z::new(root2.clone(), D::ZERO), Z::new(-root2, D::ZERO)];
+    let tol = D::new(1, 4085);
+    let r = p.complex_roots(Method::AberthEhrlich, 4100, &D::new(1, 4090), 40, None)?;
+    compare(&r, &expected, &tol);
     Ok(())
 }
 

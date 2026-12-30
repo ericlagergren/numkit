@@ -10,13 +10,47 @@
 //! address identifies the same extension even across refinement passes.
 
 mod rounding;
-use alloc::collections::BTreeMap;
+use alloc::{collections::BTreeMap, rc::Rc};
 
 use num_traits::ToPrimitive;
 pub(super) use rounding::rounding_test;
 
 use super::{BinaryOp, Bounds, RealEndpoint, UnaryOp};
 use crate::{BigUint, FloatContext, QuadraticSurd, Rational};
+
+/// Extensions are usually absent or come from a single radical.
+#[derive(Clone)]
+enum Roots {
+    /// The rational field needs no extension.
+    None,
+    /// One radical can keep its identity and degree inline.
+    One(usize, u32),
+    /// More radical nodes still need logarithmic deduplication.
+    Many(Rc<BTreeMap<usize, u32>>),
+}
+
+impl Roots {
+    /// Record a root and report whether it is new to the field.
+    fn insert(&mut self, key: usize, degree: u32) -> bool {
+        match self {
+            Self::None => *self = Self::One(key, degree),
+            Self::One(old, k) if *old == key => {
+                *k = degree;
+                return false;
+            }
+            Self::One(old, k) => {
+                *self = Self::Many(Rc::new(BTreeMap::from([(*old, *k), (key, degree)])))
+            }
+            Self::Many(roots) => {
+                if roots.get(&key) == Some(&degree) {
+                    return false;
+                }
+                return Rc::make_mut(roots).insert(key, degree).is_none();
+            }
+        }
+        true
+    }
+}
 
 /// Bounds for one representation as a quotient of algebraic integers.
 #[derive(Clone)]
@@ -28,7 +62,7 @@ pub(super) struct Height {
     /// Upper bound on the degree of the common number field.
     degree: BigUint,
     /// Degree of each radical extension, indexed by node identity.
-    roots: BTreeMap<usize, u32>,
+    roots: Roots,
 }
 
 impl Height {
@@ -43,7 +77,7 @@ impl Height {
                 x.denominator().bits().into()
             },
             degree: BigUint::ONE,
-            roots: BTreeMap::new(),
+            roots: Roots::None,
         }
     }
 
@@ -70,7 +104,7 @@ impl Height {
             n: (x.precision() as u64 + x.exponent().max(0) as u64).into(),
             d: x.exponent().min(0).unsigned_abs().into(),
             degree: BigUint::ONE,
-            roots: BTreeMap::new(),
+            roots: Roots::None,
         }
     }
 
@@ -136,10 +170,15 @@ impl Height {
             }
             _ => return None,
         }
-        for (key, k) in other.roots {
-            if self.roots.insert(key, k).is_none() {
+        let mut adjoin = |key, k| {
+            if self.roots.insert(key, k) {
                 self.degree *= k;
             }
+        };
+        match other.roots {
+            Roots::None => (),
+            Roots::One(key, k) => adjoin(key, k),
+            Roots::Many(roots) => roots.iter().for_each(|(&key, &k)| adjoin(key, k)),
         }
         Some(self)
     }

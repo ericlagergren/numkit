@@ -117,9 +117,27 @@ async fn central<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
+    let t = central_argument(x, cx)?;
+    let value = super::erf(&t, cx, meter).await?;
+    central_probability(&value, cx)
+}
+
+/// Argument of the error function used for normal probabilities near zero.
+fn central_argument<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
     let two = Bounds::singleton(T::from(2))?;
-    let t = x.div_with(&two.sqrt_with(cx)?, cx)?;
-    Ok(super::erfc(&t, cx, meter).await?.div_with(&two, cx)?)
+    Ok(x.div_with(&two.sqrt_with(cx)?, cx)?)
+}
+
+/// Convert an error function enclosure to an upper tail probability.
+fn central_probability<T: RealEndpoint>(
+    erf: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let complement = super::one_minus(erf, cx)?;
+    Ok(complement.div_with(&Bounds::singleton(T::from(2))?, cx)?)
 }
 
 /// Upper tail probability at one point.
@@ -132,36 +150,69 @@ async fn endpoint<T: RealEndpoint>(
     if magnitude <= T::from(10) {
         return central(&Bounds::singleton(t.clone())?, cx, meter).await;
     }
+    if magnitude >= T::from(10_000_000_000u64) {
+        return tiny_tail(t.is_sign_negative(), cx);
+    }
+    tail_endpoint(magnitude, t.is_sign_negative(), cx, meter).await
+}
+
+/// Bound the tail beyond the argument range that can be safely squared.
+fn tiny_tail<T: RealEndpoint>(reflect: bool, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
     // Q(t) < exp(-t²/2) < 10^-p for t² > 6p. At enormous
     // arguments a width of one working unit avoids squaring overflow.
-    if magnitude >= T::from(10_000_000_000u64) {
-        let tiny = Bounds::new(
-            T::ZERO,
-            T::unit(cx.precision() as i64 - 1 - cx.exponents().0)?,
-        )?;
-        return if t.is_sign_negative() {
-            Ok(Bounds::singleton(T::ONE)?.sub_with(&tiny, cx)?)
-        } else {
-            Ok(tiny)
-        };
+    let tiny = Bounds::new(
+        T::ZERO,
+        T::unit(cx.precision() as i64 - 1 - cx.exponents().0)?,
+    )?;
+    if reflect {
+        super::one_minus(&tiny, cx)
+    } else {
+        Ok(tiny)
     }
+}
+
+/// Upper tail probability outside the central error-function series.
+async fn tail_endpoint<T: RealEndpoint>(
+    magnitude: T,
+    reflect: bool,
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
     let x = Bounds::singleton(magnitude)?;
-    let two = Bounds::singleton(T::from(2))?;
-    let power = x.square_with(cx)?.div_with(&two, cx)?.try_neg()?;
+    let power = tail_power(&x, cx)?;
     let ratio = mills_ratio_kernel(&x, cx, meter).await?;
     let pi = series::pi_kernel(cx, meter).await?;
     if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
-    let divisor = two.mul_with(&pi, cx)?.sqrt_with(cx)?;
-    let probability = series::exp_kernel(&power, cx, meter)
-        .await?
-        .mul_with(&ratio, cx)?
-        .div_with(&divisor, cx)?
+    let divisor = Bounds::singleton(T::from(2))?
+        .mul_with(&pi, cx)?
+        .sqrt_with(cx)?;
+    let exponential = series::exp_kernel(&power, cx, meter).await?;
+    tail_probability(&exponential, &ratio, &divisor, reflect, cx)
+}
+
+/// Enclose the exponent of the normal density over an argument interval.
+fn tail_power<T: RealEndpoint>(x: &Bounds<T>, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
+    let two = Bounds::singleton(T::from(2))?;
+    Ok(x.square_with(cx)?.div_with(&two, cx)?.try_neg()?)
+}
+
+/// Scale the tail exponential by the Mills ratio and density normalizer.
+fn tail_probability<T: RealEndpoint>(
+    exponential: &Bounds<T>,
+    ratio: &Bounds<T>,
+    divisor: &Bounds<T>,
+    reflect: bool,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let probability = exponential
+        .mul_with(ratio, cx)?
+        .div_with(divisor, cx)?
         .intersection(Bounds::new(T::ZERO, T::from(0.5))?)
         .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
-    if t.is_sign_negative() {
-        Ok(Bounds::singleton(T::ONE)?.sub_with(&probability, cx)?)
+    if reflect {
+        super::one_minus(&probability, cx)
     } else {
         Ok(probability)
     }

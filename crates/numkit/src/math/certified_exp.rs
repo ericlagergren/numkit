@@ -1,6 +1,7 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 mod pow;
+pub(crate) use pow::power_fits;
 pub(super) use pow::{Rational, rational_power};
 
 use super::finer;
