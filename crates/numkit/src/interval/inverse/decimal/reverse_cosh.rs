@@ -8,9 +8,6 @@ use crate::{Decoration, ExtendedInterval, Status};
 /// Domain, target or returned enclosure.
 type Set = ExtendedInterval<Decimal>;
 
-/// Limit the scratch precision for deciding domain membership.
-const DIGITS: usize = 4096;
-
 /// An inconclusive comparison cannot certify an empty set.
 const fn unresolved(cx: &mut Context) -> ConversionError {
     cx.raise(Status::INSUFFICIENT_STORAGE);
@@ -32,8 +29,11 @@ fn compare(x: &Decimal, t: &Decimal, cx: &mut Context) -> Result<Ordering, Conve
         return Ok(Ordering::Less);
     }
     let x = x.abs();
-    let mut p = 16;
+    let mut p = 16usize;
     loop {
+        if !crate::coeff::fits(p as u64) {
+            return Err(unresolved(cx));
+        }
         let mut work = Context::new(p).map_err(|_| unresolved(cx))?;
         let mut bound =
             |mode| directed(&mut work, mode, |c| acosh(t, c)).map_err(|_| unresolved(cx));
@@ -43,10 +43,12 @@ fn compare(x: &Decimal, t: &Decimal, cx: &mut Context) -> Result<Ordering, Conve
         if x > bound(Ceiling)? {
             return Ok(Ordering::Greater);
         }
-        if p == DIGITS {
+        if p == Context::MAX_PRECISION {
             return Err(unresolved(cx));
         }
-        p = (p * 2).min(DIGITS);
+        p = p.checked_mul(2).map_or(Context::MAX_PRECISION, |next| {
+            next.min(Context::MAX_PRECISION)
+        });
     }
 }
 
@@ -203,8 +205,9 @@ impl ExtendedInterval<Decimal> {
     /// # Errors
     ///
     /// The restrictions of [`Self::cosh_rev_with`] apply to retained
-    /// boundaries. An undecided comparison at 4,096 digits returns
-    /// [`ConversionError::Range`] and raises [`Status::INSUFFICIENT_STORAGE`].
+    /// boundaries. An undecided comparison that exhausts working
+    /// precision or available storage returns [`ConversionError::Range`]
+    /// and raises [`Status::INSUFFICIENT_STORAGE`].
     pub fn cosh_rev_in_with(
         &self,
         domain: &Self,

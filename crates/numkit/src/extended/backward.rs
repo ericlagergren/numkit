@@ -9,12 +9,6 @@ use crate::{Context, Decimal, Status, interval::directed};
 /// A domain, target, or result.
 type Set = ExtendedInterval<Decimal>;
 
-/// Maximum significant digits for an order decision.
-const DIGITS: usize = 4096;
-
-/// Fractional working places permitted for each scratch logarithm.
-const PLACES: usize = 8192;
-
 /// Comparison failure never certifies an empty intersection.
 const fn unresolved(cx: &mut Context) -> ConversionError {
     cx.raise(Status::INSUFFICIENT_STORAGE);
@@ -36,12 +30,15 @@ fn compare_log(x: &Decimal, t: &Decimal, cx: &mut Context) -> Result<Ordering, C
     if *t > Decimal::ONE && *x <= Decimal::ZERO {
         return Ok(Ordering::Less);
     }
-    let mut digits = 16;
+    let mut digits = 16usize;
     loop {
+        if !crate::coeff::fits(digits as u64) {
+            return Err(unresolved(cx));
+        }
         let scratch = Context::new(digits).map_err(|_| unresolved(cx))?;
         let mut bound = |mode| {
             let mut work = scratch.with_rounding(mode);
-            let y = work.ln_certified_with_limit(t, PLACES);
+            let y = work.ln_certified(t);
             if y.is_finite() && work.status().contains(Status::INEXACT) {
                 Ok(y)
             } else {
@@ -54,10 +51,14 @@ fn compare_log(x: &Decimal, t: &Decimal, cx: &mut Context) -> Result<Ordering, C
         if *x >= bound(Ceiling)? {
             return Ok(Ordering::Greater);
         }
-        if digits == DIGITS {
+        if digits == Context::MAX_PRECISION {
             return Err(unresolved(cx));
         }
-        digits = (2 * digits).min(DIGITS);
+        digits = digits
+            .checked_mul(2)
+            .map_or(Context::MAX_PRECISION, |next| {
+                next.min(Context::MAX_PRECISION)
+            });
     }
 }
 
@@ -220,8 +221,9 @@ impl ExtendedInterval<Decimal> {
     /// # Errors
     ///
     /// The restrictions of [`Self::exp_rev_with`] apply. An inconclusive
-    /// comparison at 4,096 significant digits or 8,192 working places
-    /// returns [`ConversionError::Range`] and raises
+    /// comparison that exhausts working precision within
+    /// [`Context::MAX_PRECISION`] or available storage returns
+    /// [`ConversionError::Range`] and raises
     /// [`Status::INSUFFICIENT_STORAGE`].
     pub fn exp_rev_in_with(
         &self,

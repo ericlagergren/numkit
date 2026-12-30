@@ -98,7 +98,7 @@ fn principal_limits_and_flags() -> Test {
 fn exact_results_and_work_limits() -> Test {
     let zero = I::new(-D::ZERO, D::ZERO)?;
     let one = I::singleton(D::ONE)?;
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         let (lo, hi) = zero.asin_with(&mut cx)?.into_bounds();
         assert!(lo.is_zero() && lo.is_sign_negative());
         assert!(hi.is_zero() && !hi.is_sign_negative());
@@ -112,6 +112,19 @@ fn exact_results_and_work_limits() -> Test {
         assert_eq!(zero.acos_with(&mut cx), Err(ConversionError::Range));
         assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let half = D::new(5, 1);
+    let half_i = I::singleton(half.clone())?;
+
+    let s = half_i.asin_with(&mut cx)?;
+    assert!(s.sin_with(&mut cx)?.contains(half.clone()));
+    assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+
+    let c = half_i.acos_with(&mut cx)?;
+    assert!(c.cos_with(&mut cx)?.contains(half));
+    assert!(c.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
     Ok(())
 }
 

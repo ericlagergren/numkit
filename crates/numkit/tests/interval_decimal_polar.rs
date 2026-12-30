@@ -82,7 +82,7 @@ fn signed_extrema_and_origins() -> Test {
     assert_eq!(lo, D::new(-12491, 4));
     assert!(hi.is_zero() && !hi.is_sign_negative());
 
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         let (lo, hi) = both.atan2_with(&x, &mut cx)?.into_bounds();
         assert!(lo.is_zero() && lo.is_sign_negative());
         assert!(hi.is_zero() && !hi.is_sign_negative());
@@ -97,6 +97,27 @@ fn signed_extrema_and_origins() -> Test {
         assert_eq!(both.atan2_with(&left, &mut cx), range);
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let angle = I::singleton(D::from(3))?.atan2_with(&I::singleton(D::from(4))?, &mut cx)?;
+    let ratio = D::new(75, 2);
+    assert!(angle.tan_with(&mut cx)?.contains(ratio));
+    assert!(angle.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+
+    let cut = both.atan2_with(&I::singleton(-D::ONE)?, &mut cx)?;
+    let (c_lo, c_hi) = cut.into_bounds();
+    assert_eq!(c_lo, -&c_hi);
+    let mut sin_cx = Context::new(p + 16)?;
+    assert!(
+        I::singleton(c_hi.clone())?
+            .sin_with(&mut sin_cx)?
+            .as_bounds()
+            .1
+            <= &D::ZERO
+    );
+    let below = c_hi - D::new(1, p as i32 - 2);
+    assert!(I::singleton(below)?.sin_with(&mut sin_cx)?.as_bounds().0 > &D::ZERO);
     Ok(())
 }
 

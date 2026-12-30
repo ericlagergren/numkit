@@ -118,10 +118,36 @@ fn reduction_budget_and_width_overflow() -> Test {
     assert_eq!(cx.check(), Err(Status::INEXACT));
     assert!(cx.clear_status().contains(Status::ROUNDED));
 
-    let above = I::singleton(D::new(end + 1, 0))?;
-    let range = Err(ConversionError::Range);
-    assert_eq!(above.sin_cos_with(&mut cx), range);
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for point in [D::new(end + 1, 0), D::from(1u128 << 100), D::new(1, -30)] {
+        let mut lo_cx = Context::new(16)?.with_rounding(Rounding::Floor);
+        let (s_lo, c_lo) = lo_cx.sin_cos_certified(&point);
+        let mut hi_cx = Context::new(16)?.with_rounding(Rounding::Ceiling);
+        let (s_hi, c_hi) = hi_cx.sin_cos_certified(&point);
+        let (s, c) = I::singleton(point)?.sin_cos_with(&mut cx)?;
+        assert!(s.encloses(I::new(s_lo, s_hi)?));
+        assert!(c.encloses(I::new(c_lo, c_hi)?));
+        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert!(cx.clear_status().contains(Status::ROUNDED));
+    }
+
+    let ten30 = D::new(1, -30);
+    let step = D::new(1, 3);
+    let narrow = I::new(ten30.clone(), ten30.clone() + step.clone())?;
+    let (s, c) = narrow.sin_cos_with(&mut cx)?;
+    for sample in [
+        ten30.clone(),
+        ten30 + D::new(5, 4),
+        narrow.as_bounds().1.clone(),
+    ] {
+        let mut lo_cx = Context::new(16)?.with_rounding(Rounding::Floor);
+        let (s_lo, c_lo) = lo_cx.sin_cos_certified(&sample);
+        let mut hi_cx = Context::new(16)?.with_rounding(Rounding::Ceiling);
+        let (s_hi, c_hi) = hi_cx.sin_cos_certified(&sample);
+        assert!(s.encloses(I::new(s_lo, s_hi)?));
+        assert!(c.encloses(I::new(c_lo, c_hi)?));
+    }
+    cx.clear_status();
+
     let huge = D::from_parts(false, 9u8.into(), MAX_EXPONENT)?;
     let full = I::new(-&huge, huge)?;
     let unit = I::new(-D::ONE, D::ONE)?;
@@ -134,7 +160,7 @@ fn reduction_budget_and_width_overflow() -> Test {
 fn signed_zeros_and_tiny_corrections() -> Test {
     let zero = I::new(-D::ZERO, D::ZERO)?;
     let one = I::singleton(D::ONE)?;
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         let (s, c) = zero.sin_cos_with(&mut cx)?;
         let (lo, hi) = s.into_bounds();
         assert!(lo.is_zero() && lo.is_sign_negative());
@@ -144,6 +170,27 @@ fn signed_zeros_and_tiny_corrections() -> Test {
         assert_eq!(one.sin_cos_with(&mut cx), Err(ConversionError::Range));
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4500;
+    let mut cx = Context::new(p)?;
+    let (s, c) = one.sin_cos_with(&mut cx)?;
+    let (s_lo_200, c_lo_200) = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .sin_cos_certified(&D::ONE);
+    let (s_hi_200, c_hi_200) = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .sin_cos_certified(&D::ONE);
+    assert!(I::new(s_lo_200, s_hi_200)?.encloses(s.clone()));
+    assert!(I::new(c_lo_200, c_hi_200)?.encloses(c.clone()));
+    let norm = s
+        .square_with(&mut cx)?
+        .add_with(&c.square_with(&mut cx)?, &mut cx)?;
+    assert!(norm.contains(D::ONE));
+    assert!(s.asin_with(&mut cx)?.contains(D::ONE));
+    assert!(c.acos_with(&mut cx)?.contains(D::ONE));
+    assert!(s.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+    assert!(c.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 2));
+
     let mut cx = Context::new(5)?;
     let t = I::singleton(D::new(1, 500))?;
     let sine = I::new(D::new(99999, 505), D::new(1, 500))?;

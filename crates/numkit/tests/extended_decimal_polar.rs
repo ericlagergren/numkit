@@ -2,10 +2,12 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Rounding, Status,
+    Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval, Rounding,
+    Status,
 };
 
 type E = ExtendedInterval<D>;
+type I = Interval<D>;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn point(x: D) -> E {
@@ -144,7 +146,7 @@ fn empty_nai_and_work_limits() -> Test {
     let ray = E::new(None, Some(-D::ONE));
     let empty = E::empty();
     let nai = E::nai();
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert_eq!(empty.atan2_with(&nai, &mut cx)?, nai);
         assert_eq!(nai.atan2_with(&empty, &mut cx)?, nai);
         assert_eq!(empty.atan2_with(&ray, &mut cx)?, empty);
@@ -157,5 +159,38 @@ fn empty_nai_and_work_limits() -> Test {
         assert_eq!(ray.atan2_with(&zero, &mut cx), range);
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }
+
+    let p = 4100;
+    let mut cx = Context::new(p)?;
+    let cut = zero.atan2_with(&ray, &mut cx)?;
+    let (Some(lo), Some(hi)) = cut.into_bounds().ok_or("missing bounds")? else {
+        return Err("expected bounded cut".into());
+    };
+    assert_eq!(lo, -&hi);
+    let mut trig_cx = Context::new(p + 16)?;
+    assert!(
+        I::singleton(hi.clone())?
+            .sin_with(&mut trig_cx)?
+            .as_bounds()
+            .1
+            <= &D::ZERO
+    );
+    let below = hi - D::new(1, p as i32 - 2);
+    assert!(I::singleton(below)?.sin_with(&mut trig_cx)?.as_bounds().0 > &D::ZERO);
+
+    let vertical = ray.atan2_with(&zero, &mut cx)?;
+    let (Some(v_lo), Some(v_hi)) = vertical.into_bounds().ok_or("missing bounds")? else {
+        return Err("expected bounded vertical ray".into());
+    };
+    assert!(v_lo < v_hi);
+    assert!(
+        I::singleton(v_lo.clone())?
+            .cos_with(&mut trig_cx)?
+            .as_bounds()
+            .1
+            <= &D::ZERO
+    );
+    let above = v_lo + D::new(1, p as i32 - 2);
+    assert!(I::singleton(above)?.cos_with(&mut trig_cx)?.as_bounds().0 > &D::ZERO);
     Ok(())
 }

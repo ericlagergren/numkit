@@ -65,18 +65,19 @@ fn two_reflected_components_and_one_sided_survivors() -> Test {
     assert_eq!(cx.check(), Err(Status::INEXACT));
     assert!(cx.status().contains(Status::OVERFLOW | Status::ROUNDED));
 
-    let mut cx = Context::UNLIMITED;
-    for x in [D::ONE, -D::ONE] {
-        let d = point(x);
-        let result = target.cosh_rev_to_pair_in_with(&d, &mut cx)?;
-        assert_eq!(result, (d.weaken(Decoration::Trv), E::empty()));
-    }
     let d = closed(-D::ONE, D::ONE);
-    assert_eq!(target.cosh_rev_in_with(&d, &mut cx)?, d);
-    assert!(cx.status().is_empty());
-    let range = Err(ConversionError::Range);
-    assert_eq!(target.cosh_rev_to_pair_in_with(&d, &mut cx), range);
-    assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
+    for mut exact in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
+        for x in [D::ONE, -D::ONE] {
+            let pt = point(x);
+            let result = target.cosh_rev_to_pair_in_with(&pt, &mut exact)?;
+            assert_eq!(result, (pt.weaken(Decoration::Trv), E::empty()));
+        }
+        assert_eq!(target.cosh_rev_in_with(&d, &mut exact)?, d);
+        assert!(exact.status().is_empty());
+        let range = Err(ConversionError::Range);
+        assert_eq!(target.cosh_rev_to_pair_in_with(&d, &mut exact), range);
+        assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     Ok(())
 }
 
@@ -139,7 +140,7 @@ fn underflow_does_not_join_the_rays() -> Test {
 }
 
 #[test]
-fn undecidable_is_distinct_from_empty_and_nai() -> Test {
+fn resolves_beyond_old_4096_limit_and_high_precision() -> Test {
     let mut cx = Context::new(3)?;
     for (c, d) in [(E::nai(), E::empty()), (E::empty(), E::nai())] {
         let (a, b) = c.cosh_rev_to_pair_in_with(&d, &mut cx)?;
@@ -148,12 +149,38 @@ fn undecidable_is_distinct_from_empty_and_nai() -> Test {
     }
     assert!(E::empty().cosh_rev_with(&mut cx)?.is_empty());
     assert!(cx.status().is_empty());
-    // For x = 10⁻⁵⁰⁰⁰ the upper bound for acosh(1 + x²/2) remains
-    // x through 4,096 digits. A non-strict test would accept equality.
+    // For x = 10⁻⁵⁰⁰⁰ the upper bound for acosh(1 + x²/2) requires >10,000
+    // comparison digits to separate from x. Doubling past 4,096 resolves it.
     let c = point(format!("1.{}5", "0".repeat(10000)).parse()?);
     let x = point(D::new(1, 5000));
-    let range = Err(ConversionError::Range);
-    assert_eq!(c.cosh_rev_in_with(&x, &mut cx), range);
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.cosh_rev_in_with(&x, &mut cx)?.is_empty());
+    assert!(cx.status().is_empty());
+
+    let p = 5000;
+    let mut cx = Context::new(p)?;
+    let target = closed(D::new(125, 2), D::new(2125, 3));
+    let domain = closed(D::from(-2), D::from(2));
+    let ln2_lo = Context::new(p)?
+        .with_rounding(Rounding::Floor)
+        .ln_certified(&D::from(2));
+    let ln4_hi = Context::new(p)?
+        .with_rounding(Rounding::Ceiling)
+        .ln_certified(&D::from(4));
+    let (left, right) = target.cosh_rev_to_pair_in_with(&domain, &mut cx)?;
+    let Some((Some(l_lo), Some(l_hi))) = left.into_bounds() else {
+        return Err("expected bounded left component".into());
+    };
+    let Some((Some(r_lo), Some(r_hi))) = right.into_bounds() else {
+        return Err("expected bounded right component".into());
+    };
+    let eps = D::new(1, p as i32 - 2);
+    assert!(r_lo <= ln2_lo && r_hi >= ln4_hi);
+    assert!(l_lo <= -&ln4_hi && l_hi >= -&ln2_lo);
+    assert!(r_lo >= &ln2_lo - &eps && r_hi <= &ln4_hi + &eps);
+    assert!(l_lo >= -&ln4_hi - &eps && l_hi <= -&ln2_lo + eps);
+    assert_eq!(
+        target.cosh_rev_in_with(&domain, &mut cx)?,
+        closed(l_lo, r_hi)
+    );
     Ok(())
 }

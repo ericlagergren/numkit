@@ -140,18 +140,42 @@ fn huge_targets_only_require_selected_edges() -> Test {
 }
 
 #[test]
-fn unresolved_comparison_is_not_an_empty_intersection() -> Test {
-    // The first nonzero place of ln(1 + 10⁻⁸¹⁹³) is beyond the
-    // scratch logarithm budget. No output rounding should occur.
+fn resolves_beyond_old_scratch_limit_and_high_precision() -> Test {
+    // Previously, 1 + 10⁻⁸¹⁹³ exceeded the 8,192-place scratch
+    // logarithm budget. Now ln_certified resolves the strict order
+    // x > ln(1 + x) cleanly as empty without touching caller flags.
     let t: D = format!("1.{}1", "0".repeat(8192)).parse()?;
     let x = point(D::new(1, 8193));
     let y = point(t);
     let mut cx = Context::new(2)?;
-    let range = Err(ConversionError::Range);
-    assert_eq!(y.exp_rev_in_with(&x, &mut cx), range);
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(x.ln_rev_in_with(&y, &mut cx), range);
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    assert!(y.exp_rev_in_with(&x, &mut cx)?.is_empty());
+    assert!(x.ln_rev_in_with(&y, &mut cx)?.is_empty());
+    assert!(cx.status().is_empty());
+
+    let p = 5000;
+    let mut cx = Context::new(p)?;
+    let two = point(D::from(2));
+    let exp_domain = closed(D::new(69, 2), D::ONE);
+    let ln2_lo = Context::new(p)?
+        .with_rounding(Rounding::Floor)
+        .ln_certified(&D::from(2));
+    let ln2_hi = Context::new(p)?
+        .with_rounding(Rounding::Ceiling)
+        .ln_certified(&D::from(2));
+    assert_eq!(
+        two.exp_rev_in_with(&exp_domain, &mut cx)?,
+        closed(ln2_lo, ln2_hi)
+    );
+
+    let one = point(D::ONE);
+    let ln_domain = closed(D::from(2), D::from(3));
+    let e_lo = Context::new(p)?
+        .with_rounding(Rounding::Floor)
+        .exp_certified(&D::ONE);
+    let e_hi = Context::new(p)?
+        .with_rounding(Rounding::Ceiling)
+        .exp_certified(&D::ONE);
+    assert_eq!(one.ln_rev_in_with(&ln_domain, &mut cx)?, closed(e_lo, e_hi));
     Ok(())
 }
 

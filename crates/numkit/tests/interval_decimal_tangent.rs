@@ -3,7 +3,7 @@
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval,
-    MAX_EXPONENT, Status,
+    MAX_EXPONENT, Rounding, Status,
 };
 
 type E = ExtendedInterval<D>;
@@ -155,9 +155,72 @@ fn tiny_arguments_and_budget() -> Test {
     let negative = tiny.try_neg()?;
     assert_eq!(negative.tan_with(&mut cx)?, expected.try_neg()?);
     let one = I::singleton(D::ONE)?;
-    for mut cx in [Context::UNLIMITED, Context::new(4097)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert_eq!(one.tan_with(&mut cx), Err(ConversionError::Range));
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    }
+
+    let p = 4500;
+    let mut cx = Context::new(p)?;
+    let tan_one = one.tan_with(&mut cx)?;
+    let tan1_lo_200 = Context::new(200)?
+        .with_rounding(Rounding::Floor)
+        .tan_certified(&D::ONE);
+    let tan1_hi_200 = Context::new(200)?
+        .with_rounding(Rounding::Ceiling)
+        .tan_certified(&D::ONE);
+    assert!(I::new(tan1_lo_200, tan1_hi_200)?.encloses(tan_one.clone()));
+    let (s1, c1) = one.sin_cos_with(&mut cx)?;
+    let q1 = s1.div_with(&c1, &mut cx)?;
+    assert!(tan_one.clone().intersection(q1).is_some());
+    assert!(tan_one.width_with(&mut Context::new(16)?)? <= D::new(1, p as i32 - 3));
+
+    let split_arc = E::new(Some(D::ONE), Some(D::from(2)));
+    let (left, right) = split_arc.tan_split_with(&mut cx)?;
+    let right = right.ok_or("expected split right ray")?;
+    let (s2, c2) = I::singleton(D::from(2))?.sin_cos_with(&mut cx)?;
+    let q2 = s2.div_with(&c2, &mut cx)?;
+    let (q2_lo, q2_hi) = q2.into_bounds();
+    let left_hi = left
+        .as_bounds()
+        .and_then(|(_, hi)| hi)
+        .ok_or("missing left upper bound")?;
+    let right_lo = right
+        .as_bounds()
+        .and_then(|(lo, _)| lo)
+        .ok_or("missing right lower bound")?;
+    assert!(left_hi >= &q2_lo && left_hi <= &(q2_hi + D::new(1, p as i32 - 3)));
+    assert!(
+        right_lo <= tan_one.as_bounds().1
+            && right_lo >= &(tan_one.as_bounds().0.clone() - D::new(1, p as i32 - 3))
+    );
+
+    // Magnitudes beyond 2^64 also work for tan_with and tan_split_with.
+    let mut cx16 = Context::new(16)?;
+    let ten30 = D::new(1, -30);
+    let narrow_hi = ten30.clone() + D::new(1, 3);
+    let narrow = I::new(ten30.clone(), narrow_hi.clone())?;
+    let narrow_tan = narrow.tan_with(&mut cx16)?;
+    let t_lo = Context::new(16)?
+        .with_rounding(Rounding::Floor)
+        .tan_certified(&ten30);
+    let t_hi = Context::new(16)?
+        .with_rounding(Rounding::Ceiling)
+        .tan_certified(&narrow_hi);
+    assert!(narrow_tan.encloses(I::new(t_lo.clone(), t_hi)?));
+    let wide_hi = ten30.clone() + D::from(2);
+    let wide_large = E::new(Some(ten30), Some(wide_hi.clone()));
+    let wide_hi_tan = Context::new(16)?
+        .with_rounding(Rounding::Ceiling)
+        .tan_certified(&wide_hi);
+    match wide_large.tan_split_with(&mut cx16)? {
+        (l, Some(r)) => {
+            assert!(l.as_bounds().and_then(|(_, hi)| hi) >= Some(&wide_hi_tan));
+            assert!(r.as_bounds().and_then(|(lo, _)| lo) <= Some(&t_lo));
+        }
+        (only, None) => {
+            assert!(only.contains(t_lo) && only.contains(wide_hi_tan));
+        }
     }
     Ok(())
 }

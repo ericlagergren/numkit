@@ -1,6 +1,6 @@
 //! Pole decisions and directed tangent ranges on decimal arcs.
 
-use super::{Bounds, GUARD, MAX_DIGITS, STEP, directed, limit, sample};
+use super::{Bounds, GUARD, STEP, directed, limit, sample, work_context};
 use crate::{
     Ball, Context, ConversionError, Decimal, Decoration, ExtendedInterval, Interval,
     Rounding::{Ceiling, Floor},
@@ -102,13 +102,7 @@ fn tangent(x: &Bounds, split: bool, cx: &mut Context) -> Result<Image, Conversio
         cx.raise(probe.status());
         return Err(ConversionError::Range);
     }
-    if cx.exact || cx.precision() > MAX_DIGITS {
-        return Err(limit(cx));
-    }
-    let mut work = Context {
-        p: cx.precision() + GUARD,
-        ..Context::DEFAULT
-    };
+    let mut work = work_context(cx, GUARD)?;
     let result = analyze(x, split, &mut work);
     cx.raise(work.status());
     match result? {

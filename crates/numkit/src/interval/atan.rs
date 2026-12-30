@@ -6,11 +6,29 @@ use crate::{Ball, ExtendedInterval, Status};
 mod asin_acos;
 mod polar;
 
-/// Keep the linear series work bounded independently of input exponents.
-const MAX_DIGITS: usize = 4096;
-
 /// Bounds for one real argument or result.
 type Bounds = Interval<Decimal>;
+
+/// Build a non-exact working context with `extra` guard digits, or
+/// signal [`Status::INSUFFICIENT_STORAGE`] when limits are exceeded.
+fn work_context(cx: &mut Context, extra: usize) -> Result<Context, ConversionError> {
+    let Some(p) = cx
+        .precision()
+        .checked_add(extra)
+        .filter(|&p| p <= Context::MAX_PRECISION && crate::coeff::fits(p as u64))
+    else {
+        cx.raise(Status::INSUFFICIENT_STORAGE);
+        return Err(ConversionError::Range);
+    };
+    if cx.exact {
+        cx.raise(Status::INSUFFICIENT_STORAGE);
+        return Err(ConversionError::Range);
+    }
+    Ok(Context {
+        p,
+        ..Context::DEFAULT
+    })
+}
 
 /// Enclose atan(t) by two consecutive partial sums. The rounded
 /// argument, including both endpoints, must be in [0, 1/2].
@@ -19,7 +37,7 @@ fn series(t: Bounds, cx: &mut Context) -> Result<Bounds, ConversionError> {
         cx.raise(Status::INSUFFICIENT_STORAGE);
         return Err(ConversionError::Range);
     }
-    let target = t.hi.adjusted() - cx.precision() as i64;
+    let target = t.hi.adjusted().saturating_sub(cx.precision() as i64);
     let limit = 2 * cx.precision() + 2;
     let square = t.square_with(cx)?;
     let mut power = t.clone();
@@ -130,10 +148,7 @@ fn endpoint(
     {
         return directed(cx, mode, |c| c.round(t));
     }
-    if cx.exact || cx.precision() > MAX_DIGITS {
-        cx.raise(Status::INSUFFICIENT_STORAGE);
-        return Err(ConversionError::Range);
-    }
+    let mut work = work_context(cx, 16)?;
     let negative = x.map_or(mode == Floor, Decimal::is_sign_negative);
     let mode = match (negative, mode) {
         (true, Floor) => Ceiling,
@@ -154,10 +169,6 @@ fn endpoint(
             }
         })?
     } else {
-        let mut work = Context {
-            p: cx.precision() + 16,
-            ..Context::DEFAULT
-        };
         let result = positive(a, pi, &mut work);
         cx.raise(work.status());
         let bounds = result?;
@@ -193,8 +204,10 @@ impl Interval<Decimal> {
     ///
     /// # Errors
     ///
-    /// Nonzero arguments require a finite precision of at most 4096 digits.
-    /// Exceeding this limit gives [`ConversionError::Range`] and raises
+    /// Nonzero arguments require a non-exact context with room for
+    /// working guard digits within [`Context::MAX_PRECISION`] and
+    /// available storage. Exceeding a limit gives
+    /// [`ConversionError::Range`] and raises
     /// [`Status::INSUFFICIENT_STORAGE`]. Working and final conditions
     /// accumulate in the caller's context.
     pub fn atan_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
