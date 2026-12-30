@@ -1,4 +1,7 @@
 /* Exercise the same cases against stock MPFR and the private adapter. */
+#ifdef NUMKIT_MPFR_STANDALONE
+#define _MPFR_NO_DEPRECATED_GRANDOM
+#endif
 #include <assert.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -1640,10 +1643,11 @@ static void check_fixed_print(void) {
 
 /* A deterministic GMP state for testing prefix extension. Each step adds
  * delta to the top 17 bits, exactly the first two block sizes at p=1.
- * None of these cases can be resolved from the first block alone. */
-static void check_erandom_cell(unsigned long first, unsigned long second,
-                               mpfr_rnd_t r, int direction, long exponent,
-                               mpfr_flags_t range) {
+ * Check the number of blocks consumed as well as the rounded result. */
+static void check_deviate(int (*draw)(mpfr_ptr, gmp_randstate_t, mpfr_rnd_t),
+                          unsigned long first, unsigned long second, int blocks,
+                          mpfr_rnd_t r, int sign, int direction, long exponent,
+                          mpfr_flags_t range) {
     unsigned long mask = (1UL << 17) - 1;
     unsigned long delta = (second - first) & mask;
     mpz_t one;
@@ -1655,19 +1659,24 @@ static void check_erandom_cell(unsigned long first, unsigned long second,
     mpfr_init2(y, 1);
     mpfr_clear_flags();
     mpfr_set_erangeflag();
-    int t = mpfr_erandom(y, state, r);
-    assert(direction * t > 0 && !mpfr_signbit(y));
+    int t = draw(y, state, r);
+    assert(direction * t > 0 && (mpfr_signbit(y) != 0) == (sign < 0));
     assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT | range));
-    if (range == MPFR_FLAGS_UNDERFLOW && direction < 0) assert(mpfr_zero_p(y));
-    else if (range == MPFR_FLAGS_OVERFLOW && direction > 0) assert(mpfr_inf_p(y));
-    else assert(mpfr_cmp_ui_2exp(y, 1, exponent) == 0);
-    /* Preserve the prefix and stop as soon as the cell is decisive. */
+    if (range == MPFR_FLAGS_UNDERFLOW && sign * direction < 0) assert(mpfr_zero_p(y));
+    else if (range == MPFR_FLAGS_OVERFLOW && sign * direction > 0) assert(mpfr_inf_p(y));
+    else assert(mpfr_cmp_si_2exp(y, sign, exponent) == 0);
     mpz_urandomb(one, state, 17);
-    assert(mpz_cmp_ui(one, (second + delta) & mask) == 0);
+    assert(mpz_cmp_ui(one, (first + blocks * delta) & mask) == 0);
     mpfr_clear(y);
     mpz_clear(one);
     gmp_randclear(state);
     mpfr_clear_flags();
+}
+
+static void check_erandom_cell(unsigned long first, unsigned long second,
+                               mpfr_rnd_t r, int direction, long exponent,
+                               mpfr_flags_t range) {
+    check_deviate(mpfr_erandom, first, second, 2, r, 1, direction, exponent, range);
 }
 
 static void check_erandom(void) {
@@ -1691,6 +1700,83 @@ static void check_erandom(void) {
     check_erandom_cell(131071, 1, MPFR_RNDU, 1, -3, MPFR_FLAGS_UNDERFLOW);
     assert(mpfr_get_emin() == -2 && mpfr_get_emax() == 1);
     assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+}
+
+static void check_nrandom(void) {
+    /* Both rectangles cross the circle. Extending the first pair puts
+     * Z in (−0.00440, −0.00439). The second ends outside, so consume a
+     * new pair giving Z in (0.9953, 0.9955). */
+    check_deviate(mpfr_nrandom, 12000, 103336, 4, MPFR_RNDN, -1, 1, -8, 0);
+    check_deviate(mpfr_nrandom, 12000, 103337, 6, MPFR_RNDF, 1, 1, 0, 0);
+    /* Refinement on either side of the one-bit midpoint −1.5. Arb
+     * bounds after 34 bits put Z in (−1.500042, −1.500041) and
+     * (−1.499999, −1.499998) respectively. */
+    check_deviate(mpfr_nrandom, 40000, 81393, 4, MPFR_RNDN, -1, -1, 1, 0);
+    check_deviate(mpfr_nrandom, 40000, 81394, 4, MPFR_RNDN, -1, 1, 0, 0);
+
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-2) == 0 && mpfr_set_emax(1) == 0);
+    /* Cells touching the axis and near the origin, respectively. */
+    check_deviate(mpfr_nrandom, 65535, 59536, 4, MPFR_RNDU, -1, 1, 0, MPFR_FLAGS_UNDERFLOW);
+    check_deviate(mpfr_nrandom, 65535, 59536, 4, MPFR_RNDD, -1, -1, -3, MPFR_FLAGS_UNDERFLOW);
+    check_deviate(mpfr_nrandom, 65534, 65537, 2, MPFR_RNDZ, -1, 1, 0, MPFR_FLAGS_OVERFLOW);
+    check_deviate(mpfr_nrandom, 65534, 65537, 2, MPFR_RNDA, -1, -1, 0, MPFR_FLAGS_OVERFLOW);
+    assert(mpfr_get_emin() == -2 && mpfr_get_emax() == 1);
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+}
+
+static void check_grandom(void) {
+    /* At one bit the first two blocks give a normal in (−1.519, −1.518)
+     * and the next two give one in (0.030, 0.032). In this range the
+     * first overflows and the second underflows in every mode. */
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(-1) == 0 && mpfr_set_emax(0) == 0);
+    mpz_t z;
+    mpz_init_set_ui(z, 1);
+    gmp_randstate_t state;
+    gmp_randinit_lc_2exp(state, z, 41559UL << 17, 34);
+    mpfr_t x, y;
+    mpfr_inits2(1, x, y, (mpfr_ptr)0);
+    for (int pair = 0; pair <= 1; pair++) {
+        for (int r = MPFR_RNDN; r <= MPFR_RNDF; r++) {
+            gmp_randseed_ui(state, ((39129UL - 41559UL) & 131071UL) << 17);
+            mpfr_clear_flags();
+            mpfr_set_erangeflag();
+            int t = mpfr_grandom(x, pair ? y : NULL, state, r);
+            int a = r == MPFR_RNDU || r == MPFR_RNDZ ? 1 : 2;
+            int b = r == MPFR_RNDU || r == MPFR_RNDA ? 1 : 2;
+            assert(t == a + (pair ? 4 * b : 0));
+            assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_ERANGE |
+                   MPFR_FLAGS_OVERFLOW | (pair ? MPFR_FLAGS_UNDERFLOW : 0)));
+            assert(mpfr_signbit(x));
+            assert(a == 1 ? mpfr_cmp_si_2exp(x, -1, -1) == 0 : mpfr_inf_p(x));
+            if (pair) {
+                assert(!mpfr_signbit(y));
+                assert(b == 1 ? mpfr_cmp_ui_2exp(y, 1, -2) == 0 : mpfr_zero_p(y));
+            }
+            mpz_urandomb(z, state, 17);
+            assert(mpz_cmp_ui(z, pair ? 74293 : 122247) == 0);
+        }
+    }
+    assert(mpfr_set_emin(low) == 0 && mpfr_set_emax(high) == 0);
+    mpfr_clear_flags();
+    mpfr_clears(x, y, (mpfr_ptr)0);
+    gmp_randclear(state);
+    mpz_clear(z);
+
+    /* Different precisions must each use their own prefix length. */
+    gmp_randinit_mt(state);
+    mpfr_t a, b;
+    mpfr_inits2(7, x, a, (mpfr_ptr)0);
+    mpfr_inits2(113, y, b, (mpfr_ptr)0);
+    gmp_randseed_ui(state, 42);
+    assert(mpfr_grandom(x, y, state, MPFR_RNDU) == 5);
+    gmp_randseed_ui(state, 42);
+    assert(mpfr_nrandom(a, state, MPFR_RNDU) > 0 && mpfr_equal_p(x, a));
+    assert(mpfr_nrandom(b, state, MPFR_RNDU) > 0 && mpfr_equal_p(y, b));
+    mpfr_clears(x, y, a, b, (mpfr_ptr)0);
+    gmp_randclear(state);
+    mpfr_clear_flags();
 }
 #endif
 
@@ -1735,6 +1821,8 @@ int main(void) {
     check_fixed_strings();
     check_fixed_print();
     check_erandom();
+    check_nrandom();
+    check_grandom();
 #endif
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);

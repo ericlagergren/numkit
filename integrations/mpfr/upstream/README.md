@@ -487,6 +487,56 @@ The [adapter regressions](regression.c) use a deterministic GMP state
 to check the second prefix block at a rounding midpoint, near both
 ends of the distribution and under restricted exponent limits.
 
+### Standalone normal draws
+
+The private [`mpfr_nrandom` implementation](standalone-nrandom.inc)
+uses the Marsaglia polar method. Draw independent uniform coordinates
+U and V in (−1,1) and keep points with S = U² + V² < 1. Within this
+disk, the fraction of the area with S ≤ s is s for 0 ≤ s ≤ 1. The angle
+is uniform and independent of S. Replacing the radius with √(−2 ln S)
+therefore gives a radius with density r exp(−r²/2) for r ≥ 0. Dividing
+by the polar area factor 2πr yields the joint density of two independent
+standard normals. Return the first component U √(−2 ln S / S).
+
+A pair of b-bit prefixes gives a rectangle. Compare the squared distances
+of its nearest and farthest corners with one using exact integers. Reject
+only rectangles wholly outside the disk. Extend both prefixes if the
+rectangle crosses the circle, touches the U = 0 axis or gives uncertain
+rounding. For 0 < S < 1, (−ln S)/S is positive and decreasing. Pair the
+smallest |U| with the largest S and an upward-rounded logarithm for the
+lower magnitude bound. Reverse these choices for the upper bound. Convert
+both squared magnitudes to units of 2^(−2b) as exact ratios. Integer
+division followed by integer square root gives the floor in units of
+2^(−b). Add one unit for the upper bound. Round with the original sign
+and require agreement of the values, nonzero directions and new flags.
+
+The same prefix precision limits and faithful choice as for exponential
+draws apply per coordinate. Squaring needs at most 131,070 bits of
+denominator shift. The adapter stops as unsupported after 128 rejected
+pairs or on exhausted refinement. With independent uniform bits the
+probability of 128 consecutive rejections is at most (1−π/4)^128.
+
+Run `standalone.py ROOT OUT --tests tnrandom_chisq terandom_chisq` to
+exercise both stock chi-square programs and check for Rust logarithm
+calls. Both pass with MPFR 4.2.1 test objects on x86-64 Linux without
+libmpfr. The separate `tnrandom` program checks a fixed sequence
+specific to the upstream generator. This adapter uses a different
+sequence.
+
+The deprecated `mpfr_grandom` entry draws from this same sampler in
+destination order, once if the second pointer is null and twice
+otherwise. Each draw uses its own destination precision and preserves
+flags from earlier draws. The result packs the two directions as a + 4b,
+with 1 for a rounded value above the draw and 2 for one below. An
+omitted second draw contributes zero and consumes no bits.
+
+The original `tgrandom` program also needs `mpfr_printf` for its optional
+diagnostics. With standalone fixed-point stream support available, run
+`standalone.py ROOT OUT --tests tgrandom` to exercise the legacy entry
+and require a Rust logarithm call. The [regressions](regression.c)
+independently check packed directions, mixed precisions, state advancement
+and sticky underflow and overflow flags.
+
 ## Results from the full run
 
 [Six jobs](https://github.com/ericlagergren/numkit/actions/runs/52170416450)
