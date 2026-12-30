@@ -22,6 +22,10 @@ takes the first payment at time zero. `Decimal::irr` searches a supplied
 rate bracket. Several sign changes can yield several returns. Inspect
 the stopping reason and use separate brackets to isolate different rates.
 
+For [payments on irregular dates](../math/dated-flows.md), `Context::xnpv`
+and `Decimal::xirr` take dates and a [day count](../math/day-counts.md).
+Business-day calendars, coupon schedules and bond pricing are out of scope.
+
 ## A2 · Order statistics and regression
 
 [Median and quantiles](../../SUPPORT.md#median-and-quantiles) default to

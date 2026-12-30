@@ -4,6 +4,8 @@ pub(crate) mod bond;
 
 use crate::{Context, ConversionError, Decimal, Operand, PolynomialRoot, RootBracket, Status};
 
+mod dated;
+
 /// Refuse an excessive dense shift before aligning the rate with one.
 const MAX_DIGITS: usize = 100_000;
 

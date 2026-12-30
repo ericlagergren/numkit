@@ -3,8 +3,9 @@
 With `alloc`, [`Context::npv` and `Decimal::irr`](../../crates/numkit/src/cash_flow.rs)
 accept cash flows in time order. Receipts are positive and outlays
 negative. The first amount is due immediately. Pass a decimal rate per
-period, so 0.005 means half a percent. The caller chooses the period
-and handles dates. A zero rate gives the sum of all payments.
+period, so 0.005 means half a percent. The caller chooses the period.
+For payments on calendar dates, use [dated flows](dated-flows.md). A zero
+rate gives the sum of all payments.
 
 For flows c₀ through cₙ at rate r > −1, put q = 1 + r. Then
 
