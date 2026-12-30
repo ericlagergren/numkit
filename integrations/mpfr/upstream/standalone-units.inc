@@ -16,7 +16,7 @@ static int unit_angle(mpfr_ptr x, mpfr_srcptr y, unsigned long u, mpfr_rnd_t r,
             if (!u) { mpfr_set_nan(x); return 0; }
             mpfr_t period, reduced;
             mpfr_init2(period, 64);
-            mpfr_init2(reduced, 64);
+            mpfr_init2(reduced, y->_mpfr_prec > 64 ? y->_mpfr_prec : 64);
             struct environment saved = widen();
             mpfr_set_ui(period, u, MPFR_RNDN);
             mpfr_fmod(reduced, y, period, MPFR_RNDN);

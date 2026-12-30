@@ -37,7 +37,8 @@ static int shifted_exp(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r, int ten) {
         /* For n <= p, 2^-n − 1 is exact at p bits but can require n
          * decimal places. Beyond p+1 bits retain the side of the power. */
         long n = mpfr_get_si(y, MPFR_RNDZ);
-        if (labs(n) <= x->_mpfr_prec + 1)
+        unsigned long magnitude = n < 0 ? 0UL - (unsigned long)n : (unsigned long)n;
+        if (magnitude <= (unsigned long)x->_mpfr_prec + 1UL)
             return unary(x, y, r, x->_mpfr_prec + 2, numkit_decimal_exp2m1);
         if (n > 0 && n > emax) return mpfr_overflow(x, r, 1);
         mpfr_t boundary;

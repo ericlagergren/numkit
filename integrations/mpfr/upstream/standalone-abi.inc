@@ -145,8 +145,8 @@ int mpfr_get_f(mpf_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
     mpz_init(z);
     long shift = e + mpfr_get_z_2exp(z, rounded);
     mpf_set_z(x, z);
-    if (shift < 0) mpf_div_2exp(x, x, -shift);
-    else mpf_mul_2exp(x, x, shift);
+    if (shift < 0) mpf_div_2exp(x, x, 0UL - (unsigned long)shift);
+    else mpf_mul_2exp(x, x, (unsigned long)shift);
     mpz_clear(z);
     mpfr_clear(rounded);
     return t;
@@ -208,7 +208,7 @@ int mpfr_round_nearest_away_end(mpfr_ptr x, int t) {
     if (!final) final = t;
     /* Apply the caller's exponent bounds only after the significand
      * rounds. An exact half-minimum is the final outward tie. */
-    if (!final && x->_mpfr_exp == emin - 1 && mpfr_min_prec(x) == 1)
+    if (!final && mpfr_regular_p(x) && x->_mpfr_exp == emin - 1 && mpfr_min_prec(x) == 1)
         return extreme(x, x->_mpfr_sign, 0, 1);
     return mpfr_check_range(x, final, MPFR_RNDN);
 }

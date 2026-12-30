@@ -726,7 +726,9 @@ static __int128 power_bounds(mpz_ptr lo, mpz_ptr hi, unsigned base,
     __int128 shift = 0;
     mpz_set_ui(lo, 1);
     mpz_set_ui(hi, 1);
-    for (unsigned long bit = 1UL << (63 - __builtin_clzl(power)); bit; bit >>= 1) {
+    for (unsigned long bit =
+             1UL << ((sizeof(unsigned long) * CHAR_BIT - 1) - __builtin_clzl(power));
+         bit; bit >>= 1) {
         mpz_mul(lo, lo, lo);
         mpz_mul(hi, hi, hi);
         shift *= 2;
