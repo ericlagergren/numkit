@@ -41,6 +41,8 @@ def enclosure(op, value, digits):
             return decimal_endpoint(lower, digits, DOWN), decimal_endpoint(upper, digits, UP)
 
         eval_mpfr = getattr(lib, "mpfr_" + op)
+        if op == "erfc":
+            lo, hi = hi, lo  # The complementary error function decreases.
         eval_mpfr(c.byref(lower), c.byref(lo), DOWN)
         if op in ("sin", "cos"):
             # Both functions are 1-Lipschitz, including across quadrant
@@ -120,8 +122,21 @@ def atan_cases():
     yield 1400, 6144, "atan2/-1", "0.41" + dense(b"atan2", 1400)
 
 
+def gaussian_cases():
+    yield 1400, 6144, "erf", "0.1"
+    yield 1400, 6144, "erf", "1"
+    yield 1400, 6144, "erfc", "-0.7"
+    yield 1400, 6144, "erfc", "0.5"
+    yield 1440, 6144, "erf", "-0.7" + dense(b"erf", 1520)
+    yield 1440, 6144, "erfc", "0.9" + dense(b"erfc/positive", 1530)
+    yield 1440, 6144, "erfc", "-0.9" + dense(b"erfc/negative", 1530)
+
+
 def main():
-    datasets = {"odd": odd_cases, "log": log_cases, "trig": trig_cases, "atan": atan_cases}
+    datasets = {
+        "odd": odd_cases, "log": log_cases, "trig": trig_cases,
+        "atan": atan_cases, "gaussian": gaussian_cases,
+    }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=datasets)
     for p, emax, op, value in datasets[parser.parse_args().dataset]():

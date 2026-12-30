@@ -43,7 +43,8 @@ erf values. The [integer bounds for π](constants.md) give bounds on B√π
 by multiplying by B and taking directed integer square roots. Apply the
 [exponential bounds](certified-exp.md) to both endpoints of −z in order
 and multiply the resulting coefficients and scales exactly by the
-corresponding lower and upper factors.
+corresponding lower and upper factors. If the square endpoints
+coincide, both exponential endpoints come from a single evaluation.
 
 ### Central series
 
@@ -56,7 +57,17 @@ Start from the defining integral of erf and set t = u v. Then
 The integral of (1−v²)ⁿ on [0,1] is 2n/(2n+1) times the previous
 integral by integration by parts. This gives the recurrence after
 expanding the exponential and integrating the nonnegative terms.
-Multiply and divide with integer floors and ceilings. Once the upper
+
+At 1024 or more working places, test whether the two square endpoints
+coincide and their common value is at most one with at most 16
+decimal places. If so, use [exact binary splitting](erf-binary-splitting.md)
+when the exact coefficient estimate fits the three-width scratch
+budget plus guards. The split sums a finite rational truncation
+exactly. A factorial cutoff bounds the omitted tail by one unit and
+the final downward division costs less than one further unit.
+
+For the other central arguments, multiply and divide with integer
+floors and ceilings. Once the upper
 bound on tₙ is at most one unit on the grid and 4z ≤ 2n+3 is proved,
 the omitted sum from n onward lies between zero and twice that upper
 bound. Stop after at most 6w+16 terms. If the tail test has not passed,

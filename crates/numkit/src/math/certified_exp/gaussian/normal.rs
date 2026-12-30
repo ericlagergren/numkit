@@ -48,10 +48,7 @@ fn density(z: Endpoints, w: usize) -> Option<(Decimal, Decimal)> {
     let unit = Small(1).scale(2 * w);
     let lo = quotient(&unit, &b, false, false);
     let hi = quotient(&unit, &a, false, true);
-    Some((
-        scaled_exp(z.1, lo, 0, w, false)?,
-        scaled_exp(z.0, hi, 0, w, true)?,
-    ))
+    scaled_exp(z, (lo, hi), 0, w)
 }
 
 /// Enclose u=|x|/√2 and z=x²/2 separately. This keeps the uncertainty
