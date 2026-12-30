@@ -373,3 +373,365 @@ fn padded_rates_at_exact_discount_boundaries() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn extreme_workspace_overflow() -> Test {
+    // Multiplier exceeds 10^(2 * MAX_EXPONENT), while the subnormal cash flow
+    // pulls future_value and future_value_due back into the normal range.
+    let rate: Decimal = "1e500000000000000000".parse()?;
+    let subnormal: Decimal = "1e-1000000000000000010".parse()?;
+    let base: Decimal = "1.0000000000000000000e999999999999999990".parse()?;
+    let bumped: Decimal = "1.0000000000000000001e999999999999999990".parse()?;
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_rounding(mode);
+        let pos_expected = match mode {
+            Rounding::Ceiling | Rounding::Up | Rounding::ZeroFiveUp => &bumped,
+            _ => &base,
+        };
+        assert_eq!(
+            cx.future_value(&rate, 5, &subnormal),
+            *pos_expected,
+            "{mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "fv {mode:?}");
+        assert_eq!(
+            cx.future_value_due(&rate, 4, &subnormal),
+            *pos_expected,
+            "{mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "fv_due {mode:?}");
+
+        let neg = -&subnormal;
+        let neg_expected = match mode {
+            Rounding::Floor | Rounding::Up | Rounding::ZeroFiveUp => -&bumped,
+            _ => -&base,
+        };
+        assert_eq!(
+            cx.future_value(&rate, 5, &neg),
+            neg_expected,
+            "neg fv {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "neg fv {mode:?}");
+        assert_eq!(
+            cx.future_value_due(&rate, 4, &neg),
+            neg_expected,
+            "neg fv_due {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "neg fv_due {mode:?}");
+    }
+
+    // Normal inputs whose true future value overflows beyond MAX_EXPONENT.
+    let huge: Decimal = "1e999999999999999999".parse()?;
+    let tiny_normal: Decimal = "1e-999999999999999999".parse()?;
+    let max_finite: Decimal = "9.9999999999999999999e999999999999999999".parse()?;
+    let overflow = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_rounding(mode);
+        let pos_expected = match mode {
+            Rounding::Floor | Rounding::Down | Rounding::ZeroFiveUp => max_finite.clone(),
+            _ => Decimal::INFINITY,
+        };
+        assert_eq!(
+            cx.future_value(&huge, 4, &tiny_normal),
+            pos_expected,
+            "fv {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "fv {mode:?}");
+        assert_eq!(
+            cx.future_value_due(&huge, 3, &tiny_normal),
+            pos_expected,
+            "fv_due {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "fv_due {mode:?}");
+        assert_eq!(
+            cx.future_value(&huge, u32::MAX, &tiny_normal),
+            pos_expected,
+            "fv max {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "fv max {mode:?}");
+        assert_eq!(
+            cx.future_value_due(&huge, u32::MAX, &tiny_normal),
+            pos_expected,
+            "fv_due max {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "fv_due max {mode:?}");
+
+        let neg = -&tiny_normal;
+        let neg_expected = match mode {
+            Rounding::Ceiling | Rounding::Down | Rounding::ZeroFiveUp => -&max_finite,
+            _ => -Decimal::INFINITY,
+        };
+        assert_eq!(
+            cx.future_value(&huge, 4, &neg),
+            neg_expected,
+            "neg fv {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "neg fv {mode:?}");
+        assert_eq!(
+            cx.future_value_due(&huge, 3, &neg),
+            neg_expected,
+            "neg fv_due {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), overflow, "neg fv_due {mode:?}");
+    }
+
+    // Strict lower bound at emax boundary (max_finite + tiny tail).
+    let near_max: Decimal = "9.9999999999999999999e-1000000000000000001".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_rounding(mode);
+        let (expected, flags) = match mode {
+            Rounding::Ceiling | Rounding::Up => (Decimal::INFINITY, overflow),
+            _ => (max_finite.clone(), inexact),
+        };
+        assert_eq!(
+            cx.future_value(&rate, 5, &near_max),
+            expected,
+            "near_max {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), flags, "near_max {mode:?}");
+    }
+
+    // Strict lower bound at a non-overflowing power of ten below 2 * MAX_EXPONENT.
+    let mid_rate: Decimal = "1e200000".parse()?;
+    let mid_amount: Decimal = "1e-800000".parse()?;
+    let one_lo: Decimal = "1.0000000000000000000".parse()?;
+    let one_hi: Decimal = "1.0000000000000000001".parse()?;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_rounding(mode);
+        let expected = match mode {
+            Rounding::Ceiling | Rounding::Up | Rounding::ZeroFiveUp => &one_hi,
+            _ => &one_lo,
+        };
+        assert_eq!(
+            cx.future_value(&mid_rate, 5, &mid_amount),
+            *expected,
+            "mid {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "mid {mode:?}");
+    }
+
+    // Strict lower bound right at the subnormal midpoint 5e(etiny - 1).
+    let sub_mid: Decimal = "5e-800022".parse()?;
+    let min_sub: Decimal = "1e-21".parse()?;
+    let sub_flags = Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_exponents(-2, 2)?.with_rounding(mode);
+        let (expected, flags) = match mode {
+            Rounding::Floor | Rounding::Down => (Decimal::ZERO, sub_flags | Status::CLAMPED),
+            _ => (min_sub.clone(), sub_flags),
+        };
+        assert_eq!(
+            cx.future_value(&mid_rate, 5, &sub_mid),
+            expected,
+            "sub_mid {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), flags, "sub_mid {mode:?}");
+    }
+
+    // Negative rates with large geometric sums for present_value, payment,
+    // present_value_due and payment_due.
+    let steep: Decimal = "-0.9".parse()?;
+    let n = 100_000;
+    let pv_lo: Decimal = "1.1111111111111111111e-999999999999899999".parse()?;
+    let pv_hi: Decimal = "1.1111111111111111112e-999999999999899999".parse()?;
+    let pv_due_lo: Decimal = "1.1111111111111111111e-999999999999900000".parse()?;
+    let pv_due_hi: Decimal = "1.1111111111111111112e-999999999999900000".parse()?;
+    // S = 10 * (10^n - 1) / 9 = 111...110; 1 / S = 9e-(n+1) * (1 + 10^-n + ...).
+    let pay_lo: Decimal = "9.0000000000000000000e-100001".parse()?;
+    let pay_hi: Decimal = "9.0000000000000000001e-100001".parse()?;
+    let pay_due_lo: Decimal = "9.0000000000000000000e-100000".parse()?;
+    let pay_due_hi: Decimal = "9.0000000000000000001e-100000".parse()?;
+    let one = Decimal::ONE;
+    for mode in MODES {
+        let mut cx = Context::new(20)?.with_rounding(mode);
+        let (pv_expected, pv_due_expected) = match mode {
+            Rounding::Ceiling | Rounding::Up => (&pv_hi, &pv_due_hi),
+            _ => (&pv_lo, &pv_due_lo),
+        };
+        assert_eq!(
+            cx.present_value(&steep, n, &tiny_normal),
+            *pv_expected,
+            "pv {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "pv {mode:?}");
+        assert_eq!(
+            cx.present_value_due(&steep, n, &tiny_normal),
+            *pv_due_expected,
+            "pv_due {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "pv_due {mode:?}");
+
+        let (pay_expected, pay_due_expected) = match mode {
+            Rounding::Ceiling | Rounding::Up | Rounding::ZeroFiveUp => (&pay_hi, &pay_due_hi),
+            _ => (&pay_lo, &pay_due_lo),
+        };
+        assert_eq!(cx.payment(&steep, n, &one), *pay_expected, "pay {mode:?}");
+        assert_eq!(cx.clear_status(), inexact, "pay {mode:?}");
+        assert_eq!(
+            cx.payment_due(&steep, n, &one),
+            *pay_due_expected,
+            "pay_due {mode:?}"
+        );
+        assert_eq!(cx.clear_status(), inexact, "pay_due {mode:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_payment_preferred_exponent_on_padded_rate() -> Test {
+    // Bypass exact_power (> 100_000 alignment span) while keeping the
+    // 2-period discount sum exact at 8.75 (exp = -2).
+    let rate: Decimal = format!("-0.6{}", "0".repeat(100_005)).parse()?;
+    let mut cx = Context::new(5)?;
+    for (principal, expected, expected_flags) in [
+        ("35", "4", Status::EMPTY),
+        ("35.000", "4.0", Status::EMPTY),
+        ("3500", "4E+2", Status::EMPTY),
+        ("35.0000000000", "4.0000", Status::ROUNDED),
+    ] {
+        let p: Decimal = principal.parse()?;
+        let got = cx.payment(&rate, 2, &p);
+        let want: Decimal = expected.parse()?;
+        assert!(
+            got.total_cmp(&want).is_eq(),
+            "{principal}: got {got} (exp {}), want {want} (exp {})",
+            got.exponent(),
+            want.exponent()
+        );
+        assert_eq!(cx.clear_status(), expected_flags, "{principal}");
+    }
+
+    // Subnormal exact quotient preserves its exact exponent with SUBNORMAL only.
+    let mut narrow = Context::new(5)?.with_exponents(-2, 2)?;
+    let got = narrow.payment(&rate, 2, &"35e-6".parse::<Decimal>()?);
+    let want: Decimal = "4e-6".parse()?;
+    assert!(
+        got.total_cmp(&want).is_eq(),
+        "subnormal: got {got} (exp {}), want {want} (exp {})",
+        got.exponent(),
+        want.exponent()
+    );
+    assert_eq!(narrow.clear_status(), Status::SUBNORMAL);
+    Ok(())
+}
+
+#[test]
+fn tiny_nonzero_rates_keep_the_side_of_the_zero_rate_limit() -> Test {
+    type Solve = fn(&mut Context, &Decimal, u32, &Decimal) -> Decimal;
+    let operations: [(Solve, bool, bool); 6] = [
+        (Context::future_value, true, false),
+        (Context::future_value_due, true, false),
+        (Context::present_value, false, false),
+        (Context::present_value_due, false, false),
+        (Context::payment, true, true),
+        (Context::payment_due, true, true),
+    ];
+    let periods = 4096;
+    let total = Decimal::from(periods);
+    let unit_payment: Decimal = "0.000244140625".parse()?;
+    let tiny: Decimal = "1e-38".parse()?;
+    // The geometric sums are strictly monotone through a zero rate.
+    // Here |(1±r)^k − 1| < 2k|r| for k≤4096, so neither sum nor
+    // its reciprocal reaches the next 12-digit neighbor.
+    for rate in [tiny.clone(), -tiny] {
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut cx = Context::new(12)?.with_rounding(mode);
+            for (solve, increases, payment) in operations {
+                let base = if payment { &unit_payment } else { &total };
+                let above = increases != rate.is_sign_negative();
+                let expected = match (above, mode) {
+                    (true, Rounding::Ceiling) => cx.next_plus(base),
+                    (false, Rounding::Floor) => cx.next_minus(base),
+                    _ => base.clone(),
+                };
+                let actual = solve(&mut cx, &rate, periods, &Decimal::ONE);
+                assert_eq!(actual, expected, "{rate} {mode:?}");
+                assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn steep_padded_rate_does_not_drop_a_later_payment() -> Test {
+    // The padding takes this outside the exact-power path. With growth
+    // factor g = 10^-50 the respective multipliers are 1+g and g+g².
+    let rate: Decimal = format!("-0.{}{}", "9".repeat(50), "0".repeat(100_000)).parse()?;
+    let growth = Decimal::new(1, 50);
+    let flags = Status::INEXACT | Status::ROUNDED;
+    let mut cx = Context::new(12)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.future_value(&rate, 2, &Decimal::ONE), Decimal::ONE);
+    assert_eq!(cx.clear_status(), flags);
+    assert_eq!(cx.future_value_due(&rate, 2, &Decimal::ONE), growth);
+    assert_eq!(cx.clear_status(), flags);
+
+    cx.rounding = Rounding::Ceiling;
+    let next = cx.next_plus(&Decimal::ONE);
+    assert_eq!(cx.future_value(&rate, 2, &Decimal::ONE), next);
+    assert_eq!(cx.clear_status(), flags);
+    let next = cx.next_plus(&growth);
+    assert_eq!(cx.future_value_due(&rate, 2, &Decimal::ONE), next);
+    assert_eq!(cx.clear_status(), flags);
+
+    let mut narrow = Context::new(5)?.with_exponents(-2, 2)?;
+    narrow.rounding = Rounding::Ceiling;
+    assert_eq!(
+        narrow.future_value_due(&rate, 2, &Decimal::ONE),
+        Decimal::new(1, 6)
+    );
+    assert_eq!(
+        narrow.clear_status(),
+        flags | Status::UNDERFLOW | Status::SUBNORMAL
+    );
+
+    // The ordinary present-value multiplier is less than 2·10^-50,
+    // so its reciprocal is too large for the same destination.
+    let large: Decimal = format!("1.{}e50", "0".repeat(100_000)).parse()?;
+    assert_eq!(narrow.payment(&large, 2, &Decimal::ONE), Decimal::INFINITY);
+    assert_eq!(narrow.clear_status(), flags | Status::OVERFLOW);
+    Ok(())
+}
+
+#[test]
+fn exact_scaled_future_value_for_a_padded_rate() -> Test {
+    // The alignment is deliberately larger than the exact-power budget.
+    // Growth is still exactly 3/2: the two multipliers are 5/2 and 15/4.
+    let rate: Decimal = format!("0.5{}", "0".repeat(100_005)).parse()?;
+    let mut cx = Context::new(5)?;
+    let amount = Decimal::from(8);
+    assert_eq!(cx.future_value(&rate, 2, &amount), Decimal::from(20));
+    assert!(!cx.clear_status().contains(Status::INEXACT));
+    assert_eq!(cx.future_value_due(&rate, 2, &amount), Decimal::from(30));
+    assert!(!cx.clear_status().contains(Status::INEXACT));
+
+    // The significands, rather than the term exponents alone, decide
+    // the destination range for these products and quotients.
+    let mut narrow = Context::new(5)?
+        .with_exponents(-2, 0)?
+        .with_rounding(Rounding::Ceiling);
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    assert_eq!(
+        narrow.future_value(&rate, 2, &Decimal::from(5)),
+        Decimal::INFINITY
+    );
+    assert_eq!(narrow.clear_status(), inexact | Status::OVERFLOW);
+    assert_eq!(
+        narrow.payment(&rate, 2, &Decimal::from(99)),
+        Decimal::INFINITY
+    );
+    assert_eq!(narrow.clear_status(), inexact | Status::OVERFLOW);
+    let underflow = inexact | Status::UNDERFLOW | Status::SUBNORMAL;
+    assert_eq!(
+        narrow.future_value(&rate, 2, &Decimal::new(1, 8)),
+        Decimal::new(1, 6)
+    );
+    assert_eq!(narrow.clear_status(), underflow);
+    assert_eq!(
+        narrow.payment(&rate, 2, &Decimal::new(1, 7)),
+        Decimal::new(1, 6)
+    );
+    assert_eq!(narrow.clear_status(), underflow);
+    Ok(())
+}

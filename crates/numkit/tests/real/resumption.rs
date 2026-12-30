@@ -223,8 +223,9 @@ fn small_thread_stacks() -> Test {
             .map_err(|_| "small-stack evaluator thread panicked")??;
         Ok(())
     };
-    check(128 << 10, || Ok(Real::from(2).exp()))?;
-    check(256 << 10, || {
+    // Leave room for the test harness and compiler instrumentation.
+    check(56 << 10, || Ok(Real::from(2).exp()))?;
+    check(96 << 10, || {
         Ok(Real::from(Rational::new(1, 40)?).normal_isf())
     })
 }

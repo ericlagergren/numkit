@@ -194,7 +194,7 @@ impl Pcg32 {
                     }
                     let slot = column.get_mut(i).ok_or(ConversionError::Range)?;
                     let entry = if j < i {
-                        score_bounds(word, &mut work)
+                        score_bounds(word, work_p)
                     } else {
                         chi_bounds(word, shape, &mut work)
                     };

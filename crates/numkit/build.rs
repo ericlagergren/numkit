@@ -4,6 +4,7 @@ use std::{env, error::Error, process::Command};
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-check-cfg=cfg(has_allocator_api)");
+    println!("cargo:rustc-check-cfg=cfg(numkit_exp_bench)");
     if env::var_os("CARGO_FEATURE_ALLOC").is_none() {
         return Ok(());
     }

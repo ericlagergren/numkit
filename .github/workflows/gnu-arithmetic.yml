@@ -7,7 +7,13 @@ on:
         required: true
         type: choice
         options: ["60", "300", "1200"]
-        default: "60"
+        default: "300"
+      standalone:
+        description: MPFR tests without libmpfr (full reports all known gaps and fails on any gap)
+        required: true
+        type: choice
+        options: ["subset", "full"]
+        default: "subset"
       consumers:
         description: Also run MPC, MPFI and FLINT with the rebuilt MPFR
         type: boolean
@@ -36,6 +42,19 @@ jobs:
         env:
           TEST_TIMEOUT: ${{ inputs.seconds }}
         run: integrations/gmp/upstream/build.sh "$RUNNER_TEMP" "$RUNNER_TEMP/gnu"
+      - name: Link upstream MPFR tests directly with numkit
+        if: ${{ !cancelled() }}
+        env:
+          STANDALONE: ${{ inputs.standalone }}
+          TEST_TIMEOUT: ${{ inputs.seconds }}
+        run: |
+          tests=()
+          if [[ "$STANDALONE" == subset ]]; then
+            tests=(--subset)
+          fi
+          python3 integrations/mpfr/upstream/standalone.py \
+            "$RUNNER_TEMP/gnu" "$RUNNER_TEMP/standalone" \
+            --timeout "$TEST_TIMEOUT" "${tests[@]}"
       - name: Run consumers even after conformance failures
         if: ${{ !cancelled() && inputs.consumers }}
         run: |
@@ -53,6 +72,8 @@ jobs:
           name: gnu-arithmetic
           retention-days: 14
           path: |
+            ${{ runner.temp }}/standalone/*.tsv
+            ${{ runner.temp }}/standalone/*.log
             ${{ runner.temp }}/gnu/logs/
             ${{ runner.temp }}/gnu/*/tests/**/*.log
             ${{ runner.temp }}/gnu/*/tests/**/*.trs

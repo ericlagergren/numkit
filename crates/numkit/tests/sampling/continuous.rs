@@ -65,9 +65,9 @@ fn cancellation_retries_are_atomic() -> Test {
     let mean:D="45719510852927033088618843931226360630776686897470698806337903286828934781008630144373941883424140691162336804006551".parse()?;
     let scale:D="989129643436504390883483162648433177290689491893043062441752026546654708038175111583396112786073187955835311365597846".parse()?;
     let mut g = original.clone();
-    let z_ref = Context::new(360)?.normal_inv_certified(&original.clone().unit_open());
-    let expected_cancelled = Context::new(34)?.fma(&scale, &z_ref, &mean);
-    assert_eq!(g.normal(&mean, &scale, 34)?, expected_cancelled);
+    // Independent erfinv at 370 and 600 digits agrees on the residual.
+    let residual: D = "5.001498489189861503747812577110716e-118".parse()?;
+    assert_eq!(g.normal(&mean, &scale, 34)?, residual);
     assert_eq!(g, expected);
 
     // Genuine overflow leaves both original words untouched.
@@ -132,6 +132,10 @@ fn cancellation_across_former_guard_boundaries_and_extreme_scales() -> Test {
 fn validation_and_scale_extremes() -> Test {
     let initial = Pcg32::new(1234, 5678)?;
     let mut g = initial.clone();
+    assert_eq!(
+        g.normal(&D::ZERO, &D::ONE, Context::MAX_PRECISION),
+        Err(Range)
+    );
     for precision in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(g.normal(&D::ZERO, &D::ONE, precision), Err(Range));
         assert_eq!(g.exponential(&D::ONE, precision), Err(Range));

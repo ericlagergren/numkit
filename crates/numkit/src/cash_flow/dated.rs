@@ -7,12 +7,14 @@ use core::cmp::Ordering;
 
 use num_integer::Integer;
 
-use super::{MAX_DIGITS, exact, growth, rate_from_growth};
+use super::{exact, growth, rate_from_growth};
 use crate::{
     CivilDate, Context, ConversionError, DayCount, Decimal, Interval, MAX_EXPONENT, Operand,
     RootBracket, Rounding, Status, roots::bisect,
 };
 
+/// Budget for the exact rational test before falling back to enclosures.
+const MAX_DIGITS: usize = 100_000;
 /// Cap the working digits of each logarithm and exponential.
 const WORKING_DIGITS: usize = 10_000;
 /// First working precision when only the sign is needed.

@@ -70,7 +70,7 @@ fn diagonal_matches_scalar_with_extreme_zero_quanta() -> Test {
 }
 
 #[test]
-fn guard_retries_and_late_failure_are_atomic() -> Test {
+fn deep_cancellation_reuses_vector_words() -> Test {
     let mut g = Pcg32::new(42, 54)?;
     let mut replay = g.clone();
     let tiny: D = "1e-128".parse()?;
@@ -102,6 +102,11 @@ fn guard_retries_and_late_failure_are_atomic() -> Test {
     dot.add_product(&mean, &D::ONE)?;
     assert_eq!(values[0], Context::new(34)?.round(&z0));
     assert_eq!(values[1], dot.finish_round(&mut Context::new(34)?));
+    // Independent erfinv evaluations at 370 and 600 digits agree.
+    assert_eq!(
+        values[1],
+        "5.001498489193606668701567252375210e-118".parse::<D>()?
+    );
     assert_eq!(g, u_stream);
 
     // Late overflow on row 1 leaves the stream completely untouched.

@@ -41,6 +41,8 @@ RESULT(numkit_rational64_result, error, 16, WIDE_SIZE(16));
 RESULT(numkit_rational128_result, error, 32, WIDE_SIZE(32));
 RESULT(numkit_rational256_result, error, 64, WIDE_SIZE(64));
 RESULT(numkit_decimal_result, flags, sizeof(void *), 2 * sizeof(void *));
+LAYOUT(offsetof(numkit_decimal_log_gamma_result, sign) == sizeof(void *));
+RESULT(numkit_decimal_log_gamma_result, flags, sizeof(void *) + 4, sizeof(void *) + 8);
 RESULT(numkit_rational_result, error, sizeof(void *), 2 * sizeof(void *));
 
 #undef RESULT

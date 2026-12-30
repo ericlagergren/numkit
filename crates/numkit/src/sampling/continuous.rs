@@ -56,16 +56,20 @@ fn next_precision(current: usize) -> Option<usize> {
     coeff::fits(next as u64).then_some(next)
 }
 
-/// Reflect at one half before inversion so complementary words give
-/// exact negated enclosures of the standard normal score.
-fn score_bounds(word: u64, work: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
-    let lower = word.min(!word);
-    let p = midpoint(lower);
-    let lo = directed(work, Rounding::Floor, |c| c.normal_inv_certified(&p))?;
-    let hi = directed(work, Rounding::Ceiling, |c| c.normal_inv_certified(&p))?;
-    if hi >= Decimal::ZERO {
-        return Err(ConversionError::Inexact);
+/// Refine the full forward grid, including one trial at the supplied limit.
+fn next_score_precision(current: usize, limit: usize) -> Option<usize> {
+    (current < limit).then(|| (2 * current + 48).min(limit))
+}
+
+/// Reflect verified lower-half brackets so complementary words have
+/// exactly negated enclosures of the same standard normal score.
+fn score_bounds(word: u64, digits: usize) -> Result<Interval<Decimal>, ConversionError> {
+    if digits > Context::MAX_GAUSSIAN_SEED {
+        return Err(ConversionError::Range);
     }
+    let lower = word.min(!word);
+    let (lo, hi) =
+        Context::lower_normal_bracket(&midpoint(lower), digits).ok_or(ConversionError::Inexact)?;
     let bounds = Interval::new(lo, hi)?;
     Ok(if word == lower {
         bounds
@@ -438,10 +442,13 @@ fn normal(
         }
         return Ok(if word == lower { z } else { -z });
     }
-    let mut work_p = start_precision(out.precision())?;
+    let limit = Context::MAX_GAUSSIAN_SEED;
+    if out.precision() > limit {
+        return Err(ConversionError::Range);
+    }
+    let mut work_p = start_precision(out.precision())?.min(limit);
     loop {
-        let mut work = context(work_p)?;
-        match score_bounds(word, &mut work) {
+        match score_bounds(word, work_p) {
             Ok(z) => {
                 let score = Some(z);
                 let tag = Some(word);
@@ -461,7 +468,7 @@ fn normal(
             Err(ConversionError::Inexact) => {}
             Err(err) => return Err(err),
         }
-        let Some(next) = next_precision(work_p) else {
+        let Some(next) = next_score_precision(work_p, limit) else {
             return Err(ConversionError::Range);
         };
         work_p = next;
@@ -685,11 +692,31 @@ mod tests {
     }
 
     #[test]
+    fn exact_cancellation_and_ties() -> Result<(), Box<dyn std::error::Error>> {
+        let out = context(2)?;
+        let word = 0x7b47_f409_a15c_02b7_u64;
+        let terms = [Decimal::ONE, Decimal::from(2), Decimal::ONE];
+        let words = [Some(word), Some(!word), Some(word)];
+        // The row is constant even without any resolved score bounds.
+        for (mean, expected) in [
+            (125, Decimal::new(12, 1)),
+            (135, Decimal::new(14, 1)),
+            (0, Decimal::ZERO),
+        ] {
+            let mean = Decimal::new(mean, 2);
+            match project_bounds(&mean, &terms, &[None, None, None], &words, &out, false)? {
+                Decision::Exact(value) => assert!(value.total_cmp(&expected).is_eq()),
+                _ => return Err("expected constant row".into()),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn dependent_normal_word_cancellation() -> Result<(), Box<dyn std::error::Error>> {
         let w = 0x7b47_f409_a15c_02b7u64;
-        let mut work = context(48)?;
-        let z_w = score_bounds(w, &mut work)?;
-        let z_c = score_bounds(!w, &mut work)?;
+        let z_w = score_bounds(w, 48)?;
+        let z_c = score_bounds(!w, 48)?;
         let out_1 = context(1)?;
         let out_5 = context(5)?;
         let out_24 = context(24)?;

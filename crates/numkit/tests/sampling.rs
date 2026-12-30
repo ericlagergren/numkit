@@ -213,5 +213,9 @@ fn optional_rand_words_and_decimal_distributions() -> Test {
 mod multivariate;
 
 #[cfg(feature = "alloc")]
+#[path = "sampling/normal.rs"]
+mod normal;
+
+#[cfg(feature = "alloc")]
 #[path = "sampling/wishart.rs"]
 mod wishart;

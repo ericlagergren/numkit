@@ -4,6 +4,8 @@
 
 #[cfg(feature = "count")]
 mod counter;
+#[cfg(feature = "count")]
+mod resumption;
 
 use core::{
     fmt::{self, Display, Write},
@@ -58,6 +60,39 @@ fn decimal_stream_peak(positions: usize, repeats: usize) -> usize {
     let mut cx = Context::DEFAULT;
     let _ = black_box(dot.finish_round(&mut cx));
     counter::PEAK.load(Relaxed) - base
+}
+
+/// Check the allocation cost of a short Real arithmetic pass.
+#[cfg(feature = "count")]
+fn check_real_arithmetic<T: numkit::real::RealEndpoint>(endpoint_scratch: usize) {
+    use core::sync::atomic::Ordering::Relaxed;
+
+    use numkit::real::Real;
+
+    let expr = Real::<T>::from(2).sqrt() - Real::from(1);
+    let expression_bytes = counter::LIVE.load(Relaxed);
+    let before = counter::calls();
+    let mut reference = black_box(&expr).evaluator();
+    reference.step().unwrap();
+    let unrestricted_allocations = counter::calls() - before;
+    let work = resumption::charged(reference.progress());
+    assert!(work <= 4);
+    // Basic directed arithmetic needs storage for the cache, traversal
+    // and proofs, plus at most one endpoint arithmetic allocation.
+    assert!(unrestricted_allocations <= work + 3 + endpoint_scratch);
+
+    let initial = counter::LIVE.load(Relaxed);
+    let before = counter::calls();
+    let mut sliced = black_box(&expr).evaluator();
+    let paused = resumption::one_unit("sqrt(2) - 1", &reference, &mut sliced, initial).unwrap();
+    let sliced_allocations = counter::calls() - before;
+    let completed = counter::LIVE.load(Relaxed) - initial;
+    assert_eq!(completed, initial - expression_bytes);
+    assert!(sliced_allocations <= unrestricted_allocations + 4);
+    assert!(paused <= 2 * completed);
+    drop(sliced);
+    drop(reference);
+    assert_eq!(counter::LIVE.load(Relaxed), expression_bytes);
 }
 
 /// Instantiate every generic operation for one numeric type.
@@ -693,6 +728,14 @@ fn main() {
         0,
         "fixed-width operations allocated"
     );
+
+    check_real_arithmetic::<numkit::Decimal>(0);
+    // The shifted radicand and its truncated root squared each need
+    // two 32-bit limbs, in both directed binary square roots.
+    let binary_scratch = if usize::BITS == 32 { 4 } else { 0 };
+    check_real_arithmetic::<numkit::binary::Float>(binary_scratch);
+    resumption::verify_shared_cache::<numkit::Decimal>().unwrap();
+    resumption::verify_shared_cache::<numkit::binary::Float>().unwrap();
 
     let long = format!("1.{}5", "0".repeat(1000))
         .parse::<numkit::Decimal>()

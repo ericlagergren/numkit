@@ -18,7 +18,7 @@ Other arguments need finite precision p. Working places grow until the
 decision holds. An argument with k integer digits needs about k + p
 digits of π, so `sin(1e1000000000)` computes a billion of them. An exact
 context, or an allocator that refuses the space, gives a quiet NaN with
-only `INSUFFICIENT_STORAGE`. Single calls skip the unused component.
+only `INSUFFICIENT_STORAGE`. Single calls require agreement only for the requested component.
 A pair returns both results and their combined flags, or two NaNs on
 failure. For example, just below π/2, nearest rounding can already
 prove sine rounds to one while cosine still needs many more places.
@@ -51,9 +51,9 @@ argument with k integer digits retains at most k+w digits. The full
 reduction needs fewer than 3.33(k+w) + 64 reciprocal bits. Before any
 expansion of the decimal exponent, ask the allocator for k + p digits.
 
-## Series and projection
+## Series
 
-For reduced magnitude a/B take D = 2^bits with bits the bit length
+For small working widths, take D = 2^bits with bits the bit length
 of B. The substitution z = floor(Da/B)/D costs less than 1/D.
 Let Q = floor(Dz²). Start T at Dz for sine and D for cosine. For
 a term of degree n use the recurrence
@@ -70,6 +70,68 @@ alternating tail is also below three units. For N included terms,
 widen the converted decimal sum by 3N+5 units of 1/B. This includes
 the input substitution and the conversion back by flooring. Add the
 phase allowance above, restore the quadrant and apply the input sign.
+
+## Decimal bit burst
+
+At 1,024 or more working places, split the reduced magnitude into exact
+decimal chunks ending at positions 2, 4, 8, and so on. Trim trailing zeros
+before splitting and skip empty chunks. The sum of the chunks is exactly
+a/B. After a prefix of h places, a subsequent chunk x = c·10^−e
+satisfies 0 ≤ x < 10^−h and e ≤ 2h. This shrinkage compensates for the
+size of the coefficients.
+
+For each chunk, use one binary split of the Taylor series of exp(ix).
+For a block of n consecutive terms following factorial index a, let
+P = c^n and Q = (a+1)···(a+n). The ratio of the final term to the term
+at a is i^n P / (Q·10^(en)). The sum of the block relative to that
+term has the same denominator and a numerator T. A single leaf has
+T = ic. For a split into lengths l and r, join by
+
+    T = T_left Q_right 10^(er) + i^l P_left T_right.
+
+Multiply the P and Q factors separately. The real part of each block's
+sum is nonpositive and its imaginary part is nonnegative. In each
+subsequence the terms alternate with decreasing magnitude, starting
+with a negative real term and a positive imaginary term. This orders
+the magnitude subtractions after rotating the right block. The same
+argument bounds each partial sum in magnitude by its first term.
+
+If x < 10^−g, the magnitude of the n-th term is at most
+10^−(ng + Σ_j max(0,n+1−10^j)), where the sum is over j ≥ 1. Every
+integer k from 1 through n contributes floor(log₁₀(k)) to the bound
+on log₁₀(n!). Find the smallest n where this exponent reaches w.
+Both alternating tails cost at most one working unit. The floor of
+the sine numerator and the floor of the cosine correction cost less
+than another unit each. For the correction, subtract that floor from B
+to obtain the approximate cosine. Discarding decimal places before
+the integer division by Q gives the same floor as doing both
+divisions at once.
+
+Reconstruct the joint result with the sine and cosine angle addition
+identities. Every exact and approximated component lies in [0, 1].
+For two component estimates with errors at most E/B and 2/B,
+their product has error at most (E+2)/B by expanding the difference
+one argument at a time. Write the next cosine as 1−δ and use the correction terms for
+both components. In later windows this replaces a product close
+to full working width with a product by a short coefficient for δ.
+Compute the integer products exactly and round each correction once
+toward zero. Clip the estimates to [0, 1],
+which cannot increase the error. The new radius in working units is
+2E+5. The first nonzero chunk starts at radius 2. For m nonzero chunks,
+the resulting radius is 7·2^(m−1)−5. Since there are at most
+1+ceil(log₂(w)) windows, this radius grows at most linearly in w.
+Widen both components by this radius and the phase allowance.
+The pair and tangent reuse the resulting unrounded enclosures.
+
+The first window uses at most w+9 terms and e ≤ 2. When the previous
+window ends at h ≥ 2, n ≤ ceil(w/h) and e·n ≤ 4w. For either case,
+Q has at most n times the digit count of n. A checked workspace
+estimate covers these products and the decimal alignment. If the
+estimate cannot be satisfied, use the original recurrence.
+[Solver checks](../../proofs/trig_burst.py) cover the split identities,
+nonnegative partial sums by induction, and the reconstruction error.
+
+## Projection
 
 For any nonzero decimal x both components are transcendental. If
 either were algebraic, the other would be algebraic by the circle

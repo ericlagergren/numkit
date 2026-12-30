@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use super::{
-    ConversionError, Decimal, Decision, Interval, Pcg32, context, input, mark_needed,
-    next_precision, project_bounds, score_bounds, start_precision,
+    Context, ConversionError, Decimal, Decision, Interval, Pcg32, context, input, mark_needed,
+    next_score_precision, project_bounds, score_bounds, start_precision,
 };
 mod wishart;
 
@@ -87,8 +87,21 @@ impl Pcg32 {
         for x in mean {
             input(x, false)?;
         }
-        let out = context(precision)?;
+        self.normal_rows(mean, lower, context(precision)?, Context::MAX_GAUSSIAN_SEED)
+    }
 
+    /// Commit the stream only after every row has a certificate.
+    fn normal_rows(
+        &mut self,
+        mean: &[Decimal],
+        lower: &[Decimal],
+        out: Context,
+        limit: usize,
+    ) -> Result<Vec<Decimal>, ConversionError> {
+        if out.precision() > limit {
+            return Err(ConversionError::Range);
+        }
+        let d = mean.len();
         let mut trial = self.clone();
         let mut words = Vec::new();
         words
@@ -107,14 +120,13 @@ impl Pcg32 {
         let mut scores: Vec<Option<Interval<Decimal>>> = alloc_filled(d, None)?;
         let mut needed = alloc_filled(d, true)?;
         let mut resolved = 0usize;
-        let mut work_p = start_precision(precision)?;
+        let mut work_p = start_precision(out.precision())?.min(limit);
         loop {
-            let mut work = context(work_p)?;
             for ((&word, slot), &refine) in words.iter().zip(&mut scores).zip(&needed) {
                 if !refine {
                     continue;
                 }
-                match score_bounds(word, &mut work) {
+                match score_bounds(word, work_p) {
                     Ok(bounds) => *slot = Some(bounds),
                     Err(ConversionError::Inexact) => *slot = None,
                     Err(err) => return Err(err),
@@ -156,10 +168,45 @@ impl Pcg32 {
                 *self = trial;
                 return Ok(output);
             }
-            let Some(next) = next_precision(work_p) else {
+            let Some(next) = next_score_precision(work_p, limit) else {
                 return Err(ConversionError::Range);
             };
             work_p = next;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConversionError, Decimal as D, Pcg32, context};
+
+    #[test]
+    fn exhausted_second_row_does_not_commit() -> Result<(), Box<dyn std::error::Error>> {
+        let mut g = Pcg32::new(42, 54)?;
+        let saved = g.clone();
+        let mean = [
+            D::ZERO,
+            "0.046221960039621362936024374746449947904738676493006497".parse()?,
+        ];
+        let lower = [D::ONE, D::ZERO, D::ONE, D::new(1, 100)];
+        // The first score resolves at 32 digits, but the second row
+        // cancels over 50 digits. Exercise exhaustion at the clamped retry.
+        assert!(
+            g.clone()
+                .normal_rows(&[D::ZERO], &[D::ONE], context(16)?, 32)
+                .is_ok()
+        );
+        assert_eq!(
+            g.normal_rows(&mean, &lower, context(16)?, 64),
+            Err(ConversionError::Range)
+        );
+        assert_eq!(g, saved);
+        // The last step clamps to the supplied limit and still runs.
+        let expected = g.clone().multivariate_normal(&mean, &lower, 16)?;
+        assert_eq!(g.normal_rows(&mean, &lower, context(16)?, 90)?, expected);
+        let mut replay = saved;
+        replay.advance(4);
+        assert_eq!(g, replay);
+        Ok(())
     }
 }

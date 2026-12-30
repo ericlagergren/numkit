@@ -1,11 +1,17 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 mod pow;
+pub(crate) use pow::power_fits;
 pub(super) use pow::{Rational, rational_power};
 
 use super::finer;
 use crate::{Coeff, Context, Decimal, Rounding, Small, Status, coeff::fits};
 
+#[cfg(all(test, numkit_exp_bench))]
+mod bench;
+mod burst;
+#[cfg(test)]
+mod burst_tests;
 mod minus_one;
 
 /// Floor or ceiling of a nonnegative integer ratio. A discarded fraction
@@ -88,17 +94,51 @@ pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
 }
 
 /// Apply the given sign to the input magnitude without copying it.
-/// Four halvings per integer digit suffice since 16 > 10. Extra
-/// halvings shorten the Taylor series.
+/// Use the recurrence at low working precision and when
+/// the split tree would exceed addressable workspace on this target.
 pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+    if w >= 1024 && burst::workspace(w).is_some() {
+        burst::bounds(x, w, negative)
+    } else {
+        recurrence(x, w, negative)
+    }
+}
+
+/// Original recurrence and its halving schedule, retained as the control.
+fn recurrence(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+    let k = halvings(x, w);
+    reconstruct(series(reduce(x, w, k), w)?, w, k, negative)
+}
+
+/// Balance Taylor terms against the number of reconstruction squares.
+fn halvings(x: &Decimal, w: usize) -> usize {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
     } else {
         w.isqrt()
     };
-    let k = 4 * (digits + 1) + extra;
-    let (mut a, mut b) = series(reduce(x, w, k), w)?;
+    4 * (digits + 1) + extra
+}
+
+/// Reverse the sign reduction, then undo the halvings.
+fn reconstruct(
+    pair: (Coeff, Coeff),
+    w: usize,
+    k: usize,
+    negative: bool,
+) -> Option<(Decimal, Decimal)> {
+    reconstruct_with(pair, w, k, negative, |_| w)
+}
+
+/// Directed cuts remain valid even when the precision changes by stage.
+fn reconstruct_with(
+    (mut a, mut b): (Coeff, Coeff),
+    w: usize,
+    k: usize,
+    negative: bool,
+    precision: impl Fn(usize) -> usize,
+) -> Option<(Decimal, Decimal)> {
     if negative {
         let unit = Small(1).scale(2 * w);
         (a, b) = (
@@ -108,7 +148,8 @@ pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(De
     }
     let mut lo = Decimal::raw(false, a, -(w as i64));
     let mut hi = Decimal::raw(false, b, -(w as i64));
-    for _ in 0..k {
+    for i in 1..=k {
+        let w = precision(i);
         lo = square(lo, w, false)?;
         hi = square(hi, w, true)?;
     }
@@ -121,8 +162,8 @@ impl Context {
     /// Correctly round the natural exponential in the context's rounding
     /// mode. Like [`Self::exp`], this operation checks directed bounds
     /// and adds working places until they decide the result and its
-    /// conditions. Exact products can use twice the working places plus
-    /// carry space.
+    /// conditions. Binary splitting can use several times the working
+    /// precision for exact intermediate products.
     ///
     /// Infinities and zeros are exact. Other results are transcendental,
     /// so an exact context gives a quiet NaN and raises only
@@ -143,6 +184,16 @@ impl Context {
     /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` working places
     /// cannot decide the result.
     pub(crate) fn exp_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
+        self.exp_certified_using(x, limit, signed_bounds)
+    }
+
+    /// Keep the special cases and destination decision common to both kernels.
+    fn exp_certified_using(
+        &mut self,
+        x: &Decimal,
+        limit: usize,
+        algorithm: impl FnMut(&Decimal, usize, bool) -> Option<(Decimal, Decimal)>,
+    ) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -177,7 +228,7 @@ impl Context {
         }
 
         let start = self.p + 12 + x.adjusted().max(0) as usize;
-        self.refine_exp(x, start, limit, Self::round)
+        self.refine_exp(x, start, limit, algorithm, Self::round)
     }
 
     /// Project each exponential bound directly into the destination.
@@ -188,25 +239,27 @@ impl Context {
         x: &Decimal,
         start: usize,
         limit: usize,
+        mut algorithm: impl FnMut(&Decimal, usize, bool) -> Option<(Decimal, Decimal)>,
         project: impl Fn(&mut Self, &Decimal) -> Decimal,
     ) -> Decimal {
         let mut w = start.min(limit);
         loop {
-            if let Some((lo, hi)) = bounds(x, w) {
-                let mut work = *self;
-                work.clear_status();
-                let a = project(&mut work, &lo);
-                let flags = work.clear_status();
-                let b = project(&mut work, &hi);
-                // For nonzero finite decimal x, both exp(x) and exp(x) − 1
-                // are transcendental. Exact endpoint flags cannot certify them.
-                if flags.contains(Status::INEXACT)
-                    && flags == work.status()
-                    && a.total_cmp(&b).is_eq()
-                {
-                    self.raise(flags);
-                    return a;
-                }
+            let Some((lo, hi)) = algorithm(x, w, x.neg) else {
+                // An unrepresentable workspace or refused allocation is
+                // different from an enclosure straddling a rounding boundary.
+                return self.limit();
+            };
+            let mut work = *self;
+            work.clear_status();
+            let a = project(&mut work, &lo);
+            let flags = work.clear_status();
+            let b = project(&mut work, &hi);
+            // For nonzero finite decimal x, both exp(x) and exp(x) − 1
+            // are transcendental. Exact endpoint flags cannot certify them.
+            if flags.contains(Status::INEXACT) && flags == work.status() && a.total_cmp(&b).is_eq()
+            {
+                self.raise(flags);
+                return a;
             }
             let Some(next) = finer(w).filter(|_| w < limit) else {
                 return self.limit();

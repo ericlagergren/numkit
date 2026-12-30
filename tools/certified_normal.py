@@ -20,7 +20,7 @@ def real():
         lib.mpfr_clear(c.byref(x))
 
 
-def bound(op, x, direction):
+def bound(op, x, direction, *, places=160):
     opposite = UP if direction == DOWN else DOWN
     with real() as a, real() as b:
         u, v = c.byref(a), c.byref(b)
@@ -50,10 +50,10 @@ def bound(op, x, direction):
             lib.mpfr_div_2ui(u, u, 1, direction)
         if not lib.mpfr_number_p(u) or lib.mpfr_zero_p(u):
             raise ArithmeticError((op, x))
-        digits = c.create_string_buffer(170)
+        digits = c.create_string_buffer(places + 2)
         exponent = c.c_long()
-        lib.mpfr_get_str(digits, c.byref(exponent), 10, 160, u, direction)
-        return d.Decimal(f"{digits.value.decode()}E{exponent.value - 160}")
+        lib.mpfr_get_str(digits, c.byref(exponent), 10, places, u, direction)
+        return d.Decimal(f"{digits.value.decode()}E{exponent.value - places}")
 
 
 def cases(p, emin, emax, inputs, ops=("cdf", "sf", "pdf")):

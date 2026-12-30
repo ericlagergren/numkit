@@ -115,8 +115,8 @@ its places grow separately, up to j.
 
 The exact context accepts integral exponents, keeps all preferred zeros,
 and rejects nonintegral exponents. Before forming a power, ask the
-allocator for its digits. Logarithm and exponential products can occupy
-twice the working digits plus guard space. Reciprocal division has its own
+allocator for its digits. Binary splitting in the exponential can use
+several times the working precision. Reciprocal division has its own
 scaled dividend and exact contexts can require additional space for a
 terminating expansion.
 

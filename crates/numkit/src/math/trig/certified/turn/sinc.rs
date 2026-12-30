@@ -20,7 +20,8 @@ fn numerator(turn: &Turn, w: usize) -> Option<(SignedBounds, i64)> {
             a,
         ));
     }
-    Some((turn.angle(w).bounds(false, false)?, 0))
+    let angle = turn.angle(w);
+    Some((angle.bounds(false, false, angle.burst(w).as_ref())?, 0))
 }
 
 /// If |x| = k+d is extremely close to an integer k > 0 and the

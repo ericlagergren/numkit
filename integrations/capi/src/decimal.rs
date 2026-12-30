@@ -58,19 +58,17 @@ fn present<const N: usize>(operands: [Option<&Decimal>; N]) -> ([&Decimal; N], S
 
 /// Run an operation in a new context. A precision out of range is reported
 /// like a bad rounding mode.
-fn calculate<const N: usize>(
+fn calculate<const N: usize, T: Clone + UnwindSafe>(
+    nan: T,
     operands: [Option<&Decimal>; N],
     precision: u32,
     mode: i32,
-    f: impl FnOnce(&mut Context, [&Decimal; N]) -> Decimal + UnwindSafe,
-) -> (Decimal, u32) {
-    guard(Decimal::NAN, mode, move |mode| {
+    f: impl FnOnce(&mut Context, [&Decimal; N]) -> T + UnwindSafe,
+) -> (T, u32) {
+    guard(nan.clone(), mode, move |mode| {
         let context = usize::try_from(precision).map(Context::new);
         let Ok(Ok(context)) = context else {
-            return (
-                Decimal::NAN,
-                Status::INVALID_CONTEXT | Status::INVALID_OPERATION,
-            );
+            return (nan, Status::INVALID_CONTEXT | Status::INVALID_OPERATION);
         };
         let mut cx = context.with_rounding(mode);
         let (operands, missing) = present(operands);
@@ -81,7 +79,7 @@ fn calculate<const N: usize>(
 
 /// Define arithmetic with a precision, a rounding mode and flags.
 macro_rules! operations {
-    ($($(#[$doc:meta])* fn $name:ident($($x:ident),*) => |$cx:ident| $body:expr;)*) => {$(
+    ($($(#[$doc:meta])* fn $name:ident($($x:ident),* $(; $n:ident: $ty:ty)?) => |$cx:ident| $body:expr;)*) => {$(
         $(#[$doc])*
         ///
         /// Uses `precision` decimal digits, from 1 to
@@ -95,13 +93,14 @@ macro_rules! operations {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             $($x: *const Handle,)*
+            $($n: $ty,)?
             precision: u32,
             mode: i32,
         ) -> Flagged<*mut Handle> {
             // SAFETY: the caller upholds the same condition on the operands,
             // which are not used after this call.
             let operands = unsafe { [$(operand($x)),*] };
-            let (z, status) = calculate(operands, precision, mode, |$cx, [$($x),*]| $body);
+            let (z, status) = calculate(Decimal::NAN, operands, precision, mode, |$cx, [$($x),*]| $body);
             Flagged { value: own(z), flags: status }
         }
     )*};
@@ -123,21 +122,131 @@ operations! {
     fn numkit_decimal_sqrt(x) => |cx| cx.sqrt_round(x, cx.rounding);
     /// Remainder after division with the quotient truncated toward zero.
     fn numkit_decimal_rem(x, y) => |cx| cx.rem(x, y);
+    /// Remainder with quotient rounded to the nearest integer, ties to even.
+    fn numkit_decimal_rem_near(x, y) => |cx| cx.rem_near(x, y);
+    /// Compute the real nth root of x.
+    fn numkit_decimal_nth_root(x; n: u32) => |cx| cx.nth_root(x, n);
+    /// Compute the reciprocal of the real nth root of x.
+    fn numkit_decimal_recip_nth_root(x; n: u32) => |cx| cx.recip_nth_root(x, n);
+    /// Compute (1 + x) raised to the signed integer power n.
+    fn numkit_decimal_compound(x; n: i32) => |cx| cx.compound(x, n);
+    /// Compute 2^x − 1.
+    fn numkit_decimal_exp2m1(x) => |cx| cx.exp2m1(x);
+    /// Compute 10^x − 1.
+    fn numkit_decimal_exp10m1(x) => |cx| cx.exp10m1(x);
+    /// Compute the base-two logarithm of 1 + x.
+    fn numkit_decimal_log2p1(x) => |cx| cx.log2p1(x);
+    /// Compute the base-ten logarithm of 1 + x.
+    fn numkit_decimal_log10p1(x) => |cx| cx.log10p1(x);
+    /// Compute the error function.
+    fn numkit_decimal_erf(x) => |cx| cx.erf(x);
+    /// Compute the complementary error function.
+    fn numkit_decimal_erfc(x) => |cx| cx.erfc(x);
+    /// Compute the logarithmic derivative of gamma.
+    fn numkit_decimal_digamma(x) => |cx| cx.digamma(x);
+    /// Compute the real exponential integral Ei(x).
+    fn numkit_decimal_ei(x) => |cx| cx.ei(x);
+    /// Compute the real part of the dilogarithm on the real axis.
+    fn numkit_decimal_dilog(x) => |cx| cx.dilog_real(x);
+    /// Compute the Airy function Ai(x).
+    fn numkit_decimal_airy_ai(x) => |cx| cx.airy_ai(x);
+    /// Compute the Bessel function of the first kind of integer order n.
+    fn numkit_decimal_bessel_j(x; n: i32) => |cx| cx.bessel_j(n, x);
+    /// Compute the Bessel function of the second kind of integer order n.
+    fn numkit_decimal_bessel_y(x; n: i32) => |cx| cx.bessel_y(n, x);
     /// Raise `x` to the power `y`.
     fn numkit_decimal_pow(x, y) => |cx| cx.pow(x, y);
     /// Compute the exponential of `x`.
     fn numkit_decimal_exp(x) => |cx| cx.exp_certified(x);
+    /// Compute `exp(x) - 1`.
+    fn numkit_decimal_expm1(x) => |cx| cx.exp_m1(x);
     /// Compute the natural logarithm of `x`.
     fn numkit_decimal_log(x) => |cx| cx.ln_certified(x);
+    /// Compute the natural logarithm of `1 + x`.
+    fn numkit_decimal_log1p(x) => |cx| cx.ln_1p(x);
+    /// Compute sin with u units per full turn.
+    fn numkit_decimal_sin_u(x; u: u64) => |cx| cx.sin_u(x, u);
+    /// Compute cos with u units per full turn.
+    fn numkit_decimal_cos_u(x; u: u64) => |cx| cx.cos_u(x, u);
+    /// Compute tan with u units per full turn.
+    fn numkit_decimal_tan_u(x; u: u64) => |cx| cx.tan_u(x, u);
+    /// Compute asin with u units per full turn.
+    fn numkit_decimal_asin_u(x; u: u64) => |cx| cx.asin_u(x, u);
+    /// Compute acos with u units per full turn.
+    fn numkit_decimal_acos_u(x; u: u64) => |cx| cx.acos_u(x, u);
+    /// Compute atan with u units per full turn.
+    fn numkit_decimal_atan_u(x; u: u64) => |cx| cx.atan_u(x, u);
+    /// Compute atan2 with u units per full turn.
+    fn numkit_decimal_atan2_u(y, x; u: u64) => |cx| cx.atan2_u(y, x, u);
     /// Compute the sine of `x` radians.
     fn numkit_decimal_sin(x) => |cx| cx.sin(x);
     /// Compute the cosine of `x` radians.
     fn numkit_decimal_cos(x) => |cx| cx.cos(x);
+    /// Compute the tangent of `x` radians.
+    fn numkit_decimal_tan(x) => |cx| cx.tan(x);
+    /// Compute the inverse tangent of `x` in radians.
+    fn numkit_decimal_atan(x) => |cx| cx.atan(x);
     /// Compute the angle in radians of the point (x, y).
     fn numkit_decimal_atan2(y, x) => |cx| cx.atan2(y, x);
+    /// Compute the hyperbolic sine of `x`.
+    fn numkit_decimal_sinh(x) => |cx| cx.sinh(x);
+    /// Compute the hyperbolic cosine of `x`.
+    fn numkit_decimal_cosh(x) => |cx| cx.cosh(x);
+    /// Compute the hyperbolic tangent of `x`.
+    fn numkit_decimal_tanh(x) => |cx| cx.tanh(x);
+    /// Compute the inverse hyperbolic sine of `x`.
+    fn numkit_decimal_asinh(x) => |cx| cx.asinh(x);
+    /// Compute the inverse hyperbolic cosine of `x`.
+    fn numkit_decimal_acosh(x) => |cx| cx.acosh(x);
+    /// Compute the inverse hyperbolic tangent of `x`.
+    fn numkit_decimal_atanh(x) => |cx| cx.atanh(x);
+    /// Compute the real gamma function at `x`.
+    fn numkit_decimal_gamma(x) => |cx| cx.gamma(x);
+    /// Compute the real Riemann zeta function at `x`. Reflection for
+    /// negative inputs supports up to 256 requested digits. Unsupported
+    /// inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+    fn numkit_decimal_zeta(x) => |cx| cx.zeta(x);
     /// Round `x` to the exponent of `y`. A result that needs more digits than
     /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
     fn numkit_decimal_quantize(x, y) => |cx| cx.quantize_like(x, y);
+}
+
+/// Logarithm of the magnitude of gamma, with a separate sign.
+#[repr(C)]
+#[derive(Debug)]
+pub struct LogGamma {
+    /// Caller-owned logarithm, released with `numkit_decimal_free`.
+    pub value: *mut Handle,
+    /// Sign of Γ(x), +1 or −1, or zero for a NaN result.
+    pub sign: i32,
+    /// Status bits for this call.
+    pub flags: u32,
+}
+
+/// Compute ln|Γ(x)| and the sign of Γ(x). The caller owns the returned
+/// decimal.
+///
+/// # Safety
+///
+/// `x` must be null, which reads as a quiet NaN and raises
+/// `NUMKIT_STATUS_INVALID_OPERATION`, or a live pointer from this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn numkit_decimal_log_gamma(
+    x: *const Handle,
+    precision: u32,
+    mode: i32,
+) -> LogGamma {
+    // SAFETY: the caller keeps any non-null operand live during the call.
+    let operands = [unsafe { operand(x) }];
+    let ((value, sign), flags) =
+        calculate((Decimal::NAN, 0), operands, precision, mode, |cx, [x]| {
+            cx.log_gamma(x)
+        });
+    LogGamma {
+        value: own(value),
+        sign: i32::from(sign),
+        flags,
+    }
 }
 
 /// Read `len` bytes such as `-1.50` or `1E+3`, keeping every digit. No

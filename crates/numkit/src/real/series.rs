@@ -107,22 +107,18 @@ pub(crate) async fn pi_kernel<C: FloatContext<Value: RealEndpoint<Context = C>>>
     cx: &mut C,
     meter: &Meter,
 ) -> Result<Bounds<C::Value>, RealError> {
-    let a = odd_series_kernel(
-        &point::<C::Value>(1)?.div_with(&point(5)?, cx)?,
-        true,
-        cx,
-        meter,
-    )
-    .await?;
-    let b = odd_series_kernel(
-        &point::<C::Value>(1)?.div_with(&point(239)?, cx)?,
-        true,
-        cx,
-        meter,
-    )
-    .await?;
-    Ok(a.mul_with(&point(16)?, cx)?
-        .sub_with(&b.mul_with(&point(4)?, cx)?, cx)?)
+    let mut first: Option<Bounds<C::Value>> = None;
+    for denominator in [5, 239] {
+        let argument = point::<C::Value>(1)?.div_with(&point(denominator)?, cx)?;
+        let angle = odd_series_kernel(&argument, true, cx, meter).await?;
+        if let Some(a) = first {
+            return Ok(a
+                .mul_with(&point(16)?, cx)?
+                .sub_with(&angle.mul_with(&point(4)?, cx)?, cx)?);
+        }
+        first = Some(angle);
+    }
+    Err(RealError::Unresolved)
 }
 
 /// Prove strict positivity before evaluating a logarithm or its composition with exp.
@@ -227,19 +223,8 @@ pub(crate) async fn exp_kernel<T: RealEndpoint>(
     cx: &mut T::Context,
     meter: &Meter,
 ) -> Result<Bounds<T>, RealError> {
-    // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
-    // Avoid an impractically long reduction on a provably huge argument.
-    {
-        let (lo, hi) = x.as_bounds();
-        let huge = T::from(10_000_000_000_000_000_000u64);
-        if lo >= &huge {
-            return Err(RealError::Arithmetic(crate::ConversionError::Range));
-        }
-        if hi <= &-huge {
-            // exp(x) is positive but smaller than the least subnormal.
-            let tiny = cx.precision() as i64 - 1 - cx.exponents().0;
-            return Ok(Bounds::new(T::ZERO, T::unit(tiny)?)?);
-        }
+    if let Some(tiny) = exp_range(x, cx)? {
+        return Ok(tiny);
     }
     let (y, halves) = halve(x, cx, meter).await?;
     meter.term().await?;
@@ -247,22 +232,62 @@ pub(crate) async fn exp_kernel<T: RealEndpoint>(
     let mut sum = term.clone();
     for n in 1..=terms(cx) {
         meter.term().await?;
-        term = term.mul_with(&y, cx)?.div_with(&point(n)?, cx)?;
-        if let Some(error) = tail(&term, cx)? {
-            sum = sum.add_with(&error, cx)?;
-            for _ in 0..halves {
-                let next = sum.square_with(cx);
-                if next.is_err() && !sum.contains_zero() {
-                    let near = closest(&sum, false);
-                    check_overflow::<T>(cx, |c| c.mul(near, near));
-                }
-                sum = next?;
-            }
-            return Ok(sum);
+        if exp_term(&y, &mut term, &mut sum, n, cx)? {
+            return exp_restore(sum, halves, cx);
         }
-        sum = sum.add_with(&term, cx)?;
     }
     Err(RealError::Limit)
+}
+
+/// Handle arguments proved to lie beyond the exponential range.
+fn exp_range<T: RealEndpoint>(
+    x: &Bounds<T>,
+    cx: &T::Context,
+) -> Result<Option<Bounds<T>>, RealError> {
+    // 10^19 exceeds (Emax + 1) ln(radix) for both endpoint types.
+    // Avoid an impractically long reduction on a provably huge argument.
+    let (lo, hi) = x.as_bounds();
+    let huge = T::from(10_000_000_000_000_000_000u64);
+    if lo >= &huge {
+        return Err(RealError::Arithmetic(crate::ConversionError::Range));
+    }
+    if hi <= &-huge {
+        // exp(x) is positive but smaller than the least subnormal.
+        let tiny = cx.precision() as i64 - 1 - cx.exponents().0;
+        return Ok(Some(Bounds::new(T::ZERO, T::unit(tiny)?)?));
+    }
+    Ok(None)
+}
+
+/// Advance the exponential series, adding a certified remainder at the last term.
+fn exp_term<T: RealEndpoint>(
+    y: &Bounds<T>,
+    term: &mut Bounds<T>,
+    sum: &mut Bounds<T>,
+    n: u64,
+    cx: &mut T::Context,
+) -> Result<bool, RealError> {
+    *term = term.mul_with(y, cx)?.div_with(&point(n)?, cx)?;
+    let error = tail(term, cx)?;
+    *sum = sum.add_with(error.as_ref().unwrap_or(term), cx)?;
+    Ok(error.is_some())
+}
+
+/// Undo argument halvings after including the series remainder.
+fn exp_restore<T: RealEndpoint>(
+    mut sum: Bounds<T>,
+    halves: usize,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    for _ in 0..halves {
+        let next = sum.square_with(cx);
+        if next.is_err() && !sum.contains_zero() {
+            let near = closest(&sum, false);
+            check_overflow::<T>(cx, |c| c.mul(near, near));
+        }
+        sum = next?;
+    }
+    Ok(sum)
 }
 
 /// Tighten the odd component at the same stopping term n. If |t_n| ≤ r,

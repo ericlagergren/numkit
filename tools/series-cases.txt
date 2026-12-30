@@ -1,0 +1,3 @@
+sin_cos 0.7
+sin_cos dense
+sin_cos 7.25e401

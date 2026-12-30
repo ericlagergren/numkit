@@ -47,6 +47,13 @@ static void check_decimal(numkit_decimal_result z, const char *expected, uint32_
     check_text(z.value, expected);
 }
 
+static void check_log_gamma(numkit_decimal_log_gamma_result z, const char *expected,
+                            int sign, uint32_t flags) {
+    CHECK(z.sign == sign);
+    CHECK_SAME(z.flags, flags);
+    check_text(z.value, expected);
+}
+
 static numkit_decimal_result call(const entry *e, decimal *const *x, uint32_t precision,
                                   int32_t mode) {
     return e->unary != NULL    ? e->unary(x[0], precision, mode)
@@ -127,6 +134,8 @@ static void rules(void) {
             check_decimal(call(&table[i], ones, precisions[j], modes[j]), "NaN", context);
         }
     }
+    check_log_gamma(numkit_decimal_log_gamma(one, 0, 0), "NaN", 0, context);
+    check_log_gamma(numkit_decimal_log_gamma(NULL, 9, 0), "NaN", 0, invalid);
     check_decimal(numkit_decimal_add(one, NULL, 9, 0), "NaN", invalid);
     check_decimal(numkit_decimal_add(one, one, 10000001, 0), "2", 0);
 #if SIZE_MAX > UINT32_MAX
@@ -157,16 +166,68 @@ static void rules(void) {
 static void elementary(void) {
     const uint32_t rounded = NUMKIT_STATUS_INEXACT | NUMKIT_STATUS_ROUNDED;
     const int even = NUMKIT_ROUNDING_HALF_EVEN;
+    decimal *tiny = read("1e-50");
+    decimal *half = read("0.5");
     decimal *one = read("1");
     decimal *two = read("2");
     decimal *three = read("3");
     check_decimal(numkit_decimal_rem(three, two, 5, even), "1", 0);
+    check_decimal(numkit_decimal_rem_near(three, two, 5, even), "-1", 0);
+    check_decimal(numkit_decimal_nth_root(two, 3, 5, even), "1.2599", rounded);
+    check_decimal(numkit_decimal_recip_nth_root(two, 2, 5, even), "0.70711", rounded);
+    check_decimal(numkit_decimal_compound(one, -2, 5, even), "0.25", 0);
+    check_decimal(numkit_decimal_exp2m1(half, 5, even), "0.41421", rounded);
+    check_decimal(numkit_decimal_exp10m1(half, 5, even), "2.1623", rounded);
+    check_decimal(numkit_decimal_log2p1(two, 5, even), "1.5850", rounded);
+    check_decimal(numkit_decimal_log10p1(one, 5, even), "0.30103", rounded);
+    check_decimal(numkit_decimal_erf(one, 5, even), "0.84270", rounded);
+    check_decimal(numkit_decimal_erfc(one, 5, even), "0.15730", rounded);
+    check_decimal(numkit_decimal_digamma(one, 5, even), "-0.57722", rounded);
+    check_decimal(numkit_decimal_ei(one, 5, even), "1.8951", rounded);
+    check_decimal(numkit_decimal_dilog(half, 5, even), "0.58224", rounded);
+    check_decimal(numkit_decimal_airy_ai(one, 5, even), "0.13529", rounded);
+    check_decimal(numkit_decimal_bessel_j(one, 0, 5, even), "0.76520", rounded);
+    check_decimal(numkit_decimal_bessel_y(one, 0, 5, even), "0.088257", rounded);
     check_decimal(numkit_decimal_pow(two, three, 5, even), "8", 0);
     check_decimal(numkit_decimal_exp(one, 5, NUMKIT_ROUNDING_FLOOR), "2.7182", rounded);
     check_decimal(numkit_decimal_log(two, 5, NUMKIT_ROUNDING_CEILING), "0.69315", rounded);
+    /* Rounding exp(x) or 1+x first would lose the small correction. */
+    check_decimal(numkit_decimal_expm1(tiny, 5, NUMKIT_ROUNDING_CEILING), "1.0001E-50", rounded);
+    check_decimal(numkit_decimal_log1p(tiny, 5, NUMKIT_ROUNDING_FLOOR), "9.9999E-51", rounded);
+    check_decimal(numkit_decimal_sin_u(one, 12, 5, even), "0.5", 0);
+    check_decimal(numkit_decimal_cos_u(one, 6, 5, even), "0.5", 0);
+    check_decimal(numkit_decimal_tan_u(one, 8, 5, even), "1", 0);
+    check_decimal(numkit_decimal_asin_u(half, 360, 5, even), "30", 0);
+    check_decimal(numkit_decimal_acos_u(half, 360, 5, even), "60", 0);
+    check_decimal(numkit_decimal_atan_u(two, 360, 5, even), "63.435", rounded);
+    check_decimal(numkit_decimal_atan2_u(two, one, 360, 5, even), "63.435", rounded);
     check_decimal(numkit_decimal_sin(one, 5, even), "0.84147", rounded);
     check_decimal(numkit_decimal_cos(one, 5, even), "0.54030", rounded);
+    check_decimal(numkit_decimal_tan(one, 5, even), "1.5574", rounded);
+    check_decimal(numkit_decimal_atan(one, 5, even), "0.78540", rounded);
     check_decimal(numkit_decimal_atan2(two, one, 5, even), "1.1071", rounded);
+    check_decimal(numkit_decimal_sinh(one, 5, even), "1.1752", rounded);
+    check_decimal(numkit_decimal_cosh(one, 5, even), "1.5431", rounded);
+    check_decimal(numkit_decimal_tanh(one, 5, even), "0.76159", rounded);
+    check_decimal(numkit_decimal_asinh(one, 5, even), "0.88137", rounded);
+    check_decimal(numkit_decimal_acosh(two, 5, even), "1.3170", rounded);
+    check_decimal(numkit_decimal_atanh(half, 5, even), "0.54931", rounded);
+    check_decimal(numkit_decimal_gamma(half, 5, even), "1.7725", rounded);
+    check_decimal(numkit_decimal_gamma(three, 5, even), "2", 0);
+    decimal *negative = read("-0.5");
+    check_log_gamma(numkit_decimal_log_gamma(negative, 5, even), "1.2655", -1, rounded);
+    check_log_gamma(numkit_decimal_log_gamma(one, 5, even), "0", 1, 0);
+    numkit_decimal_free(negative);
+    check_decimal(numkit_decimal_zeta(two, 5, even), "1.6449", rounded);
+    check_decimal(numkit_decimal_zeta(one, 5, even), "Infinity", NUMKIT_STATUS_DIVISION_BY_ZERO);
+    decimal *neg_half = read("-1.5");
+    check_decimal(numkit_decimal_zeta(neg_half, 257, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);
+    numkit_decimal_free(neg_half);
+    numkit_decimal_result z129 = numkit_decimal_zeta(two, 129, even);
+    CHECK(z129.value != NULL && z129.flags == rounded);
+    numkit_decimal_free(z129.value);
+    numkit_decimal_free(tiny);
+    numkit_decimal_free(half);
     numkit_decimal_free(three);
     numkit_decimal_free(two);
     numkit_decimal_free(one);

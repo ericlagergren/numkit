@@ -1,5 +1,6 @@
 //! Precision control, directed stopping tests and effort accounting.
 
+mod cache;
 mod local;
 mod power;
 mod root_difference;
@@ -8,6 +9,7 @@ mod suspend;
 use alloc::{collections::BTreeMap, rc::Rc, vec};
 use core::{cell::Cell, future::poll_fn, task::Poll};
 
+use cache::Cache;
 use local::Schedule;
 use suspend::ActivePass;
 pub(in crate::real) use suspend::{run, run_pinned};
@@ -119,8 +121,18 @@ pub struct Progress {
 /// Internal counters shared by the point and interval kernels.
 #[derive(Debug, Default)]
 pub struct Meter {
-    /// Cost of the current evaluation.
-    progress: Cell<Progress>,
+    /// Working precision ceiling of the current pass.
+    precision: usize,
+    /// Passes attempted so far.
+    passes: usize,
+    /// Uncached nodes started.
+    nodes: Cell<usize>,
+    /// Visits satisfied from the cache.
+    cache_hits: Cell<usize>,
+    /// Series terms started.
+    terms: Cell<usize>,
+    /// Reductions started.
+    reductions: Cell<usize>,
     /// Optional kernel-specific term limit.
     remaining: Cell<Option<usize>>,
     /// Optional cooperative checkpoint budget for one point pass.
@@ -154,30 +166,46 @@ impl Meter {
     /// Construct a pass meter initialized to cumulative progress.
     fn continuing(progress: Progress) -> Self {
         Self {
-            progress: Cell::new(progress),
+            precision: progress.precision,
+            passes: progress.passes,
+            nodes: Cell::new(progress.nodes_evaluated),
+            cache_hits: Cell::new(progress.cache_hits),
+            terms: Cell::new(progress.series_terms),
+            reductions: Cell::new(progress.reductions),
             ..Self::default()
         }
     }
 
+    /// Snapshot progress without changing a counter.
+    const fn progress(&self) -> Progress {
+        Progress {
+            passes: self.passes,
+            precision: self.precision,
+            nodes_evaluated: self.nodes.get(),
+            cache_hits: self.cache_hits.get(),
+            series_terms: self.terms.get(),
+            reductions: self.reductions.get(),
+        }
+    }
+
     /// Record a step or cache visit.
-    fn charge(&self, count: impl FnOnce(&mut Progress) -> &mut usize) -> Result<(), RealError> {
-        let mut progress = self.progress.get();
-        let counter = count(&mut progress);
-        *counter = counter.checked_add(1).ok_or(RealError::Limit)?;
-        self.progress.set(progress);
+    fn charge(counter: &Cell<usize>) -> Result<(), RealError> {
+        counter.set(counter.get().checked_add(1).ok_or(RealError::Limit)?);
         Ok(())
     }
 
     /// Charge a reduction.
     pub(crate) async fn halving(&self) -> Result<(), RealError> {
         self.checkpoint().await;
-        self.charge(|p| &mut p.reductions)
+        Self::charge(&self.reductions)
     }
 
     /// Count an uncached node.
-    async fn node(&self) -> Result<(), RealError> {
-        self.checkpoint().await;
-        self.charge(|p| &mut p.nodes_evaluated)
+    async fn node<const SLICED: bool>(&self) -> Result<(), RealError> {
+        if SLICED {
+            self.checkpoint().await;
+        }
+        Self::charge(&self.nodes)
     }
 
     /// Count a series term.
@@ -187,7 +215,7 @@ impl Meter {
             self.remaining
                 .set(Some(left.checked_sub(1).ok_or(RealError::Limit)?));
         }
-        self.charge(|p| &mut p.series_terms)
+        Self::charge(&self.terms)
     }
 }
 
@@ -222,9 +250,6 @@ impl<T: RealEndpoint> core::fmt::Debug for Evaluator<T> {
     }
 }
 
-/// Certified nodes, keyed by identity in the owned graph.
-type Cache<T> = BTreeMap<*const Node<T>, Enclosed<T>>;
-
 /// Proof metadata paired with an outward enclosure.
 struct Enclosed<T> {
     /// Certified interval for this node.
@@ -233,11 +258,10 @@ struct Enclosed<T> {
     height: Option<Rc<Height>>,
     /// Arithmetic precision of a non-exact enclosure.
     precision: usize,
-    /// Minimum working precision of its non-exact dependencies and itself.
-    uniform: usize,
-    /// Pass that completed this enclosure.
-    pass: usize,
 }
+
+/// A certified enclosure and its optional algebraic separation evidence.
+type Proof<T> = (Bounds<T>, Option<Rc<Height>>);
 
 /// Series results used by distinct nodes during the same pass.
 struct SharedSeries<T: RealEndpoint> {
@@ -262,7 +286,7 @@ impl<T: RealEndpoint> Real<T> {
     pub fn evaluator(&self) -> Evaluator<T> {
         Evaluator {
             point: self.clone(),
-            cache: BTreeMap::new(),
+            cache: Cache::new(),
             active: None,
             uniform: 0,
             force_uniform: false,
@@ -289,12 +313,12 @@ impl<T: RealEndpoint> Real<T> {
         } else {
             T::Context::new(target.precision()).map_err(|_| RealError::Limit)?
         };
-        let bounds = run!(self.node.pass(
+        let bounds = run!(self.node.pass::<false>(
             &mut work,
             &Meter::default(),
             &mut Cache::new(),
             &mut SharedSeries::new(),
-            &Schedule::Uniform,
+            &mut Schedule::Uniform,
         ))?;
         Ok(bounds.round_with(&mut { *target })?)
     }
@@ -413,7 +437,7 @@ impl<T: RealEndpoint> Evaluator<T> {
     fn advance(
         &mut self,
         p: usize,
-        schedule: Schedule<T>,
+        mut schedule: Schedule<T>,
         units: Option<usize>,
     ) -> Result<bool, RealError> {
         let mut cx = T::Context::new(p).map_err(|_| RealError::Limit)?;
@@ -434,14 +458,14 @@ impl<T: RealEndpoint> Evaluator<T> {
             return self.poll_pass(pass, units);
         }
 
-        let result = run!(self.point.node.pass(
+        let result = run!(self.point.node.pass::<false>(
             &mut cx,
             &meter,
             &mut self.cache,
             &mut SharedSeries::new(),
-            &schedule,
+            &mut schedule,
         ));
-        self.progress = meter.progress.get();
+        self.progress = meter.progress();
         self.finish_pass(result, cx, schedule.prior_width())
             .map(|()| true)
     }
@@ -476,6 +500,7 @@ impl<T: RealEndpoint> Evaluator<T> {
         prior_width: Option<i64>,
     ) -> Result<(), RealError> {
         if prior_width.is_none() {
+            self.cache.release_empty_overrides();
             self.uniform = self.progress.precision;
         }
         self.force_uniform = prior_width.is_some_and(|prior| match &result {
@@ -553,19 +578,14 @@ impl<T: RealEndpoint> Node<T> {
     /// Recover exact rational operands on demand. Grow the budget for
     /// expanding radix shifts with the pass instead of imposing a fixed
     /// literal width. Stop at singleton subtrees.
-    fn ratio(
-        &self,
-        cache: &BTreeMap<*const Self, Enclosed<T>>,
-        p: usize,
-        max_limbs: usize,
-    ) -> Option<crate::Rational> {
+    fn ratio(&self, cache: &Cache<T>, p: usize, max_limbs: usize) -> Option<crate::Rational> {
         self.ratio_with_cache(cache, p, max_limbs, &mut BTreeMap::new())
     }
 
     /// Share reconstructed values when one proof uses several roots.
     fn ratio_with_cache(
         &self,
-        cache: &BTreeMap<*const Self, Enclosed<T>>,
+        cache: &Cache<T>,
         p: usize,
         max_limbs: usize,
         values: &mut BTreeMap<*const Self, crate::Rational>,
@@ -633,22 +653,22 @@ impl<T: RealEndpoint> Node<T> {
     /// Visit the required nodes in iterative postorder.
     /// All nodes stay alive under self throughout
     /// evaluation, so pointer identity suffices for the cache.
-    async fn pass(
+    async fn pass<const SLICED: bool>(
         &self,
         cx: &mut T::Context,
         meter: &Meter,
-        cache: &mut BTreeMap<*const Node<T>, Enclosed<T>>,
+        cache: &mut Cache<T>,
         shared: &mut SharedSeries<T>,
-        schedule: &Schedule<T>,
+        schedule: &mut Schedule<T>,
     ) -> Result<Bounds<T>, RealError> {
         let mut stack = vec![self];
         let uniform = cx.precision();
-        let pass = meter.progress.get().passes;
-        let ready = |key, entry: &&Enclosed<T>| schedule.ready(key, entry, uniform, pass);
         while let Some(x) = stack.pop() {
+            let ready = |key, entry: &&Enclosed<T>| schedule.ready(key, entry, uniform, cache);
             let key = core::ptr::from_ref(x);
-            if cache.get(&key).filter(|e| ready(key, e)).is_some() {
-                meter.charge(|p| &mut p.cache_hits)?;
+            let cached = cache.get(&key);
+            if cached.filter(|e| ready(key, e)).is_some() {
+                Meter::charge(&meter.cache_hits)?;
                 continue;
             }
             let precision = schedule.precision(key, uniform);
@@ -657,17 +677,17 @@ impl<T: RealEndpoint> Node<T> {
             }
             // Heights depend on the graph alone. Reuse even a negative
             // result when computing a tighter enclosure on a later pass.
-            let prior = cache.get(&key).map(|e| e.height.clone());
+            let prior = cached.map(|e| e.height.clone());
             let (bounds, height) = match x {
                 Node::Number(r) => {
-                    meter.node().await?;
+                    meter.node::<SLICED>().await?;
                     (
                         Bounds::from_rational(r, cx)?,
                         prior.unwrap_or_else(|| Some(Rc::new(Height::rational(r)))),
                     )
                 }
                 Node::Exact(x) => {
-                    meter.node().await?;
+                    meter.node::<SLICED>().await?;
                     // Increasing precision cannot extend the normal range.
                     if !x.is_zero() && x.adjusted() > cx.exponents().1 {
                         return Err(RealError::Arithmetic(ConversionError::Range));
@@ -678,14 +698,14 @@ impl<T: RealEndpoint> Node<T> {
                     )
                 }
                 Node::Surd(q) => {
-                    meter.node().await?;
+                    meter.node::<SLICED>().await?;
                     (
                         q.enclose(cx)?,
                         prior.unwrap_or_else(|| Height::surd(q, key as usize).map(Rc::new)),
                     )
                 }
                 Node::Pi => {
-                    meter.node().await?;
+                    meter.node::<SLICED>().await?;
                     let bounds = if let Some(first) = shared
                         .pi
                         .and_then(|ptr| cache.get(&ptr))
@@ -693,7 +713,11 @@ impl<T: RealEndpoint> Node<T> {
                     {
                         first.bounds.clone()
                     } else {
-                        let bounds = series::pi_kernel(cx, meter).await?;
+                        let bounds = if SLICED {
+                            suspend::pi_kernel::<T>(cx, meter).await?
+                        } else {
+                            suspend::pi_unrestricted::<T>(cx, meter)?
+                        };
                         shared.pi = Some(key);
                         bounds
                     };
@@ -705,47 +729,63 @@ impl<T: RealEndpoint> Node<T> {
                         stack.extend([x, &a.node]);
                         continue;
                     };
-                    meter.node().await?;
-                    let offset = op.offset(&a.node, |node| {
-                        let key = core::ptr::from_ref(node);
-                        cache.get(&key).filter(|e| ready(key, e)).map(|e| &e.bounds)
-                    });
-                    // A binary node schedules its operands consecutively.
-                    // Keep a completed second component through a budget
-                    // interruption so it still receives its own node charge.
-                    let bounds = if let Some((_, _, bounds)) = shared
-                        .peer
-                        .take_if(|(peer, p, _)| *peer == key && *p == precision)
-                    {
-                        bounds
-                    } else if let Some(next) = stack.last().copied()
-                        && let Node::Apply(peer, b) = next
-                        && Rc::ptr_eq(&a.node, &b.node)
-                        && let next_key = core::ptr::from_ref(next)
-                        && schedule.precision(next_key, uniform) == precision
-                        && cache
-                            .get(&next_key)
-                            .filter(|e| ready(next_key, e))
-                            .is_none()
-                        && let Some((left, right)) = op
-                            .paired(*peer, &y.bounds, offset.as_ref(), cx, meter)
-                            .await?
-                    {
-                        shared.peer = Some((next_key, precision, right));
-                        left
-                    } else {
-                        let result = if let Some(offset) = offset {
-                            op.evaluate_offset(&offset, cx, meter).await
-                        } else {
-                            op.evaluate(&y.bounds, cx, meter).await
-                        };
-                        result.inspect_err(|_| {
+                    meter.node::<SLICED>().await?;
+                    let bounds = if let Some(basic) = op.evaluate_basic(&y.bounds, cx) {
+                        basic.inspect_err(|_| {
                             if let UnaryOp::Powi(n) = op
                                 && !y.bounds.contains_zero()
                             {
                                 check_overflow::<T>(cx, |c| c.powi(closest(&y.bounds, *n < 0), *n));
                             }
                         })?
+                    // Keep a completed second component through a budget
+                    // interruption so it still receives its own node charge.
+                    } else if let Some((_, _, bounds)) = shared
+                        .peer
+                        .take_if(|(peer, p, _)| *peer == key && *p == precision)
+                    {
+                        bounds
+                    } else {
+                        let offset = op.offset(&a.node, |node| {
+                            let key = core::ptr::from_ref(node);
+                            cache.get(&key).filter(|e| ready(key, e)).map(|e| &e.bounds)
+                        });
+                        if let Some(next) = stack.last().copied()
+                            && let Node::Apply(peer, b) = next
+                            && op.is_paired(*peer)
+                            && Rc::ptr_eq(&a.node, &b.node)
+                            && let next_key = core::ptr::from_ref(next)
+                            && schedule.precision(next_key, uniform) == precision
+                            && cache
+                                .get(&next_key)
+                                .filter(|e| ready(next_key, e))
+                                .is_none()
+                        {
+                            let (left, right) = if SLICED {
+                                op.paired_kernel(*peer, &y.bounds, offset.as_ref(), cx, meter)
+                                    .await?
+                            } else {
+                                op.paired_unrestricted(
+                                    *peer,
+                                    &y.bounds,
+                                    offset.as_ref(),
+                                    cx,
+                                    meter,
+                                )?
+                            };
+                            shared.peer = Some((next_key, precision, right));
+                            left
+                        } else if let Some(offset) = offset {
+                            if SLICED {
+                                op.evaluate_offset_kernel(&offset, cx, meter).await?
+                            } else {
+                                op.evaluate_offset_unrestricted(&offset, cx, meter)?
+                            }
+                        } else if SLICED {
+                            op.evaluate_kernel(&y.bounds, cx, meter).await?
+                        } else {
+                            op.evaluate_unrestricted(&y.bounds, cx, meter)?
+                        }
                     };
                     let height = prior.unwrap_or_else(|| {
                         // Quarter turns establish an exact integer only after
@@ -786,8 +826,37 @@ impl<T: RealEndpoint> Node<T> {
                         stack.extend([x, arg]);
                         continue;
                     }
-                    meter.node().await?;
-                    x.combine_at(*op, (a, b), (y, z), cache, cx, meter).await?
+                    meter.node::<SLICED>().await?;
+                    let specialized = match op {
+                        BinaryOp::Pow if SLICED => 'specialize: {
+                            // Finish preparation before the checkpoint so
+                            // the continuation holds only the kernel pointer.
+                            let kernel = {
+                                let selected = power::kernel(a, b, cache, key as usize, cx, meter)?;
+                                match selected {
+                                    power::Sliced::Complete(result) => break 'specialize result,
+                                    power::Sliced::Kernel(kernel) => kernel,
+                                }
+                            };
+                            Some(kernel.await?)
+                        }
+                        BinaryOp::Pow => power::unrestricted(a, b, cache, key as usize, cx, meter)?,
+                        BinaryOp::Log => Self::logarithm((a, b), cache, cx, prior.as_ref())?,
+                        _ => None,
+                    };
+                    if let Some(result) = specialized {
+                        result
+                    } else {
+                        let original =
+                            if let Some(basic) = op.evaluate_basic(&y.bounds, &z.bounds, cx) {
+                                basic
+                            } else if SLICED {
+                                op.evaluate_kernel(&y.bounds, &z.bounds, cx, meter).await
+                            } else {
+                                op.evaluate_unrestricted(&y.bounds, &z.bounds, cx, meter)
+                            };
+                        Self::combine_proof(*op, (y, z), prior, displacement, original, cache, cx)?
+                    }
                 }
             };
             let uniform_precision = if matches!(schedule, Schedule::Uniform) {
@@ -795,7 +864,8 @@ impl<T: RealEndpoint> Node<T> {
             } else {
                 local::uniform_precision(x, precision, cache)
             };
-            x.cache_bound(bounds, height, cx, cache, uniform_precision, pass)?;
+            x.cache_bound(bounds, height, cx, cache, uniform_precision)?;
+            schedule.completed(&key);
         }
         cache
             .get(&core::ptr::from_ref(self))
@@ -803,59 +873,55 @@ impl<T: RealEndpoint> Node<T> {
             .ok_or(RealError::Unresolved)
     }
 
-    /// Run binary arithmetic after both children are ready. Keep its
-    /// working frame separate from the leaf and unary paths.
-    async fn combine_at(
-        &self,
-        op: BinaryOp,
+    /// Try the exact logarithm identity before evaluating a series.
+    fn logarithm(
         (a, b): (&Real<T>, &Real<T>),
-        (y, z): (&Enclosed<T>, &Enclosed<T>),
         cache: &Cache<T>,
         cx: &mut T::Context,
-        meter: &Meter,
-    ) -> Result<(Bounds<T>, Option<Rc<Height>>), RealError> {
+        prior: Option<&Option<Rc<Height>>>,
+    ) -> Result<Option<Proof<T>>, RealError> {
         let precision = cx.precision();
-        let key = core::ptr::from_ref(self);
-        let prior = cache.get(&key).map(|e| e.height.clone());
-        let power = if matches!(op, BinaryOp::Pow) {
-            power::evaluate(a, b, cache, key as usize, cx, meter).await?
-        } else {
-            None
+        let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
+            let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);
+            x.log_ratio(&Self::Number(b.node.ratio(cache, precision, usize::MAX)?))
+        }) else {
+            return Ok(None);
         };
-        if let Some(result) = power {
-            return Ok(result);
-        }
-        if matches!(op, BinaryOp::Log)
-            && let Some(r) = a.node.log_ratio(&b.node).or_else(|| {
-                let x = Self::Number(a.node.ratio(cache, precision, usize::MAX)?);
-                x.log_ratio(&Self::Number(b.node.ratio(cache, precision, usize::MAX)?))
-            })
-        {
-            return Ok((
-                Bounds::from_rational(&r, cx)?,
-                prior.unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
-            ));
-        }
-        let original = op
-            .evaluate(&y.bounds, &z.bounds, cx, meter)
-            .await
-            .inspect_err(|_| match op {
-                BinaryOp::Add | BinaryOp::Sub => {
-                    check_sum_overflow(&y.bounds, &z.bounds, matches!(op, BinaryOp::Sub), cx)
+        Ok(Some((
+            Bounds::from_rational(&r, cx)?,
+            prior
+                .cloned()
+                .unwrap_or_else(|| Some(Rc::new(Height::rational(&r)))),
+        )))
+    }
+
+    /// Apply the enclosures and proof rules common to all binary kernels.
+    fn combine_proof(
+        op: BinaryOp,
+        (y, z): (&Enclosed<T>, &Enclosed<T>),
+        prior: Option<Option<Rc<Height>>>,
+        displacement: Option<&Self>,
+        original: Result<Bounds<T>, RealError>,
+        cache: &Cache<T>,
+        cx: &mut T::Context,
+    ) -> Result<Proof<T>, RealError> {
+        let original = original.inspect_err(|_| match op {
+            BinaryOp::Add | BinaryOp::Sub => {
+                check_sum_overflow(&y.bounds, &z.bounds, matches!(op, BinaryOp::Sub), cx)
+            }
+            BinaryOp::Mul | BinaryOp::Div
+                if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
+            {
+                let a = closest(&y.bounds, false);
+                if matches!(op, BinaryOp::Mul) {
+                    check_overflow::<T>(cx, |c| c.mul(a, closest(&z.bounds, false)));
+                } else {
+                    check_overflow::<T>(cx, |c| c.div(a, closest(&z.bounds, true)));
                 }
-                BinaryOp::Mul | BinaryOp::Div
-                    if !y.bounds.contains_zero() && !z.bounds.contains_zero() =>
-                {
-                    let a = closest(&y.bounds, false);
-                    if matches!(op, BinaryOp::Mul) {
-                        check_overflow::<T>(cx, |c| c.mul(a, closest(&z.bounds, false)));
-                    } else {
-                        check_overflow::<T>(cx, |c| c.div(a, closest(&z.bounds, true)));
-                    }
-                }
-                _ => {}
-            });
-        let stable = self.root_displacement().and_then(|arg| {
+            }
+            _ => {}
+        });
+        let stable = displacement.and_then(|arg| {
             if original.as_ref().is_ok_and(Bounds::is_singleton) {
                 return None;
             }
@@ -887,7 +953,6 @@ impl<T: RealEndpoint> Node<T> {
         cx: &mut T::Context,
         cache: &mut Cache<T>,
         uniform: usize,
-        pass: usize,
     ) -> Result<(), RealError> {
         let precision = cx.precision();
         let key = core::ptr::from_ref(self);
@@ -931,9 +996,8 @@ impl<T: RealEndpoint> Node<T> {
                 bounds,
                 height,
                 precision,
-                uniform,
-                pass,
             },
+            uniform,
         );
         Ok(())
     }

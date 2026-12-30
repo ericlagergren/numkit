@@ -1,5 +1,6 @@
 //! Directed radian sine, cosine and tangent. See docs/math/certified-trig.md.
 
+mod burst;
 mod turn;
 
 use num_integer::Integer;
@@ -78,13 +79,25 @@ impl Angle {
 
     /// Restore quadrant, parity and sign before destination rounding.
     fn component(&self, cx: &mut Context, w: usize, neg: bool, cosine: bool) -> Option<Decimal> {
-        self.bounds(neg, cosine)?.project(cx, w)
+        self.bounds(neg, cosine, self.burst(w).as_ref())?
+            .project(cx, w)
+    }
+
+    /// Try one joint evaluation on the grid used for phase reduction.
+    fn burst(&self, w: usize) -> Option<burst::Pair> {
+        burst::evaluate(&self.magnitude, w)
     }
 
     /// Retain the unrounded magnitude bounds for use in quotients.
-    fn bounds(&self, neg: bool, cosine: bool) -> Option<SignedBounds> {
+    fn bounds(&self, neg: bool, cosine: bool, pair: Option<&burst::Pair>) -> Option<SignedBounds> {
         let (even, negative) = orientation(self.quadrant, self.negative, neg, cosine);
-        let (mid, radius) = series(&self.magnitude, &self.scale, even);
+        let (mid, radius) = match pair {
+            Some(b) => (
+                if even { &b.cosine } else { &b.sine }.clone(),
+                b.radius.clone(),
+            ),
+            None => series(&self.magnitude, &self.scale, even),
+        };
         let radius = radius + &self.error;
         if mid <= radius {
             return None;
@@ -99,8 +112,9 @@ impl Angle {
     /// Divide outward only after both signs are determined. In
     /// particular, a denominator enclosing zero requires refinement.
     fn tangent(&self, cx: &mut Context, w: usize, neg: bool) -> Option<Decimal> {
-        let sine = self.bounds(neg, false)?;
-        let cosine = self.bounds(neg, true)?;
+        let pair = self.burst(w);
+        let sine = self.bounds(neg, false, pair.as_ref())?;
+        let cosine = self.bounds(neg, true, pair.as_ref())?;
         SignedBounds {
             negative: sine.negative ^ cosine.negative,
             lo: sine.lo * &self.scale / cosine.hi,
@@ -342,11 +356,16 @@ impl Context {
         let mut w = self.p + 16;
         while sine.is_none() || cosine.is_none() {
             if let Some(angle) = Angle::reduce(x, w) {
+                let pair = angle.burst(w);
                 if sine.is_none() {
-                    sine = angle.component(&mut trial, w, x.neg, false);
+                    sine = angle
+                        .bounds(x.neg, false, pair.as_ref())
+                        .and_then(|bounds| bounds.project(&mut trial, w));
                 }
                 if cosine.is_none() {
-                    cosine = angle.component(&mut trial, w, x.neg, true);
+                    cosine = angle
+                        .bounds(x.neg, true, pair.as_ref())
+                        .and_then(|bounds| bounds.project(&mut trial, w));
                 }
             }
             let Some(next) = finer(w) else {

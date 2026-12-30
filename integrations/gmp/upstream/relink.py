@@ -72,7 +72,8 @@ if package == "mpfr":
         agm hypot cbrt rootn_ui const_pi const_log2 const_euler const_catalan
     """
     selected = {"mpfr_" + name for name in names.split()}
-    deps = ["-lnumkit_capi", "-lgmp", "-lm"]
+    trace = output(sys.executable, integrations / "mpfr/upstream/decimal_trace.py").splitlines()
+    deps = [*trace, "-lnumkit_capi", "-lgmp", "-lm"]
 else:
     run(*flags, '-DORIGIN="gmp"', "-I", cwd, here.parent / "wrap.c")
     rename = {s: s.removeprefix("__wrap_") for s in symbols("bridge.o")
@@ -97,6 +98,17 @@ exports = {line.split()[-1] for line in output("nm", "-D", "--defined-only", "co
            .splitlines() if " T " in line}
 if not selected <= exports:
     raise SystemExit(f"missing strong definitions: {selected - exports}")
+if package == "mpfr":
+    # Discarded bridge sections can contain unused imports. Report only the
+    # hidden wrappers retained by --gc-sections in the actual test library.
+    kernels = set(re.findall(r"\bt __wrap_numkit_decimal_(\w+)$",
+                             output("nm", "combined.so"), re.MULTILINE))
+    imports = set(re.findall(r"\bU numkit_decimal_(\w+)$",
+                             output("nm", "-D", "combined.so"), re.MULTILINE))
+    imports -= {"parse", "format", "free", "class", "is_negative"}
+    if not kernels or imports != kernels:
+        raise SystemExit(f"Decimal arithmetic trace mismatch: {sorted(imports ^ kernels)}")
+    (root / "logs/decimal-kernels.txt").write_text("".join(k + "\n" for k in sorted(kernels)))
 replacement = root / ("numkit-" + original.name)
 os.replace("combined.so", replacement)
 print(f"{package}: {len(selected)} numkit definitions in {replacement}")
