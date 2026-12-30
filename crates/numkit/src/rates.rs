@@ -280,7 +280,7 @@ impl Context {
         } else {
             None
         };
-        let extra = (-j.adjusted()).max(0) as usize;
+        let extra = usize::try_from((-j.adjusted()).max(0)).unwrap_or(Context::MAX_PRECISION);
         let Some(mut p) = initial_precision(self, extra) else {
             return self.limit();
         };
@@ -450,7 +450,11 @@ impl Context {
             None
         };
         let mut checked_exact = false;
-        let cancel = (m.adjusted().max(0) as usize).saturating_add((-i.adjusted()).max(0) as usize);
+        let cancel = usize::try_from(m.adjusted().max(0))
+            .unwrap_or(Context::MAX_PRECISION)
+            .saturating_add(
+                usize::try_from((-i.adjusted()).max(0)).unwrap_or(Context::MAX_PRECISION),
+            );
         let Some(mut p) = initial_precision(self, cancel) else {
             return self.limit();
         };

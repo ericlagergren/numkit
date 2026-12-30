@@ -67,13 +67,130 @@ fn start_precision(cx: &Context) -> Option<usize> {
     fits(p as u64).then_some(p)
 }
 
-/// Run outward-rounded reverse Horner evaluation for `flows` at precision `p`.
+/// Raise a positive discount factor to `k >= 1` in one directed workspace.
+fn pow_df(df: &Decimal, df_strict: bool, mut k: usize, cx: &mut Context) -> (Decimal, bool) {
+    let mut base = df.clone();
+    let mut out = Decimal::ONE;
+    while k != 0 {
+        if k & 1 != 0 {
+            out = cx.mul(&out, &base);
+        }
+        k >>= 1;
+        if k != 0 {
+            base = cx.mul(&base, &base);
+        }
+    }
+    (out, df_strict || cx.status().contains(Status::INEXACT))
+}
+
+/// Evaluate the exact numerator polynomial `Σ flows[t] * q^(n - t)`, batching
+/// runs of zero flows via binary powering.
+fn exact_polyval(q: &Decimal, flows: &[Decimal]) -> Result<Decimal, ConversionError> {
+    let mut work = Context::UNLIMITED;
+    let mut acc = Decimal::ZERO;
+    let mut zeros = 0usize;
+    for cash in flows {
+        if cash.is_zero() {
+            if !acc.is_zero() {
+                zeros += 1;
+            }
+            continue;
+        }
+        if acc.is_zero() {
+            acc = cash.clone();
+            zeros = 0;
+            continue;
+        }
+        let shift = zeros + 1;
+        zeros = 0;
+        let step = if shift == 1 {
+            q.clone()
+        } else {
+            let exp = q
+                .exp
+                .checked_mul(i64::try_from(shift).map_err(|_| ConversionError::Range)?)
+                .ok_or(ConversionError::Range)?;
+            Decimal::raw(false, q.coeff.pow(shift), exp)
+        };
+        let prod = work.mul(&acc, &step);
+        acc = exact(&work, prod)?;
+        let sum = work.add(&acc, cash);
+        acc = exact(&work, sum)?;
+    }
+    if zeros > 0 {
+        let exp = q
+            .exp
+            .checked_mul(i64::try_from(zeros).map_err(|_| ConversionError::Range)?)
+            .ok_or(ConversionError::Range)?;
+        let step = Decimal::raw(false, q.coeff.pow(zeros), exp);
+        let prod = work.mul(&acc, &step);
+        acc = exact(&work, prod)?;
+    }
+    Ok(acc)
+}
+
+/// Directed lower and upper discount-factor bounds and strictness flags.
+struct DiscountBounds<'a> {
+    /// Lower bound on `1 / (1 + rate)`.
+    lo: &'a Decimal,
+    /// Whether `lo < 1 / (1 + rate)` strictly.
+    lo_strict: bool,
+    /// Upper bound on `1 / (1 + rate)`.
+    hi: &'a Decimal,
+    /// Whether `1 / (1 + rate) < hi` strictly.
+    hi_strict: bool,
+}
+
+/// Apply a discount step `x * df^shift + cash` in one directed workspace.
+fn step_bound(
+    val: &mut Decimal,
+    strict: &mut bool,
+    dfs: &DiscountBounds<'_>,
+    shift: usize,
+    cash: &Decimal,
+    cx: &mut Context,
+) -> Result<(), Status> {
+    cx.clear_status();
+    let mul = if val.is_zero() {
+        Decimal::ZERO
+    } else {
+        let (df, df_s) = if !val.neg {
+            if cx.rounding == Rounding::Floor {
+                (dfs.lo, dfs.lo_strict)
+            } else {
+                (dfs.hi, dfs.hi_strict)
+            }
+        } else if cx.rounding == Rounding::Floor {
+            (dfs.hi, dfs.hi_strict)
+        } else {
+            (dfs.lo, dfs.lo_strict)
+        };
+        let (factor, f_s) = if shift == 1 {
+            (df.clone(), df_s)
+        } else {
+            pow_df(df, df_s, shift, cx)
+        };
+        let v = cx.mul(val, &factor);
+        *strict |= f_s || cx.status().contains(Status::INEXACT);
+        v
+    };
+    if cx.status().contains(Status::INSUFFICIENT_STORAGE) {
+        return Err(Status::INSUFFICIENT_STORAGE);
+    }
+    cx.clear_status();
+    *val = cx.add(&mul, cash);
+    *strict |= cx.status().contains(Status::INEXACT);
+    if cx.status().contains(Status::INSUFFICIENT_STORAGE) {
+        return Err(Status::INSUFFICIENT_STORAGE);
+    }
+    Ok(())
+}
+
+/// Run outward-rounded reverse Horner evaluation for `flows` at precision `p`,
+/// batching consecutive zero cash flows in `O(log k)` steps.
 fn horner_bounds(
     flows: &[Decimal],
-    df_lo: &Decimal,
-    df_lo_strict: bool,
-    df_hi: &Decimal,
-    df_hi_strict: bool,
+    dfs: &DiscountBounds<'_>,
     p: usize,
 ) -> Result<(Decimal, bool, Decimal, bool), Status> {
     let Some((last, head)) = flows.split_last() else {
@@ -83,50 +200,34 @@ fn horner_bounds(
     let (mut hi, mut hi_strict) = (last.clone(), false);
     let mut lo_cx = workspace(p, Rounding::Floor);
     let mut hi_cx = workspace(p, Rounding::Ceiling);
+    let mut zeros = 0usize;
     for cash in head.iter().rev() {
-        lo_cx.clear_status();
-        let lo_mul = if lo.is_zero() {
-            Decimal::ZERO
-        } else if !lo.neg {
-            let v = lo_cx.mul(&lo, df_lo);
-            lo_strict |= df_lo_strict || lo_cx.status().contains(Status::INEXACT);
-            v
-        } else {
-            let v = lo_cx.mul(&lo, df_hi);
-            lo_strict |= df_hi_strict || lo_cx.status().contains(Status::INEXACT);
-            v
-        };
-        if lo_cx.status().contains(Status::INSUFFICIENT_STORAGE) {
-            return Err(Status::INSUFFICIENT_STORAGE);
+        if cash.is_zero() {
+            zeros += 1;
+            continue;
         }
-        lo_cx.clear_status();
-        lo = lo_cx.add(&lo_mul, cash);
-        lo_strict |= lo_cx.status().contains(Status::INEXACT);
-        if lo_cx.status().contains(Status::INSUFFICIENT_STORAGE) {
-            return Err(Status::INSUFFICIENT_STORAGE);
-        }
-
-        hi_cx.clear_status();
-        let hi_mul = if hi.is_zero() {
-            Decimal::ZERO
-        } else if !hi.neg {
-            let v = hi_cx.mul(&hi, df_hi);
-            hi_strict |= df_hi_strict || hi_cx.status().contains(Status::INEXACT);
-            v
-        } else {
-            let v = hi_cx.mul(&hi, df_lo);
-            hi_strict |= df_lo_strict || hi_cx.status().contains(Status::INEXACT);
-            v
-        };
-        if hi_cx.status().contains(Status::INSUFFICIENT_STORAGE) {
-            return Err(Status::INSUFFICIENT_STORAGE);
-        }
-        hi_cx.clear_status();
-        hi = hi_cx.add(&hi_mul, cash);
-        hi_strict |= hi_cx.status().contains(Status::INEXACT);
-        if hi_cx.status().contains(Status::INSUFFICIENT_STORAGE) {
-            return Err(Status::INSUFFICIENT_STORAGE);
-        }
+        let shift = zeros + 1;
+        zeros = 0;
+        step_bound(&mut lo, &mut lo_strict, dfs, shift, cash, &mut lo_cx)?;
+        step_bound(&mut hi, &mut hi_strict, dfs, shift, cash, &mut hi_cx)?;
+    }
+    if zeros > 0 {
+        step_bound(
+            &mut lo,
+            &mut lo_strict,
+            dfs,
+            zeros,
+            &Decimal::ZERO,
+            &mut lo_cx,
+        )?;
+        step_bound(
+            &mut hi,
+            &mut hi_strict,
+            dfs,
+            zeros,
+            &Decimal::ZERO,
+            &mut hi_cx,
+        )?;
     }
     Ok((lo, lo_strict, hi, hi_strict))
 }
@@ -215,9 +316,7 @@ impl Context {
 
         // Clear the common denominator before summing. Horner evaluation
         // keeps the signed payments together until cancellation is complete.
-        let mut cx = Self::UNLIMITED.with_rounding(self.rounding);
-        let numerator = cx.polyval(&q, flows);
-        let numerator = exact(&cx, numerator).ok()?;
+        let numerator = exact_polyval(&q, flows).ok()?;
         let denominator = Decimal::raw(false, q.coeff.pow(periods), pow_exp);
         Some(self.div(&numerator, &denominator))
     }
@@ -234,7 +333,7 @@ impl Context {
         let Some(mut p) = start_precision(self) else {
             return self.limit();
         };
-        let mut tried_exact = false;
+        let mut tried_budget = 0u64;
         loop {
             let (den_lo, den_lo_strict, dl_flags) =
                 den_bound(rate, exact_den.as_ref(), p, Rounding::Floor);
@@ -268,9 +367,13 @@ impl Context {
                 return self.limit();
             }
 
-            let Ok((lo, lo_strict, hi, hi_strict)) =
-                horner_bounds(flows, &df_lo, df_lo_strict, &df_hi, df_hi_strict, p)
-            else {
+            let dfs = DiscountBounds {
+                lo: &df_lo,
+                lo_strict: df_lo_strict,
+                hi: &df_hi,
+                hi_strict: df_hi_strict,
+            };
+            let Ok((lo, lo_strict, hi, hi_strict)) = horner_bounds(flows, &dfs, p) else {
                 return self.limit();
             };
             if lo == hi && !lo_strict && !hi_strict {
@@ -282,9 +385,9 @@ impl Context {
             if !lo.is_finite() || !hi.is_finite() {
                 return self.limit();
             }
-            if !tried_exact && span <= p as u128 {
-                tried_exact = true;
-                let budget = (p as u64).saturating_mul(4).max(100_000);
+            let budget = (p as u64).saturating_mul(4).max(100_000);
+            if budget > tried_budget && span <= p as u128 {
+                tried_budget = budget;
                 if let Some(res) = self.npv_exact(rate, flows, budget) {
                     return res;
                 }

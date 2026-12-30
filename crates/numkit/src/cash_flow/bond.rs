@@ -671,6 +671,214 @@ fn mul_directed(
     )
 }
 
+/// Directed interval tracking whether rounding or inputs made each endpoint strict.
+#[derive(Clone)]
+struct StrictIv {
+    /// Lower endpoint.
+    lo: Decimal,
+    /// Whether `lo < x` strictly.
+    lo_s: bool,
+    /// Upper endpoint.
+    hi: Decimal,
+    /// Whether `x < hi` strictly.
+    hi_s: bool,
+}
+
+impl StrictIv {
+    /// Exact point interval `[x, x]`.
+    fn exact(x: Decimal) -> Self {
+        Self {
+            lo: x.clone(),
+            lo_s: false,
+            hi: x,
+            hi_s: false,
+        }
+    }
+
+    /// True only for exact `[0, 0]`.
+    const fn is_zero_exact(&self) -> bool {
+        self.lo.is_zero() && self.hi.is_zero() && !self.lo_s && !self.hi_s
+    }
+
+    /// True when both endpoints are finite.
+    const fn is_finite(&self) -> bool {
+        self.lo.is_finite() && self.hi.is_finite()
+    }
+
+    /// Negate interval `[-hi, -lo]`, preserving strictness.
+    fn negate(&self) -> Self {
+        Self {
+            lo: -self.hi.clone(),
+            lo_s: self.hi_s,
+            hi: -self.lo.clone(),
+            hi_s: self.lo_s,
+        }
+    }
+
+    /// Directed sum `[lo, hi]`.
+    fn add(&self, b: &Self, p: usize) -> (Self, Status) {
+        let mut lcx = workspace(p, Rounding::Floor);
+        let lo = lcx.add(&self.lo, &b.lo);
+        let lo_s = self.lo_s || b.lo_s || lcx.status().contains(Status::INEXACT);
+        let mut hcx = workspace(p, Rounding::Ceiling);
+        let hi = hcx.add(&self.hi, &b.hi);
+        let hi_s = self.hi_s || b.hi_s || hcx.status().contains(Status::INEXACT);
+        (Self { lo, lo_s, hi, hi_s }, lcx.status() | hcx.status())
+    }
+
+    /// Directed difference `[lo, hi]`.
+    fn sub(&self, b: &Self, p: usize) -> (Self, Status) {
+        let (lo, lo_s, lf) = sub_directed(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor);
+        let (hi, hi_s, hf) = sub_directed(&self.hi, self.hi_s, &b.lo, b.lo_s, p, Rounding::Ceiling);
+        (Self { lo, lo_s, hi, hi_s }, lf | hf)
+    }
+
+    /// Directed product for one endpoint pair when `y >= 0`.
+    fn mul_edge_pos(
+        x: &Decimal,
+        xs: bool,
+        y: &Decimal,
+        ys: bool,
+        p: usize,
+        mode: Rounding,
+    ) -> (Decimal, bool, Status) {
+        if (x.is_zero() && !xs) || (y.is_zero() && !ys) {
+            return (Decimal::ZERO, false, Status::EMPTY);
+        }
+        mul_directed(x, xs, y, ys, p, mode)
+    }
+
+    /// Directed product assuming `b >= 0` (if `b.lo == 0 && b.lo_s`, then `b > 0`).
+    fn mul_pos(&self, b: &Self, p: usize) -> (Self, Status) {
+        if self.is_zero_exact() || b.is_zero_exact() {
+            return (Self::exact(Decimal::ZERO), Status::EMPTY);
+        }
+        if !self.lo.neg || self.lo.is_zero() {
+            let (lo, lo_s, lf) =
+                Self::mul_edge_pos(&self.lo, self.lo_s, &b.lo, b.lo_s, p, Rounding::Floor);
+            let (hi, hi_s, hf) =
+                Self::mul_edge_pos(&self.hi, self.hi_s, &b.hi, b.hi_s, p, Rounding::Ceiling);
+            (Self { lo, lo_s, hi, hi_s }, lf | hf)
+        } else if self.hi.neg || self.hi.is_zero() {
+            let (lo, lo_s, lf) =
+                Self::mul_edge_pos(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor);
+            let (hi, hi_s, hf) =
+                Self::mul_edge_pos(&self.hi, self.hi_s, &b.lo, b.lo_s, p, Rounding::Ceiling);
+            (Self { lo, lo_s, hi, hi_s }, lf | hf)
+        } else {
+            let (lo, lo_s, lf) =
+                Self::mul_edge_pos(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor);
+            let (hi, hi_s, hf) =
+                Self::mul_edge_pos(&self.hi, self.hi_s, &b.hi, b.hi_s, p, Rounding::Ceiling);
+            (Self { lo, lo_s, hi, hi_s }, lf | hf)
+        }
+    }
+
+    /// General sign-aware directed product reduced to `mul_pos`.
+    fn mul(&self, b: &Self, p: usize) -> (Self, Status) {
+        if !b.lo.neg || b.lo.is_zero() {
+            self.mul_pos(b, p)
+        } else if b.hi.neg || b.hi.is_zero() {
+            self.negate().mul_pos(&b.negate(), p)
+        } else {
+            let pos = Self {
+                lo: Decimal::ZERO,
+                lo_s: false,
+                hi: b.hi.clone(),
+                hi_s: b.hi_s,
+            };
+            let neg_mag = Self {
+                lo: Decimal::ZERO,
+                lo_s: false,
+                hi: -b.lo.clone(),
+                hi_s: b.lo_s,
+            };
+            let (p_iv, pf) = self.mul_pos(&pos, p);
+            let (n_iv, nf) = self.negate().mul_pos(&neg_mag, p);
+            let (lo, lo_s) = if n_iv.lo < p_iv.lo {
+                (n_iv.lo, n_iv.lo_s)
+            } else if p_iv.lo < n_iv.lo {
+                (p_iv.lo, p_iv.lo_s)
+            } else {
+                (p_iv.lo, p_iv.lo_s && n_iv.lo_s)
+            };
+            let (hi, hi_s) = if n_iv.hi > p_iv.hi {
+                (n_iv.hi, n_iv.hi_s)
+            } else if p_iv.hi > n_iv.hi {
+                (p_iv.hi, p_iv.hi_s)
+            } else {
+                (p_iv.hi, p_iv.hi_s && n_iv.hi_s)
+            };
+            (Self { lo, lo_s, hi, hi_s }, pf | nf)
+        }
+    }
+
+    /// Directed quotient assuming `b.lo > 0`.
+    fn div_pos(&self, b: &Self, p: usize) -> (Self, Status) {
+        let (lo, lo_s, lf) = if self.lo.is_zero() && !self.lo_s {
+            (Decimal::ZERO, false, Status::EMPTY)
+        } else if !self.lo.neg || self.lo.is_zero() {
+            div_directed(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor)
+        } else {
+            div_directed(&self.lo, self.lo_s, &b.lo, b.lo_s, p, Rounding::Floor)
+        };
+        let (hi, hi_s, hf) = if self.hi.is_zero() && !self.hi_s {
+            (Decimal::ZERO, false, Status::EMPTY)
+        } else if !self.hi.neg || self.hi.is_zero() {
+            div_directed(&self.hi, self.hi_s, &b.lo, b.lo_s, p, Rounding::Ceiling)
+        } else {
+            div_directed(&self.hi, self.hi_s, &b.hi, b.hi_s, p, Rounding::Ceiling)
+        };
+        (Self { lo, lo_s, hi, hi_s }, lf | hf)
+    }
+}
+
+/// Perpetuity-offset decomposition pieces for `r > 0`, `C > 0`, `n >= 2`.
+struct PerpPrice {
+    /// Enclosed `E = F - C / r` (exact zero when `par`).
+    excess: StrictIv,
+    /// Enclosed `P = base + E * v^n` (`base = C / (r * q)` when `skip_first`).
+    price: StrictIv,
+}
+
+/// Evaluate `P = base + (F - C / r) * v^n` for `r > 0`, `C > 0`, `n >= 2`.
+fn perp_price_iv(
+    bond: &FixedCouponBond,
+    rate: &Decimal,
+    skip_first: bool,
+    par: bool,
+    f: &Factors,
+    vn: &StrictIv,
+    p: usize,
+) -> Result<PerpPrice, ConversionError> {
+    let r_iv = StrictIv::exact(rate.clone());
+    let c_iv = StrictIv::exact(bond.coupon.clone());
+    let f_iv = StrictIv::exact(bond.face.clone());
+    let (c_over_r, f1) = c_iv.div_pos(&r_iv, p);
+    let (excess, f2) = if par {
+        (StrictIv::exact(Decimal::ZERO), Status::EMPTY)
+    } else {
+        f_iv.sub(&c_over_r, p)
+    };
+    let (base, f3) = if skip_first {
+        let q_iv = StrictIv {
+            lo: f.q_lo.clone(),
+            lo_s: f.q_lo_strict,
+            hi: f.q_hi.clone(),
+            hi_s: f.q_hi_strict,
+        };
+        c_over_r.div_pos(&q_iv, p)
+    } else {
+        (c_over_r, Status::EMPTY)
+    };
+    let (offset, f4) = excess.mul_pos(vn, p);
+    let (price, f5) = base.add(&offset, p);
+    if (f1 | f2 | f3 | f4 | f5).contains(Status::INSUFFICIENT_STORAGE) {
+        return Err(ConversionError::Range);
+    }
+    Ok(PerpPrice { excess, price })
+}
+
 /// Resolve one measure into `slot` when its directed interval decides rounding.
 fn try_resolve(
     cx: &mut Context,
@@ -765,13 +973,12 @@ impl FixedCouponBond {
             } else {
                 self.periods
             };
+            let fc_span = align_span(&self.face, &self.coupon);
             let total = if self.coupon.is_zero() || count == 0 {
                 self.face.clone()
             } else if cx.exact
-                || (align_span(&self.face, &self.coupon) <= direct_digits(cx) as u128
-                    && u64::try_from(align_span(&self.face, &self.coupon))
-                        .ok()
-                        .is_some_and(fits))
+                || (fc_span <= direct_digits(cx) as u128
+                    && u64::try_from(fc_span).ok().is_some_and(fits))
             {
                 let coupons = exact_mul(&mut work, &self.coupon, &Decimal::from(count))?;
                 exact_add(&mut work, &self.face, &coupons)?
@@ -860,7 +1067,9 @@ impl FixedCouponBond {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         };
-        let mut tried_exact = false;
+        let use_perp = !rate.neg && !rate.is_zero() && !self.coupon.is_zero() && self.periods >= 2;
+        let par = use_perp && is_par(&self.face, &self.coupon, rate);
+        let mut tried_budget = 0u64;
         loop {
             let Some(f) = rate_factors(rate, exact_q.as_ref(), p)? else {
                 let Some(next) = finer(p) else {
@@ -870,6 +1079,45 @@ impl FixedCouponBond {
                 p = next;
                 continue;
             };
+            if use_perp {
+                let (vn_lo, vn_lo_s, vlf) =
+                    pow_directed(&f.v_lo, f.v_lo_strict, self.periods, p, Rounding::Floor);
+                let (vn_hi, vn_hi_s, vhf) =
+                    pow_directed(&f.v_hi, f.v_hi_strict, self.periods, p, Rounding::Ceiling);
+                if (vlf | vhf).contains(Status::INSUFFICIENT_STORAGE) {
+                    cx.raise(Status::INSUFFICIENT_STORAGE);
+                    return Err(ConversionError::Range);
+                }
+                if vn_hi.is_finite() && vn_hi < Decimal::new(5, 1) {
+                    let vn = StrictIv {
+                        lo: vn_lo,
+                        lo_s: vn_lo_s,
+                        hi: vn_hi,
+                        hi_s: vn_hi_s,
+                    };
+                    let pp = match perp_price_iv(self, rate, skip_first, par, &f, &vn, p) {
+                        Ok(pp) => pp,
+                        Err(e) => {
+                            cx.raise(Status::INSUFFICIENT_STORAGE);
+                            return Err(e);
+                        }
+                    };
+                    if pp.price.is_finite() {
+                        let mut slot = None;
+                        try_resolve(
+                            cx,
+                            &mut slot,
+                            &pp.price.lo,
+                            pp.price.lo_s,
+                            &pp.price.hi,
+                            pp.price.hi_s,
+                        )?;
+                        if let Some(value) = slot {
+                            return Ok(value);
+                        }
+                    }
+                }
+            }
             let (lo, lo_strict, lo_flags) =
                 directed_price(self, skip_first, &f.v_lo, f.v_lo_strict, p, Rounding::Floor);
             let (hi, hi_strict, hi_flags) = directed_price(
@@ -893,9 +1141,9 @@ impl FixedCouponBond {
                 cx.raise(Status::INSUFFICIENT_STORAGE);
                 return Err(ConversionError::Range);
             }
-            if !tried_exact && align_span(rate, &Decimal::ONE) <= p as u128 {
-                tried_exact = true;
-                let budget = (p as u64).saturating_mul(4).max(100_000);
+            let budget = (p as u64).saturating_mul(4).max(100_000);
+            if budget > tried_budget && align_span(rate, &Decimal::ONE) <= p as u128 {
+                tried_budget = budget;
                 if let Some(res) = self.price_exact(rate, skip_first, budget, cx) {
                     return res;
                 }
@@ -927,21 +1175,37 @@ impl FixedCouponBond {
         if *rate <= -Decimal::ONE {
             return Err(ConversionError::Invalid);
         }
-        if rate.is_zero() {
-            return self.measures_zero(cx);
+        let mut out = *cx;
+        out.clear_status();
+        let result = if rate.is_zero() {
+            self.measures_zero(&mut out)
+        } else if self.coupon.is_zero() {
+            self.measures_zero_coupon(rate, &mut out)
+        } else {
+            let limit = direct_digits(&out);
+            if let Some(res) = self.measures_exact(rate, limit, &mut out) {
+                res
+            } else if out.exact {
+                out.raise(Status::INSUFFICIENT_STORAGE);
+                Err(ConversionError::Range)
+            } else {
+                self.measures_interval(rate, &mut out)
+            }
+        };
+        match result {
+            Ok(measures) => {
+                cx.raise(out.status());
+                Ok(measures)
+            }
+            Err(ConversionError::Range) => {
+                cx.raise(Status::INSUFFICIENT_STORAGE);
+                Err(ConversionError::Range)
+            }
+            Err(err) => {
+                cx.raise(out.status());
+                Err(err)
+            }
         }
-        if self.coupon.is_zero() {
-            return self.measures_zero_coupon(rate, cx);
-        }
-        let limit = direct_digits(cx);
-        if let Some(res) = self.measures_exact(rate, limit, cx) {
-            return res;
-        }
-        if cx.exact {
-            cx.raise(Status::INSUFFICIENT_STORAGE);
-            return Err(ConversionError::Range);
-        }
-        self.measures_interval(rate, cx)
     }
 
     /// Closed-form exact measures at zero yield for any `periods: u32`.
@@ -950,14 +1214,13 @@ impl FixedCouponBond {
         let n = u128::from(self.periods);
         let n_dec = Decimal::from(n);
         let nn1_dec = Decimal::from(n * (n + 1));
-        if !self.coupon.is_zero()
-            && !cx.exact
-            && (align_span(&self.face, &self.coupon) > direct_digits(cx) as u128
-                || u64::try_from(align_span(&self.face, &self.coupon))
-                    .ok()
-                    .is_none_or(|d| !fits(d)))
-        {
-            return self.measures_zero_interval(cx);
+        if !self.coupon.is_zero() && !cx.exact {
+            let fc_span = align_span(&self.face, &self.coupon);
+            if fc_span > direct_digits(cx) as u128
+                || u64::try_from(fc_span).ok().is_none_or(|d| !fits(d))
+            {
+                return self.measures_zero_interval(cx);
+            }
         }
         let (total, first, second) = if self.coupon.is_zero() {
             let total = self.face.clone();
@@ -990,15 +1253,24 @@ impl FixedCouponBond {
         let n = u128::from(self.periods);
         let n_dec = Decimal::from(n);
         let nn1_dec = Decimal::from(n * (n + 1));
-        let s1 = Decimal::from(tri(self.periods));
-        let s2 = Decimal::from(sum_t_t1(self.periods));
         let mut local = *cx;
         local.clear_status();
         let raw_price = local.fma(&self.coupon, &n_dec, &self.face);
         let price = finish(cx, &local, raw_price)?;
+        if self.periods == 1 {
+            let one = round_into(cx, &Decimal::ONE)?;
+            return Ok(BondMeasures {
+                price,
+                modified_duration: one.clone(),
+                macaulay_duration: one,
+                convexity: round_into(cx, &Decimal::from(2))?,
+            });
+        }
+        let s1 = Decimal::from(tri(self.periods));
+        let s2 = Decimal::from(sum_t_t1(self.periods));
         let (mut out_mac, mut out_conv) = (None, None);
-        let use_gap = self.periods >= 2 && self.face.adjusted() > self.coupon.adjusted();
-        let use_coupon_base = self.periods >= 2 && !use_gap;
+        let use_gap = self.face.adjusted() > self.coupon.adjusted();
+        let use_coupon_base = !use_gap;
         let t1 = if use_gap {
             Decimal::from(tri(self.periods - 1))
         } else {
@@ -1199,8 +1471,18 @@ impl FixedCouponBond {
         rate: &Decimal,
         cx: &mut Context,
     ) -> Result<BondMeasures, ConversionError> {
+        self.single_time_measures(rate, self.periods, cx)
+    }
+
+    /// Price plus single-date duration and convexity (`t = periods`, independent of cash amounts).
+    fn single_time_measures(
+        &self,
+        rate: &Decimal,
+        periods: u32,
+        cx: &mut Context,
+    ) -> Result<BondMeasures, ConversionError> {
         let price = self.price_with(rate, false, cx)?;
-        let n = u128::from(self.periods);
+        let n = u128::from(periods);
         let n_dec = Decimal::from(n);
         let nn1_dec = Decimal::from(n * (n + 1));
         let macaulay_duration = round_into(cx, &n_dec)?;
@@ -1349,6 +1631,9 @@ impl FixedCouponBond {
         rate: &Decimal,
         cx: &mut Context,
     ) -> Result<BondMeasures, ConversionError> {
+        if self.periods == 1 {
+            return self.single_time_measures(rate, 1, cx);
+        }
         let limit = direct_digits(cx);
         let exact_q = maybe_exact_q(rate, limit);
         let par = is_par(&self.face, &self.coupon, rate);
@@ -1362,9 +1647,15 @@ impl FixedCouponBond {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         };
-        let par_perp = par && !rate.neg && self.periods >= 2;
-        let two = Decimal::from(2);
-        let two_n = Decimal::from(u128::from(self.periods) * 2);
+        let use_perp = !rate.neg && !rate.is_zero();
+        let n_u128 = u128::from(self.periods);
+        let r_iv = StrictIv::exact(rate.clone());
+        let c_iv = StrictIv::exact(self.coupon.clone());
+        let one_iv = StrictIv::exact(Decimal::ONE);
+        let two_iv = StrictIv::exact(Decimal::from(2));
+        let n_iv = StrictIv::exact(Decimal::from(n_u128));
+        let two_n_iv = StrictIv::exact(Decimal::from(n_u128 * 2));
+        let nn1_iv = StrictIv::exact(Decimal::from(n_u128 * (n_u128 + 1)));
         loop {
             let Some(f) = rate_factors(rate, exact_q.as_ref(), p)? else {
                 let Some(next) = finer(p) else {
@@ -1374,7 +1665,7 @@ impl FixedCouponBond {
                 p = next;
                 continue;
             };
-            if par_perp {
+            if use_perp {
                 let (vn_lo, vn_lo_s, vlf) =
                     pow_directed(&f.v_lo, f.v_lo_strict, self.periods, p, Rounding::Floor);
                 let (vn_hi, vn_hi_s, vhf) =
@@ -1384,121 +1675,159 @@ impl FixedCouponBond {
                     return Err(ConversionError::Range);
                 }
                 if vn_hi.is_finite() && vn_hi < Decimal::new(5, 1) {
-                    if out_mac.is_none() {
-                        let (blo, blo_s, bf1) =
-                            div_directed(&f.q_lo, f.q_lo_strict, rate, false, p, Rounding::Floor);
-                        let (bhi, bhi_s, bf2) =
-                            div_directed(&f.q_hi, f.q_hi_strict, rate, false, p, Rounding::Ceiling);
-                        let (dlo, dlo_s, df1) =
-                            mul_directed(&blo, blo_s, &vn_lo, vn_lo_s, p, Rounding::Floor);
-                        let (dhi, dhi_s, df2) =
-                            mul_directed(&bhi, bhi_s, &vn_hi, vn_hi_s, p, Rounding::Ceiling);
-                        let (lo, lo_s, sf1) =
-                            sub_directed(&blo, blo_s, &dhi, dhi_s, p, Rounding::Floor);
-                        let (hi, hi_s, sf2) =
-                            sub_directed(&bhi, bhi_s, &dlo, dlo_s, p, Rounding::Ceiling);
-                        if (bf1 | bf2 | df1 | df2 | sf1 | sf2)
-                            .contains(Status::INSUFFICIENT_STORAGE)
-                        {
+                    let vn = StrictIv {
+                        lo: vn_lo,
+                        lo_s: vn_lo_s,
+                        hi: vn_hi,
+                        hi_s: vn_hi_s,
+                    };
+                    let pp = match perp_price_iv(self, rate, false, par, &f, &vn, p) {
+                        Ok(pp) => pp,
+                        Err(e) => {
+                            cx.raise(Status::INSUFFICIENT_STORAGE);
+                            return Err(e);
+                        }
+                    };
+                    if pp.price.is_finite() && !pp.price.lo.neg && !pp.price.lo.is_zero() {
+                        try_resolve(
+                            cx,
+                            &mut out_price,
+                            &pp.price.lo,
+                            pp.price.lo_s,
+                            &pp.price.hi,
+                            pp.price.hi_s,
+                        )?;
+                        let q_iv = StrictIv {
+                            lo: f.q_lo.clone(),
+                            lo_s: f.q_lo_strict,
+                            hi: f.q_hi.clone(),
+                            hi_s: f.q_hi_strict,
+                        };
+                        let (r2_iv, r2f) = r_iv.mul_pos(&r_iv, p);
+                        let (q_over_r, qrf) = q_iv.div_pos(&r_iv, p);
+                        let (one_over_r, orf) = one_iv.div_pos(&r_iv, p);
+                        let (two_over_r2, trf) = two_iv.div_pos(&r2_iv, p);
+                        if (r2f | qrf | orf | trf).contains(Status::INSUFFICIENT_STORAGE) {
                             cx.raise(Status::INSUFFICIENT_STORAGE);
                             return Err(ConversionError::Range);
                         }
-                        try_resolve(cx, &mut out_mac, &lo, lo_s, &hi, hi_s)?;
-                    }
-                    if out_mod.is_none() {
-                        let (blo, blo_s, bf1) =
-                            div_directed(&Decimal::ONE, false, rate, false, p, Rounding::Floor);
-                        let (bhi, bhi_s, bf2) =
-                            div_directed(&Decimal::ONE, false, rate, false, p, Rounding::Ceiling);
-                        let (dlo, dlo_s, df1) =
-                            mul_directed(&blo, blo_s, &vn_lo, vn_lo_s, p, Rounding::Floor);
-                        let (dhi, dhi_s, df2) =
-                            mul_directed(&bhi, bhi_s, &vn_hi, vn_hi_s, p, Rounding::Ceiling);
-                        let (lo, lo_s, sf1) =
-                            sub_directed(&blo, blo_s, &dhi, dhi_s, p, Rounding::Floor);
-                        let (hi, hi_s, sf2) =
-                            sub_directed(&bhi, bhi_s, &dlo, dlo_s, p, Rounding::Ceiling);
-                        if (bf1 | bf2 | df1 | df2 | sf1 | sf2)
-                            .contains(Status::INSUFFICIENT_STORAGE)
-                        {
-                            cx.raise(Status::INSUFFICIENT_STORAGE);
-                            return Err(ConversionError::Range);
-                        }
-                        try_resolve(cx, &mut out_mod, &lo, lo_s, &hi, hi_s)?;
-                    }
-                    if out_conv.is_none() {
-                        let (r2_lo, r2_lo_s, rf1) =
-                            mul_directed(rate, false, rate, false, p, Rounding::Floor);
-                        let (r2_hi, r2_hi_s, rf2) =
-                            mul_directed(rate, false, rate, false, p, Rounding::Ceiling);
-                        let (blo, blo_s, bf1) =
-                            div_directed(&two, false, &r2_hi, r2_hi_s, p, Rounding::Floor);
-                        let (bhi, bhi_s, bf2) =
-                            div_directed(&two, false, &r2_lo, r2_lo_s, p, Rounding::Ceiling);
-                        let (rq_lo, rq_lo_s, rqf1) =
-                            mul_directed(rate, false, &f.q_lo, f.q_lo_strict, p, Rounding::Floor);
-                        let (rq_hi, rq_hi_s, rqf2) =
-                            mul_directed(rate, false, &f.q_hi, f.q_hi_strict, p, Rounding::Ceiling);
-                        let (elo, elo_s, ef1) =
-                            div_directed(&two_n, false, &rq_hi, rq_hi_s, p, Rounding::Floor);
-                        let (ehi, ehi_s, ef2) =
-                            div_directed(&two_n, false, &rq_lo, rq_lo_s, p, Rounding::Ceiling);
-                        let mut lcx = workspace(p, Rounding::Floor);
-                        let slo = lcx.add(&blo, &elo);
-                        let slo_s = blo_s || elo_s || lcx.status().contains(Status::INEXACT);
-                        let mut hcx = workspace(p, Rounding::Ceiling);
-                        let shi = hcx.add(&bhi, &ehi);
-                        let shi_s = bhi_s || ehi_s || hcx.status().contains(Status::INEXACT);
-                        let (dlo, dlo_s, df1) =
-                            mul_directed(&slo, slo_s, &vn_lo, vn_lo_s, p, Rounding::Floor);
-                        let (dhi, dhi_s, df2) =
-                            mul_directed(&shi, shi_s, &vn_hi, vn_hi_s, p, Rounding::Ceiling);
-                        if (rf1
-                            | rf2
-                            | bf1
-                            | bf2
-                            | rqf1
-                            | rqf2
-                            | ef1
-                            | ef2
-                            | lcx.status()
-                            | hcx.status()
-                            | df1
-                            | df2)
-                            .contains(Status::INSUFFICIENT_STORAGE)
-                        {
-                            cx.raise(Status::INSUFFICIENT_STORAGE);
-                            return Err(ConversionError::Range);
-                        }
-                        if dhi.is_finite() && dhi < blo {
-                            let (lo, lo_s, sf1) =
-                                sub_directed(&blo, blo_s, &dhi, dhi_s, p, Rounding::Floor);
-                            let (hi, hi_s, sf2) =
-                                sub_directed(&bhi, bhi_s, &dlo, dlo_s, p, Rounding::Ceiling);
-                            if (sf1 | sf2).contains(Status::INSUFFICIENT_STORAGE) {
+                        if out_mac.is_none() || out_mod.is_none() {
+                            // num1 = (n - q/r) * E - C * q / r^2
+                            let (n_minus_qr, f1) = n_iv.sub(&q_over_r, p);
+                            let (t1_a, f2) = n_minus_qr.mul(&pp.excess, p);
+                            let (cq, f3) = c_iv.mul_pos(&q_iv, p);
+                            let (t1_b, f4) = cq.div_pos(&r2_iv, p);
+                            let (num1, f5) = t1_a.sub(&t1_b, p);
+                            let (num1_vn, f6) = num1.mul_pos(&vn, p);
+                            let (off1, f7) = num1_vn.div_pos(&pp.price, p);
+                            if (f1 | f2 | f3 | f4 | f5 | f6 | f7)
+                                .contains(Status::INSUFFICIENT_STORAGE)
+                            {
                                 cx.raise(Status::INSUFFICIENT_STORAGE);
                                 return Err(ConversionError::Range);
                             }
-                            try_resolve(cx, &mut out_conv, &lo, lo_s, &hi, hi_s)?;
+                            if out_mac.is_none() {
+                                let (mac_iv, mf) = q_over_r.add(&off1, p);
+                                if mf.contains(Status::INSUFFICIENT_STORAGE) {
+                                    cx.raise(Status::INSUFFICIENT_STORAGE);
+                                    return Err(ConversionError::Range);
+                                }
+                                if mac_iv.is_finite() {
+                                    try_resolve(
+                                        cx,
+                                        &mut out_mac,
+                                        &mac_iv.lo,
+                                        mac_iv.lo_s,
+                                        &mac_iv.hi,
+                                        mac_iv.hi_s,
+                                    )?;
+                                }
+                            }
+                            if out_mod.is_none() {
+                                let (off1_mod, f8) = off1.div_pos(&q_iv, p);
+                                let (mod_iv, mf) = one_over_r.add(&off1_mod, p);
+                                if (f8 | mf).contains(Status::INSUFFICIENT_STORAGE) {
+                                    cx.raise(Status::INSUFFICIENT_STORAGE);
+                                    return Err(ConversionError::Range);
+                                }
+                                if mod_iv.is_finite() {
+                                    try_resolve(
+                                        cx,
+                                        &mut out_mod,
+                                        &mod_iv.lo,
+                                        mod_iv.lo_s,
+                                        &mod_iv.hi,
+                                        mod_iv.hi_s,
+                                    )?;
+                                }
+                            }
                         }
-                    }
-                    if let (
-                        Some(price),
-                        Some(macaulay_duration),
-                        Some(modified_duration),
-                        Some(convexity),
-                    ) = (
-                        out_price.clone(),
-                        out_mac.clone(),
-                        out_mod.clone(),
-                        out_conv.clone(),
-                    ) {
-                        return Ok(BondMeasures {
-                            price,
-                            macaulay_duration,
-                            modified_duration,
-                            convexity,
-                        });
+                        if out_conv.is_none() {
+                            // num2 = (n(n+1)/q^2 - 2/r^2) * E - 2C/r^3 - 2nC/(r^2 * q)
+                            let (q2_iv, f1) = q_iv.mul_pos(&q_iv, p);
+                            let (nn1_over_q2, f2) = nn1_iv.div_pos(&q2_iv, p);
+                            let (coef2, f3) = nn1_over_q2.sub(&two_over_r2, p);
+                            let (t2_a, f4) = coef2.mul(&pp.excess, p);
+                            let (r3_iv, f5) = r2_iv.mul_pos(&r_iv, p);
+                            let (two_c, f6) = two_iv.mul_pos(&c_iv, p);
+                            let (t2_b, f7) = two_c.div_pos(&r3_iv, p);
+                            let (r2q_iv, f8) = r2_iv.mul_pos(&q_iv, p);
+                            let (two_nc, f9) = two_n_iv.mul_pos(&c_iv, p);
+                            let (t2_c, f10) = two_nc.div_pos(&r2q_iv, p);
+                            let (t2_sub, f11) = t2_a.sub(&t2_b, p);
+                            let (num2, f12) = t2_sub.sub(&t2_c, p);
+                            let (num2_vn, f13) = num2.mul_pos(&vn, p);
+                            let (off2, f14) = num2_vn.div_pos(&pp.price, p);
+                            let (conv_iv, f15) = two_over_r2.add(&off2, p);
+                            if (f1
+                                | f2
+                                | f3
+                                | f4
+                                | f5
+                                | f6
+                                | f7
+                                | f8
+                                | f9
+                                | f10
+                                | f11
+                                | f12
+                                | f13
+                                | f14
+                                | f15)
+                                .contains(Status::INSUFFICIENT_STORAGE)
+                            {
+                                cx.raise(Status::INSUFFICIENT_STORAGE);
+                                return Err(ConversionError::Range);
+                            }
+                            if conv_iv.is_finite() {
+                                try_resolve(
+                                    cx,
+                                    &mut out_conv,
+                                    &conv_iv.lo,
+                                    conv_iv.lo_s,
+                                    &conv_iv.hi,
+                                    conv_iv.hi_s,
+                                )?;
+                            }
+                        }
+                        if let (
+                            Some(price),
+                            Some(macaulay_duration),
+                            Some(modified_duration),
+                            Some(convexity),
+                        ) = (
+                            out_price.clone(),
+                            out_mac.clone(),
+                            out_mod.clone(),
+                            out_conv.clone(),
+                        ) {
+                            return Ok(BondMeasures {
+                                price,
+                                macaulay_duration,
+                                modified_duration,
+                                convexity,
+                            });
+                        }
                     }
                 }
             }
@@ -1889,11 +2218,27 @@ impl FixedCouponBond {
                 .partial_cmp(&fr)
                 .ok_or(ConversionError::NonFinite);
         }
+        if !self.coupon.is_zero() {
+            let mut work = Context::UNLIMITED;
+            if let Ok(tr) = exact_mul(&mut work, target, rate)
+                && tr == self.coupon
+                && let Ok(fr) = exact_mul(&mut work, &self.face, rate)
+            {
+                // P(r) - C/r = (F - C/r) * v^n, and v^n > 0 for all r > -1.
+                let ord = fr
+                    .partial_cmp(&self.coupon)
+                    .ok_or(ConversionError::NonFinite)?;
+                return Ok(if rate.neg { ord.reverse() } else { ord });
+            }
+        }
         let mut p = 64usize;
         if !fits(p as u64) {
             return Err(ConversionError::Range);
         }
-        let exact_q = maybe_exact_q(rate, 100_000);
+        let span = align_span(rate, &Decimal::ONE);
+        let use_perp = !rate.neg && !self.coupon.is_zero() && self.periods >= 2;
+        let par = use_perp && is_par(&self.face, &self.coupon, rate);
+        let mut exact_q = maybe_exact_q(rate, 100_000);
         loop {
             let Some(f) = rate_factors(rate, exact_q.as_ref(), p)? else {
                 let Some(next) = finer(p) else {
@@ -1902,23 +2247,55 @@ impl FixedCouponBond {
                 p = next;
                 continue;
             };
-            let (lo, _, lo_flags) =
+            if use_perp {
+                let (vn_lo, vn_lo_s, vlf) =
+                    pow_directed(&f.v_lo, f.v_lo_strict, self.periods, p, Rounding::Floor);
+                let (vn_hi, vn_hi_s, vhf) =
+                    pow_directed(&f.v_hi, f.v_hi_strict, self.periods, p, Rounding::Ceiling);
+                if (vlf | vhf).contains(Status::INSUFFICIENT_STORAGE) {
+                    return Err(ConversionError::Range);
+                }
+                if vn_hi.is_finite() && vn_hi < Decimal::new(5, 1) {
+                    let vn = StrictIv {
+                        lo: vn_lo,
+                        lo_s: vn_lo_s,
+                        hi: vn_hi,
+                        hi_s: vn_hi_s,
+                    };
+                    let pp = perp_price_iv(self, rate, false, par, &f, &vn, p)?;
+                    if pp.price.lo.is_finite()
+                        && (pp.price.lo > *target || (pp.price.lo == *target && pp.price.lo_s))
+                    {
+                        return Ok(Ordering::Greater);
+                    }
+                    if pp.price.hi.is_finite()
+                        && (pp.price.hi < *target || (pp.price.hi == *target && pp.price.hi_s))
+                    {
+                        return Ok(Ordering::Less);
+                    }
+                }
+            }
+            let (lo, lo_s, lo_flags) =
                 directed_price(self, false, &f.v_lo, f.v_lo_strict, p, Rounding::Floor);
-            let (hi, _, hi_flags) =
+            let (hi, hi_s, hi_flags) =
                 directed_price(self, false, &f.v_hi, f.v_hi_strict, p, Rounding::Ceiling);
             if (lo_flags | hi_flags).contains(Status::INSUFFICIENT_STORAGE) {
                 return Err(ConversionError::Range);
             }
-            if lo.is_finite() && lo > *target {
+            if lo.is_finite() && (lo > *target || (lo == *target && lo_s)) {
                 return Ok(Ordering::Greater);
             }
-            if hi.is_finite() && hi < *target {
+            if hi.is_finite() && (hi < *target || (hi == *target && hi_s)) {
                 return Ok(Ordering::Less);
             }
             if lo.is_finite() && lo == hi {
                 return lo.partial_cmp(target).ok_or(ConversionError::NonFinite);
             }
             let budget = (p as u64).saturating_mul(4).max(100_000);
+            if exact_q.is_none() && span <= p as u128 && u64::try_from(span).ok().is_some_and(fits)
+            {
+                exact_q = growth(rate).ok();
+            }
             if let Some(q) = &exact_q
                 && power_within(&q.coeff, self.periods, budget)
                 && let Some(exp_digits) = q.exp.unsigned_abs().checked_mul(u64::from(self.periods))

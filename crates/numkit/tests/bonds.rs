@@ -290,3 +290,118 @@ fn wide_gaps_and_high_precision() -> Test {
     assert!(fl16.clear_status().contains(Status::INEXACT));
     Ok(())
 }
+
+#[test]
+fn regression_review_fixes() -> Test {
+    // 1. Non-par u32::MAX bonds near exact perpetuity limits (positive and negative E).
+    for (face, coupon, r, p_lim, mac_lim, mod_lim, conv_lim, above) in [
+        (101, 5, Decimal::new(5, 2), "100", "21", "20", "800", true),
+        (100, 5, Decimal::new(1, 1), "50", "11", "10", "200", true),
+        (99, 5, Decimal::new(5, 2), "100", "21", "20", "800", false),
+    ] {
+        let bond = FixedCouponBond::new(Decimal::from(face), Decimal::from(coupon), u32::MAX)?;
+        let p_d: Decimal = p_lim.parse()?;
+        let mac_d: Decimal = mac_lim.parse()?;
+        let mod_d: Decimal = mod_lim.parse()?;
+        let conv_d: Decimal = conv_lim.parse()?;
+        for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+            let mut cx = Context::new(16)?.with_rounding(mode);
+            let m = bond.measures(&r, &mut cx)?;
+            assert!(cx.clear_status().contains(Status::INEXACT));
+            assert_eq!(m.price, bond.price(&r, &mut cx)?);
+            let eps = Decimal::new(if above { 1 } else { -1 }, 30);
+            let mut ref_cx = Context::new(16)?.with_rounding(mode);
+            assert_eq!(m.price, ref_cx.add(&p_d, &eps), "{face} {r} P {mode:?}");
+            assert_eq!(
+                m.macaulay_duration,
+                ref_cx.add(&mac_d, &eps),
+                "{face} {r} Mac {mode:?}"
+            );
+            assert_eq!(
+                m.modified_duration,
+                ref_cx.add(&mod_d, &eps),
+                "{face} {r} Mod {mode:?}"
+            );
+            assert_eq!(
+                m.convexity,
+                ref_cx.add(&conv_d, &eps),
+                "{face} {r} Conv {mode:?}"
+            );
+        }
+    }
+    // price_cmp(0.05, 100) for F = 101, C = 5, n = u32::MAX must see P(0.05) > 100.
+    let perp_above = FixedCouponBond::new(Decimal::from(101), Decimal::from(5), u32::MAX)?;
+    let b = perp_above.yield_to_maturity(
+        &Decimal::from(100),
+        Decimal::new(1, 2),
+        Decimal::new(9, 2),
+        1,
+    )?;
+    assert_eq!(b.stop, RootStop::Limit);
+    assert_eq!((b.lower, b.upper), (Decimal::new(5, 2), Decimal::new(9, 2)));
+
+    // Also ex-coupon settlement on non-par u32::MAX bond at r = 0.05.
+    let ex = perp_above.settlement_bounds_with(
+        &Decimal::new(5, 2),
+        &Rational::ZERO,
+        numkit::CouponEntitlement::Ex,
+        20,
+    )?;
+    assert!(ex.dirty.width_with(&mut Context::new(30)?)? < Decimal::new(1, 15));
+
+    // 2. price_cmp lazy exact_q upgrade: rate = 1e-100001, C = 0, F = 1 + 1e-100001, n = 1, target = 1.
+    let tiny_r: Decimal = "1e-100001".parse()?;
+    let mut exact = Context::UNLIMITED;
+    let face = exact.add(&Decimal::ONE, &tiny_r);
+    let one_period = FixedCouponBond::new(face, Decimal::ZERO, 1)?;
+    let eq_b = one_period.yield_to_maturity(&Decimal::ONE, tiny_r.clone(), Decimal::ONE, 1)?;
+    assert_eq!(
+        (eq_b.stop, eq_b.lower, eq_b.upper, eq_b.iterations),
+        (RootStop::Exact, tiny_r.clone(), tiny_r, 0)
+    );
+
+    // 3. periods == 1 with huge face/coupon gap at r = 0 and r = 0.05.
+    let big_one = FixedCouponBond::new("1e1000000000".parse()?, Decimal::ONE, 1)?;
+    let mut cx10 = Context::new(10)?;
+    let m0 = big_one.measures(&Decimal::ZERO, &mut cx10)?;
+    assert_eq!(m0.price, "1e1000000000".parse()?);
+    assert_eq!(m0.macaulay_duration, Decimal::ONE);
+    assert_eq!(m0.modified_duration, Decimal::ONE);
+    assert_eq!(m0.convexity, Decimal::from(2));
+    assert!(cx10.clear_status().contains(Status::INEXACT));
+
+    let r05 = Decimal::new(5, 2);
+    let m5 = big_one.measures(&r05, &mut cx10)?;
+    assert_eq!(m5.macaulay_duration, Decimal::ONE);
+    assert_eq!(m5.modified_duration, "0.9523809524".parse()?);
+    assert_eq!(m5.convexity, "1.814058957".parse()?);
+    assert!(cx10.clear_status().contains(Status::INEXACT));
+
+    // 4. Atomicity of cx.status() when measures returns Err(ConversionError::Range).
+    for (bond, rate) in [
+        (
+            FixedCouponBond::new(Decimal::from(100), Decimal::ZERO, 500)?,
+            Decimal::new(1, 2),
+        ),
+        (
+            FixedCouponBond::new(Decimal::from(100), Decimal::new(1, 1_000_000), 1000)?,
+            Decimal::ZERO,
+        ),
+        (
+            FixedCouponBond::new(Decimal::from(100), Decimal::ONE, 500)?,
+            Decimal::new(1, 2),
+        ),
+    ] {
+        let mut restricted = Context::new(4)?.with_exponents(-2, 2)?;
+        restricted.raise(Status::DIVISION_BY_ZERO);
+        assert_eq!(
+            bond.measures(&rate, &mut restricted),
+            Err(ConversionError::Range)
+        );
+        assert_eq!(
+            restricted.status(),
+            Status::DIVISION_BY_ZERO | Status::INSUFFICIENT_STORAGE
+        );
+    }
+    Ok(())
+}
