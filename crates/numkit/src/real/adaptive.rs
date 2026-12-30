@@ -828,11 +828,17 @@ impl<T: RealEndpoint> Node<T> {
                     }
                     meter.node::<SLICED>().await?;
                     let specialized = match op {
-                        BinaryOp::Pow if SLICED => {
-                            match power::kernel(a, b, cache, key as usize, cx, meter)? {
-                                power::Sliced::Complete(result) => result,
-                                power::Sliced::Kernel(kernel) => Some(kernel.await?),
-                            }
+                        BinaryOp::Pow if SLICED => 'specialize: {
+                            // Finish preparation before the checkpoint so
+                            // the continuation holds only the kernel pointer.
+                            let kernel = {
+                                let selected = power::kernel(a, b, cache, key as usize, cx, meter)?;
+                                match selected {
+                                    power::Sliced::Complete(result) => break 'specialize result,
+                                    power::Sliced::Kernel(kernel) => kernel,
+                                }
+                            };
+                            Some(kernel.await?)
                         }
                         BinaryOp::Pow => power::unrestricted(a, b, cache, key as usize, cx, meter)?,
                         BinaryOp::Log => Self::logarithm((a, b), cache, cx, prior.as_ref())?,
