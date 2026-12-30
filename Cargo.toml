@@ -6,8 +6,8 @@ members = [
 	"crates/geometry",
 	"integrations/*",
 ]
-# C sources that build against numkit-capi.
-exclude = ["integrations/mpfr"]
+# Standalone integrations excluded from the root workspace.
+exclude = ["integrations/gmp", "integrations/mpfr"]
 default-members = ["crates/numkit"]
 
 [workspace.package]
