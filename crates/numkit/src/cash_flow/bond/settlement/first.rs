@@ -4,7 +4,7 @@ mod schedule;
 
 use core::ops::RangeInclusive;
 
-use super::{BondSettlement, CouponEntitlement, FixedCouponBond, bracket, growth, price_range};
+use super::{BondSettlement, CouponEntitlement, FixedCouponBond, bracket, growth_interval};
 use crate::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
 
 /// The current first coupon period of a fixed-coupon schedule. Its
@@ -31,18 +31,12 @@ impl FirstCouponPeriod {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] unless 0 < L ≤ 2 and
-    /// 0 ≤ f < 1. Each reduced input numerator and denominator may
-    /// occupy at most 8,192 bits, else [`ConversionError::Range`].
+    /// 0 ≤ f < 1.
     pub fn new(
         length: Rational,
         elapsed: Rational,
         entitlement: CouponEntitlement,
     ) -> Result<Self, ConversionError> {
-        for value in [&length, &elapsed] {
-            if value.numerator_limbs().len() > 128 || value.denominator_limbs().len() > 128 {
-                return Err(ConversionError::Range);
-            }
-        }
         if length <= Rational::ZERO
             || length > Rational::from_integer(2)
             || elapsed < Rational::ZERO
@@ -50,8 +44,7 @@ impl FirstCouponPeriod {
         {
             return Err(ConversionError::Invalid);
         }
-        // Each product has at most 16,384 bits per component. Subtract
-        // before decimal conversion to preserve the time near payment.
+        // Subtract before decimal conversion to preserve the time near payment.
         let remaining = &length * (Rational::ONE - &elapsed);
         let accrual = match entitlement {
             CouponEntitlement::Cum => &length * elapsed,
@@ -69,12 +62,11 @@ impl FirstCouponPeriod {
     /// before converting the fractional exponent to a decimal interval.
     fn growth_factor(
         time: &Rational,
-        q: &Decimal,
+        base: &Interval<Decimal>,
         cx: &mut Context,
     ) -> Result<Interval<Decimal>, ConversionError> {
-        let base = Interval::singleton(q.clone())?;
         if *time == Rational::ONE {
-            return Ok(base);
+            return Ok(base.clone());
         }
         if *time == Rational::from_integer(2) {
             return base.square_with(cx);
@@ -120,7 +112,7 @@ impl FixedCouponBond {
     ///
     /// # Errors
     ///
-    /// Requires a finite rate above −1 and 1 to 4,096 digits.
+    /// Requires a finite rate above −1 and precision in `1..=Context::MAX_PRECISION`.
     /// Propagates arithmetic and power limits as in
     /// [`Self::settlement_bounds_with`].
     pub fn first_coupon_bounds(
@@ -145,17 +137,19 @@ impl FixedCouponBond {
         last: Option<&Rational>,
         precision: usize,
     ) -> Result<BondSettlement, ConversionError> {
-        if precision > 4096 {
-            return Err(ConversionError::Range);
-        }
         let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
-        let q = growth(rate)?;
+        let base = growth_interval(rate, &mut cx)?;
         let mut value = if let Some(length) = last {
-            self.later_payments(rate, &q, length, &mut cx)?
+            self.later_payments(rate, &base, length, &mut cx)?
+        } else if self.periods == 1 {
+            Interval::singleton(self.face().clone())?
         } else {
-            let flows = self.transferred_cash(CouponEntitlement::Ex)?;
-            let payments = flows.get(1..).ok_or(ConversionError::Invalid)?;
-            price_range(rate, payments, cx)?
+            let rest = Self {
+                face: self.face().clone(),
+                coupon: self.coupon.clone(),
+                periods: self.periods - 1,
+            };
+            rest.price_range(rate, false, cx)?
         };
         let coupon = Interval::singleton(self.coupon.clone())?;
         if period.entitlement == CouponEntitlement::Cum && !self.coupon.is_zero() {
@@ -166,7 +160,7 @@ impl FixedCouponBond {
         let dirty = if rate.is_zero() {
             value
         } else {
-            let factor = FirstCouponPeriod::growth_factor(&period.remaining, &q, &mut cx)?;
+            let factor = FirstCouponPeriod::growth_factor(&period.remaining, &base, &mut cx)?;
             value.div_with(&factor, &mut cx)?
         };
         let weight = Interval::from_rational(&period.accrual, &mut cx)?;

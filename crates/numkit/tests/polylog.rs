@@ -210,3 +210,59 @@ fn real_part_above_the_cut() -> Test {
     assert_eq!(c.dilog_real(&Decimal::INFINITY), Decimal::NEG_INFINITY);
     Ok(())
 }
+
+#[test]
+fn continued_dilog_on_both_sides_of_its_zero() -> Test {
+    // Arb real-part enclosures at 120 digits. The sign is undecided at
+    // the initial working precision for both inputs.
+    for (x, reference) in [
+        (
+            "12.5951703698450161286398964948646070956542905107747667",
+            "1.068130686204256022659209630699132224650010216488794e-53",
+        ),
+        (
+            "12.5951703698450161286398964948646070956542905107747668",
+            "-8.775267301143331598566397145505085264007264224314048e-54",
+        ),
+    ] {
+        let x: Decimal = x.parse()?;
+        let reference: Decimal = reference.parse()?;
+        for mode in MODES {
+            for mut c in [
+                Context::new(12)?.with_rounding(mode),
+                Context::new(8)?
+                    .with_exponents(-10, 10)?
+                    .with_rounding(mode),
+            ] {
+                let mut oracle = c;
+                let expected = oracle.round(&reference);
+                let got = c.dilog_real(&x);
+                assert!(
+                    got.total_cmp(&expected).is_eq(),
+                    "{x} {mode:?}: {got} != {expected}"
+                );
+                assert_eq!(c.status(), oracle.status(), "{x} {mode:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn continued_dilog_preserves_special_values() -> Test {
+    let mut c = Context::DEFAULT;
+    let zero = -Decimal::ZERO;
+    assert!(c.dilog_real(&zero).total_cmp(&zero).is_eq());
+    assert_eq!(c.dilog_real(&Decimal::NEG_INFINITY), Decimal::NEG_INFINITY);
+    assert_eq!(
+        c.dilog_real(&"-NaN7".parse::<Decimal>()?).to_string(),
+        "-NaN7"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(
+        c.dilog_real(&"-sNaN8".parse::<Decimal>()?).to_string(),
+        "-NaN8"
+    );
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    Ok(())
+}

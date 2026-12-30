@@ -199,7 +199,7 @@ fn simultaneous_cluster_progress() -> Test {
 
 #[test]
 fn rational_budgets_and_validation() -> Test {
-    use ConversionError::{Invalid, Range};
+    use ConversionError::Invalid;
     let a = point(1, 0);
     assert_eq!(P::ZERO.certify_root_estimates(&[]), Err(Invalid));
     assert_eq!(
@@ -211,27 +211,34 @@ fn rational_budgets_and_validation() -> Test {
         poly([1, 0, 1]).certify_root_estimates(&[a.clone(), a]),
         Err(Invalid)
     );
+    // Degree above 16 now validates count match rather than rejecting on degree.
     assert_eq!(
         P::new(vec![Q::ONE; 18]).certify_root_estimates(&[]),
-        Err(Range)
+        Err(Invalid)
     );
+    // Combined LCD well above 1,024 bits now certifies cleanly.
     let lead = Q::from_integer(2).checked_powi(-600)?;
     let b = Q::from_integer(3).checked_powi(-320)?;
     let p = P::new([lead.clone(), Q::ONE]);
-    assert_eq!(
-        p.certify_root_estimates(&[Complex::new(b, Q::ZERO)]),
-        Err(Range)
+    let expected = [Complex::new(
+        -Q::from_integer(2).checked_powi(600)?,
+        Q::ZERO,
+    )];
+    verify(
+        &p.certify_root_estimates(&[Complex::new(b, Q::ZERO)])?,
+        &expected,
     );
-    assert!(
-        p.certify_root_estimates(&[Complex::new(lead, Q::ZERO)])
-            .is_ok()
+    verify(
+        &p.certify_root_estimates(&[Complex::new(lead, Q::ZERO)])?,
+        &expected,
     );
+    // Individual rational components above 1,024 bits now certify cleanly.
     let p = poly([1, 0]);
-    for n in [-1024, 1024] {
+    for n in [-1024, 1024, -1500, 1500] {
         let value = Q::from_integer(2).checked_powi(n)?;
-        assert_eq!(
-            p.certify_root_estimates(&[Complex::new(Q::ZERO, value)]),
-            Err(Range)
+        verify(
+            &p.certify_root_estimates(&[Complex::new(Q::ZERO, value)])?,
+            &[point(0, 0)],
         );
     }
     let limit = Q::from_integer(2).checked_powi(1023)?;
@@ -271,16 +278,72 @@ fn decimal_preflight_and_signed_zero() -> Test {
         );
     }
     let trailing = D::from_parts(false, numkit::BigUint::from(10u8).pow(308), -308)?;
-    for bad in [
+    for value in [
+        D::new(1, 308),
+        D::new(1, -307),
         D::new(1, 309),
         D::new(1, -308),
-        D::new(1, i32::MAX),
         trailing,
     ] {
-        assert_eq!(solve(bad), Err(Range));
-    }
-    for value in [D::new(1, 308), D::new(1, -307)] {
         verify(&solve(value)?, &[point(0, 0)]);
+    }
+    let huge = D::from_parts(false, 1u8.into(), 900_000_000_000_000_000)?;
+    assert_eq!(solve(huge), Err(Range));
+    Ok(())
+}
+
+#[test]
+fn degree_above_16_and_wide_decimal_certificates() -> Test {
+    // Degree 20 polynomial P(z) = (z - 1)(z - 2)...(z - 20).
+    let mut p = poly([1]);
+    let mut roots = Vec::with_capacity(20);
+    for k in 1..=20 {
+        p = &p * &poly([1, -k]);
+        roots.push(point(k, 0));
+    }
+    let exact_cover = p.certify_root_estimates(&roots)?;
+    verify(&exact_cover, &roots);
+    assert_eq!(exact_cover.components().len(), 20);
+    assert!(
+        exact_cover
+            .disks()
+            .iter()
+            .all(|d| *d.radius_sqr() == Q::ZERO)
+    );
+
+    // Certify perturbed estimates isolating all 20 simple roots.
+    let eps = Q::from_integer(10).checked_powi(-20)?;
+    let perturbed: Vec<_> = roots
+        .iter()
+        .map(|z| Complex::new(&z.re + &eps, Q::ZERO))
+        .collect();
+    let perturbed_cover = p.certify_root_estimates(&perturbed)?;
+    verify(&perturbed_cover, &roots);
+    assert_eq!(perturbed_cover.components().len(), 20);
+
+    // Same degree 20 polynomial certified via Report::certify on decimals.
+    let dec_coeffs: Vec<D> = p
+        .coefficients()
+        .iter()
+        .map(|q| q.to_decimal_exact().map_err(|_| ConversionError::Range))
+        .collect::<Result<Vec<_>, _>>()?;
+    let dec_roots: Vec<Complex<D>> = (1..=20)
+        .map(|k| Complex::new(D::from(k) + D::new(1, 20), D::ZERO))
+        .collect();
+    let dec_cover = report(dec_roots).certify(&Polynomial::new(&dec_coeffs))?;
+    verify(&dec_cover, &roots);
+    assert_eq!(dec_cover.components().len(), 20);
+
+    // Decimal inputs with > 308 coefficient digits and |exponent| > 308.
+    let long_digits = numkit::BigUint::from(10u8).pow(350) + numkit::BigUint::from(7u8);
+    let wide_dec = D::from_parts(false, long_digits, -350)?;
+    for value in [wide_dec, D::new(1, 400), D::new(1, -400)] {
+        let q = value.to_rational()?;
+        let coeffs = [D::ONE, -value.clone()];
+        let cover =
+            report(vec![Complex::new(value, D::ZERO)]).certify(&Polynomial::new(&coeffs))?;
+        verify(&cover, &[Complex::new(q, Q::ZERO)]);
+        assert_eq!(*cover.disks()[0].radius_sqr(), Q::ZERO);
     }
     Ok(())
 }

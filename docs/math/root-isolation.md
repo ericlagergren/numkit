@@ -98,16 +98,15 @@ After s splits, tested plus pending equals 1 + 2s. At most s + 1
 regions are pending. The caller limits s and no array is preallocated
 from the limit. Traversal uses a queue with no recursion.
 
-The degree cap of 64 bounds quadratic shifts. Before expanding powers
-of ten, let D bound digits of the scaled coefficients and W those of
-A and B. Each term (A+Bt)ⁱ (1+t)ⁿ⁻ⁱ has absolute coefficient sum at
+Descartes transforms have no fixed degree or bit cap. Before expanding
+powers of ten, let D bound digits of the scaled coefficients and W those
+of A and B. Each term (A+Bt)ⁱ (1+t)ⁿ⁻ⁱ has absolute coefficient sum at
 most 2ⁿ 10^(nW). There are n+1 ≤ 2ⁿ terms, so 4(D+nW)+2n bits suffice
 per stored coefficient. Each subsequent translation has n passes that
 at most double the largest magnitude, and scaling by powers of two adds
-at most n bits. If either bound exceeds 16,384 bits the subtree uses
-Horner. This limits a transform to 65 integers with at most 130 KiB
-of magnitude data in total, excluding allocator overhead.
-The shift caps control the new representation. The original decimal
+at most n bits. Checked arithmetic and fallible storage preflights fall
+back to interval Horner when shifts or both child buffers do not fit in
+memory (or when shift exponents exceed `usize`). The original decimal
 operands, exact midpoints, fallback arithmetic and output still depend
 on input sizes and the split budget.
 
