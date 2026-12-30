@@ -84,6 +84,21 @@ Karatsuba recomposition
 absolute differences fit low width
 unsigned middle and extra carry digit
 final product width
+[log_burst.py]
+log burst nested prefix monotonicity
+log burst quotient identity
+log burst chunk argument bound
+log burst telescoping step
+log burst terminal Lipschitz bound
+log burst terminal widening
+log burst double each kernel interval
+log residual directed quotient
+log residual derivative for positive r
+log residual derivative for negative r
+log residual correction interval
+log residual quadratic error identity
+log near-one direct series exponent
+log near-one downward power step
 [normal_scores.py]
 word complement equals arithmetic reflection
 reflected midpoints are complementary
