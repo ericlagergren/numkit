@@ -50,7 +50,13 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
     // For y = head/denominator in [1,2), z = (y-1)/(y+1).
     let numerator = &head - &denominator;
     let divisor = &head + &denominator;
-    let (lo, mut hi) = if let Some((a, b)) = super::odd::short(&numerator, &divisor, bits, false) {
+    // If z < 2^-floor(bits/16), the ninth odd power is below
+    // one unit at these widths. Near one, directly evaluating up
+    // to eight terms avoids an unnecessarily wide prefix tree.
+    let few_terms = bits >= 4096 && divisor.bits() - numerator.bits() > bits as u64 / 16;
+    let (lo, mut hi) = if few_terms {
+        series((numerator << bits) / divisor, bits)
+    } else if let Some((a, b)) = super::odd::short(&numerator, &divisor, bits, false) {
         (a << 1usize, b << 1usize)
     } else if let Some(pair) = super::odd::log_prefix(&head, &denominator, bits) {
         pair
