@@ -31,12 +31,23 @@ impl Context {
         })
     }
 
-    /// Apply a correction too small to reach the last input bit or a
-    /// rounding boundary, except when the leading term lies on one.
+    /// Apply a correction too small to reach the last input bit or any
+    /// adjacent rounding boundary, except when `x` itself lies on one.
+    ///
+    /// Let `a = x.adjusted()` and `g = max(a - p - 1, etiny - 1)`. Every
+    /// rounding boundary (grid point or midpoint, including the half-ULP
+    /// step `2^(a - p - 1)` below `2^a`) is a multiple of `2^g`.
+    /// - If `x.exp >= g`, `x` lies on a boundary, so every other boundary
+    ///   is at distance at least `2^g`, and `e <= a - p - 4 < g`.
+    /// - If `x.exp < g`, `x` is off-grid at distance at least `2^x.exp`
+    ///   from any boundary, and `e <= x.exp - 4 < x.exp`.
+    ///
+    /// Callers must ensure `0 < |v - x| < 2^min(x.exp, g)` with sign `negative`.
     fn near(&mut self, x: &Float, negative: bool) -> Float {
         if self.exact {
-            return self.invalid();
+            return self.storage();
         }
+        debug_assert!(x.is_finite() && !x.is_zero());
         let e = x.exp.min(x.adjusted() - self.precision() as i64) - 4;
         self.add(x, &Float::finite(negative, BigUint::ONE, e))
     }
@@ -140,6 +151,9 @@ impl Context {
 impl Float {
     /// A nonzero integral part and a signed displacement so small that
     /// rounding an elementary function can depend on its direction.
+    ///
+    /// Requiring `adjusted in -1..=60` keeps `n != 0` within `i64` (up to
+    /// `2^61`), and `delta.adjusted() < -(bits + 8)` gives `|delta| < 2^-(bits + 8)`.
     fn near_integer(&self, bits: usize) -> Option<(i64, Self)> {
         if self.exp >= -(bits as i64 + 8) || !(-1..=60).contains(&self.adjusted()) {
             return None;
@@ -154,7 +168,14 @@ impl Float {
         (delta.adjusted() < -(bits as i64 + 8)).then_some((n, delta))
     }
 
-    /// The first nonlinear correction lies below the last significant bit.
+    /// True when any nonlinear correction `|Delta| <= x^2` lies strictly
+    /// below both the input's LSB and every adjacent rounding boundary.
+    ///
+    /// With `a = self.adjusted()`:
+    /// - `a < -(p + 8)` implies `2(a + 1) < a - p - 6 < a - p - 1`, so
+    ///   `x^2 < 2^(2a + 2) < 2^(a - p - 1)` (half-ULP even below `2^a`).
+    /// - `2(a + 1) < self.exp` implies `x^2 < 2^(2a + 2) <= 2^(self.exp - 1)`,
+    ///   covering subnormals, below-`etiny` inputs, and significands longer than `p`.
     fn tiny(&self, cx: &Context) -> bool {
         self.adjusted() < -(cx.precision() as i64 + 8) && 2 * (self.adjusted() + 1) < self.exp
     }

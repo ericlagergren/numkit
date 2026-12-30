@@ -36,6 +36,8 @@ impl Context {
             return (x.clone(), Float::ONE);
         }
         if x.tiny(self) {
+            // For |x| < 2^-(p+8): |sin(x) - x| < |x|^3/6 < x^2,
+            // |tan(x) - x| < |x|^3/2 < x^2, and 0 < 1 - cos(x) < x^2/2 < 2^-(p+1).
             let s = if sine {
                 self.near(x, x.neg == tangent)
             } else {
@@ -120,8 +122,9 @@ impl Context {
             return self.storage();
         }
         let cos = cosine ^ reflected;
-        // For a tiny angle t, 0 < 1 − cos(t) < t²/2. This
-        // correction is below half the spacing on the low side of one.
+        // For t = pi*f with 0 < f < 1/4, t < 2^(f.adjusted() + 3), so
+        // 0 < 1 - cos(t) < t^2/2 < 2^(2*f.adjusted() + 5) <= 2^(-(p + 1)),
+        // strictly inside the half-ULP spacing on the low side of +/-1.
         if cos && 2 * f.adjusted() + 6 <= -(self.precision() as i64) {
             return self.near(&Float::ONE.with_sign(neg), !neg);
         }
@@ -168,6 +171,7 @@ impl Context {
             };
             return self.certified(if !cosine && x.neg { -angle } else { angle });
         }
+        // For |x| < 2^-(p+8), 0 < |asin(x) - x| < |x|^3/3 < x^2 < 2^(2(a+1)).
         if !cosine && x.tiny(self) {
             return self.near(x, x.neg);
         }
@@ -197,26 +201,56 @@ impl Context {
         }
         let gap = x.adjusted() - y.adjusted();
         let special = axis || x.is_zero() || y.is_infinite();
-        // The quotient differs from a rounding boundary by a relative
-        // 2^-max(p_y, p_x+p+2) or more, unless it lies on one. The first
-        // correction is below 2^(-2 gap), so it cannot cross a boundary.
+        // Every rounding boundary b (normal, binade transition, or subnormal) writes
+        // b = M * 2^b.exp with 1 <= M < 2^(p+1), so 2^b.exp > b / 2^(p+1) (even
+        // below 2^k where b = (2^(p+1)-1) * 2^(k-p-1)). Hence r = |y|/x != b gives
+        // |r - b|/r > 2^-max(p_y, p_x + p + 1). Meanwhile (r - atan(r))/r < r^2/3 < 2^(1 - 2*gap),
+        // so 2*gap > max(p_y, p_x + p) + 4 prevents crossing a boundary; gap > p + 10
+        // also keeps r - atan(r) < 2^(r.adjusted()-p-3).
         let p = self.precision() as i64;
         let near = (y.precision() as i64).max(x.precision() as i64 + p) + 4;
         if !special && !x.neg && gap > p + 10 && 2 * gap > near {
+            if self.exact {
+                return self.storage();
+            }
             let mut c = *self;
             c.clear_status();
             let ratio = c.div(y, x);
-            if c.status().contains(Status::INEXACT) {
-                // A quotient exactly on a midpoint is approached from below.
-                let mut probe = Self::UNLIMITED;
-                let z = probe.div(y, x);
-                if z.is_finite() {
-                    return self.near(&z, !y.neg);
-                }
+            if !ratio.is_finite() {
                 self.flags |= c.flags;
                 return ratio;
             }
-            return self.near(&ratio, !y.neg);
+            let z = if c.status().contains(Status::INEXACT) {
+                // Probe with ACCUMULATOR (emin = -3*MAX_EXPONENT, emax = 3*MAX_EXPONENT)
+                // so exact subnormal midpoints at MAX_PRECISION (etiny - 1) fit in range.
+                let mut probe = Self::ACCUMULATOR;
+                let z = probe.div(y, x);
+                if !z.is_finite() {
+                    if probe.status().contains(Status::INVALID_OPERATION) {
+                        self.flags |= c.flags;
+                        return ratio;
+                    }
+                    return self.storage();
+                }
+                z
+            } else {
+                ratio
+            };
+            // Since 2*gap > y.precision() + 4 and z.precision() <= y.precision(),
+            // 0 < |z| - |atan(z)| < 2^(z.exp - 4) < 2^(z.exp - 1). When z lies on or
+            // below etiny in the subnormal grid, subtract 2^(z.exp - 1) directly
+            // with a sticky tail so MAX_PRECISION never shifts by p guard bits.
+            if z.exp < self.etiny() || (z.exp == self.etiny() && z.adjusted() < self.exponents().0)
+            {
+                if !Self::fits_bits(z.precision().saturating_add(1)) {
+                    return self.storage();
+                }
+                let Some(exp) = z.exp.checked_sub(1) else {
+                    return self.storage();
+                };
+                return self.finish(y.neg, (&z.sig << 1) - 1u8, exp, true);
+            }
+            return self.near(&z, !y.neg);
         }
         if special {
             let angle = if axis {
@@ -256,6 +290,8 @@ impl Context {
             return if cosine { Float::ONE } else { x.clone() };
         }
         if x.tiny(self) {
+            // For |x| < 2^-(p+8): 0 < cosh(x) - 1 < x^2 < 2^-(p+1) and
+            // |sinh(x) - x| < |x|^3/5 < x^2 < 2^(2(a+1)).
             return if cosine {
                 self.near(&Float::ONE, false)
             } else {
@@ -285,9 +321,11 @@ impl Context {
         if x.is_infinite() {
             return unit;
         }
+        // For |x| > (p + 8)/2, 0 < 1 - tanh(|x|) = 2/(e^(2|x|) + 1) < 2*e^-(p+8) < 2^-(p+7) < 2^-(p+1).
         if x.abs() > Float::finite(false, (self.precision() + 8).into(), -1) {
             return self.near(&unit, !x.neg);
         }
+        // For |x| < 2^-(p+8), |x - tanh(x)| < |x|^3/3 < x^2 < 2^(2(a+1)).
         if x.tiny(self) {
             return self.near(x, !x.neg);
         }
@@ -314,6 +352,7 @@ impl Context {
         if !x.is_finite() || x.is_zero() {
             return self.round(x);
         }
+        // For |x| < 2^-(p+8), |x - asinh(x)| < |x|^3/6 < x^2 < 2^(2(a+1)).
         if x.tiny(self) {
             return self.near(x, !x.neg);
         }
@@ -340,6 +379,7 @@ impl Context {
             self.flags |= Status::DIVISION_BY_ZERO;
             return Float::INFINITY.with_sign(x.neg);
         }
+        // For |x| < 2^-(p+8), |atanh(x) - x| < |x|^3/2 < x^2 < 2^(2(a+1)).
         if x.tiny(self) {
             return self.near(x, x.neg);
         }

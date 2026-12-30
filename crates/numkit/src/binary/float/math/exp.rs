@@ -96,13 +96,16 @@ impl Context {
             return if minus_one { x.clone() } else { Float::ONE };
         }
         if x.tiny(self) {
+            // For |x| < 2^-(p+8), |exp(x) - 1 - x| < x^2 < 2^(2(a+1)) and
+            // |exp(x) - 1| < 2|x| < 2^-(p+7) < 2^-(p+1) <= half-step at 1.
             return if minus_one {
                 self.near(x, false)
             } else {
                 self.near(&Float::ONE, x.neg)
             };
         }
-        // Negative expm1 approaches -1 from above.
+        // For x < -(p + 8), 0 < exp(x) < e^-(p+8) < 2^-(p+8) < 2^-(p+1),
+        // strictly below the half-step above -1 (2^-(p+1), or 2^-p if emin = 0).
         if minus_one && x.neg {
             if x.cmp_abs(&Float::from(self.precision() + 8)).is_gt() {
                 return self.near(&-Float::ONE, false);
@@ -210,6 +213,10 @@ impl Context {
         }
         if base.is_none() && (-1..=0).contains(&x.adjusted()) {
             let delta = x - Float::ONE;
+            if !delta.is_finite() {
+                return self.storage();
+            }
+            // For |delta| < 2^-(p+8), |ln(1 + delta) - delta| < delta^2 < 2^(2(a+1)).
             if delta.tiny(self) {
                 return self.near(&delta, true);
             }
@@ -218,8 +225,10 @@ impl Context {
             if x == b {
                 return Float::ONE;
             }
-            // log2 just above or below an exact power of two can round
-            // differently even when the mantissa rounds to the power.
+            // With m = 2^-x.adjusted() * x in [1, 2) and |delta| < 2^-(p+8),
+            // 0 < |log2(x) - k| = |log2(1 + delta/n)| < 2|delta| < 2^-(p+7).
+            // Since k != 0 is an integer, k.exp >= 0 and the nearest other
+            // boundary to k is at distance >= max(2^(k.adjusted()-p-1), 2^(etiny-1)) >= 2^-(p+1).
             if *b == Float::from(2) && x.precision() > self.precision() + 8 {
                 let mut m = x.clone();
                 m.exp -= x.adjusted();
@@ -358,10 +367,16 @@ impl Context {
         }
         if a.sig == BigUint::ONE && !y.is_integer() {
             let power = self.product(&Float::from(a.exp), y);
+            // |delta| < 2^-(p+8) implies |2^(n+delta) - 2^n| < 2^(n - p - 8),
+            // strictly inside the half-ULP spacing 2^(n - p - 1) below 2^n
+            // (and below 2^(etiny - 1) when n <= emin).
             if let Some((n, delta)) = power.near_integer(self.precision()) {
                 return self.near(&Float::finite(false, BigUint::ONE, n), delta.neg);
             }
         }
+        // Near 1, |ln(a)| < 2^(2 - loss), so |y ln(a)| < 2^-(p+69) and |a^y - 1| < 2^-(p+68).
+        // Elsewhere |a.adjusted()| <= MAX_EXPONENT + 2 * MAX_PRECISION - 1 < 2^60, so
+        // |ln(a)| < 2^60, |y ln(a)| < 2^-(p+11), and |a^y - 1| < 2^-(p+10) < 2^-(p+1).
         if y.adjusted() - loss < -(self.precision() as i64 + 72) {
             return self.near(&Float::ONE.with_sign(neg), !grows ^ neg);
         }
