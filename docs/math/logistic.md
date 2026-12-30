@@ -63,23 +63,24 @@ computed gradient does not establish a finite or unique solution.
 `Limit`, `LineSearch` and `Resolution` expose an exhausted step budget,
 a failed line search and loss of numerical resolution, respectively.
 
-The model accepts 1–64 predictors and requires at least one row with
+The model accepts at least one predictor and requires at least one row with
 positive weight. Both logistic and Poisson fits validate every row in
 order and reserve storage only for positive-weight rows. The historical
-`MAX_ROWS` value of 4,096 remains available for source compatibility.
-Longer observation slices are supported.
+`MAX_ROWS` (4,096), `MAX_ADJUSTED` (8,192) and `MAX_SCORE` (32,768)
+constants remain available for source compatibility. Longer slices,
+wider column counts, larger finite exponents and larger scores are
+supported until the underlying arithmetic or allocation fails.
 
-Predictors, weights, penalties and coefficients must
-be finite, have at most 4,096 coefficient digits and have an adjusted
-exponent in [−8,192, 8,192]. The rounded score must lie in
-[−32,768, 32,768]. Each model reduction allows a span of 65,536 decimal
-places and 128 occupied exponent bins. Out-of-range initial evaluations
-fail. A model range error at a later trial rejects that trial, so the
-search can backtrack. Errors in the optimizer itself propagate.
+Predictors, weights, penalties and coefficients may use any finite
+decimal value. Each model reduction uses an unbounded exact product
+accumulator. Out-of-range initial evaluations fail. A model range error
+at a later trial rejects that trial, so the search can backtrack. Errors
+in the optimizer itself propagate.
 
-The [L-BFGS options](../../crates/numkit/src/lbfgs.rs) allow 1–4,096
-significant digits, 1–32 correction pairs and 1–64 trials per accepted
-step. At most 1 + max_iterations × max_line_search optimizer calls and
-one additional evaluation for diagnostics are needed. Each evaluation
-uses one exponential and one `ln_1p` per active row, and work linear in the
-number of rows times columns at fixed arithmetic cost.
+The [L-BFGS options](../../crates/numkit/src/lbfgs.rs) require at least
+1 significant digit (at most `Context::MAX_PRECISION - 12` for GLM
+likelihood guards), at least 1 correction pair and at least 1 trial per
+accepted step. At most 1 + max_iterations × max_line_search optimizer
+calls and one additional evaluation for diagnostics are needed. Each
+evaluation uses one exponential and one `ln_1p` per active row, and work
+linear in the number of rows times columns at fixed arithmetic cost.

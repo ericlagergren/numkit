@@ -222,12 +222,10 @@ fn armijo_backtracks_and_preserves_cached_values() -> Test {
 #[test]
 fn validation_and_callbacks() -> Test {
     let o = Options::default();
-    let large: D = "9".repeat(4097).parse()?;
     for (lo, hi, error) in [
         (D::ONE, D::ZERO, Error::Invalid),
         (D::NAN, D::ONE, Error::NonFinite),
         (D::ZERO, D::INFINITY, Error::NonFinite),
-        (D::ZERO, large, Error::Range),
     ] {
         let mut called = false;
         let result = o.minimize_bounded([D::ONE], &[lo], &[hi], |_, _| {
@@ -241,11 +239,21 @@ fn validation_and_callbacks() -> Test {
         o.minimize_bounded([], &[], &[], |_, _| Err(Error::Range)),
         Err(Error::Invalid)
     );
-    let wide = core::array::from_fn::<_, 65, _>(|_| D::ZERO);
-    assert_eq!(
-        o.minimize_bounded(wide.clone(), &wide, &wide, |_, _| Err(Error::Invalid)),
-        Err(Error::Range)
-    );
+    let large: D = "9".repeat(4097).parse()?;
+    let r = o.minimize_bounded([D::ONE], &[D::ZERO], &[large], |_, [x]| {
+        Ok((x.clone(), [D::ONE]))
+    })?;
+    assert_eq!(r.stop, Stop::Zero);
+    assert_eq!(r.point, [D::ZERO]);
+    let wide_start: [D; 70] = core::array::from_fn(|_| D::ONE);
+    let lower: [D; 70] = core::array::from_fn(|_| D::ZERO);
+    let upper: [D; 70] = core::array::from_fn(|_| D::from(2));
+    let r = o.minimize_bounded(wide_start, &lower, &upper, |cx, x| {
+        let value = x.iter().fold(D::ZERO, |acc, v| cx.add(&acc, v));
+        Ok((value, core::array::from_fn(|_| D::ONE)))
+    })?;
+    assert_eq!(r.stop, Stop::Zero);
+    assert!(r.point.iter().all(D::is_zero));
     assert_eq!(
         o.minimize_bounded([D::NAN], &[D::ZERO], &[D::ONE], |_, _| Err(Error::Invalid)),
         Err(Error::NonFinite)

@@ -1,7 +1,10 @@
 //! Powell–Hestenes–Rockafellar augmented Lagrangians over a closed box.
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use super::{Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, validate};
+use super::{
+    Bounds, Context, D, Error, Options, Result, Sample, Stop, finite, norm, try_vec, validate,
+    vec_from_array, vec_from_slice, vec_to_array,
+};
 use crate::DecimalDot;
 
 /// One simultaneous evaluation of a smooth constrained objective.
@@ -21,15 +24,15 @@ pub struct AugmentedSample<const N: usize> {
 /// Settings for a sequence of box-constrained augmented problems.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AugmentedOptions {
-    /// Fresh bounded L-BFGS solve at each outer step, at most 4096 iterations.
+    /// Fresh bounded L-BFGS solve at each outer step.
     pub inner: Options,
     /// Absolute tolerance for all three reported residual norms.
     pub tolerance: D,
     /// Positive starting quadratic penalty ρ.
     pub initial_penalty: D,
-    /// Upper bound on ρ, at most 10⁶⁴.
+    /// Upper bound on ρ, at least `initial_penalty`.
     pub max_penalty: D,
-    /// Maximum inner solves, up to 256.
+    /// Maximum number of inner solves.
     pub max_outer_iterations: u32,
 }
 
@@ -113,9 +116,7 @@ impl<const N: usize> AugmentedSample<N> {
     /// value can be rejected by the inner line search.
     fn check(&self, expected: Shape) -> Result<bool> {
         let (m, p) = self.shape();
-        if m.saturating_add(p) > 32 {
-            return Err(Error::Range);
-        }
+        m.checked_add(p).ok_or(Error::Range)?;
         if expected != (m, p) {
             return Err(Error::Invalid);
         }
@@ -145,11 +146,11 @@ struct Dual {
 
 impl Dual {
     /// Zero initial estimates, including when there are no constraints.
-    fn zero((m, p): Shape) -> Self {
-        Self {
-            lambda: vec![D::ZERO; m],
-            mu: vec![D::ZERO; p],
-        }
+    fn zero((m, p): Shape) -> Result<Self> {
+        Ok(Self {
+            lambda: try_vec(D::ZERO, m)?,
+            mu: try_vec(D::ZERO, p)?,
+        })
     }
 
     /// Evaluate the multiplier update at a trial or accepted point.
@@ -159,7 +160,7 @@ impl Dual {
         rho: &D,
         s: &AugmentedSample<N>,
     ) -> Result<Self> {
-        let mut next = Self::zero(s.shape());
+        let mut next = Self::zero(s.shape())?;
         for ((slot, old), (h, _)) in next.lambda.iter_mut().zip(&self.lambda).zip(&s.equalities) {
             *slot = finite(cx.fma(rho, h, old))?;
         }
@@ -174,18 +175,18 @@ impl Dual {
 
     /// ∇f + J_hᵀλ + J_cᵀμ. With shifted multipliers this is also the
     /// gradient of the current augmented objective.
-    fn gradient<const N: usize>(&self, cx: &mut Context, s: &AugmentedSample<N>) -> Result<[D; N]> {
+    fn gradient<const N: usize>(&self, cx: &mut Context, s: &AugmentedSample<N>) -> Result<Vec<D>> {
         let weights = self.lambda.iter().chain(&self.mu);
         if weights.clone().all(D::is_zero) {
-            return Ok(s.gradient.clone());
+            return vec_from_slice(&s.gradient);
         }
         let rows = s.equalities.iter().chain(&s.inequalities);
         let active = weights.zip(rows).filter(|(weight, _)| !weight.is_zero());
         // Large opposing constraint terms can cancel. Round only after
         // combining them with the original objective derivative.
-        let mut g = s.gradient.clone();
+        let mut g = vec_from_slice(&s.gradient)?;
         for (i, component) in g.iter_mut().enumerate() {
-            let mut sum = DecimalDot::with_limits(65_536, 64)?;
+            let mut sum = DecimalDot::new();
             sum.add_product(component, &D::ONE)?;
             for (weight, (_, row)) in active.clone() {
                 sum.add_product(weight, row.get(i).ok_or(Error::Invalid)?)?;
@@ -222,7 +223,7 @@ impl Dual {
         for ((old, new), (c, _)) in self.mu.iter().zip(&next.mu).zip(&s.inequalities) {
             add(old, new, c, true)?;
         }
-        Ok((value, next.gradient(cx, s)?))
+        Ok((value, vec_to_array(next.gradient(cx, s)?)?))
     }
 }
 
@@ -266,12 +267,6 @@ impl AugmentedOptions {
         {
             return Err(Error::Invalid);
         }
-        if self.inner.max_iterations > 4096
-            || self.max_outer_iterations > 256
-            || self.max_penalty > D::new(1, -64)
-        {
-            return Err(Error::Range);
-        }
         Ok(())
     }
 
@@ -313,10 +308,10 @@ impl AugmentedOptions {
     ///
     /// # Errors
     ///
-    /// Applies [`Options::minimize_bounded`] limits. Rejects invalid settings,
-    /// changing row counts and more than 32 total constraint rows. Nonfinite
-    /// callback values are errors at accepted points and rejected at trial
-    /// points. Arithmetic limits and explicit callback errors propagate.
+    /// Applies [`Options::minimize_bounded`] limits. Rejects invalid settings
+    /// and changing row counts. Nonfinite callback values are errors at
+    /// accepted points and rejected at trial points. Allocation failures,
+    /// arithmetic limits and explicit callback errors propagate.
     pub fn minimize<const N: usize>(
         &self,
         start: [D; N],
@@ -330,13 +325,14 @@ impl AugmentedOptions {
         let bounds = Bounds { lower, upper };
         let mut point = bounds.start(start)?;
         let mut initial = base;
-        let mut s = f(&mut initial, &point)?;
+        let coords: &[D; N] = point.as_slice().try_into().map_err(|_| Error::Invalid)?;
+        let mut s = f(&mut initial, coords)?;
         let shape = s.shape();
         if !s.check(shape)? {
             return Err(Error::NonFinite);
         }
         let mut evaluations = 1;
-        let mut dual = Dual::zero(shape);
+        let mut dual = Dual::zero(shape)?;
         let mut penalty = self.initial_penalty.clone();
         let mut iterations = 0;
         let mut inner_iterations = 0;
@@ -377,14 +373,14 @@ impl AugmentedOptions {
             };
             if let Some(stop) = stop {
                 return Ok(AugmentedReport {
-                    point,
+                    point: vec_to_array(point)?,
                     value: s.value,
                     gradient: s.gradient,
                     equalities: s.equalities.into_iter().map(|(v, _)| v).collect(),
                     inequalities: s.inequalities.into_iter().map(|(v, _)| v).collect(),
                     equality_multipliers: dual.lambda,
                     inequality_multipliers: dual.mu,
-                    projected_gradient,
+                    projected_gradient: vec_to_array(projected_gradient)?,
                     feasibility,
                     stationarity,
                     complementarity,
@@ -405,24 +401,25 @@ impl AugmentedOptions {
                 };
             }
             half_previous_violation = Some(finite(cx.mul(&feasibility, &D::new(5, 1)))?);
-            let solved = self
-                .inner
-                .minimize_bounded(point, lower, upper, |work, x| {
-                    evaluations += 1;
-                    let mut fresh = base;
-                    let trial = f(&mut fresh, x)?;
-                    if !trial.check(shape)? {
-                        return Ok((D::NAN, core::array::from_fn(|_| D::ZERO)));
-                    }
-                    dual.merit(work, &penalty, &trial)
-                })?;
-            point = solved.point;
+            let solved =
+                self.inner
+                    .minimize_bounded(vec_to_array(point)?, lower, upper, |work, x| {
+                        evaluations += 1;
+                        let mut fresh = base;
+                        let trial = f(&mut fresh, x)?;
+                        if !trial.check(shape)? {
+                            return Ok((D::NAN, core::array::from_fn(|_| D::ZERO)));
+                        }
+                        dual.merit(work, &penalty, &trial)
+                    })?;
+            point = vec_from_array(solved.point)?;
             iterations += 1;
             inner_iterations += u64::from(solved.iterations);
             inner_stop = Some(solved.stop);
             evaluations += 1;
             let mut fresh = base;
-            s = f(&mut fresh, &point)?;
+            let coords: &[D; N] = point.as_slice().try_into().map_err(|_| Error::Invalid)?;
+            s = f(&mut fresh, coords)?;
             if !s.check(shape)? {
                 return Err(Error::NonFinite);
             }

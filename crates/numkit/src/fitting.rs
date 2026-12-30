@@ -15,7 +15,7 @@ pub mod poisson;
 /// Working precision and budgets for damped least squares.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
-    /// Significant digits for working arithmetic, 1 through 4,096.
+    /// Significant digits for working arithmetic, at least 1 and within [`Context::MAX_PRECISION`].
     pub precision: usize,
     /// Absolute tolerance on each component of Jᵀr.
     pub gradient_tolerance: Decimal,
@@ -23,7 +23,7 @@ pub struct Options {
     pub initial_damping: Decimal,
     /// Maximum number of accepted steps.
     pub max_iterations: u32,
-    /// Maximum damped solves per iteration, 1 through 64.
+    /// Maximum damped solves per iteration, at least 1.
     pub max_trials: u32,
 }
 
@@ -84,23 +84,53 @@ pub struct Report<const N: usize, const M: usize> {
 pub type Evaluation<const N: usize, const M: usize> = ([Decimal; M], [[Decimal; N]; M]);
 
 /// Preserve the Jacobian across all rejected trials.
-struct Model<const N: usize, const M: usize> {
+struct Model {
     /// Parameter vector.
-    point: [Decimal; N],
+    point: Vec<Decimal>,
     /// Residuals at the current parameters.
-    residual: [Decimal; M],
+    residual: Vec<Decimal>,
     /// Jacobian rows.
-    rows: Vec<[Decimal; N]>,
+    rows: Vec<Vec<Decimal>>,
 }
 
-/// External coefficients have an explicit digit limit.
+/// Reserve a vector of repeated values without panicking on allocation failure.
+fn try_vec<T: Clone>(value: T, len: usize) -> Result<Vec<T>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len)
+        .map_err(|_| ConversionError::Range)?;
+    out.resize(len, value);
+    Ok(out)
+}
+
+/// Copy a slice into a heap vector with fallible exact reservation.
+fn vec_from_slice<T: Clone>(slice: &[T]) -> Result<Vec<T>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(slice.len())
+        .map_err(|_| ConversionError::Range)?;
+    out.extend_from_slice(slice);
+    Ok(out)
+}
+
+/// Move a fixed-size array into a heap vector without cloning its elements.
+fn vec_from_array<const N: usize>(array: [Decimal; N]) -> Result<Vec<Decimal>, ConversionError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(N)
+        .map_err(|_| ConversionError::Range)?;
+    out.extend(array);
+    Ok(out)
+}
+
+/// Convert a heap vector back to the public fixed-size array.
+fn vec_to_array<const N: usize>(values: Vec<Decimal>) -> Result<[Decimal; N], ConversionError> {
+    values.try_into().map_err(|_| ConversionError::Invalid)
+}
+
+/// Reject nonfinite externally supplied values.
 const fn validate(x: &Decimal) -> Result<(), ConversionError> {
-    if !x.is_finite() {
-        Err(ConversionError::NonFinite)
-    } else if x.precision() > 4096 {
-        Err(ConversionError::Range)
-    } else {
+    if x.is_finite() {
         Ok(())
+    } else {
+        Err(ConversionError::NonFinite)
     }
 }
 
@@ -109,17 +139,17 @@ fn finite(x: Decimal) -> Result<Decimal, ConversionError> {
     x.is_finite().then_some(x).ok_or(ConversionError::Range)
 }
 
-/// Each trial reduction uses at most three products per residual.
-const fn accumulator() -> Result<DecimalDot, ConversionError> {
-    DecimalDot::with_limits(65_536, 128)
+/// Each trial reduction uses an unbounded exact product accumulator.
+const fn accumulator() -> DecimalDot {
+    DecimalDot::new()
 }
 
-/// Round a short inner product only at the end.
+/// Round an inner product only at the end.
 fn dot<'a>(
     cx: &mut Context,
     pairs: impl Iterator<Item = (&'a Decimal, &'a Decimal)>,
 ) -> Result<Decimal, ConversionError> {
-    let mut sum = accumulator()?;
+    let mut sum = accumulator();
     for (x, y) in pairs {
         sum.add_product(x, y)?;
     }
@@ -141,12 +171,12 @@ fn rotate(
     Ok(())
 }
 
-impl<const N: usize, const M: usize> Model<N, M> {
+impl Model {
     /// Apply the transposed Jacobian to the residual vector.
-    fn gradient(&self, cx: &mut Context) -> Result<[Decimal; N], ConversionError> {
-        let mut gradient = [const { Decimal::ZERO }; N];
+    fn gradient(&self, cx: &mut Context) -> Result<Vec<Decimal>, ConversionError> {
+        let mut gradient = try_vec(Decimal::ZERO, self.point.len())?;
         for (j, g) in gradient.iter_mut().enumerate() {
-            let mut sum = accumulator()?;
+            let mut sum = accumulator();
             for (row, r) in self.rows.iter().zip(&self.residual) {
                 sum.add_product(row.get(j).ok_or(ConversionError::Invalid)?, r)?;
             }
@@ -157,18 +187,27 @@ impl<const N: usize, const M: usize> Model<N, M> {
 
     /// Start with the triangular block sqrt(λ) I. Append one row of
     /// [J | −r] at a time, eliminating it with Givens rotations.
-    fn step(&self, cx: &mut Context, lambda: &Decimal) -> Result<[Decimal; N], ConversionError> {
+    fn step(&self, cx: &mut Context, lambda: &Decimal) -> Result<Vec<Decimal>, ConversionError> {
+        let n = self.point.len();
         let root = finite(cx.sqrt(lambda))?;
-        let mut upper = [const { [const { Decimal::ZERO }; N] }; N];
-        let mut rhs = [const { Decimal::ZERO }; N];
-        for (i, row) in upper.iter_mut().enumerate() {
+        let mut upper = try_vec(
+            Decimal::ZERO,
+            n.checked_mul(n).ok_or(ConversionError::Range)?,
+        )?;
+        let mut rhs = try_vec(Decimal::ZERO, n)?;
+        let mut scratch = Vec::new();
+        scratch
+            .try_reserve_exact(n)
+            .map_err(|_| ConversionError::Range)?;
+        for (i, row) in upper.chunks_exact_mut(n).enumerate() {
             *row.get_mut(i).ok_or(ConversionError::Invalid)? = root.clone();
         }
         for (row, r) in self.rows.iter().zip(&self.residual) {
-            let mut row = row.clone();
+            scratch.clear();
+            scratch.extend_from_slice(row);
             let mut value = -r;
-            for (k, (top, b)) in upper.iter_mut().zip(&mut rhs).enumerate() {
-                let below = row.get(k).ok_or(ConversionError::Invalid)?;
+            for (k, (top, b)) in upper.chunks_exact_mut(n).zip(&mut rhs).enumerate() {
+                let below = scratch.get(k).ok_or(ConversionError::Invalid)?;
                 if below.is_zero() {
                     continue;
                 }
@@ -177,15 +216,15 @@ impl<const N: usize, const M: usize> Model<N, M> {
                 let c = finite(cx.div(diagonal, &norm))?;
                 let s = finite(cx.div(below, &norm))?;
                 *diagonal = norm;
-                for (x, y) in top.iter_mut().zip(&mut row).skip(k + 1) {
+                for (x, y) in top.iter_mut().zip(&mut scratch).skip(k + 1) {
                     rotate(cx, &c, &s, x, y)?;
                 }
                 rotate(cx, &c, &s, b, &mut value)?;
             }
         }
-        let mut step = [const { Decimal::ZERO }; N];
-        for (i, (row, b)) in upper.iter().zip(&rhs).enumerate().rev() {
-            let mut sum = accumulator()?;
+        let mut step = try_vec(Decimal::ZERO, n)?;
+        for (i, (row, b)) in upper.chunks_exact(n).zip(&rhs).enumerate().rev() {
+            let mut sum = accumulator();
             sum.add_product(b, &Decimal::ONE)?;
             for (v, d) in row.iter().zip(&step).skip(i + 1) {
                 sum.add_product(&(-v), d)?;
@@ -199,16 +238,12 @@ impl<const N: usize, const M: usize> Model<N, M> {
 
     /// Predicted reduction in the unpenalized sum of squares for the
     /// actual rounded displacement. Accumulate −2rᵀJd − ‖Jd‖² directly.
-    fn predicted(
-        &self,
-        cx: &mut Context,
-        point: &[Decimal; N],
-    ) -> Result<Decimal, ConversionError> {
-        let mut step = point.clone();
+    fn predicted(&self, cx: &mut Context, point: &[Decimal]) -> Result<Decimal, ConversionError> {
+        let mut step = vec_from_slice(point)?;
         for (v, x) in step.iter_mut().zip(&self.point) {
             *v = finite(cx.sub(v, x))?;
         }
-        let mut sum = accumulator()?;
+        let mut sum = accumulator();
         for (row, r) in self.rows.iter().zip(&self.residual) {
             let change = dot(cx, row.iter().zip(&step))?;
             let neg = -&change;
@@ -221,7 +256,7 @@ impl<const N: usize, const M: usize> Model<N, M> {
 
     /// Compare two model costs before rounding either sum of squares.
     fn actual(&self, cx: &mut Context, next: &Self) -> Result<Decimal, ConversionError> {
-        let mut sum = accumulator()?;
+        let mut sum = accumulator();
         for (old, new) in self.residual.iter().zip(&next.residual) {
             sum.add_product(old, old)?;
             sum.add_product(&(-new), new)?;
@@ -231,7 +266,7 @@ impl<const N: usize, const M: usize> Model<N, M> {
 }
 
 impl Options {
-    /// Fit 1 to 16 parameters to 1 to 32 residuals by Levenberg–Marquardt.
+    /// Fit parameters to residuals by Levenberg–Marquardt.
     /// Return both the residual vector r and the Jacobian J in one call,
     /// using a fresh nearest-even context. Each row is the derivative
     /// of the corresponding residual in parameter order.
@@ -258,15 +293,14 @@ impl Options {
     /// Returns [`ConversionError::Invalid`] for an empty dimension, negative
     /// tolerance or nonpositive damping. Returns [`ConversionError::NonFinite`]
     /// for nonfinite inputs or initial evaluation, and [`ConversionError::Range`]
-    /// for excessive dimensions, invalid budgets or precision, input or callback
-    /// coefficients over 4,096 digits, product spans exceeding 65,536 places
-    /// or arithmetic limits. Propagates callback errors.
+    /// for a zero trial budget, precision outside `1..=Context::MAX_PRECISION`,
+    /// allocation failure or arithmetic limits. Propagates callback errors.
     pub fn levenberg_marquardt<const N: usize, const M: usize>(
         &self,
         start: [Decimal; N],
         mut f: impl FnMut(&mut Context, &[Decimal; N]) -> Result<Evaluation<N, M>, ConversionError>,
     ) -> Result<Report<N, M>, ConversionError> {
-        if N > 16 || M > 32 || self.precision > 4096 || !(1..=64).contains(&self.max_trials) {
+        if self.max_trials == 0 {
             return Err(ConversionError::Range);
         }
         validate(&self.initial_damping)?;
@@ -282,23 +316,34 @@ impl Options {
         let base = Context::new(self.precision).map_err(|_| ConversionError::Range)?;
         let mut cx = base;
         let mut evaluations = 0;
-        let mut evaluate = |point: [Decimal; N]| {
+        let mut evaluate = |point: Vec<Decimal>| {
             evaluations += 1;
             let mut fresh = base;
-            let (residual, rows) = f(&mut fresh, &point)?;
+            let coords: &[Decimal; N] = point
+                .as_slice()
+                .try_into()
+                .map_err(|_| ConversionError::Invalid)?;
+            let (residual, rows) = f(&mut fresh, coords)?;
             for v in residual.iter().chain(rows.iter().flatten()) {
                 if !v.is_finite() {
                     return Ok(None);
                 }
                 validate(v)?;
             }
+            let mut heap_rows = Vec::new();
+            heap_rows
+                .try_reserve_exact(M)
+                .map_err(|_| ConversionError::Range)?;
+            for row in rows {
+                heap_rows.push(vec_from_array(row)?);
+            }
             Ok::<_, ConversionError>(Some(Model {
                 point,
-                residual,
-                rows: Vec::from(rows),
+                residual: vec_from_array(residual)?,
+                rows: heap_rows,
             }))
         };
-        let mut current = evaluate(start)?.ok_or(ConversionError::NonFinite)?;
+        let mut current = evaluate(vec_from_array(start)?)?.ok_or(ConversionError::NonFinite)?;
         let mut gradient = current.gradient(&mut cx)?;
         let mut lambda = self.initial_damping.clone();
         let mut damping = lambda.clone();
@@ -322,7 +367,7 @@ impl Options {
                 damping = lambda.clone();
                 trials += 1;
                 let step = current.step(&mut cx, &lambda)?;
-                let mut point = current.point.clone();
+                let mut point = vec_from_slice(&current.point)?;
                 for (x, d) in point.iter_mut().zip(&step) {
                     *x = cx.add(x, d);
                 }
@@ -363,10 +408,10 @@ impl Options {
         };
         let sum_squares = dot(&mut cx, current.residual.iter().zip(&current.residual))?;
         Ok(Report {
-            point: current.point,
-            residual: current.residual,
+            point: vec_to_array(current.point)?,
+            residual: vec_to_array(current.residual)?,
             sum_squares,
-            gradient,
+            gradient: vec_to_array(gradient)?,
             damping,
             iterations,
             trials,

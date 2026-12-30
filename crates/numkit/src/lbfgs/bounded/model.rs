@@ -4,30 +4,34 @@ use alloc::{collections::VecDeque, vec::Vec};
 use super::{Context, D, Pair, Result, axpy, dot, finite};
 
 /// One forward BFGS update with the product from the preceding model.
-struct Correction<'a, const N: usize> {
+struct Correction<'a> {
     /// Accepted displacement and gradient change.
-    pair: &'a Pair<N>,
+    pair: &'a Pair,
     /// B s before this correction.
-    bs: [D; N],
+    bs: Vec<D>,
     /// Positive sᵀ B s.
     sbs: D,
 }
 
 /// A scaled identity and rank-two updates, ordered from oldest to newest.
-pub(super) struct Model<'a, const N: usize> {
+pub(super) struct Model<'a> {
     /// Latest pair defining the initial scale yᵀy / sᵀy.
-    scale: Option<&'a Pair<N>>,
+    scale: Option<&'a Pair>,
     /// Positive-curvature corrections.
-    terms: Vec<Correction<'a, N>>,
+    terms: Vec<Correction<'a>>,
 }
 
-impl<'a, const N: usize> Model<'a, N> {
+impl<'a> Model<'a> {
     /// Rebuild the compact model after the scale or retained pairs change.
     /// A lost positive pivot asks the caller to restart with no history.
-    pub(super) fn new(cx: &mut Context, history: &'a VecDeque<Pair<N>>) -> Result<Option<Self>> {
+    pub(super) fn new(cx: &mut Context, history: &'a VecDeque<Pair>) -> Result<Option<Self>> {
+        let mut terms = Vec::new();
+        terms
+            .try_reserve_exact(history.len())
+            .map_err(|_| super::Error::Range)?;
         let mut model = Self {
             scale: history.back(),
-            terms: Vec::with_capacity(history.len()),
+            terms,
         };
         for pair in history {
             let bs = model.apply(cx, &pair.s)?;
@@ -41,8 +45,8 @@ impl<'a, const N: usize> Model<'a, N> {
     }
 
     /// Apply B to v. Both projections in each rank-two update use v.
-    pub(super) fn apply(&self, cx: &mut Context, v: &[D; N]) -> Result<[D; N]> {
-        let mut out = v.clone();
+    pub(super) fn apply(&self, cx: &mut Context, v: &[D]) -> Result<Vec<D>> {
+        let mut out = super::vec_from_slice(v)?;
         if let Some(scale) = self.scale {
             for x in &mut out {
                 *x = finite(cx.mul_div(x, &scale.yy, &scale.sy))?;
@@ -60,7 +64,7 @@ impl<'a, const N: usize> Model<'a, N> {
     }
 
     /// Model decrease relative to the current point, negative for improvement.
-    pub(super) fn change(&self, cx: &mut Context, g: &[D; N], s: &[D; N]) -> Result<D> {
+    pub(super) fn change(&self, cx: &mut Context, g: &[D], s: &[D]) -> Result<D> {
         let bs = self.apply(cx, s)?;
         let linear = dot(cx, g, s)?;
         let quadratic = dot(cx, s, &bs)?;
@@ -73,11 +77,11 @@ impl<'a, const N: usize> Model<'a, N> {
     pub(super) fn subspace(
         &self,
         cx: &mut Context,
-        g: &[D; N],
-        s: &[D; N],
-        free: &[bool; N],
-    ) -> Result<[D; N]> {
-        let mut step = core::array::from_fn(|_| D::ZERO);
+        g: &[D],
+        s: &[D],
+        free: &[bool],
+    ) -> Result<Vec<D>> {
+        let mut step = super::try_vec(D::ZERO, g.len())?;
         let mut r = self.apply(cx, s)?;
         for ((x, a), &is_free) in r.iter_mut().zip(g).zip(free) {
             *x = if is_free {
@@ -87,7 +91,7 @@ impl<'a, const N: usize> Model<'a, N> {
             };
         }
         let mut square = dot(cx, &r, &r)?;
-        let mut direction = r.clone();
+        let mut direction = super::vec_from_slice(&r)?;
         for _ in free.iter().filter(|x| **x) {
             if square.is_zero() {
                 break;

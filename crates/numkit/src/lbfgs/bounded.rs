@@ -3,7 +3,8 @@ use alloc::{collections::VecDeque, vec::Vec};
 
 use super::{
     Context, ConversionError as Error, Decimal as D, Options, Pair, Sample, Step, Stop, axpy, dot,
-    finite, norm, sample, update, validate,
+    finite, negate, norm, sample, try_vec, update, validate, vec_from_array, vec_from_slice,
+    vec_to_array,
 };
 
 mod barrier;
@@ -49,8 +50,8 @@ struct Bounds<'a, const N: usize> {
 }
 
 /// Rounded displacement between two feasible points.
-fn difference<const N: usize>(cx: &mut Context, new: &[D; N], old: &[D; N]) -> Result<[D; N]> {
-    let mut step = new.clone();
+fn difference(cx: &mut Context, new: &[D], old: &[D]) -> Result<Vec<D>> {
+    let mut step = vec_from_slice(new)?;
     axpy(cx, &mut step, &-D::ONE, old)?;
     Ok(step)
 }
@@ -68,7 +69,8 @@ fn clip(x: D, lo: &D, hi: &D) -> D {
 
 impl<const N: usize> Bounds<'_, N> {
     /// Validate all endpoints and project the start before the first callback.
-    fn start(&self, mut point: [D; N]) -> Result<[D; N]> {
+    fn start(&self, point: [D; N]) -> Result<Vec<D>> {
+        let mut point = vec_from_array(point)?;
         for (x, (lo, hi)) in point.iter_mut().zip(self.lower.iter().zip(self.upper)) {
             validate(lo)?;
             validate(hi)?;
@@ -82,8 +84,8 @@ impl<const N: usize> Bounds<'_, N> {
 
     /// Clip g into [x−upper,x−lower] without first rounding x−g.
     /// A nonzero inward distance must not become a false stationarity zero.
-    fn projected(&self, cx: &mut Context, at: &Sample<N>) -> Result<[D; N]> {
-        let mut result = at.gradient.clone();
+    fn projected(&self, cx: &mut Context, at: &Sample) -> Result<Vec<D>> {
+        let mut result = vec_from_slice(&at.gradient)?;
         for ((g, x), (lo, hi)) in result
             .iter_mut()
             .zip(&at.point)
@@ -109,7 +111,7 @@ impl<const N: usize> Bounds<'_, N> {
     }
 
     /// Project a rounded step, leaving stationary coordinates intact.
-    fn advance(&self, cx: &mut Context, point: &mut [D; N], d: &[D; N], t: &D) -> Result<()> {
+    fn advance(&self, cx: &mut Context, point: &mut [D], d: &[D], t: &D) -> Result<()> {
         for ((x, v), (lo, hi)) in point
             .iter_mut()
             .zip(d)
@@ -124,15 +126,11 @@ impl<const N: usize> Bounds<'_, N> {
 
     /// First local model minimum along projection of x−tg. Remove tied
     /// bound hits together and test the right derivative at every kink.
-    fn cauchy(
-        &self,
-        cx: &mut Context,
-        at: &Sample<N>,
-        model: &Model<'_, N>,
-    ) -> Result<Option<[D; N]>> {
-        let mut z = at.point.clone();
-        let mut d = at.gradient.each_ref().map(|g| -g);
-        let mut hits = Vec::with_capacity(N);
+    fn cauchy(&self, cx: &mut Context, at: &Sample, model: &Model<'_>) -> Result<Option<Vec<D>>> {
+        let mut z = vec_from_slice(&at.point)?;
+        let mut d = negate(&at.gradient)?;
+        let mut hits = Vec::new();
+        hits.try_reserve_exact(N).map_err(|_| Error::Range)?;
         for (i, ((x, v), (lo, hi))) in z
             .iter()
             .zip(&mut d)
@@ -188,7 +186,7 @@ impl<const N: usize> Bounds<'_, N> {
 
     /// Stay on the Cauchy face, truncating the subspace step at its
     /// first bound. Snap tied hits to the exact original endpoints.
-    fn truncate(&self, cx: &mut Context, z: &[D; N], d: &[D; N]) -> Result<[D; N]> {
+    fn truncate(&self, cx: &mut Context, z: &[D], d: &[D]) -> Result<Vec<D>> {
         let mut scale = D::ONE;
         let mut hits = Vec::new();
         for (i, ((x, v), (lo, hi))) in z
@@ -211,10 +209,11 @@ impl<const N: usize> Bounds<'_, N> {
             }
             if t <= scale {
                 scale = t.clone();
+                hits.try_reserve(1).map_err(|_| Error::Range)?;
                 hits.push((t, i, bound));
             }
         }
-        let mut trial = z.clone();
+        let mut trial = vec_from_slice(z)?;
         self.advance(cx, &mut trial, d, &scale)?;
         for (t, i, bound) in hits {
             if t == scale {
@@ -226,12 +225,7 @@ impl<const N: usize> Bounds<'_, N> {
 
     /// Keep a free-coordinate refinement only if it improves the model
     /// and still gives descent for the original gradient.
-    fn target(
-        &self,
-        cx: &mut Context,
-        at: &Sample<N>,
-        model: &Model<'_, N>,
-    ) -> Result<Option<[D; N]>> {
+    fn target(&self, cx: &mut Context, at: &Sample, model: &Model<'_>) -> Result<Option<Vec<D>>> {
         let Some(mut z) = self.cauchy(cx, at, model)? else {
             return Ok(None);
         };
@@ -239,7 +233,7 @@ impl<const N: usize> Bounds<'_, N> {
         if dot(cx, &at.gradient, &s)? >= D::ZERO {
             return Ok(None);
         }
-        let mut free = [false; N];
+        let mut free = try_vec(false, N)?;
         for ((is_free, x), (lo, hi)) in free
             .iter_mut()
             .zip(&z)
@@ -268,19 +262,21 @@ impl<const N: usize> Bounds<'_, N> {
     fn search(
         &self,
         cx: &mut Context,
-        at: &Sample<N>,
-        target: [D; N],
+        at: &Sample,
+        target: Vec<D>,
         trials: u32,
-        evaluate: &mut impl FnMut([D; N]) -> Result<Option<Sample<N>>>,
-    ) -> Result<Step<N>> {
+        evaluate: &mut impl FnMut(Vec<D>) -> Result<Option<Sample>>,
+    ) -> Result<Step> {
         let step = difference(cx, &target, &at.point)?;
         let mut t = D::ONE;
         for i in 0..trials {
-            let mut point = target.clone();
-            if i > 0 {
-                point = at.point.clone();
+            let point = if i > 0 {
+                let mut point = vec_from_slice(&at.point)?;
                 self.advance(cx, &mut point, &step, &t)?;
-            }
+                point
+            } else {
+                vec_from_slice(&target)?
+            };
             if point == at.point {
                 return Ok(Step::Reject(Stop::Resolution));
             }
@@ -354,7 +350,7 @@ impl Options {
         let mut cx = base;
         let mut current = evaluate(start)?.ok_or(Error::NonFinite)?;
         let mut projected = bounds.projected(&mut cx, &current)?;
-        let mut history = VecDeque::with_capacity(self.history);
+        let mut history = VecDeque::new();
         let mut iterations = 0;
         let stop = loop {
             let magnitude = norm(&projected);
@@ -399,10 +395,10 @@ impl Options {
             current = next;
         };
         Ok(BoundedReport {
-            point: current.point,
+            point: vec_to_array(current.point)?,
             value: current.value,
-            gradient: current.gradient,
-            projected_gradient: projected,
+            gradient: vec_to_array(current.gradient)?,
+            projected_gradient: vec_to_array(projected)?,
             iterations,
             evaluations,
             stop,

@@ -15,14 +15,16 @@ of your parameters and residuals. There is no automatic column scaling.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `precision` | 34 | Working digits, 1 through 4,096 |
+| `precision` | 34 | Working digits, at least 1 and within `Context::MAX_PRECISION` |
 | `gradient_tolerance` | 10⁻¹² | Nonnegative absolute tolerance |
 | `initial_damping` | 0.001 | Positive initial penalty coefficient λ |
 | `max_iterations` | 128 | Maximum accepted steps |
-| `max_trials` | 32 | Damped solves per iteration, 1 through 64 |
+| `max_trials` | 32 | Damped solves per iteration, at least 1 |
 
-Use 1 through 16 parameters and 1 through 32 residuals. Input and
-callback coefficients are limited to 4,096 digits. The solver makes
+Use at least one parameter and at least one residual. Input and
+callback coefficients may use any finite decimal value. Internal
+solver matrices and vectors live on the heap with fallible reservations.
+The solver makes
 at most 1 + max_iterations × max_trials callback calls. Rejected trials
 reuse the current Jacobian. Nonfinite initial data gives an error.
 Nonfinite trial coordinates or trial outputs reject that step. An
@@ -48,11 +50,10 @@ P = −2rᵀJδ − ‖Jδ‖²
 A = ‖r‖² − ‖r′‖².
 ```
 
-Compute A in one [exact product accumulator](../../crates/numkit/src/reduction/big/stream.rs)
+Compute A in one unbounded [exact product accumulator](../../crates/numkit/src/reduction/big/stream.rs)
 before rounding so even an improvement hidden by rounding the two
 costs separately can be visible. Compute P similarly after rounding
-each component of Jδ. The inner products and reductions have a
-65,536-place span limit.
+each component of Jδ.
 
 Require P > 0, A > 0 and A ≥ 0.0001 P at working precision.
 Multiply λ by four on rejection or when A < 0.25 P. Divide λ by

@@ -177,15 +177,6 @@ fn shape_and_input_guards() -> Test {
     let fit_one = |rows: &[Observation<1>]| fit(rows, [D::ONE], &[D::ZERO], &o);
     assert_eq!(fit_one(&[]), Err(Invalid));
     assert_eq!(fit(&[row([], true, D::ONE)], [], &[], &o), Err(Invalid));
-    assert_eq!(
-        fit(
-            &[row([0; 65], false, D::ONE)],
-            [const { D::ZERO }; 65],
-            &[const { D::ZERO }; 65],
-            &o
-        ),
-        Err(Range)
-    );
     let data = row([1], true, D::ONE);
     // Even omitted rows beyond the historical boundary must be validated
     // in order, before a later invalid weight or penalty.
@@ -220,22 +211,54 @@ fn shape_and_input_guards() -> Test {
 
     let reported = fit_one(&rows)?;
     assert_eq!(reported.probabilities(&[D::NAN]), Err(NonFinite));
-    for x in [
-        "1e-8193".parse::<D>()?,
-        "1e8193".parse()?,
-        "1".repeat(4097).parse()?,
-    ] {
+    let tiny: D = "1e-8200".parse()?;
+    let wide_small: D = format!("0.{}", "1".repeat(4097)).parse()?;
+    for x in [tiny.clone(), wide_small] {
         let start = [x];
-        assert_eq!(reported.probabilities(&start), Err(Range));
-        assert_eq!(fit(&rows, start, &[D::ZERO], &o), Err(Range));
+        let _ = reported.probabilities(&start)?;
+        let _ = fit(&rows, start, &[D::ZERO], &o)?;
     }
+    let big: D = "1e8200".parse()?;
+    let big_weight = fit(
+        &[Observation {
+            predictors: [D::ONE],
+            success: true,
+            weight: big.clone(),
+        }],
+        [D::ZERO],
+        &[D::ZERO],
+        &o,
+    )?;
+    assert!(big_weight.deviance > D::ZERO);
+    // Large |score| whose exp(-|score|) genuinely underflows still gives Range.
+    assert_eq!(
+        reported.probabilities(core::array::from_ref(&big)),
+        Err(Range)
+    );
+    assert_eq!(fit(&rows, [big], &[D::ZERO], &o), Err(Range));
     for sign in [1, -1] {
-        let outside = sign * (MAX_SCORE + 1);
-        assert_eq!(fit_one(&[row([outside], true, D::ONE)]), Err(Range));
-        assert_eq!(reported.probabilities(&[D::from(outside)]), Err(Range));
-        let inside = fit_one(&[row([sign * MAX_SCORE], sign > 0, D::ONE)])?;
+        let past = sign * (MAX_SCORE + 1);
+        let inside = fit_one(&[row([past], sign > 0, D::ONE)])?;
         assert!(inside.deviance > D::ZERO && inside.deviance.adjusted() < -14_000);
+        let (fail, succ) = reported.probabilities(&[D::from(past)])?;
+        assert!(fail > D::ZERO && succ > D::ZERO);
     }
+    // Truly underflowing exponential still reports Range.
+    let huge = D::from(3_000_000_000_000_000_000i64);
+    assert_eq!(
+        fit(
+            &[Observation {
+                predictors: [huge.clone()],
+                success: true,
+                weight: D::ONE,
+            }],
+            [D::ONE],
+            &[D::ZERO],
+            &o
+        ),
+        Err(Range)
+    );
+    assert_eq!(reported.probabilities(&[huge]), Err(Range));
     Ok(())
 }
 
@@ -256,6 +279,36 @@ fn maximum_columns_and_zero_gradient() -> Test {
     assert_eq!(r.optimizer.iterations, 0);
     assert_eq!(r.optimizer.evaluations, 1);
     assert!(r.optimizer.gradient.iter().all(D::is_zero));
+    Ok(())
+}
+
+#[test]
+fn accepts_columns_and_precision_past_former_limits() -> Test {
+    // 70 columns (> 64) with balanced outcomes have exact zero gradient at 0.
+    let rows = [row([1; 70], false, D::ONE), row([1; 70], true, D::ONE)];
+    let r = fit(
+        &rows,
+        [const { D::ZERO }; 70],
+        &[const { D::ZERO }; 70],
+        &at_start(),
+    )?;
+    assert_eq!(r.optimizer.stop, Stop::Zero);
+    assert_eq!(r.optimizer.iterations, 0);
+    assert!(r.optimizer.gradient.iter().all(D::is_zero));
+
+    // Precision > 4,096 with balanced outcomes has exact optimum 0.
+    let high = Options {
+        precision: 4100,
+        ..at_start()
+    };
+    let r = fit(
+        &[row([1], false, D::ONE), row([1], true, D::ONE)],
+        [D::ZERO],
+        &[D::ZERO],
+        &high,
+    )?;
+    assert_eq!(r.optimizer.stop, Stop::Zero);
+    assert_eq!(r.optimizer.point, [D::ZERO]);
     Ok(())
 }
 

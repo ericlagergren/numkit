@@ -249,18 +249,14 @@ fn validate_exposure_even_at_zero_weight() -> Test {
     assert_eq!(check(&[row([1], 1, -D::ONE, D::ONE)]), Err(Invalid));
     assert_eq!(check(&[row([1], 1, D::ZERO, D::ONE)]), Err(Invalid));
     assert_eq!(fit(&rows, [D::ZERO], &[-D::ONE], &o), Err(Invalid));
-    assert_eq!(
-        fit(&rows, [D::from(MAX_SCORE + 1)], &[D::ZERO], &o),
-        Err(Range)
-    );
+    let past_score = fit(&rows, [D::from(MAX_SCORE + 1)], &[D::ZERO], &o)?;
+    assert!(past_score.deviance > D::ZERO);
     assert_eq!(report.mean(&[D::NAN], &D::ONE), Err(NonFinite));
     for (value, error) in [
         (D::ZERO, Invalid),
         (-D::ONE, Invalid),
         (D::NAN, NonFinite),
         (D::INFINITY, NonFinite),
-        ("1e-8193".parse()?, Range),
-        ("1e8193".parse()?, Range),
     ] {
         assert_eq!(report.mean(&[D::ONE], &value), Err(error));
         assert_eq!(
@@ -268,12 +264,52 @@ fn validate_exposure_even_at_zero_weight() -> Test {
             Err(error)
         );
     }
-    for s in ["1e-8192", "1e8192"] {
+    for s in ["1e-8200", "1e8200"] {
         let exposure: D = s.parse()?;
         let r = check(&[row([1], 1, D::ONE, exposure.clone())])?;
         assert!(r.deviance > D::ZERO);
         assert_eq!(r.mean(&[D::ONE], &exposure)?, exposure);
     }
+    let huge_exposure = D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?;
+    assert_eq!(
+        fit(
+            &[row([1], 1, D::ONE, huge_exposure)],
+            [D::from(10)],
+            &[D::ZERO],
+            &o
+        ),
+        Err(Range)
+    );
+    Ok(())
+}
+
+#[test]
+fn accepts_columns_and_precision_past_former_limits() -> Test {
+    // 70 columns (> 64) with count == exposure at β = 0 has exact zero gradient.
+    let r = fit(
+        &[row([1; 70], 3, D::ONE, D::from(3))],
+        [const { D::ZERO }; 70],
+        &[const { D::ZERO }; 70],
+        &at_start(),
+    )?;
+    assert_eq!(r.optimizer.stop, Stop::Zero);
+    assert_eq!(r.deviance, D::ZERO);
+    assert!(r.optimizer.gradient.iter().all(D::is_zero));
+
+    // Precision > 4,096 with exact fit count == exposure.
+    let high = Options {
+        precision: 4100,
+        ..at_start()
+    };
+    let r = fit(
+        &[row([1], 3, D::ONE, D::from(3))],
+        [D::ZERO],
+        &[D::ZERO],
+        &high,
+    )?;
+    assert_eq!(r.optimizer.stop, Stop::Zero);
+    assert_eq!(r.deviance, D::ZERO);
+    assert_eq!(r.optimizer.point, [D::ZERO]);
     Ok(())
 }
 
