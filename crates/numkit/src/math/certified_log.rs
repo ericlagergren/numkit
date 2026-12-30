@@ -50,12 +50,11 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
     // For y = head/denominator in [1,2), z = (y-1)/(y+1).
     let numerator = &head - &denominator;
     let divisor = head + denominator;
-    let (lo, mut hi) =
-        if let Some((a, b)) = super::work::reciprocal_series(&numerator, &divisor, bits, false) {
-            (a << 1usize, b << 1usize)
-        } else {
-            series((numerator << bits) / divisor, bits)
-        };
+    let (lo, mut hi) = if let Some((a, b)) = super::odd::short(&numerator, &divisor, bits, false) {
+        (a << 1usize, b << 1usize)
+    } else {
+        series((numerator << bits) / divisor, bits)
+    };
     if lost {
         // On [1,10], ln has slope at most one. The omitted mantissa
         // is less than 1/scale, at most two binary fixed-point units.

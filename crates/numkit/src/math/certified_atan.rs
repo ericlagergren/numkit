@@ -68,7 +68,9 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     // down loses less than one such unit since atan has slope at most 1.
     let bits = scale.bits() as usize;
     if bits >= 4096
-        && let Some(Bounds { lo, hi }) = reciprocal_angle(n, d, bits)
+        && let Some(Bounds { lo, hi }) = super::odd::short(n, d, bits, true)
+            .map(|(lo, hi)| Bounds { lo, hi })
+            .or_else(|| reciprocal_angle(n, d, bits))
     {
         return Bounds {
             lo: (lo * scale) >> bits,
