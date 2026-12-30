@@ -259,16 +259,6 @@ fn all_small_invertible_matrices_against_cramers_rule() -> Test {
 fn bounds_work_and_callback_errors() -> Test {
     let empty = certify::<0>(&[], &[], &[], 8, |_, _| Ok([]), |_, _| Ok([]));
     assert_eq!(empty, Err(RealError::Limit));
-    let unit = interval("0", "1")?;
-    let dim = certify(
-        &core::array::from_fn::<_, 9, _>(|_| unit.clone()),
-        &[const { Decimal::ZERO }; 9],
-        &[const { [const { Decimal::ZERO }; 9] }; 9],
-        8,
-        |_, _| Err(RealError::Domain),
-        |_, _| Err(RealError::Domain),
-    );
-    assert_eq!(dim, Err(RealError::Limit));
     let domain = [interval("0", "1")?];
     let run = |m, r, p| {
         certify(
@@ -280,9 +270,14 @@ fn bounds_work_and_callback_errors() -> Test {
             |_, _| Err(RealError::Domain),
         )
     };
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(run(Decimal::ZERO, Decimal::ONE, p), Err(RealError::Limit));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        run(Decimal::ZERO, Decimal::ONE, Context::MAX_PRECISION),
+        Err(RealError::Limit)
+    );
     for (m, r, err) in [
         (Decimal::NAN, Decimal::ONE, ConversionError::NonFinite),
         (Decimal::ZERO, Decimal::INFINITY, ConversionError::NonFinite),
@@ -402,9 +397,81 @@ fn eight_coordinate_permutation_uses_every_column() -> Test {
 }
 
 #[test]
-fn oversized_jacobian_is_rejected_before_workspace_or_callbacks() -> Test {
-    // Keep the input matrix on the heap. A Jacobian return slot for this
-    // unsupported size alone would exceed the usual test thread stack.
+fn beyond_old_dimension_and_precision_limits() -> Test {
+    // 12-coordinate (> 8) cyclic permutation: F_i(x) = x_{(i+1)%12} - i.
+    const N: usize = 12;
+    let span = interval("0", "11")?;
+    let domain = core::array::from_fn::<_, N, _>(|_| span.clone());
+    let inverse = core::array::from_fn(|i| {
+        core::array::from_fn(|j| {
+            if i == (j + 1) % N {
+                Decimal::ONE
+            } else {
+                Decimal::ZERO
+            }
+        })
+    });
+    let zero = point(0)?;
+    let one = point(1)?;
+    let jac = core::array::from_fn(|i| {
+        core::array::from_fn(|j| {
+            if j == (i + 1) % N {
+                one.clone()
+            } else {
+                zero.clone()
+            }
+        })
+    });
+    let values: [_; N] = core::array::from_fn(|i| point(-(i as i32)));
+    let mut vals_vec = Vec::with_capacity(N);
+    for v in values {
+        vals_vec.push(v?);
+    }
+    let values: [Bounds; N] = vals_vec
+        .try_into()
+        .map_err(|_| "unexpected value vector length")?;
+    let report = certify(
+        &domain,
+        &[const { Decimal::ZERO }; N],
+        &inverse,
+        8,
+        |_, _| Ok(values),
+        |_, _| Ok(jac),
+    )?;
+    assert_eq!(report.defect_bound, Decimal::ZERO);
+    let Certified(root) = report.outcome else {
+        return Err("missing 12-coordinate certificate".into());
+    };
+    for (j, entry) in root.iter().enumerate() {
+        assert_eq!(entry, &point(((j + N - 1) % N) as i32)?);
+    }
+
+    // 4,200 significant digits (> 4,096): F(x) = 3x - 1 on [0, 1], exact root 1/3.
+    let mut hi_cx = Context::new(4200)?;
+    let inv3 = hi_cx.div(&Decimal::ONE, &Decimal::from(3));
+    let report = certify(
+        &[interval("0", "1")?],
+        &[Decimal::ZERO],
+        &[[inv3]],
+        4200,
+        |_, _| Ok([point(-1)?]),
+        |_, _| Ok([[point(3)?]]),
+    )?;
+    assert!(report.image_in_box);
+    assert!(report.defect_bound < Decimal::new(1, 4195));
+    let Certified([x]) = report.outcome else {
+        return Err("missing 4200-digit certificate".into());
+    };
+    let (lo, hi) = x.as_bounds();
+    assert!(lo * Decimal::from(3) <= Decimal::ONE && Decimal::ONE <= hi * Decimal::from(3));
+    assert!(x.width_with(&mut hi_cx)? < Decimal::new(1, 4195));
+    Ok(())
+}
+
+#[test]
+fn invalid_precision_on_large_box_is_rejected_before_workspace_or_callbacks() -> Test {
+    // Keep the input matrix on the heap. Rejecting invalid precision before
+    // entering the solver avoids allocating any workspace or invoking callbacks.
     const N: usize = 256;
     let domain = vec![point(0)?; N];
     let point = vec![Decimal::ZERO; N];
@@ -414,7 +481,7 @@ fn oversized_jacobian_is_rejected_before_workspace_or_callbacks() -> Test {
         domain.as_slice().try_into()?,
         point.as_slice().try_into()?,
         matrix.as_slice().try_into()?,
-        8,
+        0,
         |_, _| {
             called.set(true);
             Err(RealError::Domain)

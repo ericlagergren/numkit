@@ -47,13 +47,13 @@ inclusion cannot pass the contraction test.
 
 ## Cost and failure modes
 
-The API supports one through eight coordinates and 1 through 4,096
-significant digits per operation. Each callback runs at most once and
-receives a fresh context. The remaining work uses O(N³) interval
-operations and O(N²) entries. The caller controls callback cost, input
-coefficient sizes and the number of refinements. Arithmetic or callback
-failure returns an error. A coarse working precision can leave the test
-undecided, for example by rounding q = 0.999 up to 1.
+The API supports one through `krawczyk::MAX_DIMENSION` coordinates and 1
+through `krawczyk::MAX_PRECISION` significant digits per operation. Each
+callback runs at most once and receives a fresh context. The remaining work
+uses O(N³) interval operations and O(N²) entries. The caller controls callback
+cost, input coefficient sizes and the number of refinements. Arithmetic or
+callback failure returns an error. A coarse working precision can leave the
+test undecided, for example by rounding q = 0.999 up to 1.
 
 For a retry, choose a point in the retained box. Refresh the approximate
 inverse if the reported `defect_bound` is too large. The procedure does

@@ -1,6 +1,6 @@
 //! Shared controls for Dormand–Prince and Fehlberg embedded pairs.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::mem;
 
 use super::{Explicit, Options, Solution, Stop, Trial, arithmetic, endpoint, scaled_trial};
@@ -160,7 +160,7 @@ fn interior<const N: usize>(
 }
 
 /// Compute h Σ wⱼ kⱼ / d. Exact integer weights retain cancellation,
-/// notably in the zero-sum error row. Bound the exact numerator span.
+/// notably in the zero-sum error row.
 fn increment(
     cx: &mut Context,
     step: &Decimal,
@@ -168,7 +168,7 @@ fn increment(
     (weights, divisor): Row,
     component: usize,
 ) -> Result<Decimal, ConversionError> {
-    let mut sum = DecimalDot::with_limits(3 * Options::MAX_DIGITS, slopes.len())?;
+    let mut sum = DecimalDot::new();
     for (slope, &weight) in slopes.iter().zip(weights) {
         let x = slope.get(component).ok_or(ConversionError::Range)?;
         if weight != 0 && !x.is_zero() {
@@ -227,9 +227,15 @@ impl<const N: usize> Pair<N> {
         let mut time = start;
         let forward = time < end;
         let mut width = options.initial_step.clone();
-        let mut state = initial.to_vec();
-        let mut candidate = vec![Decimal::ZERO; state.len()];
-        let mut slopes = vec![candidate.clone(); self.stages.len() + 1];
+        let mut state = crate::nonlinear::try_vec_from_slice(initial)?;
+        let mut candidate = crate::nonlinear::try_vec_filled(&Decimal::ZERO, state.len())?;
+        let mut slopes = crate::nonlinear::try_vec(self.stages.len() + 1)?;
+        for _ in 0..=self.stages.len() {
+            slopes.push(crate::nonlinear::try_vec_filled(
+                &Decimal::ZERO,
+                state.len(),
+            )?);
+        }
         let mut have_start = false;
         let (mut accepted, mut rejected) = (0, 0);
         let mut last = None;
@@ -270,7 +276,7 @@ impl<const N: usize> Pair<N> {
             if let Some(row) = self.advance {
                 stalled = advance(&mut cx, &state, &mut candidate, &step, &slopes, row)?;
             }
-            let mut errors = Vec::with_capacity(state.len());
+            let mut errors = crate::nonlinear::try_vec(state.len())?;
             for j in 0..state.len() {
                 errors.push(increment(&mut cx, &step, &slopes, self.difference, j)?.abs());
             }

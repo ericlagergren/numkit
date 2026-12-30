@@ -1,10 +1,9 @@
-//! Variable-step backward differentiation for small dense systems.
+//! Variable-step backward differentiation for dense systems.
 
-use alloc::vec::Vec;
 use core::mem;
 
 use super::{Options, Solution, Stop, arithmetic, scaled_trial, stiff};
-use crate::{Context, ConversionError, Decimal, Rounding, Status};
+use crate::{Context, ConversionError, Decimal, Rounding, Status, nonlinear};
 
 mod newton;
 use newton::{Equation, Failure, Solver};
@@ -27,8 +26,8 @@ impl BdfReport {
 }
 
 /// Integrate a stiff system with variable-step BDF2. The derivative and
-/// Jacobian callback matches [`super::solve_stiff`], with 1 to 16 components.
-/// It receives the proposed end time and **current Newton iterate**.
+/// Jacobian callback matches [`super::solve_stiff`], with any positive number
+/// of components. It receives the proposed end time and **current Newton iterate**.
 ///
 /// Start with two backward Euler half steps. Later steps use the two
 /// most recent accepted states with a step ratio at most two. Compare
@@ -73,9 +72,9 @@ impl BdfReport {
 /// # Errors
 ///
 /// As for [`super::solve_stiff`]. [`ConversionError::Range`] covers
-/// zero `max_newton`, exact step widths over 4,096
-/// digits, coefficients over 16,384 digits, residual product spans over
-/// 20,480 digits and arithmetic range failures. Callback errors propagate.
+/// zero `max_newton`, exact step widths or equation coefficients exceeding
+/// [`Context::MAX_PRECISION`] or available storage, and arithmetic range
+/// failures. Callback errors propagate.
 pub fn solve_bdf2<const N: usize>(
     start: Decimal,
     end: Decimal,
@@ -90,18 +89,30 @@ pub fn solve_bdf2<const N: usize>(
         &mut [[Decimal; N]; N],
     ) -> Result<(), ConversionError>,
 ) -> Result<BdfReport, ConversionError> {
-    if N > Options::MAX_STIFF_COMPONENTS || max_newton == 0 {
+    if max_newton == 0 {
         return Err(ConversionError::Range);
     }
     let base = options.context(&start, &end, initial)?;
+    let n = initial.len();
+    let cells = nonlinear::try_square_len::<Decimal>(n)?;
+    let mut wrapped = |cx: &mut Context,
+                       time: &Decimal,
+                       state: &[Decimal],
+                       f: &mut [Decimal],
+                       matrix: &mut [Decimal]| {
+        stiff::evaluate_array(&mut system, cx, time, state, f, matrix)
+    };
     let solver = Solver {
         base,
         options,
         limit: max_newton,
-        system: &mut system,
+        system: &mut wrapped,
         calls: 0,
+        f: nonlinear::try_vec_filled(&Decimal::NAN, n)?,
+        matrix: nonlinear::try_vec_filled(&Decimal::NAN, cells)?,
+        bounds: nonlinear::try_vec_filled(&Decimal::ZERO, n)?,
     };
-    bounded(start, end, initial, solver)
+    solve_slices(start, end, initial, solver)
 }
 
 /// Exact operations may discard insignificant trailing zeros only.
@@ -115,7 +126,7 @@ fn check_exact(cx: &Context) -> Result<(), ConversionError> {
 
 /// The method and the ratio test both use the represented interval.
 fn gap(t: &Decimal, s: &Decimal) -> Result<Decimal, ConversionError> {
-    let mut cx = Context::new(Options::MAX_DIGITS).map_err(|_| ConversionError::Range)?;
+    let mut cx = Context::UNLIMITED;
     let h = cx.sub(s, t);
     check_exact(&cx)?;
     Ok(h)
@@ -131,7 +142,7 @@ fn endpoint(
     forward: bool,
 ) -> Result<Decimal, ConversionError> {
     let mut up = base.with_rounding(Rounding::Ceiling);
-    up.p = up.p.max(width.precision());
+    up.p = up.p.max(width.precision()).min(Context::MAX_PRECISION);
     let remaining = if forward {
         up.sub(end, t)
     } else {
@@ -157,7 +168,10 @@ fn endpoint(
 
 /// Width control without rounding above the requested step ratio.
 fn resize(step: &Decimal, grow: bool) -> Result<Decimal, ConversionError> {
-    let mut cx = Context::new(Options::MAX_DIGITS + 1).map_err(|_| ConversionError::Range)?;
+    if !crate::coeff::fits((step.precision() as u64).saturating_add(1)) {
+        return Err(ConversionError::Range);
+    }
+    let mut cx = Context::UNLIMITED;
     let factor = if grow {
         Decimal::from(2)
     } else {
@@ -168,21 +182,24 @@ fn resize(step: &Decimal, grow: bool) -> Result<Decimal, ConversionError> {
     Ok(width)
 }
 
-/// Retain prior accepted history across all retries.
-#[inline(never)]
-fn bounded<const N: usize>(
+/// Retain prior accepted history across all retries using heap-backed slices.
+fn solve_slices(
     start: Decimal,
     end: Decimal,
-    initial: &[Decimal; N],
-    mut solver: Solver<'_, '_, N>,
+    initial: &[Decimal],
+    mut solver: Solver<'_, '_>,
 ) -> Result<BdfReport, ConversionError> {
     let opts = solver.options;
     let mut cx = solver.base;
     let mut time = start;
     let forward = time < end;
     let mut width = opts.initial_step.clone();
-    let mut state = initial.clone();
-    let mut previous = initial.clone();
+    let n = initial.len();
+    let mut state = nonlinear::try_vec_from_slice(initial)?;
+    let mut previous = nonlinear::try_vec_from_slice(initial)?;
+    let mut coarse = nonlinear::try_vec_filled(&Decimal::ZERO, n)?;
+    let mut middle = nonlinear::try_vec_filled(&Decimal::ZERO, n)?;
+    let mut fine = nonlinear::try_vec_filled(&Decimal::ZERO, n)?;
     let mut past_step = None;
     let (mut accepted, mut rejected, mut singular, mut nonconverged) = (0, 0, 0, 0);
     let mut last = None;
@@ -215,41 +232,43 @@ fn bounded<const N: usize>(
         } else {
             None
         };
-        let attempt = (|| {
-            let coarse = solver.solve(&Equation::euler(&h), &next, &state, &state)?;
-            let fine = if let Some((mid, first, second)) = startup {
-                let middle = solver.solve(&Equation::euler(&first), &mid, &state, &state)?;
-                solver.solve(&Equation::euler(&second), &next, &middle, &middle)?
+        let attempt = (|| -> Result<(), Failure> {
+            solver.solve(&Equation::euler(&h), &next, &state, &state, &mut coarse)?;
+            if let Some((mid, first, second)) = startup {
+                solver.solve(&Equation::euler(&first), &mid, &state, &state, &mut middle)?;
+                solver.solve(
+                    &Equation::euler(&second),
+                    &next,
+                    &middle,
+                    &middle,
+                    &mut fine,
+                )?;
             } else {
                 let k = past_step.as_ref().ok_or(ConversionError::Invalid)?;
                 let eq = Equation::bdf(&h, k)?;
-                solver.solve(&eq, &next, &state, &previous)?
-            };
-            Ok((coarse, fine))
-        })();
-        let (coarse, fine) = match attempt {
-            Ok(pair) => pair,
-            Err(cause) => {
-                rejected += 1;
-                last = None;
-                match cause {
-                    Failure::Error(error) => return Err(error),
-                    Failure::Singular => singular += 1,
-                    Failure::Exhausted => nonconverged += 1,
-                    Failure::Resolution => break Stop::Resolution,
-                }
-                if accepted + rejected < opts.max_attempts {
-                    width = resize(&h, false)?;
-                }
-                continue;
+                solver.solve(&eq, &next, &state, &previous, &mut fine)?;
             }
-        };
+            Ok(())
+        })();
+        if let Err(cause) = attempt {
+            rejected += 1;
+            last = None;
+            match cause {
+                Failure::Error(error) => return Err(error),
+                Failure::Singular => singular += 1,
+                Failure::Exhausted => nonconverged += 1,
+                Failure::Resolution => break Stop::Resolution,
+            }
+            if accepted + rejected < opts.max_attempts {
+                width = resize(&h, false)?;
+            }
+            continue;
+        }
         let mut up = solver.base.with_rounding(Rounding::Ceiling);
-        let errors: Vec<_> = coarse
-            .iter()
-            .zip(&fine)
-            .map(|(a, b)| if a > b { up.sub(a, b) } else { up.sub(b, a) })
-            .collect();
+        let mut errors = nonlinear::try_vec(n)?;
+        for (a, b) in coarse.iter().zip(&fine) {
+            errors.push(if a > b { up.sub(a, b) } else { up.sub(b, a) });
+        }
         arithmetic(&up)?;
         let trial = scaled_trial(&mut cx, opts, &state, &fine, h.clone(), errors)?;
         let accept = trial.ratio <= Decimal::ONE;
@@ -264,7 +283,8 @@ fn bounded<const N: usize>(
         }
         accepted += 1;
         time = next;
-        previous = mem::replace(&mut state, fine);
+        mem::swap(&mut previous, &mut state);
+        mem::swap(&mut state, &mut fine);
         if time != end && accepted + rejected < opts.max_attempts {
             width = if grow { resize(&h, true)? } else { h.abs() };
         }
@@ -273,7 +293,7 @@ fn bounded<const N: usize>(
     Ok(BdfReport {
         solution: Solution {
             time,
-            state: state.into(),
+            state,
             accepted,
             rejected,
             evaluations: solver.calls,

@@ -279,10 +279,6 @@ fn validation_and_callback_failures() {
     };
     assert_eq!(run(controls(), &[]), Err(Invalid));
     assert_eq!(run(controls(), &[D::INFINITY]), Err(NonFinite));
-    assert_eq!(
-        run(controls(), &vec![D::ONE; Options::MAX_COMPONENTS + 1]),
-        Err(Range)
-    );
     let large = Options {
         max_attempts: Options::MAX_ATTEMPTS + 1,
         ..controls()
@@ -316,13 +312,67 @@ fn validation_and_callback_failures() {
         Ok(())
     });
     assert_eq!(result, Err(Range));
-    let result = solve_rk45(D::ZERO, D::ONE, &[D::ZERO], &controls(), |_, t, _, out| {
+    // An unallocatable exact numerator span fails with Range.
+    let tiny = "1e-1000000000000000".parse::<D>();
+    assert!(tiny.is_ok());
+    if let Ok(tiny) = tiny {
+        let result = solve_rk45(D::ZERO, D::ONE, &[D::ZERO], &controls(), |_, t, _, out| {
+            out.fill(if t.is_zero() { D::ONE } else { tiny.clone() });
+            Ok(())
+        });
+        assert_eq!(result, Err(Range));
+    }
+}
+
+#[test]
+fn beyond_old_component_precision_and_span_limits() -> Test {
+    // 1,050 components (> 1,024): y_i' = 5 t^4, y_i(0) = i -> y_i(1) = i + 1.
+    let n = Options::MAX_COMPONENTS + 26;
+    let initial: Vec<D> = (0..n).map(D::from).collect();
+    let opts = Options {
+        initial_step: D::ONE,
+        absolute_tolerance: D::ONE,
+        ..controls()
+    };
+    let r = solve_rk45(D::ZERO, D::ONE, &initial, &opts, |cx, t, _, out| {
+        let t2 = cx.mul(t, t);
+        let t4 = cx.mul(&t2, &t2);
+        out.fill(cx.mul(&D::from(5), &t4));
+        Ok(())
+    })?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state.len(), n);
+    for (i, y) in r.state.iter().enumerate() {
+        assert!((y - D::from(i + 1)).abs() < D::new(1, 28), "{y}");
+    }
+
+    // 4,200 significant digits (> 4,096): y' = t, y(0) = 1/3 -> y(1) = 5/6.
+    let mut hi_cx = Context::new(4200)?;
+    let third = hi_cx.div(&D::ONE, &D::from(3));
+    let hi_opts = Options {
+        precision: 4200,
+        initial_step: D::ONE,
+        absolute_tolerance: D::ONE,
+        ..controls()
+    };
+    let r = solve_rk45(D::ZERO, D::ONE, &[third], &hi_opts, |_, t, _, out| {
+        out.fill(t.clone());
+        Ok(())
+    })?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state[0].precision(), 4200);
+    assert!((&r.state[0] * D::from(6) - D::from(5)).abs() <= D::new(1, 4198));
+
+    // Span above 12,288 places succeeds without artificial DecimalDot limits.
+    let r = solve_rk45(D::ZERO, D::ONE, &[D::ZERO], &controls(), |_, t, _, out| {
         out.fill(if t.is_zero() {
             D::ONE
         } else {
             D::new(1, 13000)
         });
         Ok(())
-    });
-    assert_eq!(result, Err(Range));
+    })?;
+    assert_eq!(r.stop, Stop::Reached);
+    assert!(r.state[0] > D::ZERO);
+    Ok(())
 }

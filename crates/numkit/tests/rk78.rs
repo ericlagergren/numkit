@@ -252,3 +252,37 @@ fn stops_and_callback_errors() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn beyond_old_component_and_precision_limits() -> Test {
+    // 1,050 components (> 1,024): y_i' = i + 1, y_i(0) = 0 -> y_i(1) = i + 1.
+    let n = Options::MAX_COMPONENTS + 26;
+    let initial = vec![D::ZERO; n];
+    let r = solve_rk78(D::ZERO, D::ONE, &initial, &options(), |_, _, _, out| {
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = D::from(i + 1);
+        }
+        Ok(())
+    })?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state.len(), n);
+    for (i, y) in r.state.iter().enumerate() {
+        assert_eq!(*y, D::from(i + 1));
+    }
+
+    // 4,200 significant digits (> 4,096): y' = 1, y(0) = 1/3 -> y(1) = 4/3.
+    let mut hi_cx = Context::new(4200)?;
+    let third = hi_cx.div(&D::ONE, &D::from(3));
+    let hi_opts = Options {
+        precision: 4200,
+        ..options()
+    };
+    let r = solve_rk78(D::ZERO, D::ONE, &[third], &hi_opts, |_, _, _, out| {
+        out.fill(D::ONE);
+        Ok(())
+    })?;
+    assert_eq!((r.stop, r.accepted), (Stop::Reached, 1));
+    assert_eq!(r.state[0].precision(), 4200);
+    assert!((&r.state[0] * D::from(3) - D::from(4)).abs() <= D::new(1, 4198));
+    Ok(())
+}
