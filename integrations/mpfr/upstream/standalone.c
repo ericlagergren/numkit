@@ -6,6 +6,7 @@
 #include <string.h>
 #include <gmp.h>
 #define MPFR_USE_NO_MACRO
+#include "standalone-native.h"
 #include <mpfr.h>
 
 /* Tests compare directly against this private two-bit constant. */
@@ -145,8 +146,20 @@ int mpfr_set_uj_2exp(mpfr_ptr x, uintmax_t n, intmax_t e, mpfr_rnd_t r) {
     return mpfr_set_ui_2exp(x, n, e, r);
 }
 
-int mpfr_buildopt_decimal_p(void) { return 0; }
-int mpfr_buildopt_float128_p(void) { return 0; }
+int mpfr_buildopt_decimal_p(void) {
+#ifdef MPFR_WANT_DECIMAL_FLOATS
+    return 1;
+#else
+    return 0;
+#endif
+}
+int mpfr_buildopt_float128_p(void) {
+#ifdef MPFR_WANT_FLOAT128
+    return 1;
+#else
+    return 0;
+#endif
+}
 int mpfr_buildopt_gmpinternals_p(void) { return 0; }
 int mpfr_buildopt_sharedcache_p(void) { return 0; }
 const char *mpfr_buildopt_tune_case(void) { return "numkit"; }

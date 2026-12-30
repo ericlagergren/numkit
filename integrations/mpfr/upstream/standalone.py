@@ -69,9 +69,18 @@ def main():
     if not (lib / "libnumkit_capi.so").is_file():
         parser.error(f"build the numkit C API in {lib} first")
     # Use the configured manifest, including tests with no matching .c name.
-    names = subprocess.check_output(
+    manifest = subprocess.check_output(
         ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "-", "list-tests"],
-        cwd=tests, text=True, input="list-tests:\n\t@echo $(TESTS)\n").split()
+        cwd=tests, text=True, input="list-tests:\n\t@echo $(TESTS)\n"
+              "\t@echo $(filter -DMPFR_WANT_FLOAT128%,$(DEFS))\n"
+              "\t@echo $(and $(filter -DMPFR_WANT_DECIMAL_FLOATS%,$(DEFS)),"
+              "$(filter -DDECIMAL_BID_FORMAT%,$(DEFS)),"
+              "$(filter -DHAVE_DECIMAL128_IEEE_LITTLE_ENDIAN%,$(DEFS)))\n").splitlines()
+    names = manifest[0].split()
+    # The native header also checks the compiler's type and representation.
+    native = ["-DNUMKIT_MPFR_FLOAT128"] if manifest[1].strip() else []
+    if manifest[2].strip():
+        native.append("-DNUMKIT_MPFR_DECIMAL")
     if not names or len(names) != len(set(names)):
         parser.error("expected a nonempty list of unique test programs")
     if args.subset:
@@ -103,7 +112,7 @@ def main():
         obj = out / (name + ".o")
         subprocess.run([
             "cc", "-std=gnu11", "-O2", "-g", "-fwrapv", "-Wall", "-Wextra", "-Werror",
-            "-DNUMKIT_MPFR_STANDALONE", "-I", root / "install/include",
+            "-DNUMKIT_MPFR_STANDALONE", *native, "-I", root / "install/include",
             "-I", here / "../../capi/include", "-c", here / (name + ".c"), "-o", obj,
         ], check=True, env=env)
         objects.append(obj)
@@ -157,7 +166,7 @@ def main():
     # Exercise the standalone exponent limits separately from the upstream counts.
     regression = out / "regression"
     subprocess.run(["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-DNUMKIT_MPFR_STANDALONE", "-I", root / "install/include",
+                    "-DNUMKIT_MPFR_STANDALONE", *native, "-I", root / "install/include",
                     here / "regression.c", *link_args,
                     "-o", regression], check=True, env=env)
     subprocess.run([regression], check=True, timeout=args.timeout, env=env)
