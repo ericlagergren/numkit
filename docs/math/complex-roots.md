@@ -28,8 +28,9 @@ All corrections use the same input points. A point with computed zero
 residual stays fixed. A zero denominator or colliding proposal leaves the
 entire previous sweep intact. Arithmetic uses the specified precision
 with nearest-even rounding. A sweep takes O(n²) complex operations and
-O(n) storage for points, residuals, derivatives and trial values. The
-degree limit is 64 and precision ranges from 1 to 4,096 digits.
+O(n) storage for points, residuals, derivatives and trial values. Degree
+is limited only by available memory and precision runs up to
+`Context::MAX_PRECISION` (guarded by storage availability).
 
 ## Interpreting a result
 
@@ -85,15 +86,15 @@ disks touch at 1, even when the solver reports two zero residuals.
 
 ### Certificate limits
 
-Degree is limited to 16. Every reduced numerator and denominator must
-fit in 1,024 bits. The least common denominator across **all** coefficients
-and estimate coordinates must also fit in 1,024 bits. The decimal adapter
-checks each nonzero finite input before expansion. It allows at most
-308 coefficient digits, an exponent of at least −308 and an adjusted
-exponent of at most 307. All denominators then divide 10³⁰⁸. Signed
-zeros agree at every exponent. The work is quadratic in the number
-of estimates and uses linear storage in rational numbers. Integer bit
-lengths can grow well beyond the input limits.
+Certificates have no fixed degree cap, no 1,024-bit rational or LCD cap,
+and no 308-digit/exponent decimal cap. Inputs are validated for finiteness,
+nonvanishing polynomial, matching estimate count, and distinct estimates.
+Decimal expansion checks `coeff::fits` before allocating powers of ten,
+and vector allocations use `try_reserve_exact`, returning
+`ConversionError::Range` on arithmetic or storage limits. Signed zeros
+agree at every exponent. The work is quadratic in the number of estimates
+and uses linear storage in rational numbers. Integer bit lengths can grow
+well beyond the inputs.
 
 ## Comparison on clustered roots
 

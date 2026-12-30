@@ -11,7 +11,7 @@ out=$(mktemp -d "$root/recheck.XXXXXX")
 echo "Results in $out"
 cargo build --locked --release --manifest-path "$here/../../capi/Cargo.toml" \
     --target-dir "$root/recheck-target"
-mkdir -p "$out/logs" "$out/mpfr/src" "$out/target/release"
+mkdir -p "$out/logs/events" "$out/mpfr/src" "$out/target/release"
 cp "$root/recheck-target/release/libnumkit_capi.so" "$out/target/release/"
 ln -s "$root/install" "$out/install"
 ln -s "$root/mpfr/src/.libs" "$out/mpfr/src/.libs"
@@ -27,6 +27,7 @@ for name in "$@"; do
     LD_PRELOAD="$out/libmpfr.so.6" ldd "./$name" > "$out/$name.link"
     grep -Fq "$out/libmpfr.so.6" "$out/$name.link"
     grep -q libnumkit_capi "$out/$name.link"
+    export NUMKIT_EVENTS="$out/logs/events/mpfr_tests-$name"
     rc=0
     timeout -k 5 "${TEST_TIMEOUT:-300}" env LD_PRELOAD="$out/libmpfr.so.6" "./$name" > "$out/$name.log" 2>&1 || rc=$?
     printf '%s\t%s\n' "$name" "$rc" | tee -a "$out/tests.tsv"

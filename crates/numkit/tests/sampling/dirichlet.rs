@@ -80,13 +80,31 @@ fn invalid_shapes_restore_the_stream_and_distant_weights_succeed() -> Test {
         (D::INFINITY, NonFinite),
         (-D::ZERO, Invalid),
         (-D::ONE, Invalid),
-        (D::new(1, 17), Range),
-        (D::from(1_000_001), Range),
-        (format!("1.{}", "0".repeat(128)).parse()?, Range),
+        (D::new(1, 25), Range),
     ] {
         assert_eq!(g.dirichlet(&[D::ONE, x], 3), Err(error));
     }
     assert_eq!(g, original);
+
+    // Shapes beyond former 10^-16, 10^6, and 128-digit cutoffs succeed.
+    let wide_129: D = format!("1.{}", "0".repeat(128)).parse()?;
+    for (shape, expected) in [
+        (D::new(1, 17), Some([D::ONE, D::ZERO])),
+        (D::from(1_000_001), Some([D::ZERO, D::ONE])),
+        (wide_129, None),
+    ] {
+        let mut s = original.clone();
+        let shares = s.dirichlet(&[D::ONE, shape], 3)?;
+        assert_eq!(shares.iter().sum::<D>(), D::ONE);
+        assert!(shares.iter().all(|v| v.exponent() == -3));
+        if let Some(expected) = expected {
+            assert_eq!(shares, expected);
+        }
+        let mut replay = original.clone();
+        replay.advance(4);
+        assert_eq!(s, replay);
+    }
+
     let shapes = [D::ONE, D::new(1, 5)];
     let mut replay = original.clone();
     // The second scalar draw is too small to receive a grid unit.

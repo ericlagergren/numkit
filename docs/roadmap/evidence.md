@@ -50,7 +50,7 @@ No status here certifies a whole family.
 | [Discrete functions](contracts.tsv#L32) | values and effort limits | Pascal triangle and recurrence | — | — | — | — | partial |
 | [Dirichlet sampling](contracts.tsv#L33) | word count zero shares sum and rounding bounds | Independent gamma bisections and exact rational apportionment | — | — | — | — | partial |
 | [Shape sampling](contracts.tsv#L34) | direct tails rounded endpoints replay after failure and word counts | Independent incomplete integral bisections and elementary laws | — | — | — | — | partial |
-| [Continuous sampling](contracts.tsv#L35) | word order finite tails atomic errors and stream period | Independent normal and exponential transforms at 370 digits | — | — | — | — | partial |
+| [Continuous sampling](contracts.tsv#L35) | word order finite tails atomic errors and stream period | Directed MPFR checks of normal draws and 370-digit exponential references | — | — | — | — | partial |
 | [Simulation sampling](contracts.tsv#L36) | stream replay byte order bounded draws and Bernoulli decisions | PCG reference words and balanced residue counts | — | — | — | — | partial |
 | [Multivariate normal sampling](contracts.tsv#L37) | triangular inputs stream replay after cancellation and limits | Independent high precision affine projections and diagonal scalar parity | — | — | — | — | partial |
 | [Wishart sampling](contracts.tsv#L38) | positive diagonal degree limits and atomic failure | Independent dense Cholesky references and scalar word replay | — | — | — | — | partial |

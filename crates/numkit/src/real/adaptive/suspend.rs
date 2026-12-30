@@ -36,6 +36,22 @@ fn poll<F: Future + ?Sized>(future: Pin<&mut F>) -> Poll<F::Output> {
     future.poll(&mut Context::from_waker(Waker::noop()))
 }
 
+/// Allocate only the active π kernel of a sliced pass.
+pub(super) fn pi_kernel<'a, T: RealEndpoint>(
+    cx: &'a mut T::Context,
+    meter: &'a Meter,
+) -> Pin<Box<impl Future<Output = Result<Bounds<T>, RealError>> + 'a>> {
+    Box::pin(super::series::pi_kernel(cx, meter))
+}
+
+/// Keep π arithmetic outside the unrestricted traversal frame.
+pub(super) fn pi_unrestricted<T: RealEndpoint>(
+    cx: &mut T::Context,
+    meter: &Meter,
+) -> Result<Bounds<T>, RealError> {
+    run!(super::series::pi_kernel(cx, meter))
+}
+
 /// Result and scratch context from a completed pass.
 type Completed<T> = (Result<Bounds<T>, RealError>, <T as RealEndpoint>::Context);
 
@@ -44,10 +60,8 @@ type Completed<T> = (Result<Bounds<T>, RealError>, <T as RealEndpoint>::Context)
 pub(super) struct ActivePass<T: RealEndpoint> {
     /// The complete call stack from the graph traversal to a checkpoint.
     future: Pin<Box<dyn Future<Output = Completed<T>>>>,
-    /// Budget for the next poll and its cumulative counters.
-    meter: Rc<Meter>,
-    /// Storage to recover completed nodes when the future is cancelled.
-    returned: Rc<Cell<Cache<T>>>,
+    /// The slice counters and cache handoff shared with the future.
+    data: Rc<PassData<T>>,
     /// Metadata for the prior certified root, available during a pause.
     pub(super) height: Option<Rc<Height>>,
     /// Output width before a local pass was scheduled.
@@ -67,36 +81,36 @@ impl<T: RealEndpoint> ActivePass<T> {
         mut cx: T::Context,
         meter: Meter,
         cache: Cache<T>,
-        schedule: Schedule<T>,
+        mut schedule: Schedule<T>,
     ) -> Self {
         let height = cache
             .get(&Rc::as_ptr(&node))
             .and_then(|root| root.height.clone());
-        let returned = Rc::new(Cell::new(Cache::new()));
+        let data = Rc::new(PassData {
+            meter,
+            returned: Cell::new(Cache::new()),
+        });
         let mut lease = CacheLease {
             cache,
-            returned: returned.clone(),
+            data: data.clone(),
         };
-        let meter = Rc::new(meter);
-        let counters = meter.clone();
         let prior_width = schedule.prior_width();
         let future = Box::pin(async move {
             let mut shared = SharedSeries::new();
             let result = node
-                .pass(
+                .pass::<true>(
                     &mut cx,
-                    &counters,
-                    lease.cache_mut(),
+                    &lease.data.meter,
+                    &mut lease.cache,
                     &mut shared,
-                    &schedule,
+                    &mut schedule,
                 )
                 .await;
             (result, cx)
         });
         Self {
             future,
-            meter,
-            returned,
+            data,
             height,
             prior_width,
         }
@@ -104,35 +118,36 @@ impl<T: RealEndpoint> ActivePass<T> {
 
     /// Install the next slice and poll to the next pause or completion.
     pub(super) fn step(&mut self, units: Option<usize>) -> (super::Progress, Poll<Completed<T>>) {
-        self.meter.budget.set(units);
+        self.data.meter.budget.set(units);
         let result = poll(self.future.as_mut());
-        (self.meter.progress.get(), result)
+        (self.data.meter.progress(), result)
     }
 
     /// Drop borrowed scratch before reclaiming certified nodes.
     pub(super) fn into_cache(self) -> Cache<T> {
         drop(self.future);
-        self.returned.take()
+        self.data.returned.take()
     }
+}
+
+/// Shared control for the evaluator and its suspended traversal.
+struct PassData<T: RealEndpoint> {
+    /// Budget for the next poll and cumulative progress.
+    meter: Meter,
+    /// Cache handoff slot, read only after dropping the future.
+    returned: Cell<Cache<T>>,
 }
 
 /// Return the cache even when the current kernel has no valid enclosure.
 struct CacheLease<T: RealEndpoint> {
     /// Completed nodes owned by the active pass.
     cache: Cache<T>,
-    /// Handoff slot, read only after dropping the future.
-    returned: Rc<Cell<Cache<T>>>,
-}
-
-impl<T: RealEndpoint> CacheLease<T> {
-    /// Borrow the cache for the traversal.
-    const fn cache_mut(&mut self) -> &mut Cache<T> {
-        &mut self.cache
-    }
+    /// Shared destination for the completed nodes.
+    data: Rc<PassData<T>>,
 }
 
 impl<T: RealEndpoint> Drop for CacheLease<T> {
     fn drop(&mut self) {
-        self.returned.set(core::mem::take(&mut self.cache));
+        self.data.returned.set(core::mem::take(&mut self.cache));
     }
 }

@@ -89,10 +89,11 @@ pub(super) async fn point<T: RealEndpoint>(
 ) -> Result<Bounds<T>, RealError> {
     let (lo, hi) = x.as_bounds();
     if lo >= &T::from(-8) && hi <= &T::from(8) {
+        let value = erf(x, cx, meter).await?;
         return if complement {
-            erfc(x, cx, meter).await
+            one_minus(&value, cx)
         } else {
-            erf(x, cx, meter).await
+            Ok(value)
         };
     }
     let two = Bounds::singleton(T::from(2))?;
@@ -103,17 +104,13 @@ pub(super) async fn point<T: RealEndpoint>(
     if complement {
         Ok(tail)
     } else {
-        Ok(Bounds::singleton(T::ONE)?.sub_with(&tail, cx)?)
+        one_minus(&tail, cx)
     }
 }
 
-/// Enclose 1 − erf(x).
-pub(in crate::real) async fn erfc<T: RealEndpoint>(
-    x: &Bounds<T>,
-    cx: &mut T::Context,
-    meter: &Meter,
-) -> Result<Bounds<T>, RealError> {
-    Ok(Bounds::singleton(T::ONE)?.sub_with(&erf(x, cx, meter).await?, cx)?)
+/// Form a probability's complement with outward rounding.
+fn one_minus<T: RealEndpoint>(x: &Bounds<T>, cx: &mut T::Context) -> Result<Bounds<T>, RealError> {
+    Ok(Bounds::singleton(T::ONE)?.sub_with(x, cx)?)
 }
 
 /// Enclose erf(x).
@@ -139,13 +136,28 @@ pub(in crate::real) async fn erf<T: RealEndpoint>(
     if pi.as_bounds().0 <= &T::ZERO {
         return Err(RealError::Unresolved);
     }
-    let factor = Bounds::singleton(T::from(2))?.div_with(&pi.sqrt_with(cx)?, cx)?;
-    let left = endpoint(lo, &factor, cx, meter).await?;
-    if lo == hi {
-        return Ok(left);
+    let factor = erf_factor(&pi, cx)?;
+    let mut lower = None;
+    let count = if lo == hi { 1 } else { 2 };
+    for t in [lo, hi].into_iter().take(count) {
+        let estimate = endpoint(t, &factor, cx, meter).await?;
+        if lo == hi {
+            return Ok(estimate);
+        }
+        if let Some(lo) = lower {
+            return Ok(Bounds::new(lo, estimate.into_bounds().1)?);
+        }
+        lower = Some(estimate.into_bounds().0);
     }
-    let right = endpoint(hi, &factor, cx, meter).await?;
-    Ok(Bounds::new(left.into_bounds().0, right.into_bounds().1)?)
+    Err(RealError::Unresolved)
+}
+
+/// Enclose the normalizing constant 2/√π.
+fn erf_factor<T: RealEndpoint>(
+    pi: &Bounds<T>,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    Ok(Bounds::singleton(T::from(2))?.div_with(&pi.sqrt_with(cx)?, cx)?)
 }
 
 /// erf at one point. `factor` encloses the normalizing constant.
@@ -160,7 +172,6 @@ async fn endpoint<T: RealEndpoint>(
     }
     let x = Bounds::singleton(t.try_abs()?)?;
     let square = x.square_with(cx)?;
-    let unit = Bounds::new(T::ZERO, T::ONE)?;
     meter.term().await?;
     let mut power = Bounds::singleton(T::ONE)?;
     let mut sum = power.clone();
@@ -168,38 +179,60 @@ async fn endpoint<T: RealEndpoint>(
     // The extra terms cover initial growth up to x² = 64.
     for n in 1..=4 * cx.precision() as u64 + 512 {
         meter.term().await?;
-        power = power
-            .mul_with(&square, cx)?
-            .div_with(&Bounds::singleton(T::from(n))?, cx)?;
-        let term = power.div_with(&Bounds::singleton(T::from(2 * n + 1))?, cx)?;
-        let upper = term.as_bounds().1;
-        // a_n = x^(2n)/(n! (2n+1)). The ratio a_(n+1)/a_n is at
-        // most x²/(n+1). Prove this is <= 1 before using the alternating
-        // remainder. The small-term test controls accuracy only.
-        let stop = (upper.is_zero() || upper.adjusted() < -(cx.precision() as i64))
-            && square.as_bounds().1 <= &T::from(n + 1);
-        let next = if stop {
-            Bounds::new(T::ZERO, upper.clone())?
-        } else {
-            term
-        };
-        sum = if n % 2 == 0 {
-            sum.add_with(&next, cx)?
-        } else {
-            sum.sub_with(&next, cx)?
-        };
-        if stop {
-            let positive = sum
-                .mul_with(&x, cx)?
-                .mul_with(factor, cx)?
-                .intersection(unit)
-                .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
-            return if t.is_sign_negative() {
-                Ok(positive.try_neg()?)
-            } else {
-                Ok(positive)
-            };
+        if erf_term(&square, &mut power, &mut sum, n, cx)? {
+            return erf_finish(&sum, &x, factor, t.is_sign_negative(), cx);
         }
     }
     Err(RealError::Limit)
+}
+
+/// Add a term or the signed remainder of the alternating series.
+fn erf_term<T: RealEndpoint>(
+    square: &Bounds<T>,
+    power: &mut Bounds<T>,
+    sum: &mut Bounds<T>,
+    n: u64,
+    cx: &mut T::Context,
+) -> Result<bool, RealError> {
+    *power = power
+        .mul_with(square, cx)?
+        .div_with(&Bounds::singleton(T::from(n))?, cx)?;
+    let term = power.div_with(&Bounds::singleton(T::from(2 * n + 1))?, cx)?;
+    let upper = term.as_bounds().1;
+    // a_n = x^(2n)/(n! (2n+1)). The ratio a_(n+1)/a_n is at
+    // most x²/(n+1). Prove this is <= 1 before using the alternating
+    // remainder. The small-term test controls accuracy only.
+    let stop = (upper.is_zero() || upper.adjusted() < -(cx.precision() as i64))
+        && square.as_bounds().1 <= &T::from(n + 1);
+    let next = if stop {
+        Bounds::new(T::ZERO, upper.clone())?
+    } else {
+        term
+    };
+    *sum = if n.is_multiple_of(2) {
+        sum.add_with(&next, cx)?
+    } else {
+        sum.sub_with(&next, cx)?
+    };
+    Ok(stop)
+}
+
+/// Normalize the series, intersect with its known range, and reflect.
+fn erf_finish<T: RealEndpoint>(
+    sum: &Bounds<T>,
+    x: &Bounds<T>,
+    factor: &Bounds<T>,
+    negative: bool,
+    cx: &mut T::Context,
+) -> Result<Bounds<T>, RealError> {
+    let positive = sum
+        .mul_with(x, cx)?
+        .mul_with(factor, cx)?
+        .intersection(Bounds::new(T::ZERO, T::ONE)?)
+        .ok_or(RealError::Arithmetic(ConversionError::Invalid))?;
+    if negative {
+        Ok(positive.try_neg()?)
+    } else {
+        Ok(positive)
+    }
 }

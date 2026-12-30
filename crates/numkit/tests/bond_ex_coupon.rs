@@ -159,18 +159,43 @@ fn ambiguous_signs_and_invalid_inputs() -> Test {
         let result = bond.yield_from_clean_price_with(&price, &half, Ex, lower..=upper, 20, 8);
         assert_eq!(result, Err(error));
     }
-    let oversized = Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << 8192usize)?;
     for (rate, elapsed, p, error) in [
         (D::NAN, Q::ZERO, 8, NonFinite),
         (-D::ONE, Q::ZERO, 8, Invalid),
         (D::ZERO, -Q::ONE, 8, Invalid),
         (D::ZERO, Q::ONE, 8, Invalid),
         (D::ZERO, Q::ZERO, 0, Range),
-        (D::ZERO, Q::ZERO, 4097, Range),
-        (D::ZERO, oversized, 8, Range),
     ] {
         let result = bond.settlement_bounds_with(&rate, &elapsed, Ex, p);
         assert_eq!(result, Err(error));
     }
+    // Fractions > 8,192 bits, precision > 4,096, and periods > 10,000 (up to u32::MAX) all succeed.
+    let oversized = Q::from_ratio(BigInt::from(1), BigUint::from(1u8) << 10_000usize)?;
+    let ex_tiny = bond.settlement_bounds_with(&D::ZERO, &oversized, Ex, 8)?;
+    assert_eq!(ex_tiny.dirty, Interval::singleton(D::from(100))?);
+    assert!(ex_tiny.accrued.as_bounds().1 < &D::ZERO);
+    let nz_tiny = bond.settlement_bounds_with(&D::new(5, 2), &oversized, Ex, 16)?;
+    assert!(nz_tiny.dirty.as_bounds().0 >= &D::ZERO);
+
+    let wide = bond.settlement_bounds_with(&D::from(2), &Q::ZERO, Ex, 4097)?;
+    let mut check = Context::new(4100)?;
+    assert!(
+        wide.dirty
+            .encloses(Interval::from_rational(&Q::new(100, 3)?, &mut check)?)
+    );
+    assert!(wide.dirty.width_with(&mut check)? < D::new(1, 4090));
+
+    let long = FixedCouponBond::new(D::from(100), D::from(5), u32::MAX)?;
+    let half = Q::new(1, 2)?;
+    let rate = D::new(5, 2);
+    let cum = long.settlement_bounds_with(&rate, &half, Cum, 30)?;
+    let ex = long.settlement_bounds_with(&rate, &half, Ex, 30)?;
+    let spread = ex.clean.sub_with(&cum.clean, &mut Context::new(40)?)?;
+    // C * (1 - q^(-1/2)) = 5 * (1 - 1 / sqrt(1.05))
+    let q_hi = Interval::new(
+        "0.12049963525733410322".parse()?,
+        "0.12049963525733410323".parse()?,
+    )?;
+    assert!(q_hi.encloses(spread));
     Ok(())
 }

@@ -45,9 +45,9 @@ impl Polynomial<'_, Decimal> {
     /// Descartes' rule of signs certifies zero or one interior root. Exact
     /// endpoint roots are tested separately for simplicity. Multiple roots
     /// remain unresolved. Use [`Self::root`] to narrow a simple bracket.
-    /// For singleton domains, degrees above 64 or transforms exceeding a
-    /// 16,384-bit coefficient budget, exact interval Horner bounds and
-    /// derivative signs provide the certificates instead.
+    /// For singleton domains or transforms that exceed available storage,
+    /// exact interval Horner bounds and derivative signs provide the
+    /// certificates instead.
     ///
     /// Inconclusive regions are split breadth first. Both lists are in
     /// discovery order. Only [`IsolationStop::Complete`] certifies a full count.

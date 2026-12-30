@@ -169,3 +169,100 @@ fn narrow_exponents_and_sticky_flags() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn real_part_above_the_cut() -> Test {
+    // mpmath, real part of polylog(2, x) at 75 digits.
+    for (x, reference) in [
+        (
+            "1.00000000000000001",
+            "1.64493406684822683791188097563378949008016815260989547",
+        ),
+        (
+            "1.25",
+            "2.19017701144164583233948071256309521070009214387652559",
+        ),
+        (
+            "1.5",
+            "2.37439527027248020067749976307163842396496851431381486",
+        ),
+        (
+            "2",
+            "2.46740110027233965470862274996903778382842485181019766",
+        ),
+        (
+            "10",
+            "0.536301287357862736550159769937809318933484823427923705",
+        ),
+    ] {
+        let x: Decimal = x.parse()?;
+        let expected: Decimal = reference.parse()?;
+        for r in MODES {
+            let mut c = Context::new(35)?.with_rounding(r);
+            let mut check = c;
+            assert_eq!(c.dilog_real(&x), check.round(&expected), "{x} {r:?}");
+            assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+            assert!(c.dilog(&x).is_nan());
+            assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+        }
+    }
+    let mut c = Context::DEFAULT;
+    assert_eq!(c.dilog_real(&Decimal::INFINITY), Decimal::NEG_INFINITY);
+    Ok(())
+}
+
+#[test]
+fn continued_dilog_on_both_sides_of_its_zero() -> Test {
+    // Arb real-part enclosures at 120 digits. The sign is undecided at
+    // the initial working precision for both inputs.
+    for (x, reference) in [
+        (
+            "12.5951703698450161286398964948646070956542905107747667",
+            "1.068130686204256022659209630699132224650010216488794e-53",
+        ),
+        (
+            "12.5951703698450161286398964948646070956542905107747668",
+            "-8.775267301143331598566397145505085264007264224314048e-54",
+        ),
+    ] {
+        let x: Decimal = x.parse()?;
+        let reference: Decimal = reference.parse()?;
+        for mode in MODES {
+            for mut c in [
+                Context::new(12)?.with_rounding(mode),
+                Context::new(8)?
+                    .with_exponents(-10, 10)?
+                    .with_rounding(mode),
+            ] {
+                let mut oracle = c;
+                let expected = oracle.round(&reference);
+                let got = c.dilog_real(&x);
+                assert!(
+                    got.total_cmp(&expected).is_eq(),
+                    "{x} {mode:?}: {got} != {expected}"
+                );
+                assert_eq!(c.status(), oracle.status(), "{x} {mode:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn continued_dilog_preserves_special_values() -> Test {
+    let mut c = Context::DEFAULT;
+    let zero = -Decimal::ZERO;
+    assert!(c.dilog_real(&zero).total_cmp(&zero).is_eq());
+    assert_eq!(c.dilog_real(&Decimal::NEG_INFINITY), Decimal::NEG_INFINITY);
+    assert_eq!(
+        c.dilog_real(&"-NaN7".parse::<Decimal>()?).to_string(),
+        "-NaN7"
+    );
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    assert_eq!(
+        c.dilog_real(&"-sNaN8".parse::<Decimal>()?).to_string(),
+        "-NaN8"
+    );
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    Ok(())
+}

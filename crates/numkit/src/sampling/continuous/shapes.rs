@@ -2,13 +2,9 @@
 
 use super::{Context, ConversionError, Decimal, Pcg32, input, midpoint};
 
-/// Require the same bounded shape range for both distributions.
+/// Validate a positive finite shape parameter without arbitrary range cutoffs.
 pub(super) fn check_shape(x: &Decimal) -> Result<(), ConversionError> {
-    input(x, true)?;
-    if *x < Decimal::new(1, 16) || *x > Decimal::from(1_000_000) {
-        return Err(ConversionError::Range);
-    }
-    Ok(())
+    input(x, true)
 }
 
 /// The two families share a smaller-tail reduction and validation of the
@@ -48,13 +44,13 @@ impl Law {
 }
 
 /// Gamma and beta quantiles of the discrete [`Self::unit_open`] grid.
-/// Each uses the smaller of U and 1−U before rounding. The guarded
-/// inverses use nearest-even rounding of an approximation at the
-/// requested precision. Correct rounding is not guaranteed.
+/// Each uses the smaller of U and 1−U before rounding. The underlying
+/// inverse evaluators verify proposals against directed probability bounds
+/// at the requested precision.
 ///
 /// A successful draw consumes two raw words. Failure consumes none.
 /// Retrying unchanged parameters at the same stream position repeats
-/// the same failure because the probability and work limits are fixed.
+/// the same failure.
 ///
 /// ```
 /// use numkit::{Decimal as D, sampling::Pcg32};
@@ -76,10 +72,10 @@ impl Pcg32 {
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`], nonpositive
-    /// ones [`ConversionError::Invalid`]. Use positive precision, shape
-    /// in [10⁻¹⁶, 10⁶], scale with absolute adjusted exponent at most 128
-    /// and at most 128 digits per parameter. A limit or an unresolved
-    /// inverse gives [`ConversionError::Range`] without advancing the stream.
+    /// ones [`ConversionError::Invalid`]. Zero precision, precision above
+    /// [`Context::MAX_PRECISION`], overflow, underflow to zero, or an
+    /// unresolved inverse give [`ConversionError::Range`] without
+    /// advancing the stream.
     pub fn gamma(
         &mut self,
         shape: &Decimal,
@@ -100,10 +96,9 @@ impl Pcg32 {
     /// # Errors
     ///
     /// Nonfinite inputs give [`ConversionError::NonFinite`], nonpositive
-    /// ones [`ConversionError::Invalid`]. Use positive precision and
-    /// shapes in [10⁻¹⁶, 10⁶] with at most 128 digits each. A limit or
-    /// an unresolved inverse gives [`ConversionError::Range`] without
-    /// advancing the stream.
+    /// ones [`ConversionError::Invalid`]. Zero precision, precision above
+    /// [`Context::MAX_PRECISION`], underflow to zero, or an unresolved
+    /// inverse give [`ConversionError::Range`] without advancing the stream.
     pub fn beta(
         &mut self,
         a: &Decimal,

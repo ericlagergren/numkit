@@ -190,3 +190,51 @@ fn horner_fallback_preserves_coverage() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn isolates_high_degree_and_wide_coefficients() -> Result {
+    // x^80 - 2 on [1, 2] has one simple root at 2^(1/80).
+    let domain = Interval::new(Decimal::ONE, 2.into())?;
+    let mut c = vec![Decimal::ZERO; 81];
+    c[0] = Decimal::ONE;
+    c[80] = (-2).into();
+    let r = Polynomial::new(&c).isolate_roots(domain.clone(), 0)?;
+    assert_eq!(r.stop, IsolationStop::Complete);
+    assert_eq!(r.simple, core::slice::from_ref(&domain));
+
+    // x^71 - x on [-2, 2] has simple roots at -1, 0, and 1.
+    let mut odd = vec![Decimal::ZERO; 72];
+    odd[0] = Decimal::ONE;
+    odd[70] = -Decimal::ONE;
+    let wide_domain = Interval::new((-2).into(), 2.into())?;
+    let r = Polynomial::new(&odd).isolate_roots(wide_domain, 16)?;
+    assert_eq!(r.stop, IsolationStop::Complete);
+    assert_eq!(r.simple.len(), 3);
+    for root in [-1, 0, 1].map(Decimal::from) {
+        assert_eq!(
+            r.simple
+                .iter()
+                .filter(|i| i.is_singleton() && i.contains(root.clone()))
+                .count(),
+            1
+        );
+    }
+
+    // x^2 - 10^-5000 x - 2 on [-2, 2] has coefficients spanning > 16,384 bits.
+    let wide = [Decimal::ONE, Decimal::new(-1, 5000), (-2).into()];
+    let r = Polynomial::new(&wide).isolate_roots(Interval::new((-2).into(), 2.into())?, 16)?;
+    assert_eq!(r.stop, IsolationStop::Complete);
+    assert_eq!(r.simple.len(), 2);
+    let mut cx = Context::UNLIMITED;
+    let mut eval = |x: &Decimal| {
+        let x2 = cx.mul(x, x);
+        let lin = cx.mul(&wide[1], x);
+        let sum = cx.add(&x2, &lin);
+        cx.add(&sum, &wide[2])
+    };
+    for bracket in &r.simple {
+        let (lo, hi) = bracket.as_bounds();
+        assert_ne!(eval(lo) < Decimal::ZERO, eval(hi) < Decimal::ZERO);
+    }
+    Ok(())
+}

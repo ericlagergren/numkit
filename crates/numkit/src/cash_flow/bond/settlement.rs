@@ -2,15 +2,12 @@
 
 mod first;
 
-use alloc::vec::Vec;
 use core::{cmp::Ordering, ops::RangeInclusive};
 
 pub use first::FirstCouponPeriod;
 
-use super::{
-    Context, ConversionError, Decimal, FixedCouponBond, RootBracket, discounted, exact, growth,
-};
-use crate::{Interval, Rational, Rounding, roots::bisect};
+use super::{Context, ConversionError, Decimal, FixedCouponBond, RootBracket, finish, growth};
+use crate::{Interval, Rational, Rounding, coeff::fits, rates::align_span, roots::bisect};
 
 /// Who receives the next regular cash coupon. The buyer always receives
 /// the principal at maturity and all coupons after the next one.
@@ -35,6 +32,30 @@ pub struct BondSettlement {
     pub accrued: Interval<Decimal>,
     /// Quoted price, equal to dirty price less accrued interest.
     pub clean: Interval<Decimal>,
+}
+
+/// Enclose `1 + rate` without eagerly expanding wide exponent gaps unless
+/// cancellation near `-1` requires exact subtraction.
+pub(super) fn growth_interval(
+    rate: &Decimal,
+    cx: &mut Context,
+) -> Result<Interval<Decimal>, ConversionError> {
+    if !rate.is_finite() {
+        return Err(ConversionError::NonFinite);
+    }
+    if *rate <= -Decimal::ONE {
+        return Err(ConversionError::Invalid);
+    }
+    if rate.is_zero() {
+        return Interval::singleton(Decimal::ONE);
+    }
+    let span = align_span(rate, &Decimal::ONE);
+    if (rate.neg && rate.adjusted() == -1)
+        || (span <= (cx.p as u128).max(100_000) && u64::try_from(span).ok().is_some_and(fits))
+    {
+        return Interval::singleton(growth(rate)?);
+    }
+    Interval::singleton(Decimal::ONE)?.add_with(&Interval::singleton(rate.clone())?, cx)
 }
 
 impl FixedCouponBond {
@@ -62,9 +83,8 @@ impl FixedCouponBond {
     /// # Errors
     ///
     /// Rejects nonfinite yields, yields at or below −1, fractions outside
-    /// [0, 1), precision outside 1 through 4,096 significant digits or a
-    /// fraction component above 8,192 bits. Propagates [`Self::price`]
-    /// errors and limits on outward power evaluation.
+    /// [0, 1) and precision outside `1..=Context::MAX_PRECISION`.
+    /// Propagates [`Self::price`] errors and limits on outward power evaluation.
     pub fn settlement_bounds(
         &self,
         rate: &Decimal,
@@ -104,20 +124,13 @@ impl FixedCouponBond {
         entitlement: CouponEntitlement,
         precision: usize,
     ) -> Result<BondSettlement, ConversionError> {
-        if precision > 4096
-            || elapsed.numerator_limbs().len() > 128
-            || elapsed.denominator_limbs().len() > 128
-        {
-            return Err(ConversionError::Range);
-        }
         if *elapsed < Rational::ZERO || *elapsed >= Rational::ONE {
             return Err(ConversionError::Invalid);
         }
         let mut cx = Context::new(precision).map_err(|_| ConversionError::Range)?;
-        let q = growth(rate)?;
+        let base = growth_interval(rate, &mut cx)?;
         let ex = entitlement == CouponEntitlement::Ex && !self.coupon.is_zero();
-        let flows = self.transferred_cash(entitlement)?;
-        let initial = price_range(rate, &flows, cx)?;
+        let initial = self.price_range(rate, ex, cx)?;
         if !ex && *elapsed == Rational::ZERO {
             return Ok(BondSettlement {
                 clean: initial.clone(),
@@ -138,7 +151,6 @@ impl FixedCouponBond {
         let dirty = if rate.is_zero() || *elapsed == Rational::ZERO {
             initial
         } else {
-            let base = Interval::singleton(q)?;
             let factor = if *elapsed == Rational::new(1, 2)? {
                 base.sqrt_with(&mut cx)?
             } else {
@@ -152,6 +164,19 @@ impl FixedCouponBond {
             accrued,
             clean,
         })
+    }
+
+    /// Enclose the coupon-date bond price in both rounding directions in `O(log n)`.
+    pub(super) fn price_range(
+        &self,
+        rate: &Decimal,
+        skip_first: bool,
+        cx: Context,
+    ) -> Result<Interval<Decimal>, ConversionError> {
+        Interval::new(
+            self.price_with(rate, skip_first, &mut cx.with_rounding(Rounding::Floor))?,
+            self.price_with(rate, skip_first, &mut cx.with_rounding(Rounding::Ceiling))?,
+        )
     }
 
     /// Bracket the unique effective periodic yield at a quoted clean
@@ -214,47 +239,26 @@ impl FixedCouponBond {
             self.settlement_bounds_with(rate, elapsed, entitlement, precision)
         })
     }
-
-    /// Recover the face amount from the exact regular redemption.
-    fn principal(&self) -> Result<Decimal, ConversionError> {
-        if self.coupon.is_zero() {
-            return Ok(self.redemption.clone());
-        }
-        let mut work = Context::UNLIMITED;
-        let face = work.sub(&self.redemption, &self.coupon);
-        exact(&work, face)
-    }
-
-    /// Form the transferred cash flows including the zero at time zero.
-    fn transferred_cash(
-        &self,
-        entitlement: CouponEntitlement,
-    ) -> Result<Vec<Decimal>, ConversionError> {
-        let mut flows = self.flows(Decimal::ZERO);
-        if entitlement == CouponEntitlement::Ex && !self.coupon.is_zero() {
-            // Remove only the upcoming coupon before discounting. The
-            // final payment includes principal even in the last period.
-            let payment = flows.get_mut(1).ok_or(ConversionError::Invalid)?;
-            *payment = if self.periods == 1 {
-                self.principal()?
-            } else {
-                Decimal::ZERO
-            };
-        }
-        Ok(flows)
-    }
 }
 
-/// Price an explicit flow vector in both directions.
-fn price_range(
+/// Enclose the present value of `periods` level coupons in both directions.
+pub(super) fn coupon_pv_range(
     rate: &Decimal,
-    flows: &[Decimal],
+    periods: u32,
+    coupon: &Decimal,
     cx: Context,
 ) -> Result<Interval<Decimal>, ConversionError> {
-    Interval::new(
-        discounted(rate, flows, &mut cx.with_rounding(Rounding::Floor))?,
-        discounted(rate, flows, &mut cx.with_rounding(Rounding::Ceiling))?,
-    )
+    let mut lo_cx = cx.with_rounding(Rounding::Floor);
+    lo_cx.clear_status();
+    let lo = lo_cx.present_value(rate, periods, coupon);
+    let lo = finish(&mut cx.with_rounding(Rounding::Floor), &lo_cx, lo)?;
+
+    let mut hi_cx = cx.with_rounding(Rounding::Ceiling);
+    hi_cx.clear_status();
+    let hi = hi_cx.present_value(rate, periods, coupon);
+    let hi = finish(&mut cx.with_rounding(Rounding::Ceiling), &hi_cx, hi)?;
+
+    Interval::new(lo, hi)
 }
 
 /// Require an exact root or opposite certified endpoint signs.

@@ -1,6 +1,6 @@
 //! Quantize normalized gamma draws onto a decimal simplex.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 use num_traits::ToPrimitive;
 
@@ -35,8 +35,16 @@ fn grid(weights: &[Decimal], places: usize) -> Result<Grid, ConversionError> {
         .map(Decimal::precision)
         .max()
         .ok_or(ConversionError::Invalid)?;
-    let gap = digits + places + weights.len().ilog10() as usize + 2;
-    let mut ordered: Vec<_> = weights.iter().collect();
+    let gap = digits
+        .checked_add(places)
+        .and_then(|n| n.checked_add(weights.len().ilog10() as usize))
+        .and_then(|n| n.checked_add(2))
+        .ok_or(ConversionError::Range)?;
+    let mut ordered = Vec::new();
+    ordered
+        .try_reserve_exact(weights.len())
+        .map_err(|_| ConversionError::Range)?;
+    ordered.extend(weights.iter());
     ordered.sort_unstable_by_key(|weight| core::cmp::Reverse(weight.exponent()));
     let mut iter = ordered.into_iter();
     let first = iter.next().ok_or(ConversionError::Invalid)?;
@@ -85,10 +93,20 @@ fn apportion(weights: &[Decimal], places: usize) -> Result<Vec<Decimal>, Convers
         .map(Decimal::adjusted)
         .max()
         .ok_or(ConversionError::Invalid)?;
-    let width = places + weights.len().ilog10() as usize + 1;
+    let width = places
+        .checked_add(weights.len().ilog10() as usize)
+        .and_then(|n| n.checked_add(1))
+        .ok_or(ConversionError::Range)?;
     let mut rows = Vec::new();
     let exponent = -(places as i64);
-    let mut shares = vec![Decimal::raw(false, crate::Small(0), exponent); weights.len()];
+    let mut shares = Vec::new();
+    shares
+        .try_reserve_exact(weights.len())
+        .map_err(|_| ConversionError::Range)?;
+    shares.resize(
+        weights.len(),
+        Decimal::raw(false, crate::Small(0), exponent),
+    );
     for (index, weight) in weights.iter().enumerate() {
         // W ≥ 10^top. Below this window N w_i/W < 10^(−digits(n)).
         if weight.exponent() < cutoff || top.abs_diff(weight.adjusted()) > width as u64 {
@@ -100,6 +118,7 @@ fn apportion(weights: &[Decimal], places: usize) -> Result<Vec<Decimal>, Convers
             .ok_or(ConversionError::Range)?;
         let count = (weight.coefficient() * num_traits::Pow::pow(&ten, offset)) / &total;
         left -= &count;
+        rows.try_reserve(1).map_err(|_| ConversionError::Range)?;
         rows.push((index, weight, offset, count));
     }
     let remaining = left.to_usize().ok_or(ConversionError::Range)?;
@@ -133,7 +152,7 @@ impl Pcg32 {
     /// gamma variates. This simulation uses one [`Self::gamma`] draw
     /// per coordinate in input order, with `places + 24` significant
     /// digits. It inherits the finite midpoint grid and the inverse
-    /// solver's approximation error.
+    /// solver's accuracy.
     ///
     /// Choose the number of **fractional places** so that the gamma
     /// inverse supports `places + 24` digits. With zero places the
@@ -154,8 +173,8 @@ impl Pcg32 {
     /// Nonfinite parameters give [`ConversionError::NonFinite`].
     /// Fewer than two components or a nonpositive shape gives
     /// [`ConversionError::Invalid`]. [`ConversionError::Range`] covers
-    /// unsupported places, shapes outside [10⁻¹⁶, 10⁶] or over 128
-    /// digits, an unresolved gamma inverse or alignment overflow.
+    /// unsupported places, an unresolved or underflowing gamma inverse,
+    /// storage exhaustion, or alignment overflow.
     ///
     /// ```
     /// use numkit::{Decimal as D, sampling::Pcg32};
@@ -177,12 +196,15 @@ impl Pcg32 {
         if shapes.len() < 2 {
             return Err(ConversionError::Invalid);
         }
-        let precision = places.checked_add(24).ok_or(ConversionError::Range)?;
         for a in shapes {
             check_shape(a)?;
         }
+        let precision = places.checked_add(24).ok_or(ConversionError::Range)?;
         let mut trial = self.clone();
-        let mut weights = Vec::with_capacity(shapes.len());
+        let mut weights = Vec::new();
+        weights
+            .try_reserve_exact(shapes.len())
+            .map_err(|_| ConversionError::Range)?;
         for a in shapes {
             weights.push(trial.gamma(a, &Decimal::ONE, precision)?);
         }

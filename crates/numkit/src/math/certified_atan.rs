@@ -67,8 +67,12 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     // Work in units of 1/D for D = 2^bits > B. Rounding the argument
     // down loses less than one such unit since atan has slope at most 1.
     let bits = scale.bits() as usize;
+    // A successful decomposition can be cheaper than a single
+    // rational split, even for short decimals such as 0.37.
     if bits >= 4096
         && let Some(Bounds { lo, hi }) = reciprocal_angle(n, d, bits)
+            .or_else(|| super::odd::short(n, d, bits, true).map(|(lo, hi)| Bounds { lo, hi }))
+            .or_else(|| super::odd::prefix(n, d, bits, true).map(|(lo, hi)| Bounds { lo, hi }))
     {
         return Bounds {
             lo: (lo * scale) >> bits,

@@ -38,6 +38,7 @@ include = ["Mode"]
 "Word64" = "numkit_bid64"
 "Word128" = "numkit_bid128"
 "Handle" = "numkit_decimal"
+"LogGamma" = "numkit_decimal_log_gamma_result"
 "Scaled" = "numkit_scaled128"
 "Mode" = "numkit_rounding"
 "Error" = "numkit_error"

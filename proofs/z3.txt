@@ -1,3 +1,11 @@
+[atan_burst.py]
+atan burst nested prefix monotonicity
+atan burst scaled difference argument
+atan burst reduced argument
+atan burst tangent addition reconstructs the prefix
+atan burst terminal Lipschitz bound
+atan burst terminal widening
+atan burst outward decimal conversion
 [coeff_divide.py]
 high prefix cannot exceed D
 strict prefix division fits
@@ -84,6 +92,58 @@ Karatsuba recomposition
 absolute differences fit low width
 unsigned middle and extra carry digit
 final product width
+[erf_split.py]
+erf central term ratio
+erf split merge relative sums
+erf split leaf
+erf tail first ratio sharper bound
+erf tail factorial majorant
+erf tail subsequent geometric ratio
+erf tail fits one working unit
+erf term monotonicity in square
+erf split staged floor
+erf split floor and upper tail allowance
+[log_burst.py]
+log burst nested prefix monotonicity
+log burst quotient identity
+log burst chunk argument bound
+log burst telescoping step
+log burst terminal Lipschitz bound
+log burst terminal widening
+log burst double each kernel interval
+log residual directed quotient
+log residual derivative for positive r
+log residual derivative for negative r
+log residual correction interval
+log residual quadratic error identity
+log near-one direct series exponent
+log near-one downward power step
+[normal_scores.py]
+word complement equals arithmetic reflection
+reflected midpoints are complementary
+midpoint has an exact decimal at scale 65
+complementary normal scores are negatives
+increasing forward bounds bracket the inverse
+decreasing forward bounds bracket the inverse
+positive scale interval preserves the inverse enclosure
+negation reverses the inverse enclosure
+combine weights for the same reflected score
+zero combined weight cancels the exact score
+signed weight and exact addition preserve the sum enclosure
+agreement under monotone rounding certifies the exact value
+nearest rounding cell contains all values between agreeing endpoints
+refinement starts within the seed limit and advances on a miss
+forward verification stays within the context precision limit
+[odd_rational.py]
+odd series leaf
+odd series merge sign 1
+odd series merge sign -1
+odd series restore first power
+odd series alternating pair is nonnegative
+odd series derivative remainder sign 1
+odd series derivative remainder sign -1
+odd series remainder below one unit
+odd series fixed-point enclosure
 [radix_engine.py]
 diagonal sum and inductive carry
 two reciprocal splits recover the column
@@ -235,3 +295,25 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[trig_burst.py]
+split application
+split associativity
+rotation 0 real
+rotation 0 imaginary
+rotation 1 real
+rotation 1 imaginary
+rotation 2 real
+rotation 2 imaginary
+rotation 3 real
+rotation 3 imaginary
+alternating sum magnitude
+successive Taylor terms
+truncate before dividing
+product error
+sine correction
+cosine correction
+sine correction subtraction is ordered
+sine reconstruction error
+cosine reconstruction error
+clip in the range of the functions
+later window shift capacity

@@ -223,19 +223,17 @@ gamma draw with shape (df−i)/2 and scale 2. A successful factor
 consumes d(d+1) words. All draws use the finite midpoint grid,
 which limits tail coverage. An error leaves the stream unchanged.
 
-Use 1–16 dimensions, 1–72 digits and d−1 < df ≤ 10⁶. Each shape
-must be at least 10⁻¹⁶. The difference df−i is computed exactly
-before checking the scalar input limits. All nonzero inputs and
-derived shapes allow 128 digits and absolute adjusted exponents
-up to 128. Zero entries may have any exponent.
+Choose a positive dimension and precision, with d−1 < df. The
+sampler computes each shape (df−i)/2 exactly. The inverse solvers,
+destination range and available workspace determine which draws can
+be certified.
 
-The sampler computes the scalar draws and square roots with
-24 extra digits. Each entry of the triangular product uses an
-exact dot product of the guarded values and rounds to nearest
-even. The cancellation check below is applied once with that
-guard. A failed projection returns `Range`. These approximations
-carry no correct rounding guarantee. The product uses O(d³)
-operations and the sampler stores O(d²) decimal values.
+Directed brackets enclose the normal scores and the square roots of
+the gamma quantiles. Each Bartlett entry uses exact dot products of
+the interval endpoints. It refines until both endpoints round to the
+same nearest-even value. An unresolved entry returns `Range` for the
+whole factor. Each pass takes O(d³) products and stores O(d²)
+decimal values.
 
 [Tests](crates/numkit/tests/sampling/wishart.rs) compare
 [dense reference factors](crates/numkit/tests/sampling/wishart.txt)
@@ -247,7 +245,7 @@ boundary and cancellation in a late product.
 
 With `alloc`, [`Pcg32::multivariate_normal`](crates/numkit/src/sampling/continuous/multivariate.rs)
 takes a mean vector, the **lower Cholesky factor** L and a significant
-digit precision. Supply 1–16 coordinates and the full square factor
+digit precision. Supply at least one coordinate and the full square factor
 in row-major order, including zeros above the diagonal. The diagonal
 must be positive. Precompute the factor once and reuse it for multiple
 draws. The target covariance is L Lᵀ. For example, the factor
@@ -259,16 +257,22 @@ law assumes independent uniforms. Finite simulation words limit the
 tails and do not guarantee independence. Each vector consumes two
 raw words per coordinate in order. An error advances none.
 
-Request 1–96 significant digits. The scalar normal parameter limits
-also apply here. Zero entries can have any exponent. For each row,
-`DecimalDot` adds the exact products of coefficients and guarded
-scores to the mean before a single nearest-even rounding. A retry
-recomputes all scores from the same words. Attempts use 24, 80 and
-160 extra digits. The cancellation check reserves eight digits and
-two more for a row with multiple nonzero factors. This is an accuracy
-heuristic. An unresolved row returns `Range` for the entire vector.
-Each attempt uses d inverse evaluations and at most d(d+1)/2
-factor products, with O(d) additional decimal values.
+The normal inverse seed limit and available workspace determine how
+far the sampler can refine. Rows reuse the same
+[verified score brackets](crates/numkit/src/sampling/continuous.rs).
+Equal words share a score and complementary words have opposite
+scores. Combining their signed factors exactly resolves cancellations
+that independent intervals could never settle, including a constant
+row at a rounding tie.
+
+For each nonzero combined factor, take the lower score endpoint for
+the lower product if the factor is positive, and the upper endpoint
+if negative. Reverse those choices for the upper product. Two
+`DecimalDot` accumulators add these products and the mean exactly.
+If both endpoints round to the same nearest-even result, monotonicity
+certifies the row. Otherwise refine the scores used by that row.
+An unresolved row returns `Range` for the entire vector. The sampler
+stores O(d) extra decimal values.
 
 [Tests](crates/numkit/tests/sampling/multivariate.rs) compare
 [correlated reference vectors](crates/numkit/tests/sampling/multivariate.txt)
@@ -305,25 +309,43 @@ consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
-Use positive precision. Normal and exponential draws require room for
-at least 24 guard digits in the underlying inverse or logarithm.
-Gamma and beta draws accept the precision supported by the corresponding
-inverse for the supplied inputs. Nonzero parameters have at most
-128 digits and absolute adjusted exponent at most 128. Gamma and beta
-shapes must also lie between 10⁻¹⁶ and 10⁶ inclusive. These two draws
+Use positive precision. Normal draws require precision within the
+Gaussian inverse seed limit. Exponential draws refine directed
+logarithm bounds and round the quotient from its endpoints.
+Gamma and beta draws accept positive finite shapes and the precision
+supported by the corresponding inverse for the supplied inputs. They
 use the exact smaller probability U or 1−U with the corresponding
 guarded lower or upper inverse. Even valid parameters can exceed
 the inverse solver’s work or range limits, giving `Range`. For example,
 the beta search can fail when the quantile lies within `1e-1000000` of
 an endpoint. Silently skipping a failed draw would change the sample.
 
-Normal and exponential draws use 24 guard digits, with additional
-attempts at 80 and 160 for a normal draw that nearly cancels the mean.
-A draw with fewer than eight estimated guard digits returns `Range`.
-The final operation rounds the approximation to nearest with ties
-to even. Correct rounding of the mathematical quantile is not
-guaranteed. Pin the library version to reproduce the numerical
-approximations as well as the word stream.
+For a normal draw, the scalar and vector methods round the exact
+midpoint-grid transform to nearest, ties to even. With requested
+precision p, start at p + 24 seed digits. On an inconclusive inverse
+or affine decision, double the forward working precision by increasing
+the seed width d to 2d + 48. Clamp each seed width to
+`Context::MAX_PRECISION / 2 - 48`. Each attempt uses 2(d + 48) places for
+[directed forward checks](crates/numkit/src/math/certified_exp/gaussian/inverse.rs)
+against the exact probability. The seed only chooses probes. The
+verified bracket, including the directed √2 scaling, goes directly to
+the affine projection. No intermediate rounded score is required.
+Exhausting the solver limit gives `Range`. As with other arbitrary
+precision operations, use trusted precisions and allow for working
+storage.
+
+[Independent tests](crates/numkit/tests/sampling/normal.rs) use
+[directed MPFR bounds](tools/sampling_normal.py) to check
+cancellation around 24, 80 and 160 places, deeper residuals and two
+values straddling the same rounding boundary. See the
+[proof scope](proofs/README.md#normal-scores) and run
+`cargo bench --locked --features alloc --bench sampling` for ordinary
+and cancellation cases.
+
+Exponential draws round the guarded logarithm divided by the rate
+to nearest with ties to even. They carry no correct rounding guarantee.
+Pin the library version to reproduce numerical approximations as well
+as the word stream.
 
 [Tests](crates/numkit/tests/sampling/continuous.rs) compare the
 [reference stream](crates/numkit/tests/sampling/continuous.txt)

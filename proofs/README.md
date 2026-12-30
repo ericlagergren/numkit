@@ -20,7 +20,7 @@ tools/prove.sh
 ```
 
 [The driver](../tools/prove.sh) runs Rust const checks, supporting tests,
-Verus, Lean, the seven Python scripts, Kani with and without `alloc` and
+Verus, Lean, the Python scripts, Kani with and without `alloc` and
 the deliberate faults. The full workflow runs on main and on pull requests
 that change library source, proof inputs or verification tooling.
 Use `--models` to skip
@@ -368,11 +368,36 @@ exercise extreme inputs.
 | [Bounded](Bounded.lean), [FixedWidths](FixedWidths.lean), [Rounding](Rounding.lean) | Digit estimates, 35–68 digit product cuts, scale retry, U512 product and U1024 root capacity, ties, monotonicity and a common-quantum interval rule | Production root inequalities, rounding calls and storage |
 | [Decimal256](Decimal256.lean), [DoubleProducts](DoubleProducts.lean) | Finite fields, declet combinations, radix bounds, 140-digit alignment, signed products, nine-limb capacity and four-digit reduction | Rust limb loops, sign decoding, exceptional inputs and allocating arithmetic |
 | [Interval](Interval.lean) | Corner bounds enclose interior sums, differences, products, FMA and division for a strictly signed divisor interval | Assumes outward scalar results. Dispatch and elementary functions need separate checks. |
+| [ExpBurst](ExpBurst.lean) | Exact decimal and Taylor splits, sufficient term count and one-unit tail, three-unit discarded-input bound, and outward products, reciprocals and squares | Passing from the finite Taylor bounds to the exponential limit and matching the model to Rust require separate review. |
 | [IntegerDivision](IntegerDivision.lean) | Shifted subtraction, quotient parity modulo twice the divisor, signed residual and magnitude | Loop induction, modular exponentiation and output narrowing |
 | [Means](Means.lean), [WeightedMeans](WeightedMeans.lean), [Norms](Norms.lean) | Radix carry, prefix division, one-unit quotient correction and floor-root digit recurrence | Window traversal, estimate quality and digit selection |
 | [ReductionWindow](ReductionWindow.lean) | Adaptive growth preserves ranges, weights and guard digits | Assumes successful reservation. Rust tests compare dense storage and full-span merges on a 128 KiB stack. |
 | [Moments](Moments.lean) | Translation invariance, centered numerators, count divisions, standard deviation remainders, merge laws and slot bounds | Decoding, position lookup and preserving state on a rejected update |
 | [Batch](Batch.lean), [BatchFormat](BatchFormat.lean) | Length errors, committed prefixes, unchanged suffixes, offsets and field recovery | Scalar results and rendered bytes are inputs to the models. |
+
+### Normal scores
+
+[The Z3 model](normal_scores.py) checks that complementing a 64-bit word
+reflects its [exact midpoint probability](../crates/numkit/src/sampling/continuous.rs)
+around one half. Symmetry and strict
+monotonicity of the standard normal CDF imply opposite scores for the two
+words. The [inverse bracket](../crates/numkit/src/math/certified_exp/gaussian/inverse.rs)
+uses strictly separated forward bounds. The model assumes those bounds
+enclose the increasing erf or decreasing erfc at each probe and checks the
+resulting inverse enclosure, positive interval scaling and negation.
+
+For the [weighted sum](../crates/numkit/src/sampling/continuous.rs),
+the model checks that signed weights for a shared score combine exactly, a
+zero combined weight removes its whole contribution, and exact addition of
+the signed weighted bounds preserves the sum enclosure. Agreement of rounded
+endpoints certifies the exact score or sum under monotone rounding. A
+separate check covers open and closed ties at the two boundaries of a finite
+nearest rounding cell, including unequal adjacent spacings. Refinement
+doubles the forward precision until it reaches the solver limit.
+The model assumes exact integer and decimal arithmetic and valid scalar
+enclosures. Decimal encoding, status flags, allocation, whether refinement
+finds agreement, and the correspondence with the Rust code require separate
+checks.
 
 ## Large radian reduction
 
