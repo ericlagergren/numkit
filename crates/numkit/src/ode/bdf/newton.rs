@@ -53,17 +53,25 @@ impl Equation {
         }
         let sum = cx.add(h, k);
         let p = cx.add(&sum, h);
+        check_exact(&cx)?;
+        let a_max = (k.precision() as u64).saturating_add(p.precision() as u64);
+        let b_max = (h.precision() as u64).saturating_mul(2);
+        let c_max = (h.precision() as u64)
+            .saturating_add(k.precision() as u64)
+            .saturating_add(sum.precision() as u64);
+        let peak = a_max.max(b_max).max(c_max);
+        if a_max.saturating_sub(1) > Context::MAX_PRECISION as u64
+            || b_max.saturating_sub(1) > Context::MAX_PRECISION as u64
+            || c_max.saturating_sub(2) > Context::MAX_PRECISION as u64
+            || !crate::coeff::fits(peak.saturating_mul(8))
+        {
+            return Err(ConversionError::Range);
+        }
         let a = cx.mul(k, &p);
         let b = cx.mul(h, h);
         let hk = cx.mul(h, k);
         let c = cx.mul(&hk, &sum);
         check_exact(&cx)?;
-        if a.precision() > Context::MAX_PRECISION
-            || b.precision() > Context::MAX_PRECISION
-            || c.precision() > Context::MAX_PRECISION
-        {
-            return Err(ConversionError::Range);
-        }
         Ok(Self { a, b, c })
     }
 

@@ -218,7 +218,7 @@ where
             calls += 1;
             let mid = EventPoint { time, state, value };
             if mid.value.is_zero() {
-                *lo = mid.clone();
+                *lo = clone_point(&mid)?;
                 *hi = mid;
                 return Ok((EventStatus::Zero, calls));
             }
@@ -229,6 +229,24 @@ where
             }
         }
     }
+}
+
+/// Fallibly clone an event point's coordinate vector.
+fn clone_point(point: &EventPoint) -> Result<EventPoint, ConversionError> {
+    Ok(EventPoint {
+        time: point.time.clone(),
+        state: crate::nonlinear::try_vec_from_slice(&point.state)?,
+        value: point.value.clone(),
+    })
+}
+
+/// Fallibly clone a trial record's component error vector.
+fn clone_trial(trial: &Trial) -> Result<Trial, ConversionError> {
+    Ok(Trial {
+        step: trial.step.clone(),
+        errors: crate::nonlinear::try_vec_from_slice(&trial.errors)?,
+        ratio: trial.ratio.clone(),
+    })
 }
 
 impl<F> Monitor for Watch<'_, F>
@@ -255,17 +273,20 @@ where
             self.previous = next;
             return Ok(None);
         }
-        let sample = |end: &End<'_>, value| EventPoint {
-            time: end.time.clone(),
-            state: end.state.to_vec(),
-            value,
+        let sample = |end: &End<'_>, value| -> Result<EventPoint, ConversionError> {
+            Ok(EventPoint {
+                time: end.time.clone(),
+                state: crate::nonlinear::try_vec_from_slice(end.state)?,
+                value,
+            })
         };
-        let mut bracket = [sample(a, self.previous.clone()), sample(b, next)];
-        let (status, bisections) = if bracket[1].value.is_zero() {
-            bracket[0] = bracket[1].clone();
-            (EventStatus::Zero, 0)
+        let (bracket, status, bisections) = if next.is_zero() {
+            let point = sample(b, next)?;
+            ([clone_point(&point)?, point], EventStatus::Zero, 0)
         } else {
-            self.refine(&step, &mut bracket)?
+            let mut bracket = [sample(a, self.previous.clone())?, sample(b, next)?];
+            let (status, bisections) = self.refine(&step, &mut bracket)?;
+            (bracket, status, bisections)
         };
         let hit = EventHit {
             bracket: Box::new(bracket),
@@ -274,7 +295,7 @@ where
             accepted: step.accepted,
             rejected: step.rejected,
             evaluations: step.evaluations,
-            last: Some(step.trial.clone()),
+            last: Some(clone_trial(step.trial)?),
         };
         Ok(Some(EventReport {
             outcome: EventOutcome::Event(hit),
@@ -368,12 +389,12 @@ pub fn solve_rk45_until(
     if value.is_zero() && events.direction == EventDirection::Any {
         let point = EventPoint {
             time: start,
-            state: initial.to_vec(),
+            state: crate::nonlinear::try_vec_from_slice(initial)?,
             value,
         };
         return Ok(EventReport {
             outcome: EventOutcome::Event(EventHit {
-                bracket: Box::new([point.clone(), point]),
+                bracket: Box::new([clone_point(&point)?, point]),
                 status: EventStatus::Zero,
                 bisections: 0,
                 accepted: 0,

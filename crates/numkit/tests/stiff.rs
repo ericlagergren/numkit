@@ -395,6 +395,11 @@ fn preflight_without_large_stack_frame() -> Test {
     assert_eq!(check(&o)?.stop, Stop::Limit);
     o.precision = Context::MAX_PRECISION + 1;
     assert_eq!(check(&o), Err(ConversionError::Range));
+    #[cfg(target_pointer_width = "64")]
+    {
+        o.precision = Context::MAX_PRECISION;
+        assert_eq!(check(&o), Err(ConversionError::Range));
+    }
     let reached = solve_stiff(
         D::ONE,
         D::ONE,

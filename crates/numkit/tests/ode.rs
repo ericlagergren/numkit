@@ -281,6 +281,17 @@ fn invalid_input_limits_and_callback_errors() {
     for (opts, reason) in bad {
         assert_eq!(checked(opts, &[D::ZERO]), Err(reason));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        checked(
+            Options {
+                precision: Context::MAX_PRECISION,
+                ..controls()
+            },
+            &[D::ZERO]
+        ),
+        Err(Range)
+    );
     assert_eq!(checked(controls(), &[D::ZERO]), Err(Inexact));
     let initial = [D::ZERO, D::ZERO];
     let result = solve(D::ZERO, D::ONE, &initial, &controls(), |_, _, _, out| {

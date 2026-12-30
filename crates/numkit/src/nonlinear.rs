@@ -500,6 +500,17 @@ impl Options {
                 }
                 // Even at one working digit, retain the exact halving factor
                 // 2^-k until the trial coordinate is rounded by fma.
+                let next_digits = (scale.precision() as u64).saturating_add(1);
+                if next_digits > Context::MAX_PRECISION as u64
+                    || !crate::coeff::fits(
+                        next_digits
+                            .saturating_add(self.precision as u64)
+                            .saturating_add(1)
+                            .saturating_mul(8),
+                    )
+                {
+                    return Err(ConversionError::Range);
+                }
                 scale = finite({ Context::UNLIMITED }.mul(&scale, &Decimal::new(5, 1)))?;
             }
         };

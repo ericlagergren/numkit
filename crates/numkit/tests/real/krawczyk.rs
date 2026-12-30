@@ -273,6 +273,11 @@ fn bounds_work_and_callback_errors() -> Test {
     for p in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(run(Decimal::ZERO, Decimal::ONE, p), Err(RealError::Limit));
     }
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        run(Decimal::ZERO, Decimal::ONE, Context::MAX_PRECISION),
+        Err(RealError::Limit)
+    );
     for (m, r, err) in [
         (Decimal::NAN, Decimal::ONE, ConversionError::NonFinite),
         (Decimal::ZERO, Decimal::INFINITY, ConversionError::NonFinite),

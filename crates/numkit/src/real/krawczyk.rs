@@ -132,7 +132,10 @@ pub fn certify<const N: usize>(
     function: impl FnOnce(&[Decimal; N], Context) -> Result<[Bounds; N], RealError>,
     jacobian: impl FnOnce(&[Bounds; N], Context) -> Result<[[Bounds; N]; N], RealError>,
 ) -> Result<Report<N>, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N) || !(1..=MAX_PRECISION).contains(&precision) {
+    if !(1..=MAX_DIMENSION).contains(&N)
+        || !(1..=MAX_PRECISION).contains(&precision)
+        || !crate::coeff::fits(precision as u64)
+    {
         return Err(RealError::Limit);
     }
     let mut function = Some(function);
@@ -190,7 +193,10 @@ fn certify_slices(
     function: FunctionCallback<'_>,
     jacobian: JacobianCallback<'_>,
 ) -> Result<RawReport, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&dimension) || !(1..=MAX_PRECISION).contains(&precision) {
+    if !(1..=MAX_DIMENSION).contains(&dimension)
+        || !(1..=MAX_PRECISION).contains(&precision)
+        || !crate::coeff::fits(precision as u64)
+    {
         return Err(RealError::Limit);
     }
     let cells = checked_square_elements::<Bounds>(dimension, isize::MAX as usize)?;

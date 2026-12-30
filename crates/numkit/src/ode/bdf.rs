@@ -129,9 +129,6 @@ fn gap(t: &Decimal, s: &Decimal) -> Result<Decimal, ConversionError> {
     let mut cx = Context::UNLIMITED;
     let h = cx.sub(s, t);
     check_exact(&cx)?;
-    if h.precision() > Context::MAX_PRECISION {
-        return Err(ConversionError::Range);
-    }
     Ok(h)
 }
 
@@ -171,6 +168,9 @@ fn endpoint(
 
 /// Width control without rounding above the requested step ratio.
 fn resize(step: &Decimal, grow: bool) -> Result<Decimal, ConversionError> {
+    if !crate::coeff::fits((step.precision() as u64).saturating_add(1)) {
+        return Err(ConversionError::Range);
+    }
     let mut cx = Context::UNLIMITED;
     let factor = if grow {
         Decimal::from(2)
@@ -179,9 +179,6 @@ fn resize(step: &Decimal, grow: bool) -> Result<Decimal, ConversionError> {
     };
     let width = cx.mul(&step.abs(), &factor);
     check_exact(&cx)?;
-    if width.precision() > Context::MAX_PRECISION {
-        return Err(ConversionError::Range);
-    }
     Ok(width)
 }
 

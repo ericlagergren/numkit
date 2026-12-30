@@ -177,6 +177,17 @@ fn invalid_input_and_callback_errors() {
             Err(err)
         );
     }
+    #[cfg(target_pointer_width = "64")]
+    {
+        let huge_prec = Options {
+            precision: Context::MAX_PRECISION,
+            ..controls()
+        };
+        assert_eq!(
+            huge_prec.broyden([D::ZERO], [[D::ONE]], |_, _| Err(DivisionByZero)),
+            Err(Range)
+        );
+    }
     let cfg = controls();
     assert_eq!(
         cfg.broyden([D::ZERO], [[D::NAN]], |_, _| Err(Invalid)),

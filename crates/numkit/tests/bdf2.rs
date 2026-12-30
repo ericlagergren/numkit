@@ -459,6 +459,21 @@ fn preflight_and_hard_work_limits() -> Test {
         ),
         Err(Range)
     );
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        solve_bdf2(
+            D::ZERO,
+            D::ONE,
+            &[D::ZERO],
+            &Options {
+                precision: Context::MAX_PRECISION,
+                ..controls()
+            },
+            1,
+            |_, _, _, _, _| Err(Invalid)
+        ),
+        Err(Range)
+    );
     let r = solve_bdf2(
         D::ONE,
         D::ONE,

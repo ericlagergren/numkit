@@ -129,7 +129,7 @@ impl Options {
             return Err(ConversionError::Invalid);
         }
         let cx = Context::new(self.precision).map_err(|_| ConversionError::Range)?;
-        if !crate::coeff::fits(self.precision as u64) {
+        if !crate::coeff::fits((self.precision as u64).saturating_add(2052)) {
             return Err(ConversionError::Range);
         }
         Ok(cx)
