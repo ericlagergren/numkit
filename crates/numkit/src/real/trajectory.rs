@@ -2,9 +2,17 @@
 //!
 //! The time interval can include negative times and need not start at zero.
 
+use alloc::vec::Vec;
+
 use crate::{
     Context, Decimal,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{
+            checked_square_elements, max_square_dimension, try_into_array, try_vec_filled,
+            try_vec_from_slice,
+        },
+    },
 };
 
 mod subdivision;
@@ -13,7 +21,7 @@ pub use subdivision::{
 };
 
 /// Maximum number of state coordinates.
-pub const MAX_DIMENSION: usize = 8;
+pub const MAX_DIMENSION: usize = max_square_dimension::<Bounds>(isize::MAX as usize);
 /// Maximum Taylor degree allowing both the first omitted index and
 /// the next divisor in the geometric tail estimate to fit in `usize`.
 pub const MAX_ORDER: usize = usize::MAX - 2;
@@ -34,6 +42,16 @@ pub struct Report<const N: usize> {
     /// Upper bound below one on the tail ratio, at working precision.
     /// Absent for zero time or an exactly zero omitted vector.
     pub ratio: Option<Decimal>,
+}
+
+/// Dynamic counterpart of [`Report`] for internal solver and subdivision storage.
+pub(super) struct RawReport {
+    /// Coordinate ranges enclosing the states at all requested times.
+    pub(super) state: Vec<Bounds>,
+    /// Uniform upper bound on the omitted Taylor tail magnitude.
+    pub(super) remainder: Decimal,
+    /// Upper bound below one on the tail ratio, at working precision.
+    pub(super) ratio: Option<Decimal>,
 }
 
 /// Enclose y′ = A y + b with y(0) = x for every t in `elapsed`.
@@ -68,7 +86,7 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] for dimensions outside 1 through 8,
+/// Returns [`RealError::Limit`] for dimensions outside 1 through [`MAX_DIMENSION`],
 /// degree above [`MAX_ORDER`], precision outside 1 through [`MAX_PRECISION`], or input
 /// endpoints with more than [`MAX_INPUT_DIGITS`] digits. Unless the omitted vector
 /// vanishes, the computed upper bound on ‖S‖∞ / (order+2) must be
@@ -82,32 +100,64 @@ pub fn enclose_affine<const N: usize>(
     order: usize,
     precision: usize,
 ) -> Result<Report<N>, RealError> {
-    validate(matrix, forcing, initial, elapsed, order, precision)?;
-    bounded(matrix, forcing, initial, elapsed, order, precision)
+    if !(1..=MAX_DIMENSION).contains(&N) {
+        return Err(RealError::Limit);
+    }
+    let report = enclose_affine_slices(
+        N,
+        matrix.as_flattened(),
+        forcing,
+        initial,
+        elapsed,
+        order,
+        precision,
+    )?;
+    Ok(Report {
+        state: try_into_array(report.state)?,
+        remainder: report.remainder,
+        ratio: report.ratio,
+    })
+}
+
+/// Validate slice inputs and compute one affine enclosure step.
+fn enclose_affine_slices(
+    dimension: usize,
+    matrix: &[Bounds],
+    forcing: &[Bounds],
+    initial: &[Bounds],
+    elapsed: &Bounds,
+    order: usize,
+    precision: usize,
+) -> Result<RawReport, RealError> {
+    validate_slices(
+        dimension, matrix, forcing, initial, elapsed, order, precision,
+    )?;
+    bounded_slices(
+        dimension, matrix, forcing, initial, elapsed, order, precision,
+    )
 }
 
 /// Check dimensions, precision, degree and input coefficient limits.
-fn validate<const N: usize>(
-    matrix: &[[Bounds; N]; N],
-    forcing: &[Bounds; N],
-    initial: &[Bounds; N],
+fn validate_slices(
+    dimension: usize,
+    matrix: &[Bounds],
+    forcing: &[Bounds],
+    initial: &[Bounds],
     elapsed: &Bounds,
     order: usize,
     precision: usize,
 ) -> Result<(), RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N)
+    if !(1..=MAX_DIMENSION).contains(&dimension)
         || order > MAX_ORDER
         || !(1..=MAX_PRECISION).contains(&precision)
     {
         return Err(RealError::Limit);
     }
-    for x in matrix
-        .iter()
-        .flatten()
-        .chain(forcing)
-        .chain(initial)
-        .chain([elapsed])
-    {
+    let cells = checked_square_elements::<Bounds>(dimension, isize::MAX as usize)?;
+    if matrix.len() != cells || forcing.len() != dimension || initial.len() != dimension {
+        return Err(RealError::Domain);
+    }
+    for x in matrix.iter().chain(forcing).chain(initial).chain([elapsed]) {
         let (a, b) = x.as_bounds();
         if a.precision().max(b.precision()) > MAX_INPUT_DIGITS {
             return Err(RealError::Limit);
@@ -138,26 +188,38 @@ fn norm(vector: &[Bounds]) -> Decimal {
     value
 }
 
-/// S v plus the supplied offset. Each corner update is fused.
-fn apply<const N: usize>(
-    matrix: &[[Bounds; N]; N],
-    vector: &[Bounds; N],
-    mut offset: [Bounds; N],
+/// Compute S v plus the supplied optional offset into `out`. Each corner update is fused.
+fn apply_into(
+    dimension: usize,
+    matrix: &[Bounds],
+    vector: &[Bounds],
+    offset: Option<&[Bounds]>,
+    out: &mut [Bounds],
     cx: &mut Context,
-) -> Result<[Bounds; N], RealError> {
-    for (row, sum) in matrix.iter().zip(&mut offset) {
+) -> Result<(), RealError> {
+    let zero = Bounds::singleton(Decimal::ZERO)?;
+    for (i, (row, sum)) in matrix
+        .chunks_exact(dimension)
+        .zip(out.iter_mut())
+        .enumerate()
+    {
+        *sum = match offset {
+            Some(bias) => bias.get(i).ok_or(RealError::Domain)?.clone(),
+            None => zero.clone(),
+        };
         for (a, b) in row.iter().zip(vector) {
             *sum = a.mul_add_with(b, sum, cx)?;
         }
     }
-    Ok(offset)
+    Ok(())
 }
 
 /// The first omitted term has index order + 1. All subsequent
 /// coefficients obey the same or a smaller norm ratio.
-fn tail<const N: usize>(
-    matrix: &[[Bounds; N]; N],
-    first: &[Bounds; N],
+fn tail_slices(
+    dimension: usize,
+    matrix: &[Bounds],
+    first: &[Bounds],
     order: usize,
     cx: &mut Context,
 ) -> Result<(Decimal, Option<Decimal>), RealError> {
@@ -165,7 +227,7 @@ fn tail<const N: usize>(
     if upper.is_zero() {
         return Ok((Decimal::ZERO, None));
     }
-    let largest = matrix_norm(matrix, cx)?;
+    let largest = matrix_norm_slices(dimension, matrix, cx)?;
     let divisor = Bounds::singleton(Decimal::from(order + 2))?;
     let (_, q) = Bounds::singleton(largest)?
         .div_with(&divisor, cx)?
@@ -182,12 +244,13 @@ fn tail<const N: usize>(
 }
 
 /// Bound the maximum absolute row sum.
-fn matrix_norm<const N: usize>(
-    matrix: &[[Bounds; N]; N],
+fn matrix_norm_slices(
+    dimension: usize,
+    matrix: &[Bounds],
     cx: &mut Context,
 ) -> Result<Decimal, RealError> {
     let mut largest = Decimal::ZERO;
-    for row in matrix {
+    for row in matrix.chunks_exact(dimension) {
         let mut sum = Bounds::singleton(Decimal::ZERO)?;
         for x in row {
             sum = sum.add_with(&Bounds::singleton(magnitude(x))?, cx)?;
@@ -202,22 +265,23 @@ fn matrix_norm<const N: usize>(
 
 /// Allocate the square workspace only after validating the dimensions.
 #[inline(never)]
-fn bounded<const N: usize>(
-    matrix: &[[Bounds; N]; N],
-    forcing: &[Bounds; N],
-    initial: &[Bounds; N],
+fn bounded_slices(
+    dimension: usize,
+    matrix: &[Bounds],
+    forcing: &[Bounds],
+    initial: &[Bounds],
     elapsed: &Bounds,
     order: usize,
     precision: usize,
-) -> Result<Report<N>, RealError> {
+) -> Result<RawReport, RealError> {
     let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
-    let mut state = initial.clone();
+    let mut state = try_vec_from_slice(initial)?;
     let d = magnitude(elapsed);
     if d.is_zero() {
         for x in &mut state {
             *x = x.round_with(&mut out)?;
         }
-        return Ok(Report {
+        return Ok(RawReport {
             state,
             remainder: Decimal::ZERO,
             ratio: None,
@@ -227,14 +291,16 @@ fn bounded<const N: usize>(
     let scale = Bounds::singleton(d)?;
     let u = elapsed.div_with(&scale, &mut cx)?;
     let square = u.square_with(&mut cx)?;
-    let mut scaled = matrix.clone();
-    let mut offset = forcing.clone();
-    for entry in scaled.iter_mut().flatten().chain(&mut offset) {
+    let mut scaled = try_vec_from_slice(matrix)?;
+    let mut offset = try_vec_from_slice(forcing)?;
+    for entry in scaled.iter_mut().chain(&mut offset) {
         *entry = entry.mul_with(&scale, &mut cx)?;
     }
-    let mut v = apply(&scaled, initial, offset, &mut cx)?;
-    let mut even = Bounds::singleton(Decimal::ONE)?;
     let zero = Bounds::singleton(Decimal::ZERO)?;
+    let mut v = try_vec_filled(&zero, dimension)?;
+    let mut next_v = try_vec_filled(&zero, dimension)?;
+    apply_into(dimension, &scaled, initial, Some(&offset), &mut v, &mut cx)?;
+    let mut even = Bounds::singleton(Decimal::ONE)?;
     for j in 1..=order {
         if norm(&v).is_zero() {
             break;
@@ -250,21 +316,80 @@ fn bounded<const N: usize>(
         for (sum, term) in state.iter_mut().zip(&v) {
             *sum = term.mul_add_with(&power, sum, &mut cx)?;
         }
-        v = apply(&scaled, &v, core::array::from_fn(|_| zero.clone()), &mut cx)?;
+        apply_into(dimension, &scaled, &v, None, &mut next_v, &mut cx)?;
+        core::mem::swap(&mut v, &mut next_v);
         let divisor = Bounds::singleton(Decimal::from(j + 1))?;
         for entry in &mut v {
             *entry = entry.div_with(&divisor, &mut cx)?;
         }
     }
-    let (radius, ratio) = tail(&scaled, &v, order, &mut cx)?;
+    let (radius, ratio) = tail_slices(dimension, &scaled, &v, order, &mut cx)?;
     let padding = Bounds::new(-&radius, radius)?;
     for x in &mut state {
         *x = x.add_with(&padding, &mut out)?;
     }
     let (_, remainder) = padding.round_with(&mut out)?.into_bounds();
-    Ok(Report {
+    Ok(RawReport {
         state,
         remainder,
         ratio,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_pointer_width = "64")]
+    use super::MAX_DIMENSION;
+    use super::{
+        Bounds, Decimal, RealError, checked_square_elements, enclose_affine_slices,
+        max_square_dimension,
+    };
+    use crate::real::workspace::try_vec;
+
+    #[test]
+    fn dimension_matrix_overflow_and_allocation_guards() {
+        let zero = Bounds::singleton(Decimal::ZERO).expect("zero interval");
+        assert_eq!(
+            enclose_affine_slices(0, &[], &[], &[], &zero, 1, 8).err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            enclose_affine_slices(
+                2,
+                &[zero.clone(), zero.clone()],
+                &[zero.clone(), zero.clone()],
+                &[zero.clone(), zero.clone()],
+                &zero,
+                1,
+                8,
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        // 32-bit target overflow for n * n and n * n * size_of::<Bounds>().
+        let thirty_two_limit = i32::MAX as usize;
+        assert_eq!(
+            checked_square_elements::<Bounds>(1usize << 16, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        let max_32 = max_square_dimension::<Bounds>(thirty_two_limit);
+        assert_eq!(
+            checked_square_elements::<Bounds>(max_32 + 1, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            try_vec::<Bounds>(
+                crate::real::workspace::max_elements::<Bounds>(isize::MAX as usize)
+                    .saturating_add(1)
+            )
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(try_vec::<Bounds>(usize::MAX).err(), Some(RealError::Limit));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION * MAX_DIMENSION).err(),
+            Some(RealError::Limit)
+        );
+    }
 }

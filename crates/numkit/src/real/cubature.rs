@@ -1,17 +1,20 @@
 //! Validated adaptive integration on finite Cartesian boxes.
 
-use alloc::{boxed::Box, vec};
+use alloc::vec::Vec;
 
 use crate::{
     Context, ConversionError, Decimal, Status,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{max_elements, try_as_array, try_vec, try_vec_filled, try_vec_from_slice},
+    },
 };
 
 mod curvature;
 pub use curvature::{Midpoint, integrate_midpoint};
 
 /// Maximum number of integration axes.
-pub const MAX_DIMENSION: usize = 8;
+pub const MAX_DIMENSION: usize = max_elements::<Bounds>(isize::MAX as usize);
 /// Maximum number of boxes in the final partition.
 /// The evaluation count for n panels is n + (n − 1).
 pub const MAX_PANELS: usize = usize::MAX / 2 + 1;
@@ -79,7 +82,7 @@ pub struct Report {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 axes, 1–[`MAX_PRECISION`] digits,
+/// Returns [`RealError::Limit`] outside 1–[`MAX_DIMENSION`] axes, 1–[`MAX_PRECISION`] digits,
 /// 1–[`MAX_PANELS`] panels or above [`MAX_DIGITS`] digits per external coefficient.
 /// Nonfinite arguments, a negative target and detected inconsistent
 /// enclosures give [`RealError::Domain`]. Callback errors and arithmetic
@@ -92,7 +95,7 @@ pub fn integrate<const N: usize>(
     max_panels: usize,
     mut range: impl FnMut(&[Bounds; N], Context) -> Result<Bounds, RealError>,
 ) -> Result<Report, RealError> {
-    run(
+    run_slices(
         from,
         to,
         precision,
@@ -100,7 +103,7 @@ pub fn integrate<const N: usize>(
         max_panels,
         &mut |domain, cx, _| {
             Ok(Sample {
-                range: range(domain, cx)?,
+                range: range(try_as_array(domain)?, cx)?,
                 center: None,
             })
         },
@@ -108,27 +111,30 @@ pub fn integrate<const N: usize>(
 }
 
 /// Range and optional midpoint data on a panel.
-struct Sample<const N: usize> {
+struct Sample {
     /// Enclosure over the whole panel.
     range: Bounds,
     /// Midpoint value and pure second derivative bounds.
-    center: Option<(Bounds, [Bounds; N])>,
+    center: Option<(Bounds, Vec<Bounds>)>,
 }
 
 /// Joint evaluation of the range and optional curvature data.
-type Callback<'a, const N: usize> =
-    dyn FnMut(&[Bounds; N], Context, &mut Context) -> Result<Sample<N>, RealError> + 'a;
+type Callback<'a> = dyn FnMut(&[Bounds], Context, &mut Context) -> Result<Sample, RealError> + 'a;
 
 /// Validate the domain and integration options before refinement.
-fn run<const N: usize>(
-    from: &[Decimal; N],
-    to: &[Decimal; N],
+fn run_slices(
+    from: &[Decimal],
+    to: &[Decimal],
     precision: usize,
     target: &Decimal,
     max_panels: usize,
-    range: &mut Callback<'_, N>,
+    range: &mut Callback<'_>,
 ) -> Result<Report, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N)
+    if from.len() != to.len() {
+        return Err(RealError::Domain);
+    }
+    let dimension = from.len();
+    if !(1..=MAX_DIMENSION).contains(&dimension)
         || !(1..=MAX_PRECISION).contains(&precision)
         || !(1..=MAX_PANELS).contains(&max_panels)
     {
@@ -153,19 +159,19 @@ fn run<const N: usize>(
             stop: Stop::Target,
         });
     }
-    bounded(from, to, precision, target, max_panels, range)
+    bounded_slices(from, to, precision, target, max_panels, range)
 }
 
 /// A rectangular part of the domain with its integral enclosure.
-struct Panel<const N: usize> {
+struct Panel {
     /// Closed interval on each axis.
-    domain: [Bounds; N],
+    domain: Vec<Bounds>,
     /// Number of previous subdivisions on each axis.
-    depth: [usize; N],
+    depth: Vec<usize>,
     /// Range of the integrand after intersecting with the parent range.
     image: Bounds,
     /// Bounds for the pure second derivatives, when available.
-    second: Option<Box<[Bounds; N]>>,
+    second: Option<Vec<Bounds>>,
     /// Product of the mean and volume bounds.
     integral: Bounds,
     /// Upper bound on the width of the integral enclosure.
@@ -175,11 +181,14 @@ struct Panel<const N: usize> {
 }
 
 /// Choose the least subdivided axis whose rounded midpoint is interior.
-fn midpoint<const N: usize>(
-    domain: &[Bounds; N],
-    depth: &[usize; N],
+fn midpoint(
+    domain: &[Bounds],
+    depth: &[usize],
     mut cx: Context,
 ) -> Result<Option<(usize, Decimal)>, RealError> {
+    if domain.len() != depth.len() {
+        return Err(RealError::Domain);
+    }
     let mut best = None;
     let mut count = usize::MAX;
     let half = Decimal::new(5, 1);
@@ -204,22 +213,25 @@ fn midpoint<const N: usize>(
     Ok(best)
 }
 
-impl<const N: usize> Panel<N> {
+impl Panel {
     /// Evaluate the range, enclose the integral and plan the next split.
     fn build(
-        domain: [Bounds; N],
-        depth: [usize; N],
-        parent: Option<&Self>,
+        domain: Vec<Bounds>,
+        depth: Vec<usize>,
+        parent: Option<(&Bounds, Option<&[Bounds]>)>,
         base: Context,
         work: &mut Context,
-        range: &mut Callback<'_, N>,
+        range: &mut Callback<'_>,
     ) -> Result<Self, RealError> {
         let Sample { range, center } = range(&domain, base, work)?;
-        let image = restrict(range, parent.map(|p| &p.image))?;
+        let image = restrict(range, parent.map(|(image, _)| image))?;
         let (mean, second) = if let Some((center, mut second)) = center {
-            let prior = parent.and_then(|p| p.second.as_deref());
+            if second.len() != domain.len() {
+                return Err(RealError::Domain);
+            }
+            let prior = parent.and_then(|(_, second)| second);
             let mean = curvature::mean(&domain, &image, center, &mut second, prior, work)?;
-            (mean, Some(Box::new(second)))
+            (mean, Some(second))
         } else {
             (image.clone(), None)
         };
@@ -296,7 +308,7 @@ fn overlap(a: &Bounds, b: &Bounds) -> bool {
 }
 
 /// Prefer the earlier panel on a tie. Left children precede right ones.
-fn widest<const N: usize>(panels: &[Panel<N>]) -> Option<usize> {
+fn widest(panels: &[Panel]) -> Option<usize> {
     let mut best = None;
     let mut width = &Decimal::ZERO;
     for (index, panel) in panels.iter().enumerate() {
@@ -309,36 +321,36 @@ fn widest<const N: usize>(panels: &[Panel<N>]) -> Option<usize> {
 }
 
 /// Refine the largest uncertainty after checking input sizes and limits.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "midpoint chooses the split axis by enumerating the N coordinates"
-)]
 #[inline(never)]
-fn bounded<const N: usize>(
-    from: &[Decimal; N],
-    to: &[Decimal; N],
+fn bounded_slices(
+    from: &[Decimal],
+    to: &[Decimal],
     precision: usize,
     target: &Decimal,
     max_panels: usize,
-    range: &mut Callback<'_, N>,
+    range: &mut Callback<'_>,
 ) -> Result<Report, RealError> {
+    let dimension = from.len();
     let base = Context::new(precision).map_err(|_| RealError::Limit)?;
     let mut out = base;
     let mut work = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
     let zero = Bounds::singleton(Decimal::ZERO)?;
-    let mut domain = core::array::from_fn(|_| zero.clone());
+    let mut domain = try_vec(dimension)?;
     let mut reversed = false;
-    for ((a, b), axis) in from.iter().zip(to).zip(&mut domain) {
-        *axis = if a < b {
+    for (a, b) in from.iter().zip(to) {
+        let axis = if a < b {
             Bounds::new(a.clone(), b.clone())?
         } else {
             reversed = !reversed;
             Bounds::new(b.clone(), a.clone())?
         };
+        domain.push(axis);
     }
-    let first = Panel::build(domain, [0; N], None, base, &mut work, range)?;
+    let depth = try_vec_filled(&0usize, dimension)?;
+    let first = Panel::build(domain, depth, None, base, &mut work, range)?;
     let mut bounds = first.integral.round_with(&mut out)?;
-    let mut panels = vec![first];
+    let mut panels = try_vec(1)?;
+    panels.push(first);
     let stop = loop {
         if bounds.width_with(&mut out)? <= *target {
             break Stop::Target;
@@ -350,21 +362,40 @@ fn bounded<const N: usize>(
             break Stop::Stalled;
         };
         panels.try_reserve(1).map_err(|_| RealError::Limit)?;
-        let parent = panels.remove(index);
+        let mut parent = panels.remove(index);
         let (axis, mid) = parent.split.clone().ok_or(RealError::Unresolved)?;
-        let (lo, hi) = parent.domain[axis].as_bounds();
-        let mut depth = parent.depth;
-        depth[axis] += 1;
-        for (offset, child) in [
+        let (lo, hi) = parent
+            .domain
+            .get(axis)
+            .ok_or(RealError::Unresolved)?
+            .as_bounds();
+        let children = [
             Bounds::new(lo.clone(), mid.clone())?,
             Bounds::new(mid, hi.clone())?,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut domain = parent.domain.clone();
-            domain[axis] = child;
-            let panel = Panel::build(domain, depth, Some(&parent), base, &mut work, range)?;
+        ];
+        let mut depth = parent.depth;
+        let cuts = depth.get_mut(axis).ok_or(RealError::Unresolved)?;
+        *cuts = cuts.checked_add(1).ok_or(RealError::Limit)?;
+        for (offset, child) in children.into_iter().enumerate() {
+            let mut domain = if offset == 0 {
+                try_vec_from_slice(&parent.domain)?
+            } else {
+                core::mem::take(&mut parent.domain)
+            };
+            *domain.get_mut(axis).ok_or(RealError::Unresolved)? = child;
+            let child_depth = if offset == 0 {
+                try_vec_from_slice(&depth)?
+            } else {
+                core::mem::take(&mut depth)
+            };
+            let panel = Panel::build(
+                domain,
+                child_depth,
+                Some((&parent.image, parent.second.as_deref())),
+                base,
+                &mut work,
+                range,
+            )?;
             panel.check(&panels)?;
             panels.insert(index + offset, panel);
         }
@@ -382,10 +413,77 @@ fn bounded<const N: usize>(
         bounds = bounds.try_neg()?;
     }
     let n = panels.len();
+    let evaluations = n
+        .checked_sub(1)
+        .and_then(|m| n.checked_add(m))
+        .ok_or(RealError::Limit)?;
     Ok(Report {
         bounds,
         panels: n,
-        evaluations: n + (n - 1),
+        evaluations,
         stop,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Bounds, Decimal, MAX_DIMENSION, RealError, Sample, Vec, max_elements, run_slices, try_vec,
+    };
+    use crate::real::workspace::checked_elements;
+
+    #[test]
+    fn dimension_and_allocation_guards() {
+        let empty: &[Decimal] = &[];
+        assert_eq!(
+            run_slices(empty, empty, 8, &Decimal::ZERO, 1, &mut |_, _, _| Err(
+                RealError::Unresolved
+            ),)
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            run_slices(
+                &[Decimal::ZERO],
+                &[Decimal::ZERO, Decimal::ONE],
+                8,
+                &Decimal::ZERO,
+                1,
+                &mut |_, _, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        assert_eq!(
+            run_slices(
+                &[Decimal::ZERO],
+                &[Decimal::ONE],
+                8,
+                &Decimal::ZERO,
+                1,
+                &mut |_, _, _| Ok(Sample {
+                    range: Bounds::singleton(Decimal::ONE)?,
+                    center: Some((Bounds::singleton(Decimal::ONE)?, Vec::new())),
+                }),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        let thirty_two_limit = i32::MAX as usize;
+        let max_32 = max_elements::<Bounds>(thirty_two_limit);
+        assert_eq!(
+            checked_elements::<Bounds>(max_32 + 1, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION.saturating_add(1)).err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(try_vec::<Bounds>(usize::MAX).err(), Some(RealError::Limit));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION).err(),
+            Some(RealError::Limit)
+        );
+    }
 }

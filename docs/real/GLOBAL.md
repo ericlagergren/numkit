@@ -73,10 +73,10 @@ used. `Stop::Stalled` means no leaf that could improve the upper bound
 can split further at this precision. All three outcomes preserve the
 global bound and feasible point.
 
-Use 1–8 axes, a positive precision p and a split budget s such that
-3 + 2s potential point probes fit in `usize`. The limit for p
-and each external coefficient is `Context::MAX_PRECISION`, which leaves
-room for exponent arithmetic and internal offsets on this platform.
+Use at least one axis, up to `global::MAX_DIMENSION`, a positive precision p
+and a split budget s such that 3 + 2s potential point probes fit in `usize`.
+The limit for p and each external coefficient is `Context::MAX_PRECISION`,
+which leaves room for exponent arithmetic and internal offsets on this platform.
 For s completed splits the search uses
 1 + 2s box calls, at most 3 + 2s distinct point calls, O((s+1)N)
 stored intervals and O((s+1)² N) comparisons. Callback and arithmetic
@@ -90,7 +90,8 @@ leaves, contradictory callbacks and a 257-split budget.
 ## Simultaneous inequalities
 
 [`global::minimize_constrained`](../../crates/numkit/src/real/global/constraints.rs) minimizes f
-on the portion of a closed box where every gᵢ ≤ 0. Use 1–8 inequalities.
+on the portion of a closed box where every gᵢ ≤ 0. Use at least one
+inequality, up to `global::MAX_CONSTRAINTS`.
 Both callbacks return `Values` for f and all gᵢ in a fixed order. Enclose
 these functions on the **entire** input box, including infeasible points.
 The algorithm probes even excluded boxes and checks for contradictions

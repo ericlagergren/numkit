@@ -91,8 +91,9 @@ exists throughout the step.
 
 ## Numerical work
 
-Use up to 8 coordinates with any polynomial degree. Choose a depth
-up to `usize::BITS - 2` so the count of field evaluations fits in `usize`.
+Use a positive number of coordinates up to `picard::MAX_DIMENSION` with
+any polynomial degree. Choose a depth up to `usize::BITS - 2` so the count
+of field evaluations fits in `usize`.
 The grid represents each index divided by 2^depth exactly, using an
 integer coefficient of index times 5^depth.
 Each external coefficient may use up to `Context::MAX_PRECISION` digits.

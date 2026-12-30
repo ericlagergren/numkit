@@ -324,3 +324,42 @@ fn empty_prefix_and_invalid_goals_require_no_callbacks() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn nine_coordinate_controlled_segments_and_enclosure() -> Test {
+    // y'ᵢ = 3t² for i = 8 and y'ᵢ = 1 for i < 8, starting at 0 on [0, 1].
+    let zero = point(0)?;
+    let one = point(1)?;
+    let initial: [Bounds; 9] = core::array::from_fn(|_| zero.clone());
+    let mut goals = [const { D::ZERO }; 9];
+    goals[8] = D::new(234375, 7);
+    let r = integrate_controlled(
+        &initial,
+        &D::ZERO,
+        &D::ONE,
+        limits(7),
+        &goals,
+        |_, _, _, _| Ok(core::array::from_fn(|_| span(-4, 4).expect("valid span"))),
+        |t, _, mut cx| {
+            let mut value = core::array::from_fn(|_| one.clone());
+            value[8] = t.square_with(&mut cx)?.mul_with(&point(3)?, &mut cx)?;
+            let mut time = core::array::from_fn(|_| zero.clone());
+            time[8] = t.mul_with(&point(6)?, &mut cx)?;
+            let jacobian = core::array::from_fn(|_| core::array::from_fn(|_| zero.clone()));
+            Ok(Field {
+                value,
+                time,
+                jacobian,
+            })
+        },
+    )?;
+    assert_eq!(r.progress.stop, Stop::Reached);
+    assert_eq!(r.progress.accepted, 4);
+    assert_eq!(r.accuracy_rejections, 3);
+    let last = r.segments.last().ok_or("missing segment")?;
+    let at_end = last.enclose(&point(1)?, 16)?;
+    for (i, x) in at_end.iter().enumerate() {
+        assert!(x.contains(D::ONE), "coord {i} missed 1");
+    }
+    Ok(())
+}

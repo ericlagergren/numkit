@@ -303,11 +303,6 @@ fn zero_volume_preflight_and_checked_limits() -> Test {
         integrate(&[], &[], 8, &D::ZERO, 1, |_, _| point(1)),
         Err(RealError::Limit)
     );
-    let big = [const { D::ZERO }; 9];
-    assert_eq!(
-        integrate(&big, &big, 8, &D::ZERO, 1, |_, _| point(1)),
-        Err(RealError::Limit)
-    );
     Ok(())
 }
 
@@ -321,5 +316,46 @@ fn panel_count_and_work_above_256() -> Test {
     assert_eq!((r.stop, r.panels, r.evaluations), (Stop::Budget, 257, 513));
     assert_eq!(r.evaluations, calls);
     assert_eq!(r.bounds, span(-1, 1)?);
+    Ok(())
+}
+
+#[test]
+fn nine_and_larger_coordinate_boxes_integrate_and_subdivide() -> Test {
+    // 9 axes: integrate Σ xᵢ over [0, 1]^9. Exact integral is 9/2 = 4.5.
+    // Initial range on [0, 1]^9 is [0, 9] (width 9). Target 6 is reached via subdivision.
+    let from9 = [const { D::ZERO }; 9];
+    let to9 = [const { D::ONE }; 9];
+    let integrand9 = |xs: &[Bounds; 9], mut cx: Context| -> Result<Bounds, RealError> {
+        let mut sum = point(0)?;
+        for x in xs {
+            sum = sum.add_with(x, &mut cx)?;
+        }
+        Ok(sum)
+    };
+    let r9_budget = integrate(&from9, &to9, 16, &D::ZERO, 4, integrand9)?;
+    assert_eq!((r9_budget.stop, r9_budget.panels), (Stop::Budget, 4));
+    assert!(r9_budget.bounds.contains(D::new(45, 1)));
+
+    let r9 = integrate(&from9, &to9, 16, &D::from(6), 64, integrand9)?;
+    assert_eq!(r9.stop, Stop::Target);
+    assert!(r9.bounds.contains(D::new(45, 1)));
+    assert!(r9.bounds.width_with(&mut Context::new(16)?)? <= D::from(6));
+
+    // Reversing one axis negates the 9D integral.
+    let mut to9_rev = to9;
+    to9_rev[8] = D::ZERO;
+    let mut from9_rev = from9;
+    from9_rev[8] = D::ONE;
+    let r9_rev = integrate(&from9_rev, &to9_rev, 16, &D::from(6), 64, integrand9)?;
+    assert_eq!(r9_rev.bounds, r9.bounds.try_neg()?);
+
+    // 12 axes: constant integrand 3 over [0, 2] × [0, 1]^11 has exact integral 6.
+    let from12 = [const { D::ZERO }; 12];
+    let to12 = core::array::from_fn(|i| if i == 0 { D::from(2) } else { D::ONE });
+    let r12 = integrate(&from12, &to12, 16, &D::ZERO, 1, |_, _| point(3))?;
+    assert_eq!(
+        (r12.stop, r12.panels, r12.evaluations, r12.bounds),
+        (Stop::Target, 1, 1, point(6)?)
+    );
     Ok(())
 }

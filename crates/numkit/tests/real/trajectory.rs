@@ -294,11 +294,43 @@ fn zero_time_and_work_limits() -> Test {
         enclose_affine(&[], &[], &[], &zero, 2, 8),
         Err(RealError::Limit)
     );
-    let vector: [_; 9] = core::array::from_fn(|_| zero.clone());
-    let matrix: [_; 9] = core::array::from_fn(|_| vector.clone());
-    assert_eq!(
-        enclose_affine(&matrix, &vector, &vector, &zero, 2, 8),
-        Err(RealError::Limit)
-    );
+    Ok(())
+}
+
+#[test]
+fn nine_and_twelve_coordinate_nilpotent_and_coupled_systems() -> Test {
+    // 9 coordinates: nilpotent chain y'ᵢ = yᵢ₊₁ with y₈(0) = 40320 = 8!.
+    let zero = point(0)?;
+    let one = point(1)?;
+    let mut x9: [Bounds; 9] = core::array::from_fn(|_| zero.clone());
+    let b9 = x9.clone();
+    let mut a9: [[Bounds; 9]; 9] = core::array::from_fn(|_| b9.clone());
+    for (i, row) in a9.iter_mut().take(8).enumerate() {
+        row[i + 1] = one.clone();
+    }
+    x9[8] = point(40320)?;
+    let r9 = enclose_affine(&a9, &b9, &x9, &one, 8, 16)?;
+    for (y, k) in r9
+        .state
+        .iter()
+        .zip([1, 8, 56, 336, 1680, 6720, 20160, 40320, 40320])
+    {
+        assert_eq!(*y, point(k)?);
+    }
+    assert_eq!((r9.remainder, r9.ratio), (D::ZERO, None));
+
+    // 12 coordinates: diagonal system y'ᵢ = yᵢ / 2, yᵢ(0) = 1 at t = 1.
+    let half = Bounds::singleton(D::new(5, 1))?;
+    let x12: [Bounds; 12] = core::array::from_fn(|_| one.clone());
+    let b12: [Bounds; 12] = core::array::from_fn(|_| zero.clone());
+    let a12: [[Bounds; 12]; 12] = core::array::from_fn(|i| {
+        core::array::from_fn(|j| if i == j { half.clone() } else { zero.clone() })
+    });
+    let r12 = enclose_affine(&a12, &b12, &x12, &one, 40, 24)?;
+    let exp_half = witness(ARB[0][2])?;
+    assert!(r12.ratio.as_ref().is_some_and(|q| *q < D::ONE));
+    for state in &r12.state {
+        assert!(state.encloses(exp_half.clone()));
+    }
     Ok(())
 }

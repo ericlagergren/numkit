@@ -229,3 +229,55 @@ fn contradictory_mean_or_center_and_invalid_limits() -> Test {
     assert_eq!(f(D::ZERO, 1)?.evaluations, 0);
     Ok(())
 }
+
+#[test]
+fn nine_and_ten_axis_midpoint_rules() -> Test {
+    // 9-axis multiaffine product on [0, 2]^9: exact integral is 512.
+    let from9 = [const { D::ZERO }; 9];
+    let to9 = core::array::from_fn(|_| D::from(2));
+    let zero = point(0)?;
+    let product = |x: &[Bounds; 9], cx: &mut Context| -> Result<Bounds, RealError> {
+        let mut p = point(1)?;
+        for t in x {
+            p = p.mul_with(t, cx)?;
+        }
+        Ok(p)
+    };
+    let r9 = integrate_midpoint(&from9, &to9, 16, &D::ZERO, 1, |x, m, mut cx| {
+        Ok(Midpoint {
+            range: product(x, &mut cx)?,
+            center: product(m, &mut cx)?,
+            second: core::array::from_fn(|_| zero.clone()),
+        })
+    })?;
+    assert_eq!(
+        (r9.stop, r9.evaluations, r9.bounds),
+        (Stop::Target, 1, point(512)?)
+    );
+
+    // 10-axis separable quadratic Σ xᵢ² on [0, 1]^10: exact integral is 10/3.
+    let from10 = [const { D::ZERO }; 10];
+    let to10 = [const { D::ONE }; 10];
+    let two = point(2)?;
+    let sum_sq = |x: &[Bounds; 10], cx: &mut Context| -> Result<Bounds, RealError> {
+        let mut s = point(0)?;
+        for t in x {
+            s = s.add_with(&t.square_with(cx)?, cx)?;
+        }
+        Ok(s)
+    };
+    let r10 = integrate_midpoint(&from10, &to10, 16, &D::ZERO, 4, |x, m, mut cx| {
+        Ok(Midpoint {
+            range: sum_sq(x, &mut cx)?,
+            center: sum_sq(m, &mut cx)?,
+            second: core::array::from_fn(|_| two.clone()),
+        })
+    })?;
+    assert_eq!(r10.stop, Stop::Budget);
+    assert!(
+        r10.bounds
+            .mul_with(&point(3)?, &mut Context::new(24)?)?
+            .contains(D::from(10))
+    );
+    Ok(())
+}

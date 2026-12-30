@@ -7,14 +7,21 @@ pub use constraints::{
     ConstrainedOutcome, ConstrainedReport, ConstrainedStop, MAX_CONSTRAINTS, Values,
     minimize_constrained,
 };
+use constraints::{RawConstrainedReport, RawOutcome, RawValues};
 
 use crate::{
     Context, ConversionError, Decimal, Status,
-    real::{Bounds, RealError},
+    real::{
+        Bounds, RealError,
+        workspace::{
+            max_elements, try_as_array, try_insert, try_into_array, try_push, try_vec,
+            try_vec_filled, try_vec_from_slice,
+        },
+    },
 };
 
 /// Maximum number of coordinates.
-pub const MAX_DIMENSION: usize = 8;
+pub const MAX_DIMENSION: usize = max_elements::<Bounds>(isize::MAX as usize);
 /// Maximum number of subdivisions, including those yielding pruned boxes.
 /// Allow three initial probes and two further probes per split.
 pub const MAX_SPLITS: usize = (usize::MAX - 3) / 2;
@@ -100,7 +107,7 @@ pub struct Report<const N: usize> {
 ///
 /// # Errors
 ///
-/// Returns [`RealError::Limit`] outside 1–8 axes, 1–[`MAX_PRECISION`] digits,
+/// Returns [`RealError::Limit`] outside 1–[`MAX_DIMENSION`] axes, 1–[`MAX_PRECISION`] digits,
 /// 0–[`MAX_SPLITS`] splits or above [`MAX_DIGITS`] digits per external coefficient. A negative
 /// or nonfinite target or detected inconsistent bounds give
 /// [`RealError::Domain`]. Arithmetic and callback failures propagate.
@@ -112,25 +119,26 @@ pub fn minimize<const N: usize>(
     mut range: impl FnMut(&[Bounds; N], Context) -> Result<Bounds, RealError>,
     mut evaluate: impl FnMut(&[Decimal; N], Context) -> Result<Bounds, RealError>,
 ) -> Result<Report<N>, RealError> {
-    let result = search(
+    let result = search_slices(
         domain,
+        0,
         precision,
         target,
         max_splits,
-        |domain, cx| {
-            Ok(Values {
-                objective: range(domain, cx)?,
-                constraints: [],
+        &mut |box_domain, cx| {
+            Ok(RawValues {
+                objective: range(try_as_array(box_domain)?, cx)?,
+                constraints: Vec::new(),
             })
         },
-        |point, cx| {
-            Ok(Values {
-                objective: evaluate(point, cx)?,
-                constraints: [],
+        &mut |point, cx| {
+            Ok(RawValues {
+                objective: evaluate(try_as_array(point)?, cx)?,
+                constraints: Vec::new(),
             })
         },
     )?;
-    let ConstrainedOutcome::Feasible {
+    let RawOutcome::Feasible {
         point,
         values,
         minimum,
@@ -140,7 +148,7 @@ pub fn minimize<const N: usize>(
         return Err(RealError::Unresolved);
     };
     Ok(Report {
-        point,
+        point: try_into_array(point)?,
         value: values.objective,
         minimum,
         gap,
@@ -157,16 +165,22 @@ pub fn minimize<const N: usize>(
     })
 }
 
+/// Callback returning objective and constraint enclosures on a slice box or point.
+type SliceCallback<'a, T> = &'a mut dyn FnMut(&[T], Context) -> Result<RawValues, RealError>;
+
 /// Validate dimensions and work limits before starting the search.
-fn search<const N: usize, const M: usize>(
-    domain: &[Bounds; N],
+fn search_slices(
+    domain: &[Bounds],
+    constraints: usize,
     precision: usize,
     target: &Decimal,
     max_splits: usize,
-    mut range: impl FnMut(&[Bounds; N], Context) -> Result<Values<M>, RealError>,
-    mut evaluate: impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
-) -> Result<ConstrainedReport<N, M>, RealError> {
-    if !(1..=MAX_DIMENSION).contains(&N)
+    range: SliceCallback<'_, Bounds>,
+    evaluate: SliceCallback<'_, Decimal>,
+) -> Result<RawConstrainedReport, RealError> {
+    let dimension = domain.len();
+    if !(1..=MAX_DIMENSION).contains(&dimension)
+        || constraints > MAX_CONSTRAINTS
         || !(1..=MAX_PRECISION).contains(&precision)
         || max_splits > MAX_SPLITS
     {
@@ -180,7 +194,15 @@ fn search<const N: usize, const M: usize>(
     }
     domain.iter().try_for_each(check)?;
     let base = Context::new(precision).map_err(|_| RealError::Limit)?;
-    bounded(domain, base, target, max_splits, &mut range, &mut evaluate)
+    bounded_slices(
+        domain,
+        constraints,
+        base,
+        target,
+        max_splits,
+        range,
+        evaluate,
+    )
 }
 
 /// Enforce the coefficient length limit on both endpoints.
@@ -200,43 +222,46 @@ fn overlap(a: &Bounds, b: &Bounds) -> bool {
 }
 
 /// A probe and its objective and constraint enclosures.
-struct Sample<const N: usize, const M: usize> {
+struct Sample {
     /// Coordinates of the probe.
-    point: [Decimal; N],
+    point: Vec<Decimal>,
     /// Pointwise enclosure intersected with all containing box ranges.
-    value: Values<M>,
+    value: RawValues,
 }
 
 /// One box in the current partition of the domain.
-struct Leaf<const N: usize, const M: usize> {
+struct Leaf {
     /// Closed coordinate intervals.
-    domain: [Bounds; N],
+    domain: Vec<Bounds>,
     /// Objective and constraint bounds throughout the box.
-    range: Values<M>,
+    range: RawValues,
     /// Rounded midpoint clamped to the box.
-    center: [Decimal; N],
+    center: Vec<Decimal>,
     /// Number of previous subdivisions on each axis.
-    depth: [usize; N],
+    depth: Vec<usize>,
     /// Least subdivided axis with an interior midpoint, if any.
     axis: Option<usize>,
 }
 
-impl<const N: usize, const M: usize> Leaf<N, M> {
+impl Leaf {
     /// Compute the center and choose a subdivision axis.
     fn new(
-        domain: [Bounds; N],
-        range: Values<M>,
-        depth: [usize; N],
+        domain: Vec<Bounds>,
+        range: RawValues,
+        depth: Vec<usize>,
         mut cx: Context,
     ) -> Result<Self, RealError> {
-        let mut center = [const { Decimal::ZERO }; N];
+        if domain.is_empty() || domain.len() != depth.len() {
+            return Err(RealError::Domain);
+        }
+        let mut center = try_vec(domain.len())?;
         let mut axis = None;
         let mut count = usize::MAX;
         let half = Decimal::new(5, 1);
-        for (i, ((m, x), &level)) in center.iter_mut().zip(&domain).zip(&depth).enumerate() {
+        for (i, (x, &level)) in domain.iter().zip(&depth).enumerate() {
             let (lo, hi) = x.as_bounds();
             if lo == hi {
-                *m = lo.clone();
+                center.push(lo.clone());
                 continue;
             }
             let v = cx.mul_add_mul(lo, &half, hi, &half);
@@ -247,7 +272,7 @@ impl<const N: usize, const M: usize> Leaf<N, M> {
             {
                 return Err(ConversionError::Range.into());
             }
-            *m = if v <= *lo {
+            let clamped = if v <= *lo {
                 lo.clone()
             } else if v >= *hi {
                 hi.clone()
@@ -258,6 +283,7 @@ impl<const N: usize, const M: usize> Leaf<N, M> {
                 }
                 v
             };
+            center.push(clamped);
         }
         Ok(Self {
             domain,
@@ -269,11 +295,12 @@ impl<const N: usize, const M: usize> Leaf<N, M> {
     }
 
     /// Test membership including every boundary face.
-    fn contains(&self, point: &[Decimal; N]) -> bool {
-        self.domain.iter().zip(point).all(|(x, v)| {
-            let (a, b) = x.as_bounds();
-            a <= v && v <= b
-        })
+    fn contains(&self, point: &[Decimal]) -> bool {
+        self.domain.len() == point.len()
+            && self.domain.iter().zip(point).all(|(x, v)| {
+                let (a, b) = x.as_bounds();
+                a <= v && v <= b
+            })
     }
 
     /// Smallest possible objective value according to the range enclosure.
@@ -283,18 +310,25 @@ impl<const N: usize, const M: usize> Leaf<N, M> {
 }
 
 /// State of the search, including boxes retained for consistency checks.
-struct Partition<const N: usize, const M: usize> {
+struct Partition {
     /// Working precision for callbacks and bisection.
     base: Context,
+    /// Number of coordinates.
+    dimension: usize,
+    /// Number of constraints.
+    constraints: usize,
     /// Current boxes in subdivision order.
-    leaves: Vec<Leaf<N, M>>,
+    leaves: Vec<Leaf>,
     /// Distinct points evaluated so far.
-    samples: Vec<Sample<N, M>>,
+    samples: Vec<Sample>,
 }
 
-impl<const N: usize, const M: usize> Partition<N, M> {
+impl Partition {
     /// Retain all leaves, even if pruned, for boundary consistency checks.
-    fn insert(&mut self, index: usize, leaf: Leaf<N, M>) -> Result<(), RealError> {
+    fn insert(&mut self, index: usize, leaf: Leaf) -> Result<(), RealError> {
+        if leaf.domain.len() != self.dimension || leaf.range.constraints.len() != self.constraints {
+            return Err(RealError::Domain);
+        }
         for prior in &self.leaves {
             if !leaf.range.compatible(&prior.range)
                 && prior
@@ -308,36 +342,35 @@ impl<const N: usize, const M: usize> Partition<N, M> {
         }
         for sample in &mut self.samples {
             if leaf.contains(&sample.point) {
-                sample.value = sample.value.clone().restrict(&leaf.range)?;
+                sample.value = sample.value.try_clone()?.restrict(&leaf.range)?;
             }
         }
-        self.leaves.try_reserve(1).map_err(|_| RealError::Limit)?;
-        self.leaves.insert(index, leaf);
-        Ok(())
+        try_insert(&mut self.leaves, index, leaf)
     }
 
     /// Evaluate a new point and check all boxes containing it.
     fn probe(
         &mut self,
-        point: [Decimal; N],
-        evaluate: &mut impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
+        point: Vec<Decimal>,
+        evaluate: SliceCallback<'_, Decimal>,
     ) -> Result<(), RealError> {
+        if point.len() != self.dimension {
+            return Err(RealError::Domain);
+        }
         if self.samples.iter().any(|s| s.point == point) {
             return Ok(());
         }
         let mut value = evaluate(&point, self.base)?;
-        value.check()?;
+        value.check(self.constraints)?;
         for leaf in &mut self.leaves {
             if leaf.contains(&point) {
                 value = value.restrict(&leaf.range)?;
                 if leaf.domain.iter().all(Bounds::is_singleton) {
-                    leaf.range = value.clone();
+                    leaf.range = value.try_clone()?;
                 }
             }
         }
-        self.samples.try_reserve(1).map_err(|_| RealError::Limit)?;
-        self.samples.push(Sample { point, value });
-        Ok(())
+        try_push(&mut self.samples, Sample { point, value })
     }
 
     /// Search breadth first until a feasible point sets an upper bound.
@@ -369,36 +402,48 @@ impl<const N: usize, const M: usize> Partition<N, M> {
     }
 
     /// Bisect one box and probe the centers of both children.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "Leaf::new chooses the split axis by enumerating the N coordinates"
-    )]
     fn split(
         &mut self,
         index: usize,
-        range: &mut impl FnMut(&[Bounds; N], Context) -> Result<Values<M>, RealError>,
-        evaluate: &mut impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
+        range: SliceCallback<'_, Bounds>,
+        evaluate: SliceCallback<'_, Decimal>,
     ) -> Result<(), RealError> {
-        let parent = self.leaves.remove(index);
+        let mut parent = self.leaves.remove(index);
         let axis = parent.axis.ok_or(RealError::Unresolved)?;
-        let mid = &parent.center[axis];
-        let (a, b) = parent.domain[axis].as_bounds();
-        let mut depth = parent.depth;
-        depth[axis] += 1;
-        for (offset, x) in [
+        let mid = parent
+            .center
+            .get(axis)
+            .ok_or(RealError::Unresolved)?
+            .clone();
+        let (a, b) = parent
+            .domain
+            .get(axis)
+            .ok_or(RealError::Unresolved)?
+            .as_bounds();
+        let children = [
             Bounds::new(a.clone(), mid.clone())?,
-            Bounds::new(mid.clone(), b.clone())?,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut domain = parent.domain.clone();
-            domain[axis] = x;
+            Bounds::new(mid, b.clone())?,
+        ];
+        let mut depth = parent.depth;
+        let level = depth.get_mut(axis).ok_or(RealError::Unresolved)?;
+        *level = level.checked_add(1).ok_or(RealError::Limit)?;
+        for (offset, x) in children.into_iter().enumerate() {
+            let mut domain = if offset == 0 {
+                try_vec_from_slice(&parent.domain)?
+            } else {
+                core::mem::take(&mut parent.domain)
+            };
+            *domain.get_mut(axis).ok_or(RealError::Unresolved)? = x;
             let image = range(&domain, self.base)?;
-            image.check()?;
+            image.check(self.constraints)?;
             let image = image.restrict(&parent.range)?;
-            let leaf = Leaf::new(domain, image, depth, self.base)?;
-            let point = leaf.center.clone();
+            let child_depth = if offset == 0 {
+                try_vec_from_slice(&depth)?
+            } else {
+                core::mem::take(&mut depth)
+            };
+            let leaf = Leaf::new(domain, image, child_depth, self.base)?;
+            let point = try_vec_from_slice(&leaf.center)?;
             self.insert(index + offset, leaf)?;
             self.probe(point, evaluate)?;
         }
@@ -408,28 +453,41 @@ impl<const N: usize, const M: usize> Partition<N, M> {
 
 /// Allocate point and partition workspaces only after validation.
 #[inline(never)]
-fn bounded<const N: usize, const M: usize>(
-    domain: &[Bounds; N],
+fn bounded_slices(
+    domain: &[Bounds],
+    constraints: usize,
     base: Context,
     target: &Decimal,
     max_splits: usize,
-    range: &mut impl FnMut(&[Bounds; N], Context) -> Result<Values<M>, RealError>,
-    evaluate: &mut impl FnMut(&[Decimal; N], Context) -> Result<Values<M>, RealError>,
-) -> Result<ConstrainedReport<N, M>, RealError> {
+    range: SliceCallback<'_, Bounds>,
+    evaluate: SliceCallback<'_, Decimal>,
+) -> Result<RawConstrainedReport, RealError> {
+    let dimension = domain.len();
     let image = range(domain, base)?;
-    image.check()?;
-    let root = Leaf::new(domain.clone(), image, [0; N], base)?;
-    let center = root.center.clone();
+    image.check(constraints)?;
+    let root_domain = try_vec_from_slice(domain)?;
+    let root_depth = try_vec_filled(&0usize, dimension)?;
+    let root = Leaf::new(root_domain, image, root_depth, base)?;
+    let center = try_vec_from_slice(&root.center)?;
+    let mut lower_corner = try_vec(dimension)?;
+    let mut upper_corner = try_vec(dimension)?;
+    for x in domain {
+        let (lo, hi) = x.as_bounds();
+        lower_corner.push(lo.clone());
+        upper_corner.push(hi.clone());
+    }
     let mut search = Partition {
         base,
+        dimension,
+        constraints,
         leaves: Vec::new(),
         samples: Vec::new(),
     };
     search.insert(0, root)?;
     search.probe(center, evaluate)?;
-    search.probe(domain.each_ref().map(|x| x.as_bounds().0.clone()), evaluate)?;
-    search.probe(domain.each_ref().map(|x| x.as_bounds().1.clone()), evaluate)?;
-    let mut splits = 0;
+    search.probe(lower_corner, evaluate)?;
+    search.probe(upper_corner, evaluate)?;
+    let mut splits = 0usize;
     let mut out = base;
     loop {
         let best = search
@@ -476,31 +534,109 @@ fn bounded<const N: usize, const M: usize>(
             ConstrainedStop::Budget
         } else if let Some(index) = search.select(upper) {
             search.split(index, range, evaluate)?;
-            splits += 1;
+            splits = splits.checked_add(1).ok_or(RealError::Limit)?;
             continue;
         } else {
             ConstrainedStop::Stalled
         };
         let outcome = match (best, bounds, lower) {
-            (Some(s), Some((minimum, gap)), _) => ConstrainedOutcome::Feasible {
-                point: s.point.clone(),
-                values: s.value.clone(),
+            (Some(s), Some((minimum, gap)), _) => RawOutcome::Feasible {
+                point: try_vec_from_slice(&s.point)?,
+                values: s.value.try_clone()?,
                 minimum,
                 gap,
             },
-            (_, _, Some(l)) => ConstrainedOutcome::Unresolved {
+            (_, _, Some(l)) => RawOutcome::Unresolved {
                 lower_bound: l.clone(),
             },
-            (_, _, None) => ConstrainedOutcome::Infeasible,
+            (_, _, None) => RawOutcome::Infeasible,
         };
-        return Ok(ConstrainedReport {
+        let box_evaluations = splits
+            .checked_mul(2)
+            .and_then(|v| v.checked_add(1))
+            .ok_or(RealError::Limit)?;
+        return Ok(RawConstrainedReport {
             outcome,
             splits,
             infeasible_boxes,
             pruned,
-            box_evaluations: 2 * splits + 1,
+            box_evaluations,
             point_evaluations: search.samples.len(),
             stop,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Bounds, Decimal, MAX_CONSTRAINTS, MAX_DIMENSION, RawValues, RealError, Vec, max_elements,
+        search_slices, try_vec,
+    };
+    use crate::real::workspace::checked_elements;
+
+    #[test]
+    fn dimension_constraint_and_allocation_guards() {
+        let zero = Bounds::singleton(Decimal::ZERO).expect("zero interval");
+        let empty: &[Bounds] = &[];
+        assert_eq!(
+            search_slices(
+                empty,
+                0,
+                8,
+                &Decimal::ZERO,
+                0,
+                &mut |_, _| Err(RealError::Unresolved),
+                &mut |_, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            search_slices(
+                core::slice::from_ref(&zero),
+                MAX_CONSTRAINTS + 1,
+                8,
+                &Decimal::ZERO,
+                0,
+                &mut |_, _| Err(RealError::Unresolved),
+                &mut |_, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(
+            search_slices(
+                core::slice::from_ref(&zero),
+                1,
+                8,
+                &Decimal::ZERO,
+                0,
+                &mut |_, _| Ok(RawValues {
+                    objective: zero.clone(),
+                    constraints: Vec::new(),
+                }),
+                &mut |_, _| Err(RealError::Unresolved),
+            )
+            .err(),
+            Some(RealError::Domain)
+        );
+        // 32-bit target byte-size overflow and fallible reservation failure.
+        let thirty_two_limit = i32::MAX as usize;
+        let max_32 = max_elements::<Bounds>(thirty_two_limit);
+        assert_eq!(
+            checked_elements::<Bounds>(max_32 + 1, thirty_two_limit),
+            Err(RealError::Limit)
+        );
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION.saturating_add(1)).err(),
+            Some(RealError::Limit)
+        );
+        assert_eq!(try_vec::<Bounds>(usize::MAX).err(), Some(RealError::Limit));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            try_vec::<Bounds>(MAX_DIMENSION).err(),
+            Some(RealError::Limit)
+        );
     }
 }

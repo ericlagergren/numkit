@@ -1,7 +1,10 @@
 //! Signed midpoint corrections using only pure second partial derivatives.
 
-use super::{Bounds, RealError, Report, Sample, length, restrict, run};
-use crate::{Context, Decimal};
+use super::{Bounds, RealError, Report, Sample, length, restrict, run_slices};
+use crate::{
+    Context, Decimal,
+    real::workspace::{try_as_array, try_vec},
+};
 
 /// Verified data supplied on a closed cubature panel.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +64,7 @@ pub fn integrate_midpoint<const N: usize>(
     max_panels: usize,
     mut sample: impl FnMut(&[Bounds; N], &[Bounds; N], Context) -> Result<Midpoint<N>, RealError>,
 ) -> Result<Report, RealError> {
-    run(
+    run_slices(
         from,
         to,
         precision,
@@ -70,19 +73,23 @@ pub fn integrate_midpoint<const N: usize>(
         &mut |domain, cx, work| {
             // Scale first so a+b need not fit the exponent range.
             let half = Bounds::singleton(Decimal::new(5, 1))?;
-            let mut center = domain.clone();
-            for (mid, axis) in center.iter_mut().zip(domain) {
+            let mut center = try_vec(domain.len())?;
+            for axis in domain {
                 let (a, b) = axis.as_bounds();
                 let lo = Bounds::singleton(a.clone())?.mul_with(&half, work)?;
                 let point = Bounds::singleton(b.clone())?.mul_add_with(&half, &lo, work)?;
-                *mid = point
-                    .intersection(axis.clone())
-                    .ok_or(RealError::Unresolved)?;
+                center.push(
+                    point
+                        .intersection(axis.clone())
+                        .ok_or(RealError::Unresolved)?,
+                );
             }
-            let data = sample(domain, &center, cx)?;
+            let data = sample(try_as_array(domain)?, try_as_array(&center)?, cx)?;
+            let mut second = try_vec(N)?;
+            second.extend(data.second);
             Ok(Sample {
                 range: data.range,
-                center: Some((data.center, data.second)),
+                center: Some((data.center, second)),
             })
         },
     )
@@ -90,14 +97,17 @@ pub fn integrate_midpoint<const N: usize>(
 
 /// The corrected average need only fit the whole-panel range. It need
 /// not intersect the average of an adjacent box or its parent.
-pub(super) fn mean<const N: usize>(
-    domain: &[Bounds; N],
+pub(super) fn mean(
+    domain: &[Bounds],
     image: &Bounds,
     center: Bounds,
-    second: &mut [Bounds; N],
-    prior: Option<&[Bounds; N]>,
+    second: &mut [Bounds],
+    prior: Option<&[Bounds]>,
     work: &mut Context,
 ) -> Result<Bounds, RealError> {
+    if domain.len() != second.len() || prior.is_some_and(|p| p.len() != domain.len()) {
+        return Err(RealError::Domain);
+    }
     let mut average = restrict(center, Some(image))?;
     let divisor = Bounds::singleton(Decimal::from(24))?;
     for (i, (axis, bound)) in domain.iter().zip(second).enumerate() {

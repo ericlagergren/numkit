@@ -63,6 +63,7 @@ mod series;
 mod shifted;
 mod taylor;
 pub mod trajectory;
+mod workspace;
 
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
 pub use taylor::{

@@ -2,12 +2,13 @@
 
 use alloc::vec::Vec;
 
-use super::{Adaptive, AdaptiveReport, Derivatives, Field, advance, half_sum};
+use super::{Adaptive, AdaptiveReport, Field, RawDerivatives, RawField, advance_slices, half_sum};
 use crate::{
     Context, Decimal,
     real::{
         Bounds, RealError,
         picard::{MAX_DIGITS, MAX_DIMENSION, MAX_PRECISION, check, magnitude},
+        workspace::{try_as_array, try_into_array, try_vec, try_vec_from_slice},
     },
 };
 
@@ -83,26 +84,26 @@ impl<const N: usize> FlowSegment<N> {
         }
         let mut cx = Context::new(precision + 16).map_err(|_| RealError::Limit)?;
         let mut out = Context::new(precision).map_err(|_| RealError::Limit)?;
-        let mut values = self.nominal(time, &mut cx)?;
+        let mut values = self.nominal_vec(time, &mut cx)?;
         for (x, e) in values.iter_mut().zip(&self.error) {
             let radius = Bounds::new(-e, e.clone())?;
             *x = x.add_with(&radius, &mut cx)?.round_with(&mut out)?;
         }
-        Ok(values)
+        try_into_array(values)
     }
 
     /// Enclose the nominal quadratic before adding the discrepancy bound.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the enumerated array and both coefficient arrays have length N"
-    )]
-    fn nominal(&self, time: &Bounds, cx: &mut Context) -> Result<[Bounds; N], RealError> {
+    fn nominal_vec(&self, time: &Bounds, cx: &mut Context) -> Result<Vec<Bounds>, RealError> {
         let tau = elapsed(time, &self.from, cx)?;
         let half = point(Decimal::new(5, 1))?;
-        let mut values = self.constant.clone();
-        for (i, x) in values.iter_mut().enumerate() {
-            let v = point(self.velocity[i].clone())?;
-            let a = point(self.acceleration[i].clone())?;
+        let mut values = try_vec_from_slice(&self.constant)?;
+        for ((x, vel), acc) in values
+            .iter_mut()
+            .zip(&self.velocity)
+            .zip(&self.acceleration)
+        {
+            let v = point(vel.clone())?;
+            let a = point(acc.clone())?;
             let linear = tau.mul_add_with(&v, x, cx)?;
             // Avoid forming τ² on very long steps.
             let correction = tau.mul_with(&a, cx)?.mul_with(&half, cx)?;
@@ -134,9 +135,9 @@ fn center(x: &Bounds, cx: &mut Context) -> Result<(Decimal, Decimal), RealError>
 /// Local error controller and the certified trajectory so far.
 struct Control<'a, const N: usize> {
     /// Initial state box.
-    initial: &'a [Bounds; N],
+    initial: &'a [Bounds],
     /// Maximum local remainder in each coordinate.
-    goals: &'a [Decimal; N],
+    goals: &'a [Decimal],
     /// Trials rejected for local accuracy.
     rejected: usize,
     /// Enclosures for accepted steps in integration order.
@@ -145,58 +146,59 @@ struct Control<'a, const N: usize> {
 
 impl<const N: usize> Control<'_, N> {
     /// Check the local goals before extending the trajectory and its error bounds.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "each coordinate array has length N and the loops cover 0..N"
-    )]
     fn accept(
         &mut self,
         from: &Decimal,
         to: &Decimal,
-        data: Derivatives<N>,
+        data: RawDerivatives,
         mut cx: Context,
     ) -> Result<(), RealError> {
+        let n = self.initial.len();
+        if self.goals.len() != n || data.acceleration.len() != n || data.start.len() != n {
+            return Err(RealError::Domain);
+        }
         let h = elapsed(&point(to.clone())?, from, &mut cx)?;
         let length = point(magnitude(&h))?;
         let half = point(Decimal::new(5, 1))?;
-        let mut acceleration = core::array::from_fn(|_| Decimal::ZERO);
-        let mut local_error = acceleration.clone();
-        for i in 0..N {
-            let (c, deviation) = center(&data.acceleration[i], &mut cx)?;
-            acceleration[i] = c;
+        let mut acceleration = try_vec(n)?;
+        let mut local_error = try_vec(n)?;
+        for (acc, goal) in data.acceleration.iter().zip(self.goals) {
+            let (c, deviation) = center(acc, &mut cx)?;
+            acceleration.push(c);
             let scaled = length
                 .mul_with(&point(deviation)?, &mut cx)?
                 .mul_with(&half, &mut cx)?;
-            local_error[i] = length.mul_with(&scaled, &mut cx)?.into_bounds().1;
-            if local_error[i] > self.goals[i] {
+            let bound = length.mul_with(&scaled, &mut cx)?.into_bounds().1;
+            if &bound > goal {
                 self.rejected += 1;
                 return Err(RealError::Unresolved);
             }
+            local_error.push(bound);
         }
 
-        let mut velocity = core::array::from_fn(|_| Decimal::ZERO);
         let (constant, mut error) = if let Some(prior) = self.segments.last() {
             (
-                prior.nominal(&point(from.clone())?, &mut cx)?,
-                prior.error.clone(),
+                prior.nominal_vec(&point(from.clone())?, &mut cx)?,
+                try_vec_from_slice(&prior.error)?,
             )
         } else {
-            let mut constant = self.initial.clone();
-            let mut error = velocity.clone();
-            for i in 0..N {
-                let (c, e) = center(&self.initial[i], &mut cx)?;
-                constant[i] = point(c)?;
-                error[i] = e;
+            let mut constant = try_vec(n)?;
+            let mut error = try_vec(n)?;
+            for axis in self.initial {
+                let (c, e) = center(axis, &mut cx)?;
+                constant.push(point(c)?);
+                error.push(e);
             }
             (constant, error)
         };
-        for i in 0..N {
-            let (v, deviation) = center(&data.start[i], &mut cx)?;
-            velocity[i] = v;
-            let previous = point(error[i].clone())?;
+        let mut velocity = try_vec(n)?;
+        for ((start, err), local) in data.start.iter().zip(&mut error).zip(&local_error) {
+            let (v, deviation) = center(start, &mut cx)?;
+            velocity.push(v);
+            let previous = point(err.clone())?;
             let linear = length.mul_add_with(&point(deviation)?, &previous, &mut cx)?;
-            error[i] = linear
-                .add_with(&point(local_error[i].clone())?, &mut cx)?
+            *err = linear
+                .add_with(&point(local.clone())?, &mut cx)?
                 .into_bounds()
                 .1;
         }
@@ -204,11 +206,11 @@ impl<const N: usize> Control<'_, N> {
         self.segments.push(FlowSegment {
             from: from.clone(),
             to: to.clone(),
-            constant,
-            velocity,
-            acceleration,
-            local_error,
-            error,
+            constant: try_into_array(constant)?,
+            velocity: try_into_array(velocity)?,
+            acceleration: try_into_array(acceleration)?,
+            local_error: try_into_array(local_error)?,
+            error: try_into_array(error)?,
         });
         Ok(())
     }
@@ -264,8 +266,8 @@ pub fn integrate_controlled<const N: usize>(
     to: &Decimal,
     limits: Adaptive,
     goals: &[Decimal; N],
-    tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
-    field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
+    mut tube: impl FnMut(&Decimal, &Decimal, &[Bounds; N], Context) -> Result<[Bounds; N], RealError>,
+    mut field: impl FnMut(&Bounds, &[Bounds; N], Context) -> Result<Field<N>, RealError>,
 ) -> Result<ControlledReport<N>, RealError> {
     if !(1..=MAX_DIMENSION).contains(&N) {
         return Err(RealError::Limit);
@@ -284,9 +286,21 @@ pub fn integrate_controlled<const N: usize>(
         rejected: 0,
         segments: Vec::new(),
     };
-    let progress = advance(initial, from, to, limits, tube, field, |a, b, d, cx| {
-        control.accept(a, b, d, cx)
-    })?;
+    let progress = advance_slices(
+        initial,
+        from,
+        to,
+        limits,
+        &mut |a, b, state, cx| {
+            let candidate = tube(a, b, try_as_array(state)?, cx)?;
+            let mut vec = try_vec(N)?;
+            vec.extend(candidate);
+            Ok(vec)
+        },
+        &mut |time, state, cx| RawField::from_field(field(time, try_as_array(state)?, cx)?),
+        &mut |a, b, d, cx| control.accept(a, b, d, cx),
+    )?
+    .into_report()?;
     Ok(ControlledReport {
         progress,
         accuracy_rejections: control.rejected,

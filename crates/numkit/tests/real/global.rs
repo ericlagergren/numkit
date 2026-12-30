@@ -364,11 +364,6 @@ fn limits_are_checked_before_search() -> Test {
         minimize(&[], 16, &D::ZERO, 0, |_, _| point(0), |_, _| point(0)),
         Err(RealError::Limit)
     );
-    let d: [Bounds; 9] = core::array::from_fn(|_| giant.clone());
-    assert_eq!(
-        minimize(&d, 16, &D::ZERO, 0, |_, _| point(0), |_, _| point(0)),
-        Err(RealError::Limit)
-    );
     let huge: D = format!("9e{MAX_EXPONENT}").parse()?;
     let r = minimize(
         &[span(0, 1)?],
@@ -383,7 +378,7 @@ fn limits_are_checked_before_search() -> Test {
 }
 
 #[test]
-fn full_split_budget_and_eight_axes() -> Test {
+fn full_split_budget_and_nine_plus_axes() -> Test {
     let unit = span(0, 1)?;
     let domain: [Bounds; 8] = core::array::from_fn(|_| unit.clone());
     let r = minimize(
@@ -397,5 +392,100 @@ fn full_split_budget_and_eight_axes() -> Test {
     assert_eq!((r.stop, r.splits, r.pruned), (Stop::Budget, 257, 0));
     assert_eq!((r.box_evaluations, r.point_evaluations), (515, 517));
     assert_eq!(r.minimum, span(0, 1)?);
+
+    // 9 coordinates: sum of (xᵢ − 1/2)² over [0, 1]^9 attains 0 at the initial midpoint.
+    let half = point(D::new(5, 1))?;
+    let domain9: [Bounds; 9] = core::array::from_fn(|_| unit.clone());
+    let sum_sq_box = |xs: &[Bounds], mut cx: Context| -> Result<Bounds, RealError> {
+        let mut total = point(0)?;
+        for x in xs {
+            let term = x.sub_with(&half, &mut cx)?.square_with(&mut cx)?;
+            total = total.add_with(&term, &mut cx)?;
+        }
+        Ok(total)
+    };
+    let sum_sq_pt = |xs: &[D], mut cx: Context| -> Result<Bounds, RealError> {
+        let mut total = point(0)?;
+        for x in xs {
+            let term = point(x.clone())?
+                .sub_with(&half, &mut cx)?
+                .square_with(&mut cx)?;
+            total = total.add_with(&term, &mut cx)?;
+        }
+        Ok(total)
+    };
+    let r9 = minimize(
+        &domain9,
+        16,
+        &D::ZERO,
+        4,
+        |xs, cx| sum_sq_box(xs, cx),
+        |xs, cx| sum_sq_pt(xs, cx),
+    )?;
+    assert_eq!(r9.stop, Stop::Target);
+    assert_eq!(r9.gap, D::ZERO);
+    assert_eq!(r9.point, core::array::from_fn(|_| D::new(5, 1)));
+    assert_eq!(r9.minimum, point(0)?);
+
+    // 12 coordinates: minimize Σᵢ xᵢ over [0, 2]^12 with nontrivial splits.
+    let domain12: [Bounds; 12] = core::array::from_fn(|i| {
+        if i == 0 {
+            span(0, 2).expect("valid span")
+        } else {
+            span(1, 3).expect("valid span")
+        }
+    });
+    let r12 = minimize(
+        &domain12,
+        16,
+        &D::ZERO,
+        6,
+        |xs, mut cx| {
+            let mut sum = point(0)?;
+            for x in xs {
+                sum = sum.add_with(x, &mut cx)?;
+            }
+            Ok(sum)
+        },
+        |xs, _| point(xs.iter().cloned().sum::<D>()),
+    )?;
+    assert_eq!(r12.stop, Stop::Target);
+    assert_eq!(r12.gap, D::ZERO);
+    assert_eq!(r12.minimum, point(11)?);
+    assert_eq!(
+        r12.point,
+        core::array::from_fn(|i| if i == 0 { D::ZERO } else { D::ONE })
+    );
+
+    // 10 coordinates reaching Budget stop while preserving enclosure:
+    // minimize Σ (xᵢ − 1)² over [0, 4]^10 (minimum 0 is at interior (1,...,1)).
+    let one = point(1)?;
+    let domain10: [Bounds; 10] = core::array::from_fn(|_| span(0, 4).expect("valid span"));
+    let r10 = minimize(
+        &domain10,
+        16,
+        &D::ZERO,
+        3,
+        |xs, mut cx| {
+            let mut sum = point(0)?;
+            for x in xs {
+                let d = x.sub_with(&one, &mut cx)?.square_with(&mut cx)?;
+                sum = sum.add_with(&d, &mut cx)?;
+            }
+            Ok(sum)
+        },
+        |xs, mut cx| {
+            let mut sum = point(0)?;
+            for x in xs {
+                let d = point(x.clone())?
+                    .sub_with(&one, &mut cx)?
+                    .square_with(&mut cx)?;
+                sum = sum.add_with(&d, &mut cx)?;
+            }
+            Ok(sum)
+        },
+    )?;
+    assert_eq!((r10.stop, r10.splits), (Stop::Budget, 3));
+    assert!(r10.minimum.contains(D::ZERO));
     Ok(())
 }

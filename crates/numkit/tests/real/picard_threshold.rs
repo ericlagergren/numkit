@@ -350,19 +350,81 @@ fn invalid_query_and_work_limits() -> Test {
 }
 
 #[test]
-fn oversized_dimension_is_rejected_before_field_storage() -> Test {
-    const N: usize = 256;
-    let zero = point(0)?;
-    let initial = core::array::from_fn::<_, N, _>(|_| zero.clone());
-    let result = locate_threshold(
-        &initial,
-        &initial,
+fn empty_axes_and_large_dimension_threshold_localization() -> Test {
+    // Empty axes fail before field storage.
+    let empty_result = locate_threshold(
+        &[],
+        &[],
         &D::ZERO,
         &D::ONE,
-        &[&[]; N],
+        &[],
         &query(0),
         |_, _, _| unreachable!(),
     );
-    assert!(matches!(result, Err(RealError::Limit)));
+    assert_eq!(empty_result, Err(RealError::Limit));
+
+    // Equal-time threshold check with 256 coordinates needs no field storage or stack blowup.
+    const N: usize = 256;
+    let zero = point(0)?;
+    let initial = core::array::from_fn::<_, N, _>(|_| zero.clone());
+    let mut q256 = query(0);
+    q256.component = 255;
+    let r256 = locate_threshold(
+        &initial,
+        &initial,
+        &D::ZERO,
+        &D::ZERO,
+        &[&[]; N],
+        &q256,
+        |_, _, _| unreachable!(),
+    )?;
+    assert_eq!(
+        r256.outcome,
+        Unique {
+            time: point(0)?,
+            iterations: 0,
+            stop: Stop::Target
+        }
+    );
+
+    // 9 coordinates: locate threshold on the 9th coordinate (index 8).
+    let one = point(1)?;
+    let initial9: [Bounds; 9] = core::array::from_fn(|_| zero.clone());
+    let tube9: [Bounds; 9] = core::array::from_fn(|_| span(0, 2).expect("span"));
+    let line9 = [D::from(2), D::ZERO];
+    let coeffs9: [&[D]; 9] = core::array::from_fn(|i| {
+        if i == 8 {
+            line9.as_slice()
+        } else {
+            [].as_slice()
+        }
+    });
+    let mut q9 = query(1);
+    q9.component = 8;
+    let r9 = locate_threshold(
+        &initial9,
+        &tube9,
+        &D::ZERO,
+        &D::from(2),
+        &coeffs9,
+        &q9,
+        |_, _, _| {
+            let mut value = core::array::from_fn(|_| zero.clone());
+            value[8] = one.clone();
+            Ok(Field {
+                value,
+                time: core::array::from_fn(|_| zero.clone()),
+                jacobian: core::array::from_fn(|_| core::array::from_fn(|_| zero.clone())),
+            })
+        },
+    )?;
+    assert_eq!(
+        r9.outcome,
+        Unique {
+            time: point(1)?,
+            iterations: 1,
+            stop: Stop::Target
+        }
+    );
     Ok(())
 }

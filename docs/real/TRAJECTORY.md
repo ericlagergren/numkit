@@ -65,8 +65,8 @@ round outward to p digits.
 
 ## Costs, limits and checks
 
-Use 1–8 coordinates and a degree m such that the tail divisor m + 2
-fits in `usize`. Choose a positive precision p with room
+Use a positive number of coordinates up to `trajectory::MAX_DIMENSION` and a
+degree m such that the tail divisor m + 2 fits in `usize`. Choose a positive precision p with room
 for 16 guard digits in `Context::MAX_PRECISION`. Each input coefficient
 may use the full context limit. Work is O((m+1) N²) interval
 operations with O(N²) storage for dimension N. Invalid limits or a

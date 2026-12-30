@@ -375,7 +375,7 @@ fn constraint_errors_propagate_even_on_excluded_leaves() -> Test {
 }
 
 #[test]
-fn constraint_count_limits_precede_callbacks() -> Test {
+fn constraint_count_limits_and_nine_plus_independent_constraints() -> Test {
     fn check<const M: usize>() -> Result<(), RealError> {
         minimize_constrained::<1, M>(
             &[point(1)?],
@@ -388,11 +388,11 @@ fn constraint_count_limits_precede_callbacks() -> Test {
         .map(|_| ())
     }
     assert_eq!(check::<0>(), Err(RealError::Limit));
-    assert_eq!(check::<9>(), Err(RealError::Limit));
+
     let fixed = point(1)?;
-    let axes: [Bounds; 8] = core::array::from_fn(|_| fixed.clone());
+    let axes: [Bounds; 9] = core::array::from_fn(|_| fixed.clone());
     let zero = point(0)?;
-    let image = Values::<8> {
+    let image = Values::<9> {
         objective: fixed.clone(),
         constraints: core::array::from_fn(|_| zero.clone()),
     };
@@ -414,5 +414,101 @@ fn constraint_count_limits_precede_callbacks() -> Test {
             gap: D::ZERO
         }
     );
+
+    // 9 coordinates and 9 independent constraints on [0, 2]^9, minimizing Σ xᵢ:
+    // x₀ ≥ 1.5 (violated at initial midpoint 1) and xᵢ ≥ (i + 1) / 10 for i ≥ 1.
+    // Only the upper corner (2,...,2) with objective 18 is initially feasible,
+    // so target 10 forces subdivision before certifying a tighter feasible point.
+    let domain9: [Bounds; 9] = core::array::from_fn(|_| span(0, 2).expect("valid span"));
+    let thresholds9: [D; 9] = core::array::from_fn(|i| {
+        if i == 0 {
+            D::new(15, 1)
+        } else {
+            D::new(i as i128 + 1, 1)
+        }
+    });
+    let bounds9 = |xs: &[Bounds; 9], mut cx: Context| -> Result<Values<9>, RealError> {
+        let mut objective = point(0)?;
+        for x in xs {
+            objective = objective.add_with(x, &mut cx)?;
+        }
+        let mut constraints = Vec::with_capacity(9);
+        for (x, threshold) in xs.iter().zip(&thresholds9) {
+            constraints.push(point(threshold.clone())?.sub_with(x, &mut cx)?);
+        }
+        let constraints: [Bounds; 9] = constraints.try_into().map_err(|_| RealError::Domain)?;
+        Ok(Values {
+            objective,
+            constraints,
+        })
+    };
+    let r9 = minimize_constrained(
+        &domain9,
+        16,
+        &D::from(10),
+        16,
+        |xs, cx| bounds9(xs, cx),
+        |xs, cx| {
+            let mut singletons = Vec::with_capacity(9);
+            for x in xs {
+                singletons.push(point(x.clone())?);
+            }
+            let singletons: [Bounds; 9] = singletons.try_into().map_err(|_| RealError::Domain)?;
+            bounds9(&singletons, cx)
+        },
+    )?;
+    let Feasible {
+        point: pt,
+        values,
+        minimum,
+        gap,
+    } = r9.outcome
+    else {
+        return Err("expected Feasible outcome for 9 constraints".into());
+    };
+    assert_eq!(r9.stop, Stop::Target);
+    assert!(r9.splits > 0 && r9.infeasible_boxes > 0);
+    assert!(gap <= D::from(10));
+    // All 9 independent constraints must hold and match threshold − pt[i].
+    for (i, c) in values.constraints.iter().enumerate() {
+        assert!(*c.as_bounds().1 <= D::ZERO);
+        assert_eq!(*c, point(&thresholds9[i] - &pt[i])?);
+        assert!(pt[i] >= thresholds9[i]);
+    }
+    // The true constrained minimum is 1.5 + (2+3+4+5+6+7+8+9)/10 = 5.9.
+    assert!(minimum.contains(D::new(59, 1)));
+
+    // 10 independent constraints on 10 coordinates where the 10th constraint alone
+    // proves infeasibility.
+    let domain10: [Bounds; 10] = core::array::from_fn(|_| span(0, 1).expect("valid span"));
+    let r_inf = minimize_constrained(
+        &domain10,
+        16,
+        &D::ZERO,
+        4,
+        |xs, mut cx| {
+            let mut constraints: [Bounds; 10] = core::array::from_fn(|i| {
+                xs[i]
+                    .sub_with(&point(1).expect("one"), &mut cx)
+                    .expect("sub")
+            });
+            constraints[9] = point(2)?.sub_with(&xs[9], &mut cx)?;
+            Ok(Values {
+                objective: xs[0].clone(),
+                constraints,
+            })
+        },
+        |xs, _| {
+            let mut constraints: [Bounds; 10] =
+                core::array::from_fn(|i| point(&xs[i] - D::ONE).expect("pt"));
+            constraints[9] = point(D::from(2) - &xs[9])?;
+            Ok(Values {
+                objective: point(xs[0].clone())?,
+                constraints,
+            })
+        },
+    )?;
+    assert_eq!(r_inf.stop, Stop::Infeasible);
+    assert_eq!(r_inf.outcome, Infeasible);
     Ok(())
 }
