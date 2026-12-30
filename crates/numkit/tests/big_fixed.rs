@@ -5,9 +5,9 @@ use core::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 
 use numkit::{
-    BigFixed, BigInt,
+    BigFixed, BigInt, Context,
     ConversionError::{DivisionByZero, Inexact, Invalid, NonFinite, Range},
-    Decimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, MAX_PRECISION,
+    Decimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
     Rounding::{
         Ceiling, Down, Floor, HalfCeiling, HalfDown, HalfEven, HalfFloor, HalfUp, Up, ZeroFiveUp,
     },
@@ -213,16 +213,37 @@ fn extreme_scales_and_limits() -> Test {
         Z::parse_round("1e-999999999999999999", Ceiling)?,
         Z::from_i128(1)
     );
-    let at_limit = format!("9e{}", MAX_PRECISION - 1).parse::<Z>()?;
-    assert_eq!(at_limit.as_decimal().precision(), MAX_PRECISION);
-    assert_eq!(at_limit.checked_add(&at_limit), Err(Range));
-    assert_eq!(at_limit.checked_mul_exact(&at_limit), Err(Range));
-    assert_eq!(at_limit.checked_mul_exact(&Z::ZERO)?, Z::ZERO);
-    // The exact intermediate has MAX_PRECISION + 1 digits, then the
-    // destination scale removes the last zero.
+    let over_10m = "9e10000000".parse::<Z>()?;
+    assert_eq!(over_10m.as_decimal().precision(), 10_000_001);
+    let doubled = over_10m.checked_add(&over_10m)?;
+    assert_eq!(doubled, "18e10000000".parse::<Z>()?);
+    assert_eq!(doubled.as_decimal().precision(), 10_000_002);
+    assert_eq!(over_10m.checked_sub(&over_10m)?, Z::ZERO);
+    let ten = "10".parse::<Z>()?;
+    let times_ten = over_10m.checked_mul_exact(&ten)?;
+    assert_eq!(times_ten.as_decimal().precision(), 10_000_002);
+    assert_eq!(
+        times_ten.checked_div_exact(&Z::from_i128(9))?,
+        "1e10000001".parse::<Z>()?
+    );
     let one = BigFixed::<1>::from_i128(10);
-    assert_eq!(at_limit.checked_mul_to::<1, 0>(&one, HalfEven)?, at_limit);
-    assert_eq!(at_limit.checked_sub(&at_limit)?, Z::ZERO);
-    assert_eq!(at_limit.rescale_exact::<1>(), Err(Range));
+    assert_eq!(over_10m.checked_mul_to::<1, 0>(&one, HalfEven)?, over_10m);
+    assert_eq!(
+        over_10m.rescale_exact::<1>()?.as_decimal().precision(),
+        10_000_002
+    );
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        format!("1e{}", Context::MAX_PRECISION - 1).parse::<Z>(),
+        Err(Range)
+    );
+    assert_eq!(
+        format!("1e{}", Context::MAX_PRECISION).parse::<Z>(),
+        Err(Range)
+    );
+    assert_eq!(
+        Z::parse_round(&format!("1e{}", Context::MAX_PRECISION), Floor),
+        Err(Range)
+    );
     Ok(())
 }

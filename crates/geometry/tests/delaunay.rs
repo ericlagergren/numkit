@@ -8,7 +8,7 @@ mod common;
 use common::{det, integer, norm};
 
 fn check(points: &[Point]) -> Result<Delaunay, DelaunayError> {
-    let result = delaunay(points, 8192)?;
+    let result = delaunay(points, usize::MAX)?;
     let grid: Vec<_> = points.iter().map(|p| p.map(integer)).collect();
     let unique: BTreeSet<_> = (0..grid.len())
         .filter(|&i| !grid[..i].contains(&grid[i]))
@@ -213,11 +213,82 @@ fn work_limits_and_invalid_inputs() -> Result<(), DelaunayError> {
         Err(DelaunayError::FlipLimit { flips: 421 })
     );
     assert_eq!(delaunay(&points, 422)?, reference);
-    assert_eq!(delaunay(&[[0.0; 2]; 129], 0), Err(DelaunayError::Limit));
-    assert_eq!(delaunay(&[], 8193), Err(DelaunayError::Limit));
+    assert!(delaunay(&[[0.0; 2]; 200], 10_000)?.triangles.is_empty());
+    assert!(delaunay(&[], 8193)?.triangles.is_empty());
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(delaunay(&[[bad, 0.0]], 0), Err(DelaunayError::NonFinite));
-        assert_eq!(delaunay(&[[0.0, bad]; 129], 0), Err(DelaunayError::Limit));
+        assert_eq!(
+            delaunay(&[[0.0, bad]; 129], 0),
+            Err(DelaunayError::NonFinite)
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn large_point_sets_and_high_flip_budgets() -> Result<(), DelaunayError> {
+    // 250 distinct points in general position, plus duplicates.
+    let mut modular: Vec<Point> = (0..250)
+        .map(|i| [f64::from(i), f64::from((i * i * 7 + i * 3) % 251)])
+        .collect();
+    let expected_modular = check(&modular)?;
+    assert!(expected_modular.flips > 422);
+    assert_eq!(delaunay(&modular, 10_000)?, expected_modular);
+    modular.extend_from_within(..20);
+    assert_eq!(check(&modular)?.triangles, expected_modular.triangles);
+
+    // 15x15 = 225 grid points, both exact and perturbed by 1 ULP on interior rows.
+    let mut grid = Vec::with_capacity(225);
+    for x in 0..15 {
+        for y in 0..15 {
+            grid.push([f64::from(x), f64::from(y)]);
+        }
+    }
+    check(&grid)?;
+    for (idx, p) in grid.iter_mut().enumerate() {
+        if idx % 3 == 1 {
+            p[0] = p[0].next_up();
+            p[1] = p[1].next_down();
+        }
+    }
+    check(&grid)?;
+
+    // 256 exact integer lattice points on x^2 + y^2 = 48_612_265 (5*13*17*29*37*41).
+    let factors: [(i64, i64); 6] = [(2, 1), (3, 2), (4, 1), (5, 2), (6, 1), (5, 4)];
+    let mut sums = vec![(1_i64, 0_i64)];
+    for (a, b) in factors {
+        let mut next = Vec::with_capacity(sums.len() * 2);
+        for &(x, y) in &sums {
+            next.push((x * a - y * b, x * b + y * a));
+            next.push((x * a + y * b, y * a - x * b));
+        }
+        sums = next;
+    }
+    let mut circle = Vec::with_capacity(256);
+    for &(x, y) in &sums {
+        for (rx, ry) in [(x, y), (-x, -y), (-y, x), (y, -x)] {
+            circle.push([rx as f64, ry as f64]);
+        }
+    }
+    let cocircular = check(&circle)?;
+    assert_eq!(cocircular.flips, 0);
+    assert_eq!(cocircular.triangles.len(), 254);
+
+    // 280 points on a pair of parabolic arcs requiring > 8192 flips.
+    let mut arcs = Vec::with_capacity(280);
+    for i in 0..140 {
+        let x = f64::from(i) - 70.0;
+        arcs.push([x, x * x]);
+        arcs.push([x + 0.5, -(x * x) - 10_000.0]);
+    }
+    let mesh = check(&arcs)?;
+    assert!(mesh.flips > 8_192);
+    assert_eq!(
+        delaunay(&arcs, mesh.flips - 1),
+        Err(DelaunayError::FlipLimit {
+            flips: mesh.flips - 1
+        })
+    );
+    assert_eq!(delaunay(&arcs, mesh.flips)?, mesh);
     Ok(())
 }

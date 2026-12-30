@@ -181,12 +181,11 @@ cannot reappear. At termination the surface is convex across every
 interior edge and hence convex on the hull. Every triangular plane
 supports it from below, which is equivalent to an empty open circumdisk.
 
-Inputs are limited to 128 points including duplicates. The requested
-budget may be 0 through 8192 flips. Size and budget checks precede
-coordinate validation. There are at most 8128 distinct pairs of sites,
-so the maximum budget suffices. With n input points and f flips, the
-solver uses O(n + f) predicate calls, O((n + f) log n) sorting and
-adjacency work, and O(n) storage. An error returns no partial mesh.
+The caller supplies `max_flips` as the flip budget. Because a strict flip
+never repeats an edge, at most n(n − 1)/2 flips can occur for n distinct
+sites. With n input points and f flips, the solver uses O(n + f)
+predicate calls, O((n + f) log n) sorting and adjacency work, and O(n)
+storage. An error returns no partial mesh.
 
 ## Checks
 
@@ -198,4 +197,5 @@ quadruples across 675 scales. Hull tests use an independent gift-wrapping
 algorithm with integer determinants and squared distances, including
 every subset of a three-by-three grid. Triangulation tests verify the
 area, boundary, Euler count and empty circumdisks on the same subsets,
-extreme coordinates and a 128-site case requiring 422 flips.
+extreme coordinates, and larger point sets beyond 128 sites and 8,192
+flips.

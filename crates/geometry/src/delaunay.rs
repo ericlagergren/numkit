@@ -21,8 +21,6 @@ pub struct Delaunay {
 /// Failure to construct a complete triangulation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DelaunayError {
-    /// More than 128 input points or a budget above 8192 flips.
-    Limit,
     /// At least one coordinate is infinite or NaN.
     NonFinite,
     /// Another strict diagonal change is required.
@@ -37,7 +35,6 @@ pub enum DelaunayError {
 impl fmt::Display for DelaunayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Limit => f.write_str("Delaunay input or flip budget exceeds the supported limit"),
             Self::NonFinite => f.write_str("Delaunay coordinates must be finite"),
             Self::FlipLimit { flips } => {
                 write!(f, "further Delaunay work required after {flips} flips")
@@ -59,7 +56,7 @@ impl From<ConversionError> for DelaunayError {
     }
 }
 
-/// Triangulate a small set of planar sites using exact binary64 predicates.
+/// Triangulate planar sites using exact binary64 predicates.
 ///
 /// Every distinct site participates, including points on straight hull
 /// edges. Equal coordinates use the first input index, with signed zeros
@@ -70,13 +67,11 @@ impl From<ConversionError> for DelaunayError {
 ///
 /// # Errors
 ///
-/// Rejects more than 128 inputs (including repeats) or budgets above
-/// 8192 before checking for nonfinite coordinates. Reports exhausted
-/// flip budgets and failed invariants without returning a partial mesh.
+/// Returns [`DelaunayError::NonFinite`] if any coordinate is infinite or NaN,
+/// [`DelaunayError::FlipLimit`] if the triangulation needs more than
+/// `max_flips` diagonal changes, and [`DelaunayError::VerificationFailed`]
+/// if an internal invariant fails. No partial mesh is returned.
 pub fn delaunay(points: &[Point], max_flips: usize) -> Result<Delaunay, DelaunayError> {
-    if points.len() > 128 || max_flips > 8192 {
-        return Err(DelaunayError::Limit);
-    }
     let order = sorted_unique(points)?;
     let mut mesh = Mesh {
         points,

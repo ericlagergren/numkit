@@ -17,7 +17,6 @@ quantize128("2.345", 2, "halfEven");      // { value: "2.34", flags: ["INEXACT",
 
 Pass **primitive strings** for all decimal inputs, including those read
 from JSON. A JavaScript number may have lost precision before the call.
-Text is limited to 65,536 UTF-16 code units per argument before copying.
 
 - `exact128(text)` returns normalized text for the same value, sign and
   decimal exponent. It preserves trailing zeros, negative zero, infinities
@@ -42,7 +41,7 @@ For example, `div128("1", "0", "down")` returns `"Infinity"` with
 
 The API throws `TypeError` for wrong input types and `SyntaxError` for
 malformed literals. `RangeError` covers invalid modes, unsafe or
-fractional scales, oversized strings and unrepresentable exact values.
+fractional scales and unrepresentable exact values.
 
 ## Build and test
 
