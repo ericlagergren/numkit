@@ -52,7 +52,7 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
     let divisor = &head + &denominator;
     let (lo, mut hi) = if let Some((a, b)) = super::odd::short(&numerator, &divisor, bits, false) {
         (a << 1usize, b << 1usize)
-    } else if let Some(pair) = super::odd::log_prefix(&head, &denominator, bits) {
+    } else if let Some(pair) = super::odd::prefix(&head, &denominator, bits, false) {
         pair
     } else {
         series((numerator << bits) / divisor, bits)

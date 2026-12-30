@@ -79,6 +79,7 @@ fn check(data: &str, count: usize) -> Result {
                 "log10" => (cx.log10_certified(&x), None),
                 "log1p" => (cx.ln_1p_certified(&x), None),
                 "atan" => (cx.atan_certified(&x), None),
+                "atan2/-1" => (cx.atan2_certified(&x, &-Decimal::ONE), None),
                 _ => panic!("unknown operation {op}"),
             };
             assert!(
@@ -117,4 +118,9 @@ fn dense_and_cancelling_logs() -> Result {
 #[test]
 fn joint_sine_cosine() -> Result {
     check(include_str!("series_trig.txt"), 4)
+}
+
+#[test]
+fn dense_arctangents() -> Result {
+    check(include_str!("series_atan.txt"), 4)
 }

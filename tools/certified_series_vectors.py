@@ -31,6 +31,15 @@ def enclosure(op, value, digits):
     try:
         set_decimal(lo, value, DOWN)
         set_decimal(hi, value, UP)
+        if op == "atan2/-1":
+            # atan2(y, -1) decreases away from its branch cut at zero.
+            if not value:
+                raise ValueError("atan2 fixture at the branch cut")
+            lib.mpfr_set_si(c.byref(width), c.c_long(-1), DOWN)
+            lib.mpfr_atan2(c.byref(lower), c.byref(hi), c.byref(width), DOWN)
+            lib.mpfr_atan2(c.byref(upper), c.byref(lo), c.byref(width), UP)
+            return decimal_endpoint(lower, digits, DOWN), decimal_endpoint(upper, digits, UP)
+
         eval_mpfr = getattr(lib, "mpfr_" + op)
         eval_mpfr(c.byref(lower), c.byref(lo), DOWN)
         if op in ("sin", "cos"):
@@ -104,8 +113,15 @@ def trig_cases():
     yield 1400, 128, "sin_cos", "1e-189"
 
 
+def atan_cases():
+    yield 1440, 6144, "atan", "-0.37" + dense(b"atan/direct", 1500)
+    yield 1440, 6144, "atan", "0.86" + dense(b"atan/quarter", 1530)
+    yield 1440, 6144, "atan", "-2.38" + dense(b"atan/reciprocal", 1540)
+    yield 1400, 6144, "atan2/-1", "0.41" + dense(b"atan2", 1400)
+
+
 def main():
-    datasets = {"odd": odd_cases, "log": log_cases, "trig": trig_cases}
+    datasets = {"odd": odd_cases, "log": log_cases, "trig": trig_cases, "atan": atan_cases}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=datasets)
     for p, emax, op, value in datasets[parser.parse_args().dataset]():

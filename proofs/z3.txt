@@ -1,3 +1,11 @@
+[atan_burst.py]
+atan burst nested prefix monotonicity
+atan burst scaled difference argument
+atan burst reduced argument
+atan burst tangent addition reconstructs the prefix
+atan burst terminal Lipschitz bound
+atan burst terminal widening
+atan burst outward decimal conversion
 [coeff_divide.py]
 high prefix cannot exceed D
 strict prefix division fits
