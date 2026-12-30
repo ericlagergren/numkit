@@ -47,13 +47,25 @@ enum Exit {
 }
 
 impl Tableau {
-    fn new(a: &impl Index<(usize, usize), Output = Q>, b: &[Q], n: usize, limit: usize) -> Self {
-        let mut next = n + b.len();
-        let rhs = next + b.iter().filter(|x| *x < &Q::ZERO).count();
-        let mut rows = Vec::with_capacity(b.len());
-        let mut basis = Vec::with_capacity(b.len());
+    fn new(
+        a: &impl Index<(usize, usize), Output = Q>,
+        b: &[Q],
+        n: usize,
+        limit: usize,
+    ) -> Result<Self> {
+        let mut next = n.checked_add(b.len()).ok_or(Error::Limit)?;
+        let neg = b.iter().filter(|x| *x < &Q::ZERO).count();
+        let rhs = next.checked_add(neg).ok_or(Error::Limit)?;
+        let width = rhs.checked_add(1).ok_or(Error::Limit)?;
+        b.len().checked_mul(width).ok_or(Error::Limit)?;
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(b.len()).map_err(|_| Error::Limit)?;
+        let mut basis = Vec::new();
+        basis.try_reserve_exact(b.len()).map_err(|_| Error::Limit)?;
         for (i, bound) in b.iter().enumerate() {
-            let mut row = vec![Q::ZERO; rhs + 1];
+            let mut row = Vec::new();
+            row.try_reserve_exact(width).map_err(|_| Error::Limit)?;
+            row.resize(width, Q::ZERO);
             let reverse = bound < &Q::ZERO;
             for j in 0..n {
                 row[j] = if reverse {
@@ -76,13 +88,13 @@ impl Tableau {
             }
             rows.push(row);
         }
-        Self {
+        Ok(Self {
             rows,
             basis,
             rhs,
             pivots: 0,
             limit,
-        }
+        })
     }
 
     fn pivot(&mut self, i: usize, j: usize) -> Result<()> {
@@ -307,7 +319,7 @@ pub(super) fn solve(
             objective: c.len(),
         });
     }
-    let mut table = Tableau::new(a, b, columns, max_pivots);
+    let mut table = Tableau::new(a, b, columns, max_pivots)?;
     let certificate = Original { a, b, c }.certify(&mut table)?;
     Ok(LinearProgram {
         pivots: table.pivots,

@@ -243,9 +243,12 @@ mod kernel {
 
     // Breadth-first search on the closed intersection graph. Each
     // component is one connected set because the regions are convex.
-    fn components(regions: &[GershgorinRegion]) -> Vec<Vec<usize>> {
+    fn components(regions: &[GershgorinRegion]) -> Result<Vec<Vec<usize>>, VerificationError> {
         let mut groups = Vec::new();
-        let mut seen = vec![false; regions.len()];
+        let mut seen = Vec::new();
+        seen.try_reserve_exact(regions.len())
+            .map_err(|_| VerificationError::Limit)?;
+        seen.resize(regions.len(), false);
         for first in 0..regions.len() {
             if seen[first] {
                 continue;
@@ -266,7 +269,7 @@ mod kernel {
             group.sort_unstable();
             groups.push(group);
         }
-        groups
+        Ok(groups)
     }
 
     fn weighted<T: Entry>(
@@ -282,7 +285,10 @@ mod kernel {
                 actual: weights.len(),
             });
         }
-        let mut exact = Vec::with_capacity(shape.0);
+        let mut exact = Vec::new();
+        exact
+            .try_reserve_exact(shape.0)
+            .map_err(|_| VerificationError::Limit)?;
         for (i, weight) in weights.iter().enumerate() {
             if !weight.is_finite() || weight.is_sign_negative() || weight.is_zero() {
                 return Err(WeightedGershgorinError::InvalidWeight(i));
@@ -298,7 +304,10 @@ mod kernel {
         mut cx: Context,
         weights: Option<&[Q]>,
     ) -> Result<GershgorinCover, VerificationError> {
-        let mut regions = Vec::with_capacity(n);
+        let mut regions = Vec::new();
+        regions
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..n {
             let (diagonal_lo, diagonal_hi) = rectangle(&matrix[(i, i)])?;
             let mut radius = Q::ZERO;
@@ -324,7 +333,7 @@ mod kernel {
             });
         }
         Ok(GershgorinCover {
-            components: components(&regions),
+            components: components(&regions)?,
             regions,
         })
     }

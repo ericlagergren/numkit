@@ -71,7 +71,7 @@ pub trait VerifiedComplexCondition {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices and orders outside 1 through 16.
+    /// Rejects nonsquare and empty matrices.
     /// Endpoint and arithmetic limits match [`VerifiedCondition::verified_condition`].
     fn verified_complex_condition(&self) -> Result<ConditionVerification, VerificationError>;
 }

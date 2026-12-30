@@ -23,9 +23,16 @@ struct Ldl(Vec<Vec<Q>>);
 
 impl Ldl {
     fn factor(n: usize, entry: impl Fn(usize, usize) -> Q) -> Result<Option<Self>> {
-        let mut rows: Vec<Vec<_>> = (0..n)
-            .map(|i| (0..=i).map(|j| entry(i, j)).collect())
-            .collect();
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        for i in 0..n {
+            let mut row = Vec::new();
+            row.try_reserve_exact(i + 1).map_err(|_| Error::Limit)?;
+            for j in 0..=i {
+                row.push(entry(i, j));
+            }
+            rows.push(row);
+        }
         for k in 0..n {
             if rows[k][k] <= Q::ZERO {
                 return Ok(None);
@@ -73,20 +80,34 @@ struct Candidate {
 
 impl Search {
     fn new(factor: &Ldl, mut normals: Vec<Vec<Q>>, b: &[Q], x0: &[Q]) -> Result<Self> {
+        let total = normals.len().checked_add(x0.len()).ok_or(Error::Limit)?;
+        normals
+            .try_reserve_exact(x0.len())
+            .map_err(|_| Error::Limit)?;
         for i in 0..x0.len() {
-            let mut bound = vec![Q::ZERO; x0.len()];
+            let mut bound = Vec::new();
+            bound
+                .try_reserve_exact(x0.len())
+                .map_err(|_| Error::Limit)?;
+            bound.resize(x0.len(), Q::ZERO);
             bound[i] = -Q::ONE;
             normals.push(bound);
         }
-        let mut rhs = Vec::with_capacity(normals.len());
-        let mut response = Vec::with_capacity(normals.len());
-        let mut gram = Vec::with_capacity(normals.len());
+        let mut rhs = Vec::new();
+        rhs.try_reserve_exact(total).map_err(|_| Error::Limit)?;
+        let mut response = Vec::new();
+        response
+            .try_reserve_exact(total)
+            .map_err(|_| Error::Limit)?;
+        let mut gram = Vec::new();
+        gram.try_reserve_exact(total).map_err(|_| Error::Limit)?;
         let zero = Q::ZERO;
         for (i, normal) in normals.iter().enumerate() {
             let h = b.get(i).unwrap_or(&zero);
             rhs.push(bounded(dot(normal.iter(), x0)? - h)?);
             response.push(factor.solve(normal.clone())?);
-            let mut row = Vec::with_capacity(i + 1);
+            let mut row = Vec::new();
+            row.try_reserve_exact(i + 1).map_err(|_| Error::Limit)?;
             for column in &response {
                 row.push(dot(normal.iter(), column)?);
             }
@@ -255,9 +276,16 @@ where
             return Err(limit(1));
         }
 
-        let normals = (0..m)
-            .map(|i| (0..n).map(|j| self.a[(i, j)].clone()).collect())
-            .collect();
+        let mut normals = Vec::new();
+        normals.try_reserve_exact(m).map_err(|_| Error::Limit)?;
+        for i in 0..m {
+            let mut row = Vec::new();
+            row.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+            for j in 0..n {
+                row.push(self.a[(i, j)].clone());
+            }
+            normals.push(row);
+        }
         let search = Search::new(&factor, normals, self.b, &x0)?;
         let mut tried = 1;
         for size in 1..=n {

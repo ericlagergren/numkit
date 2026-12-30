@@ -206,13 +206,26 @@ mod kernel {
         r: &impl Index<(usize, usize), Output = Decimal>,
     ) -> Result<CorrectionEvidence, VerificationError> {
         let n = matrix.len();
-        let mut comparison = Vec::with_capacity(n);
-        let mut z = Vec::with_capacity(n);
+        n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut comparison = Vec::new();
+        comparison
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut z = Vec::new();
+        z.try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..n {
             // Keep signed midpoint products until after summation to
             // preserve cancellation in I−RM and R(c−My).
-            let mut row = vec![Q::ZERO; n];
-            let mut uncertainty = vec![Q::ZERO; n];
+            let mut row = Vec::new();
+            row.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            row.resize(n, Q::ZERO);
+            let mut uncertainty = Vec::new();
+            uncertainty
+                .try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            uncertainty.resize(n, Q::ZERO);
             row[i] = Q::ONE;
             let (mut center, mut radius) = (Q::ZERO, Q::ZERO);
             for (k, entries) in matrix.iter().enumerate() {
@@ -277,13 +290,21 @@ mod kernel {
     ) -> Result<Prepared, CorrectionError> {
         let cx = context(shapes, rhs.len(), y.len(), precision)?;
         let n = rhs.len();
+        n.checked_mul(n).ok_or(VerificationError::Limit)?;
         let y = y.map(point).collect::<Result<Vec<_>, _>>()?;
         let magnitude: Vec<_> = y.iter().map(absolute).collect();
-        let mut rows = Vec::with_capacity(n);
-        let mut residual = Vec::with_capacity(n);
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut residual = Vec::new();
+        residual
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for (i, b) in rhs.enumerate() {
             let (mut center, mut radius) = split(b)?;
-            let mut row = Vec::with_capacity(n);
+            let mut row = Vec::new();
+            row.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
             for (j, x) in y.iter().enumerate() {
                 let (m, d) = split(&matrix[(i, j)])?;
                 center -= &m * x;

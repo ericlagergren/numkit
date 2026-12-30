@@ -55,8 +55,7 @@ take O(rows + columns + stored entries) work plus scalar arithmetic.
 Neither construction nor transpose allocates new buffers. Large shapes
 are possible because only the compressed axis needs an offset array.
 Conversion and multiplication check byte counts and reserve new storage
-before filling it. Default methods apply no byte cap beyond checked
-allocation. The `_with_limit` methods accept an explicit byte limit per call.
+before filling it, returning `SparseError::Capacity` on overflow or OOM.
 
 - Conversion charges one `usize` per output offset plus one per stored
   entry. Conversion consumes the input even on failure.
@@ -107,10 +106,8 @@ establish positive definiteness.
 
 With s stored entries, symmetry checking takes O(n + s log(n + 1))
 comparisons using binary searches. Each update costs O(n + s) rational
-operations. `conjugate_gradient_with_limit` takes a fourth argument
-limiting the element storage of four length-n vectors, including the
-solution. Default calls apply no byte cap. Numerators and denominators can grow
-rapidly and internal allocations are outside that budget.
+operations. Four length-n rational vectors (including the solution)
+are reserved fallibly. Numerators and denominators can grow rapidly.
 
 ### Decimal conjugate gradients
 
@@ -153,10 +150,8 @@ Rounding can lead to cycles or more steps than the matrix order. Check
 Choose `1..=Context::MAX_PRECISION` digits. Zeros may have any quantum.
 No fixed input digit or exponent cap is imposed.
 Each update takes O(n + s) rational operations for order n and s stored
-entries, including two sparse products. `conjugate_gradient_at_with_limit`
-takes a fifth argument for buffer bytes (no default cap). It covers
-the decimal result, five length-n rational vectors and s rational matrix
-values. Internal coefficient allocations are excluded.
+entries, including two sparse products. The decimal result, five
+length-n rational vectors and s rational matrix values are reserved fallibly.
 
 ### Exact restarted GMRES
 
@@ -201,10 +196,9 @@ in it were zero and restarting would repeat it. This gives `Stagnation`.
 
 The restart length must be positive. With order n, s stored entries and
 k = min(n, restart, max_steps), each projection takes O(s + n k) rational
-operations. `gmres_with_limit` takes a fifth argument limiting storage
-for 2 n (1 + k) rationals. Default calls apply no byte cap. Large bit lengths
-and internal coefficient allocations can still make exact iteration
-expensive.
+operations. Storage for 2 n (1 + k) rationals is reserved fallibly.
+Large bit lengths and internal coefficient allocations can still make
+exact iteration expensive.
 
 ### Exact symmetric Lanczos projection
 
@@ -266,14 +260,13 @@ If the coupling vanishes the subspace is invariant, so all Ritz values
 belong to the original spectrum. Even then a seed can miss entire
 eigenspaces and hide multiplicities.
 
-Choose 1–64 steps and 0–128 bisections per estimate. With order n,
-s stored entries and at most k steps, the projection and brackets take
-O(k (n + s) + k² (1 + bisections)) rational operations after checking
-symmetry by binary search. `lanczos_with_limit` takes a fourth argument
-limiting buffer bytes (no default cap). With m = min(n, max_steps),
-it reserves three length-n rational vectors, 2m − 1 rational recurrence
-entries and m estimates. Internal allocations for coefficients are
-excluded. Large numerator and denominator bit lengths can dominate cost.
+Choose any positive step count and any bisection count per estimate.
+With order n, s stored entries and at most k steps, the projection and
+brackets take O(k (n + s) + k² (1 + bisections)) rational operations
+after checking symmetry by binary search. With m = min(n, max_steps),
+it fallibly reserves three length-n rational vectors, 2m − 1 rational
+recurrence entries and m estimates. Large numerator and denominator bit
+lengths can dominate cost.
 
 ## faer matrices
 
@@ -615,7 +608,7 @@ A deficient M (including any wide design) gives
 `Verification::SingularMidpoint`. When q ≥ 1 verification is
 `Unresolved`, even for some uniformly full-rank families. With zero
 columns the coefficient vector is empty and the loss range is that
-of bᵀb. Orders up to 32 rows and 16 columns use the [verified solve](#verified-interval-linear-systems)
+of bᵀb. Precision and capacity checks match [verified solve](#verified-interval-linear-systems)
 precision and endpoint limits. For m rows and n columns the algorithm
 uses O(m(n+1)² + n³) rational operations and O(m(n+1) + n²) storage.
 Bit sizes can grow, especially near rank loss. The
@@ -958,8 +951,7 @@ stored rationals. The size of the exact intermediates can grow.
 ### Complex rectangular families
 
 `VerifiedComplexPseudoinverse` accepts `Complex<Interval<Decimal>>` entries,
-with axes up to 16 × 8 in either orientation. Endpoint and precision limits
-match the real method. The defect uses the induced infinity norm after
+in either orientation. Precision and capacity checks match the real method. The defect uses the induced infinity norm after
 interleaving the real and imaginary coordinates. The radius bounds each
 coordinate of the displacement separately. A missing midpoint pivot
 reports the corresponding complex column of the oriented normal matrix.
@@ -1199,8 +1191,8 @@ interval can be wider than the set of attainable condition numbers.
 classifying the remaining members. Both outcomes omit a finite uniform
 bound. No decimal working precision or endpoint rounding is needed.
 
-Orders run from 1 to 32 for real matrices and 1 to 16 for complex.
-Use the endpoint limits of [verified solves](#verified-interval-linear-systems).
+Orders must be positive for both real and complex matrices. No fixed
+order or endpoint cap is imposed.
 Elimination requires cubic rational work and quadratic storage in the
 real order. Bounding both norms adds quadratic work. Rational operands
 can grow during elimination. The [tests](tests/condition.rs) compare
@@ -1317,8 +1309,8 @@ also check exact cancellation and q within 10⁻⁹⁰ of one on either side.
 ### Verify a supplied complex approximation
 
 Use `VerifiedComplexCorrection` with rectangular entries for A and b
-and point `Complex<Decimal>` entries for R and y. The order limit is
-16. Other input and work limits match the real verifier.
+and point `Complex<Decimal>` entries for R and y. Precision and
+capacity checks match the real verifier.
 
 ```rust
 # #[cfg(feature = "nalgebra")] {
@@ -1613,8 +1605,8 @@ unresolved. The midpoint has exactly the block structure, so a singular
 real midpoint also witnesses a singular complex matrix. A missing pivot
 reports the original complex column index.
 
-The order limit is 16 complex equations, or 32 real equations. The real
-solver's precision and endpoint limits apply to each axis. The defect
+No fixed order cap is imposed. The real solver's precision and
+capacity checks apply to each axis. The defect
 and radius use the maximum absolute **coordinate** over both axes.
 To bound displacement in complex modulus before decimal rounding,
 multiply the reported radius by √2. For an inverse the reported radius
@@ -1684,8 +1676,8 @@ Use `VerifiedComponentInverse` for real intervals and
 `ComponentInverseVerification`. A certified result holds a column-major
 matrix of outward-rounded bounds and one exact `ComponentCertificate`
 per original column. Each certificate has the same coordinate order as
-the corresponding componentwise solve. The real order limit is 32 and
-the complex limit is 16. The precision and endpoint limits above apply.
+the corresponding componentwise solve. No fixed order cap is imposed.
+Precision and capacity checks above apply.
 
 ```rust
 # #[cfg(feature = "nalgebra")] {
@@ -1811,8 +1803,7 @@ the midpoint solve and places no direct bound on the enclosure widths.
 
 Compute the midpoint matrix A₀ at the requested precision, rounding
 ties to even and clipping each center to its input interval. Keep
-singleton entries exact. If opposite signs nearly cancel to a nonzero
-center below the solver's exponent range, choose zero. For each center
+singleton entries exact. Exact zero midpoints normalize to zero. For each center
 take the larger distance to the two original endpoints. The maximum row
 sum of these distances bounds the spectral norm of A − A₀ by symmetry.
 This `input_radius` includes the effect of rounding the center.
@@ -2169,8 +2160,7 @@ decomposition to an orthogonal one with each eigenvalue repeated
 twice. Halving the bounds and restricting them to integers recovers
 counts for the original order.
 
-The real kernel's endpoint and work limits therefore allow complex
-orders through 16. Point matrices give exact counts. Interval bounds
+No fixed order or endpoint cap is imposed. Point matrices give exact counts. Interval bounds
 can be conservative. The [tests](tests/hermitian_inertia.rs) use
 Gaussian integer congruences and compare uncertain boxes against
 the characteristic polynomial of two-row Hermitian matrices.
@@ -2221,11 +2211,9 @@ congruence. A trailing zero block counts entirely as ties.
 Point matrices give exact counts with a single elimination. For
 uncertain entries the bounds can be conservative. In the example,
 the upper tie bound at one is two, although at most one eigenvalue
-can equal one. Empty matrices give zero counts. Orders through 32
-use cubic rational arithmetic and quadratic storage. Rational bit
-sizes can grow during elimination. The shift must be finite and both
-shift and entries use the [verified solve](#verified-interval-linear-systems)
-endpoint limits. [Tests](tests/inertia.rs) cover repeated roots, block
+can equal one. Empty matrices give zero counts. Elimination uses cubic
+rational arithmetic and quadratic storage. Rational bit sizes can grow
+during elimination. The shift must be finite. [Tests](tests/inertia.rs) cover repeated roots, block
 pivots, low-order characteristic polynomials and uncertain families.
 
 ### Singular values relative to a threshold
@@ -2733,7 +2721,6 @@ fused multiply-adds before `finish_round`. Use it directly, through
 inner dimension yields point zeros. No fixed input digit or exponent
 cap is imposed; extreme zeros are normalized so arbitrary zero quanta
 do not affect product scales.
-Extreme zero scales are normalized before arithmetic.
 
 Run `cargo test --locked --features ndarray`,
 `cargo test --locked --features nalgebra`,

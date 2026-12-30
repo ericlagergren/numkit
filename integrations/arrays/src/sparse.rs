@@ -68,13 +68,6 @@ pub enum SparseError {
         /// Underlying exact reduction error.
         source: ConversionError,
     },
-    /// Newly requested buffer storage exceeds the caller's budget.
-    Limit {
-        /// Required bytes.
-        required: usize,
-        /// Accepted bytes.
-        limit: usize,
-    },
     /// A length or byte count overflowed, or a buffer could not be reserved.
     Capacity,
 }
@@ -108,10 +101,6 @@ impl fmt::Display for SparseError {
                 column,
                 source,
             } => write!(f, "{source} at ({row}, {column})"),
-            Self::Limit { required, limit } => write!(
-                f,
-                "sparse buffers require {required} bytes with limit {limit}"
-            ),
             Self::Capacity => f.write_str("sparse storage size overflow or reservation failure"),
         }
     }
@@ -132,14 +121,6 @@ fn bytes<T>(count: usize) -> Result<usize, SparseError> {
         .checked_mul(size_of::<T>().max(1))
         .filter(|&len| len <= isize::MAX as usize)
         .ok_or(SparseError::Capacity)
-}
-
-fn budget(required: usize, limit: usize) -> Result<(), SparseError> {
-    if required > limit {
-        Err(SparseError::Limit { required, limit })
-    } else {
-        Ok(())
-    }
 }
 
 fn buffer<T>(len: usize) -> Result<Vec<T>, SparseError> {
@@ -229,13 +210,12 @@ impl<T> Storage<T> {
 
     // Stable counting sort by minor index. Reuse the output offsets as
     // write cursors, then move each entry to its destination by cycles.
-    fn convert(mut self, limit: usize) -> Result<Self, SparseError> {
+    fn convert(mut self) -> Result<Self, SparseError> {
         let len = self.bound.checked_add(1).ok_or(SparseError::Capacity)?;
         let count = self.indices.len();
-        let required = bytes::<usize>(len)?
+        bytes::<usize>(len)?
             .checked_add(bytes::<usize>(count)?)
             .ok_or(SparseError::Capacity)?;
-        budget(required, limit)?;
         let mut starts = buffer::<usize>(len)?;
         let mut destination = buffer::<usize>(count)?;
         starts.resize(len, 0);
@@ -276,12 +256,7 @@ impl<T> Storage<T> {
 }
 
 impl<T: DotElement> Storage<T> {
-    fn matvec(
-        &self,
-        x: &[T],
-        column_major: bool,
-        limit: usize,
-    ) -> Result<Vec<T::Accumulator>, SparseError> {
+    fn matvec(&self, x: &[T], column_major: bool) -> Result<Vec<T::Accumulator>, SparseError> {
         let (rows, columns) = if column_major {
             (self.bound, self.segments)
         } else {
@@ -293,7 +268,7 @@ impl<T: DotElement> Storage<T> {
                 actual: x.len(),
             });
         }
-        budget(bytes::<T::Accumulator>(rows)?, limit)?;
+        bytes::<T::Accumulator>(rows)?;
         let mut result = buffer(rows)?;
         result.resize_with(rows, T::Accumulator::default);
         for (segment, pair) in self.offsets.windows(2).enumerate() {
@@ -328,7 +303,7 @@ pub struct CsrMatrix<T>(Storage<T>);
 pub struct CscMatrix<T>(Storage<T>);
 
 macro_rules! compressed {
-    ($name:ident, $other:ident, $csc:expr, $segment:ident, $convert:ident, $limited:ident) => {
+    ($name:ident, $other:ident, $csc:expr, $segment:ident, $convert:ident) => {
         impl<T> $name<T> {
             /// Validate and take ownership of zero-based compressed storage.
             /// Each row (CSR) or column (CSC) is one segment. Offsets start
@@ -408,20 +383,10 @@ macro_rules! compressed {
             ///
             /// # Errors
             ///
-            /// Returns a capacity error before permuting entries.
+            /// Returns [`SparseError::Capacity`] before permuting entries
+            /// if the buffers cannot be allocated.
             pub fn $convert(self) -> Result<$other<T>, SparseError> {
-                self.$limited(usize::MAX)
-            }
-
-            /// Change compression direction with a byte limit on the new
-            /// offset vector and one scratch `usize` per stored entry.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`SparseError::Limit`] or [`SparseError::Capacity`]
-            /// before permuting entries if the buffers cannot be allocated.
-            pub fn $limited(self, limit: usize) -> Result<$other<T>, SparseError> {
-                self.0.convert(limit).map($other)
+                self.0.convert().map($other)
             }
         }
 
@@ -429,46 +394,19 @@ macro_rules! compressed {
             /// Multiply by a dense vector, returning one exact reduction
             /// state per row. An empty row gives the default state. Only
             /// stored entries participate, including explicit zeros.
+            /// Entries are read in storage order.
             ///
             /// # Errors
             ///
             /// Rejects vector length mismatches, output capacity failures,
-            /// and scalar errors such as nonfinite operands.
+            /// and scalar errors such as nonfinite operands. A failed product
+            /// reports its row and column. No partial reduction states are
+            /// returned.
             pub fn exact_matvec(&self, x: &[T]) -> Result<Vec<T::Accumulator>, SparseError> {
-                self.exact_matvec_with_limit(x, usize::MAX)
-            }
-
-            /// Multiply by a dense vector with a byte limit on the output
-            /// reduction states. Per-entry arithmetic uses the scalar's
-            /// own accumulator limits. Entries are read in storage order.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::exact_matvec`]. A failed product reports its
-            /// row and column. No partial reduction states are returned.
-            pub fn exact_matvec_with_limit(
-                &self,
-                x: &[T],
-                limit: usize,
-            ) -> Result<Vec<T::Accumulator>, SparseError> {
-                self.0.matvec(x, $csc, limit)
+                self.0.matvec(x, $csc)
             }
         }
     };
 }
-compressed!(
-    CsrMatrix,
-    CscMatrix,
-    false,
-    row,
-    into_csc,
-    into_csc_with_limit
-);
-compressed!(
-    CscMatrix,
-    CsrMatrix,
-    true,
-    column,
-    into_csr,
-    into_csr_with_limit
-);
+compressed!(CsrMatrix, CscMatrix, false, row, into_csc);
+compressed!(CscMatrix, CsrMatrix, true, column, into_csr);

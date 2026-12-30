@@ -3,7 +3,7 @@
 use numkit::Rational as Q;
 
 use super::{
-    CscMatrix, CsrMatrix, SparseError, Storage, budget, buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, Storage, buffer, bytes,
     iterative::{SparseSolveError, apply, dot, symmetric, validate},
 };
 
@@ -41,12 +41,10 @@ fn solve(
     b: &[Q],
     tolerance: &Q,
     max_steps: usize,
-    limit: usize,
 ) -> Result<CgReport, SparseSolveError> {
     validate(a, csc, b.len(), tolerance)?;
     let n = a.segments;
-    let required = bytes::<Q>(n)?.checked_mul(4).ok_or(SparseError::Capacity)?;
-    budget(required, limit)?;
+    bytes::<Q>(n)?.checked_mul(4).ok_or(SparseError::Capacity)?;
     symmetric(a, csc, &Q::ZERO)?;
 
     let mut solution = buffer(n)?;
@@ -128,25 +126,7 @@ macro_rules! cg {
                 tolerance: &Q,
                 max_steps: usize,
             ) -> Result<CgReport, SparseSolveError> {
-                self.conjugate_gradient_with_limit(b, tolerance, max_steps, usize::MAX)
-            }
-
-            /// As [`Self::conjugate_gradient`] with an explicit byte budget
-            /// for the four vectors of rationals, including the solution.
-            /// This excludes internal coefficient allocations. Exact
-            /// numerator and denominator bit lengths can grow considerably.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::conjugate_gradient`], using `limit` bytes.
-            pub fn conjugate_gradient_with_limit(
-                &self,
-                b: &[Q],
-                tolerance: &Q,
-                max_steps: usize,
-                limit: usize,
-            ) -> Result<CgReport, SparseSolveError> {
-                solve(&self.0, $csc, b, tolerance, max_steps, limit)
+                solve(&self.0, $csc, b, tolerance, max_steps)
             }
         }
     };

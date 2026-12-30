@@ -59,6 +59,17 @@ fn directed_underflow_and_transactional_limits() -> Test {
         I::new(D::new(-1, 3), D::new(1, 3))?
     );
     assert_eq!(cx.check(), Err(Status::UNDERFLOW));
+    let mut sparse = IntervalDot::default();
+    let huge = I::singleton(D::from_parts(false, 1u8.into(), 1_000_000_000_000)?)?;
+    let tiny = I::singleton(D::from_parts(false, 1u8.into(), -1_000_000_000_000)?)?;
+    sparse.add_product(&huge, &I::singleton(D::ONE)?)?;
+    sparse.add_product(&I::singleton(D::ZERO)?, &I::singleton(D::ONE)?)?;
+    let mut wide_cx = Context::new(8)?;
+    assert_eq!(sparse.finish_round(&mut wide_cx)?, huge);
+    let mut sparse_neg = IntervalDot::default();
+    sparse_neg.add_product(&tiny, &I::singleton(D::ONE)?)?;
+    sparse_neg.add_product(&I::singleton(D::ZERO)?, &I::singleton(D::ONE)?)?;
+    assert_eq!(sparse_neg.finish_round(&mut wide_cx)?, tiny);
     Ok(())
 }
 

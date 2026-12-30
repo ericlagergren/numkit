@@ -109,7 +109,16 @@ pub(super) fn root(x: &Rational, guard: &mut Context, cx: &mut Context) -> Resul
         (true, Rounding::HalfFloor) => Rounding::HalfCeiling,
         (_, mode) => mode,
     };
+    guard.clear_status();
     let square = x.to_decimal(guard).abs();
+    if !square.is_finite() {
+        cx.raise(guard.status());
+        return if guard.status().contains(Status::INSUFFICIENT_STORAGE) {
+            Err(Error::Limit)
+        } else {
+            Err(Error::Arithmetic(cx.status()))
+        };
+    }
     let value = cx.sqrt_round(&square, mode).with_sign(negative);
     check(value, cx)
 }

@@ -3,7 +3,7 @@
 use numkit::{Context, Decimal, Rational as Q};
 
 use super::{
-    CscMatrix, CsrMatrix, SparseError, SparseSolveError as Error, Storage, budget, buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, SparseSolveError as Error, Storage, buffer, bytes,
     iterative::{dot, square, symmetric},
 };
 
@@ -66,15 +66,15 @@ fn rounded(x: &Q, cx: &mut Context) -> Result<(Decimal, Q), Error> {
     Ok((y, q))
 }
 
-fn workspace(n: usize, stored: usize, limit: usize) -> Result<(), Error> {
+fn workspace(n: usize, stored: usize) -> Result<(), Error> {
     let entries = n
         .checked_mul(5)
         .and_then(|v| v.checked_add(stored))
         .ok_or(SparseError::Capacity)?;
-    let required = bytes::<Q>(entries)?
+    bytes::<Q>(entries)?
         .checked_add(bytes::<Decimal>(n)?)
         .ok_or(SparseError::Capacity)?;
-    budget(required, limit).map_err(Error::from)
+    Ok(())
 }
 
 fn solve(
@@ -84,7 +84,6 @@ fn solve(
     tolerance: &Decimal,
     max_steps: usize,
     precision: usize,
-    limit: usize,
 ) -> Result<DecimalCgReport, Error> {
     let n = b.len();
     square(a, csc, n)?;
@@ -94,7 +93,7 @@ fn solve(
         return Err(Error::NegativeTolerance);
     }
     let target = &tolerance * &tolerance;
-    workspace(n, a.values.len(), limit)?;
+    workspace(n, a.values.len())?;
     let values = inputs(&a.values)?;
     let b = inputs(b)?;
     symmetric(a, csc, &Decimal::ZERO)?;
@@ -198,32 +197,7 @@ macro_rules! decimal_cg {
                 max_steps: usize,
                 precision: usize,
             ) -> Result<DecimalCgReport, Error> {
-                self.conjugate_gradient_at_with_limit(
-                    b,
-                    tolerance,
-                    max_steps,
-                    precision,
-                    usize::MAX,
-                )
-            }
-
-            /// As [`Self::conjugate_gradient_at`] with an explicit byte
-            /// limit for the decimal solution, five rational vectors
-            /// and one rational per stored entry. Internal coefficient
-            /// allocations are excluded.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::conjugate_gradient_at`], using `limit` bytes.
-            pub fn conjugate_gradient_at_with_limit(
-                &self,
-                b: &[Decimal],
-                tolerance: &Decimal,
-                max_steps: usize,
-                precision: usize,
-                limit: usize,
-            ) -> Result<DecimalCgReport, Error> {
-                solve(&self.0, $csc, b, tolerance, max_steps, precision, limit)
+                solve(&self.0, $csc, b, tolerance, max_steps, precision)
             }
         }
     };

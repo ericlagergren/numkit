@@ -1,8 +1,6 @@
 //! Exact and irrational Ritz values and error certificates.
 use numkit::Rational as Q;
-use numkit_arrays::{
-    CsrMatrix, LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
-};
+use numkit_arrays::{CsrMatrix, LanczosReport, LanczosStop, SparseError, SparseSolveError};
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn checked(
@@ -206,14 +204,7 @@ fn invalid_seeds_shapes_and_limits() -> Test {
     let bisected = checked(&tridiag, &[Q::ONE, Q::ZERO], 65, 129)?;
     assert_eq!(bisected.estimates.len(), 2);
     assert!(bisected.estimates[0].upper >= bisected.estimates[0].lower);
-    let required = 9 * size_of::<Q>() + 2 * size_of::<RitzEstimate>();
-    let limit = required - 1;
-    assert_eq!(
-        a.lanczos_with_limit(&seed, 64, 128, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
-    );
     let zero = checked(&a, &seed, 64, 128)?;
-    assert_eq!(a.lanczos_with_limit(&seed, 64, 128, required)?, zero);
     assert_eq!(zero.diagonal, [Q::ZERO]);
     assert_eq!(zero.stop, LanczosStop::InvariantSubspace);
     Ok(())

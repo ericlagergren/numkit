@@ -34,7 +34,7 @@ pub enum SparseSolveError {
     ZeroSeed,
     /// Unsupported Lanczos step or bisection count.
     LanczosLimit,
-    /// Vector length, workspace budget or allocation failure.
+    /// Vector length or allocation failure.
     Storage(SparseError),
 }
 

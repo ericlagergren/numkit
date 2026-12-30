@@ -2,7 +2,7 @@
 use numkit::Rational as Q;
 
 use super::{
-    CscMatrix, CsrMatrix, SparseError, SparseSolveError, Storage, budget, buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, SparseSolveError, Storage, buffer, bytes,
     iterative::{apply, dot, validate},
 };
 
@@ -66,7 +66,6 @@ fn solve(
     tolerance: &Q,
     restart: usize,
     max_steps: usize,
-    limit: usize,
 ) -> Result<GmresReport, SparseSolveError> {
     validate(a, csc, b.len(), tolerance)?;
     if restart == 0 {
@@ -79,11 +78,10 @@ fn solve(
         .and_then(|v| v.checked_mul(2))
         .ok_or(SparseError::Capacity)?;
     let basis_bytes = bytes::<Q>(slots)?;
-    let required = bytes::<Q>(n)?
+    bytes::<Q>(n)?
         .checked_mul(2)
         .and_then(|v| v.checked_add(basis_bytes))
         .ok_or(SparseError::Capacity)?;
-    budget(required, limit)?;
     let mut basis = buffer(slots)?;
     let mut solution = buffer(n)?;
     let mut residual = buffer(n)?;
@@ -177,26 +175,7 @@ macro_rules! gmres {
                 restart: usize,
                 max_steps: usize,
             ) -> Result<GmresReport, SparseSolveError> {
-                self.gmres_with_limit(b, tolerance, restart, max_steps, usize::MAX)
-            }
-
-            /// As [`Self::gmres`] with a byte limit for the solution,
-            /// residual and paired Krylov basis. At order n, the storage
-            /// is 2 n (1 + min(n, restart, max_steps)) rationals.
-            /// Internal coefficient allocations are outside this budget.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::gmres`], using `limit` bytes.
-            pub fn gmres_with_limit(
-                &self,
-                b: &[Q],
-                tolerance: &Q,
-                restart: usize,
-                max_steps: usize,
-                limit: usize,
-            ) -> Result<GmresReport, SparseSolveError> {
-                solve(&self.0, $csc, b, tolerance, restart, max_steps, limit)
+                solve(&self.0, $csc, b, tolerance, restart, max_steps)
             }
         }
     };

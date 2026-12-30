@@ -165,6 +165,23 @@ fn independent_draws_extreme_cancellation_and_empty_sum() {
     let mut sum = ComplexBoxDot::default();
     sum.add_product(&s, &s).unwrap();
     assert_eq!(sum.finish_bounds(&mut cx).unwrap(), s);
+    let mut sparse = ComplexBoxDot::default();
+    let huge = D::from_parts(false, 1u8.into(), 1_000_000_000_000).unwrap();
+    let tiny = D::from_parts(false, 1u8.into(), -1_000_000_000_000).unwrap();
+    sparse
+        .add_product(&point(huge.clone(), tiny.clone()), &z(1, 0))
+        .unwrap();
+    sparse.add_product(&z(0, 0), &z(1, 0)).unwrap();
+    let mut wide_cx = Context::new(8).unwrap();
+    assert_eq!(
+        sparse.finish_bounds(&mut wide_cx).unwrap(),
+        point(huge.clone(), tiny.clone())
+    );
+    let balls = sparse.finish_balls(&mut wide_cx).unwrap();
+    assert_eq!(balls.re.center(), &huge);
+    assert_eq!(balls.im.center(), &tiny);
+    assert!(balls.re.is_singleton());
+    assert!(balls.im.is_singleton());
 }
 
 #[test]

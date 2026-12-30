@@ -176,9 +176,7 @@ fn validate_shape_symmetry_and_workspace() -> Test {
     use SparseSolveError::{Asymmetric, NegativeTolerance, NonSquare, Storage};
     let empty = CsrMatrix::new(0, 0, vec![0], vec![], vec![])?;
     assert_eq!(
-        empty
-            .conjugate_gradient_at_with_limit(&[], &D::ZERO, 0, 1, 0)?
-            .stop,
+        empty.conjugate_gradient_at(&[], &D::ZERO, 0, 1)?.stop,
         DecimalCgStop::Converged
     );
     let wide = CsrMatrix::new(1, 2, vec![0, 0], vec![], vec![])?;
@@ -211,17 +209,7 @@ fn validate_shape_symmetry_and_workspace() -> Test {
         a.conjugate_gradient_at(&b, &-D::ONE, 1, 1),
         Err(NegativeTolerance)
     );
-    let required = 12 * size_of::<Q>() + 2 * size_of::<D>();
-    let limit = required - 1;
-    assert_eq!(
-        a.conjugate_gradient_at_with_limit(&b, &D::ZERO, 1, 1, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
-    );
-    assert_eq!(
-        a.conjugate_gradient_at_with_limit(&b, &D::ZERO, 1, 1, required)?
-            .solution,
-        b
-    );
+    assert_eq!(a.conjugate_gradient_at(&b, &D::ZERO, 1, 1)?.solution, b);
     Ok(())
 }
 

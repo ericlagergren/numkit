@@ -1,7 +1,7 @@
 //! Single-rounding products of real interval matrices.
 use std::borrow::Cow;
 
-use numkit::{Context, ConversionError, Decimal, Interval, Status};
+use numkit::{Context, ConversionError, Decimal, DecimalSum, Interval, Rounding, Status};
 
 use crate::{CheckedMatMul, DotElement, Error};
 
@@ -15,9 +15,8 @@ type Bounds = Interval<Decimal>;
 /// the same storage twice.
 #[derive(Debug, Clone, Default)]
 pub struct IntervalDot {
-    // Absence distinguishes the first product from adding a zero of
-    // arbitrary quantum, which could change a product's representation.
-    sum: Option<Bounds>,
+    lo: DecimalSum,
+    hi: DecimalSum,
 }
 
 // Normalize zeros so arbitrary zero quanta do not change product scales.
@@ -38,6 +37,22 @@ fn bounded(x: &Bounds) -> Result<Cow<'_, Bounds>, ConversionError> {
     }
 }
 
+fn round_directed(
+    sum: &DecimalSum,
+    mode: Rounding,
+    cx: &mut Context,
+) -> Result<Decimal, ConversionError> {
+    let mut work = cx.with_rounding(mode);
+    work.clear_status();
+    let value = sum.finish_round(&mut work);
+    let status = work.status();
+    cx.raise(status);
+    if !value.is_finite() || status.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE) {
+        return Err(ConversionError::Range);
+    }
+    Ok(value)
+}
+
 impl IntervalDot {
     /// Add the exact range of one product to the running range.
     ///
@@ -47,15 +62,19 @@ impl IntervalDot {
     /// the accumulator unchanged.
     pub fn add_product(&mut self, a: &Bounds, b: &Bounds) -> Result<(), ConversionError> {
         let (a, b) = (bounded(a)?, bounded(b)?);
-        let mut cx = Context::UNLIMITED;
-        let next = match &self.sum {
-            Some(sum) => a.mul_add_with(&b, sum, &mut cx)?,
-            None => a.mul_with(&b, &mut cx)?,
-        };
-        if cx.status().intersects(Status::INEXACT) {
+        let mut exact = Context::UNLIMITED;
+        let (lo, hi) = a.mul_with(&b, &mut exact)?.into_bounds();
+        if exact.status().intersects(Status::INEXACT) {
             return Err(ConversionError::Range);
         }
-        self.sum = Some(next);
+        if !lo.is_finite() || !hi.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        if self.lo.len() == u64::MAX || self.hi.len() == u64::MAX {
+            return Err(ConversionError::Range);
+        }
+        self.lo.push(&lo)?;
+        self.hi.push(&hi)?;
         Ok(())
     }
 
@@ -67,10 +86,12 @@ impl IntervalDot {
     ///
     /// Returns an error if a bound cannot be represented in the context.
     pub fn finish_round(&self, cx: &mut Context) -> Result<Bounds, ConversionError> {
-        match &self.sum {
-            Some(sum) => sum.round_with(cx),
-            None => Bounds::singleton(Decimal::ZERO)?.round_with(cx),
+        if self.lo.is_empty() {
+            return Bounds::singleton(Decimal::ZERO)?.round_with(cx);
         }
+        let lo = round_directed(&self.lo, Rounding::Floor, cx)?;
+        let hi = round_directed(&self.hi, Rounding::Ceiling, cx)?;
+        Bounds::new(lo, hi)
     }
 }
 

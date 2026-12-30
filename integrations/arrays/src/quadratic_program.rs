@@ -123,7 +123,6 @@ pub trait ExactQuadraticProgram<Hessian> {
     /// The linear feasibility phase uses at most `max_pivots` pivots.
     /// For feasible problems, try at most `max_active_sets` subsets of the
     /// rows of A followed by −I, by increasing size then lexicographic order.
-    /// A full search requires at most 14,893 subsets.
     ///
     /// # Errors
     ///

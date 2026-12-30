@@ -1,11 +1,96 @@
 //! Unconjugated products of independent Cartesian complex boxes.
 
-use numkit::{Ball, Complex, Context, ConversionError, Decimal, Interval, Status};
+use numkit::{
+    Ball, Complex, Context, ConversionError, Decimal, DecimalDot, DecimalSum, Interval, Rounding,
+    Status,
+};
 
 use crate::{CheckedMatMul, DotElement, Error};
 
 type Bounds = Complex<Interval<Decimal>>;
 type Balls = Complex<Ball<Decimal>>;
+
+#[derive(Debug, Clone, Default)]
+struct AxisSum {
+    lo: DecimalSum,
+    hi: DecimalSum,
+    neg_lo: DecimalSum,
+    mid: DecimalDot,
+}
+
+impl AxisSum {
+    fn can_push(&self, pairs: u64) -> bool {
+        self.lo.len() <= u64::MAX - pairs
+            && self.hi.len() <= u64::MAX - pairs
+            && self.neg_lo.len() <= u64::MAX - pairs
+            && self.mid.len() <= u64::MAX - 2 * pairs
+    }
+
+    fn push_pair(&mut self, lo: &Decimal, hi: &Decimal) -> Result<(), ConversionError> {
+        let half = Decimal::new(5, 1);
+        self.lo.push(lo)?;
+        self.neg_lo.push(&-lo)?;
+        self.hi.push(hi)?;
+        self.mid.add_product(&half, lo)?;
+        self.mid.add_product(&half, hi)?;
+        Ok(())
+    }
+
+    fn round_bounds(&self, cx: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+        if self.lo.is_empty() {
+            return Interval::singleton(Decimal::ZERO)?.round_with(cx);
+        }
+        let lo = round_sum(&self.lo, Rounding::Floor, cx)?;
+        let hi = round_sum(&self.hi, Rounding::Ceiling, cx)?;
+        Interval::new(lo, hi)
+    }
+
+    fn round_ball(&self, cx: &mut Context) -> Result<Ball<Decimal>, ConversionError> {
+        if self.lo.is_empty() {
+            return Ball::from_interval_with(Interval::singleton(Decimal::ZERO)?, cx);
+        }
+        let mut work = cx.with_rounding(Rounding::HalfEven);
+        work.clear_status();
+        let center = self.mid.finish_round(&mut work);
+        let status = work.status();
+        cx.raise(status);
+        if !center.is_finite() || status.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+        {
+            return Err(ConversionError::Range);
+        }
+        let mut left_sum = self.neg_lo.clone();
+        left_sum.push(&center)?;
+        let mut right_sum = self.hi.clone();
+        right_sum.push(&-&center)?;
+        let left = round_sum(&left_sum, Rounding::Ceiling, cx)?;
+        let right = round_sum(&right_sum, Rounding::Ceiling, cx)?;
+        let radius = if left > right { left } else { right };
+        Ball::new(
+            center,
+            if radius.is_sign_negative() {
+                Decimal::ZERO
+            } else {
+                radius
+            },
+        )
+    }
+}
+
+fn round_sum(
+    sum: &DecimalSum,
+    mode: Rounding,
+    cx: &mut Context,
+) -> Result<Decimal, ConversionError> {
+    let mut work = cx.with_rounding(mode);
+    work.clear_status();
+    let value = sum.finish_round(&mut work);
+    let status = work.status();
+    cx.raise(status);
+    if !value.is_finite() || status.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE) {
+        return Err(ConversionError::Range);
+    }
+    Ok(value)
+}
 
 /// Exact rectangular hull of a complex dot product.
 ///
@@ -21,9 +106,9 @@ type Balls = Complex<Ball<Decimal>>;
 /// the exact range of each component. A corner of the resulting box
 /// need not be attainable as a single complex value.
 ///
-/// Products and partial sums use exact decimal arithmetic. Zeros are
-/// normalized so extreme zero quanta do not change scales. Finalization
-/// leaves the state available for reuse.
+/// Products and partial sums use exact decimal arithmetic backed by sparse
+/// accumulators. Zeros are normalized so extreme zero quanta do not change
+/// scales. Finalization leaves the state available for reuse.
 ///
 /// ```
 /// use numkit::{Ball, Complex, Context, Decimal};
@@ -42,7 +127,8 @@ type Balls = Complex<Ball<Decimal>>;
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct ComplexBoxDot {
-    sum: Option<Bounds>,
+    re: AxisSum,
+    im: AxisSum,
 }
 
 fn bounded(x: &Decimal) -> Result<Decimal, ConversionError> {
@@ -75,7 +161,7 @@ impl ComplexBoxDot {
     ///
     /// # Errors
     ///
-    /// Exceeding the input limits or exhausting exact arithmetic returns
+    /// Exceeding exact arithmetic limits or nonfinite operands returns
     /// an error without changing the accumulator.
     pub fn add_product(&mut self, a: &Bounds, b: &Bounds) -> Result<(), ConversionError> {
         let mut exact = Context::UNLIMITED;
@@ -87,7 +173,7 @@ impl ComplexBoxDot {
     ///
     /// # Errors
     ///
-    /// As for [`Self::add_product`], with input limits on each center
+    /// As for [`Self::add_product`], checking finiteness of each center
     /// and radius. Failure leaves the accumulator unchanged.
     pub fn add_ball_product(&mut self, a: &Balls, b: &Balls) -> Result<(), ConversionError> {
         let mut exact = Context::UNLIMITED;
@@ -102,20 +188,29 @@ impl ComplexBoxDot {
         b: Bounds,
         exact: &mut Context,
     ) -> Result<(), ConversionError> {
-        let ac = a.re.mul_with(&b.re, exact)?;
-        let bd = a.im.mul_with(&b.im, exact)?;
-        let ad = a.re.mul_with(&b.im, exact)?;
-        let bc = a.im.mul_with(&b.re, exact)?;
-        let mut re = ac.sub_with(&bd, exact)?;
-        let mut im = ad.add_with(&bc, exact)?;
-        if let Some(sum) = &self.sum {
-            re = re.add_with(&sum.re, exact)?;
-            im = im.add_with(&sum.im, exact)?;
-        }
+        let (ac_lo, ac_hi) = a.re.mul_with(&b.re, exact)?.into_bounds();
+        let (bd_lo, bd_hi) = a.im.mul_with(&b.im, exact)?.into_bounds();
+        let (ad_lo, ad_hi) = a.re.mul_with(&b.im, exact)?.into_bounds();
+        let (bc_lo, bc_hi) = a.im.mul_with(&b.re, exact)?.into_bounds();
         if exact.status().contains(Status::INEXACT) {
             return Err(ConversionError::Range);
         }
-        self.sum = Some(Complex::new(re, im));
+        let neg_bd_hi = -bd_hi;
+        let neg_bd_lo = -bd_lo;
+        for v in [
+            &ac_lo, &ac_hi, &neg_bd_hi, &neg_bd_lo, &ad_lo, &ad_hi, &bc_lo, &bc_hi,
+        ] {
+            if !v.is_finite() {
+                return Err(ConversionError::NonFinite);
+            }
+        }
+        if !self.re.can_push(2) || !self.im.can_push(2) {
+            return Err(ConversionError::Range);
+        }
+        self.re.push_pair(&ac_lo, &ac_hi)?;
+        self.re.push_pair(&neg_bd_hi, &neg_bd_lo)?;
+        self.im.push_pair(&ad_lo, &ad_hi)?;
+        self.im.push_pair(&bc_lo, &bc_hi)?;
         Ok(())
     }
 
@@ -127,29 +222,23 @@ impl ComplexBoxDot {
     ///
     /// Fails if an endpoint cannot be represented in the context.
     pub fn finish_bounds(&self, cx: &mut Context) -> Result<Bounds, ConversionError> {
-        if let Some(sum) = &self.sum {
-            return Ok(Complex::new(sum.re.round_with(cx)?, sum.im.round_with(cx)?));
-        }
-        let zero = Interval::singleton(Decimal::ZERO)?.round_with(cx)?;
-        Ok(Complex::new(zero.clone(), zero))
+        Ok(Complex::new(
+            self.re.round_bounds(cx)?,
+            self.im.round_bounds(cx)?,
+        ))
     }
 
-    /// Recenter each exact interval with [`Ball::from_interval_with`].
-    /// The radius includes the error of rounding the center and may
-    /// enlarge the hull. An empty sum gives the point zero.
+    /// Recenter each exact interval with half-even center rounding and
+    /// upward-rounded endpoint distances. An empty sum gives the point zero.
     ///
     /// # Errors
     ///
     /// Fails if a center or radius cannot be represented in the context.
     pub fn finish_balls(&self, cx: &mut Context) -> Result<Balls, ConversionError> {
-        if let Some(sum) = &self.sum {
-            return Ok(Complex::new(
-                Ball::from_interval_with(sum.re.clone(), cx)?,
-                Ball::from_interval_with(sum.im.clone(), cx)?,
-            ));
-        }
-        let zero = Ball::from_interval_with(Interval::singleton(Decimal::ZERO)?, cx)?;
-        Ok(Complex::new(zero.clone(), zero))
+        Ok(Complex::new(
+            self.re.round_ball(cx)?,
+            self.im.round_ball(cx)?,
+        ))
     }
 }
 

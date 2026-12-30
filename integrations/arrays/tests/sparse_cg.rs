@@ -144,7 +144,7 @@ fn nonpositive_curvature_keeps_last_completed_update() -> Test {
 #[test]
 fn empty_shape_zero_steps_and_explicit_zeros() -> Test {
     let empty = tridiagonal(0)?;
-    let result = empty.conjugate_gradient_with_limit(&[], &Q::ZERO, 0, 0)?;
+    let result = empty.conjugate_gradient(&[], &Q::ZERO, 0)?;
     assert_eq!(result.steps, 0);
     assert_eq!(result.stop, CgStop::Converged);
     assert!(result.solution.is_empty());
@@ -205,17 +205,7 @@ fn validate_shape_symmetry_and_memory() -> Test {
             actual: 0
         }))
     );
-    let required = 8 * size_of::<Q>();
-    let limit = required - 1;
-    assert_eq!(
-        a.conjugate_gradient_with_limit(&b, &Q::ZERO, 2, limit),
-        Err(Storage(SparseError::Limit { required, limit }))
-    );
-    assert_eq!(
-        a.conjugate_gradient_with_limit(&b, &Q::ZERO, 2, required)?
-            .solution,
-        b
-    );
+    assert_eq!(a.conjugate_gradient(&b, &Q::ZERO, 2)?.solution, b);
     Ok(())
 }
 

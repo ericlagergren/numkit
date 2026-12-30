@@ -85,8 +85,13 @@ mod normal {
         sensitivity: Vec<Q>,
     }
 
-    fn gram(rows: &[Row], n: usize) -> Vec<Q> {
-        let mut result = vec![Q::ZERO; n * n];
+    fn gram(rows: &[Row], n: usize) -> Result<Vec<Q>, VerificationError> {
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        result.resize(len, Q::ZERO);
         for row in rows {
             for (i, a) in row.mid.iter().enumerate() {
                 for (j, b) in row.mid.iter().enumerate() {
@@ -94,7 +99,7 @@ mod normal {
                 }
             }
         }
-        result
+        Ok(result)
     }
 
     // With R = (MᵀM)⁻¹, bound the absolute row sums of R BᵀB − I
@@ -195,6 +200,13 @@ mod normal {
     ) -> Result<Verification<V>, VerificationError> {
         let (m, n) = (height.max(width), height.min(width));
         let mut cx = checked_context((m, m), None, precision)?;
+        if n == 0 {
+            return Ok(Verification::Certified {
+                bounds: output(Vec::new())?,
+                defect: Q::ZERO,
+                radius: Q::ZERO,
+            });
+        }
         let wide = height < width;
         let mut rows = Vec::new();
         rows.try_reserve_exact(m)
@@ -215,7 +227,7 @@ mod normal {
             }
             rows.push(Row { mid, radii });
         }
-        let inverse = match elimination::inverse(&gram(&rows, n), n) {
+        let inverse = match elimination::inverse(&gram(&rows, n)?, n) {
             Ok(r) => r,
             Err(SolveError::Singular { column }) => {
                 return Ok(Verification::SingularMidpoint {
@@ -232,7 +244,13 @@ mod normal {
 
         let gap = Q::ONE - &defect;
         let mut radius = Q::ZERO;
-        let mut data = vec![Entry::singleton(Decimal::ZERO)?; m * n / stride];
+        let out_len = (m / stride)
+            .checked_mul(n)
+            .ok_or(VerificationError::Limit)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(out_len)
+            .map_err(|_| VerificationError::Limit)?;
+        data.resize(out_len, Entry::singleton(Decimal::ZERO)?);
         for (j, column) in columns.iter().enumerate() {
             if !wide && !j.is_multiple_of(stride) {
                 continue;
