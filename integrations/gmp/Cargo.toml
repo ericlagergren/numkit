@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "numkit-gmp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "BSD-3-Clause"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", features = ["alloc"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

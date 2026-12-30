@@ -1,7 +1,8 @@
 name: Full MPFR consumers
 on:
-  # Experimental compatibility runs have known failures. Report them
-  # as failures in the manual matrix and keep routine PR checks separate.
+  pull_request:
+    branches: [codex/full-mpfr-suites]
+    paths: ["integrations/gmp/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,8 +11,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [mpc, mpfi, flint]
+        package: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["flint"]'
+          || '["mpc","mpfi","flint"]') }}
         backend: [numkit, reference]
+        include:
+          - package: flint
+            backend: combined
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
