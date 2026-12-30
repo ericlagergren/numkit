@@ -2,7 +2,7 @@
 
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 
-use super::{BinaryOp, Bounds, Enclosed, Node, RealEndpoint, UnaryOp};
+use super::{BinaryOp, Bounds, Cache, Enclosed, Node, RealEndpoint, UnaryOp};
 use crate::FloatContext;
 
 /// The address of a node owned by the evaluator's expression.
@@ -15,7 +15,7 @@ pub(super) enum Schedule<T: RealEndpoint> {
     Uniform,
     /// Refresh the selected nodes at their assigned working precisions.
     Local {
-        /// Nodes whose precision or input enclosures will change.
+        /// Nodes whose precision or inputs still need a refresh.
         nodes: BTreeMap<Key<T>, usize>,
         /// Adjusted exponent of the previous output width.
         prior_width: i64,
@@ -42,12 +42,25 @@ impl<T: RealEndpoint> Schedule<T> {
     }
 
     /// Whether this pass can use the existing enclosure for the node.
-    pub(super) fn ready(&self, key: Key<T>, entry: &Enclosed<T>, p: usize, pass: usize) -> bool {
+    pub(super) fn ready(
+        &self,
+        key: Key<T>,
+        entry: &Enclosed<T>,
+        p: usize,
+        cache: &Cache<T>,
+    ) -> bool {
         entry.bounds.is_singleton()
             || match self {
-                Self::Uniform => entry.uniform >= p,
-                Self::Local { nodes, .. } => !nodes.contains_key(&key) || entry.pass == pass,
+                Self::Uniform => entry.precision >= p && cache.uniform_precision(&key, entry) >= p,
+                Self::Local { nodes, .. } => !nodes.contains_key(&key),
             }
+    }
+
+    /// A freshly certified node can satisfy the remaining visits in this pass.
+    pub(super) fn completed(&mut self, key: &Key<T>) {
+        if let Self::Local { nodes, .. } = self {
+            nodes.remove(key);
+        }
     }
 }
 
@@ -100,23 +113,21 @@ fn children<T: RealEndpoint>(node: &Node<T>) -> [Option<&Node<T>>; 3] {
 pub(super) fn uniform_precision<T: RealEndpoint>(
     node: &Node<T>,
     precision: usize,
-    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+    cache: &Cache<T>,
 ) -> usize {
     children(node)
         .into_iter()
         .flatten()
         .filter_map(|child| {
-            let entry = cache.get(&core::ptr::from_ref(child))?;
-            (!entry.bounds.is_singleton()).then_some(entry.uniform)
+            let key = core::ptr::from_ref(child);
+            let entry = cache.get(&key)?;
+            (!entry.bounds.is_singleton()).then(|| cache.uniform_precision(&key, entry))
         })
         .fold(precision, usize::min)
 }
 
 /// Order each dependency before its parents, including shared nodes.
-fn postorder<'a, T: RealEndpoint>(
-    root: &'a Node<T>,
-    cache: &BTreeMap<Key<T>, Enclosed<T>>,
-) -> Option<Vec<&'a Node<T>>> {
+fn postorder<'a, T: RealEndpoint>(root: &'a Node<T>, cache: &Cache<T>) -> Option<Vec<&'a Node<T>>> {
     let mut stack = vec![(root, false)];
     let mut seen = alloc::collections::BTreeSet::new();
     let mut order = Vec::new();
@@ -138,7 +149,7 @@ fn postorder<'a, T: RealEndpoint>(
 fn distribute<T: RealEndpoint>(
     node: &Node<T>,
     goal: i64,
-    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+    cache: &Cache<T>,
     requests: &mut BTreeMap<Key<T>, Request>,
 ) -> bool {
     let mut narrow = |child: &Node<T>, goal| {
@@ -166,7 +177,10 @@ fn distribute<T: RealEndpoint>(
             narrow(&b.node, goal.saturating_sub(1));
         }
         Node::Apply(UnaryOp::Sqrt, arg) => {
-            let lo = cache[&core::ptr::from_ref(node)].bounds.as_bounds().0;
+            let Some(entry) = cache.get(&core::ptr::from_ref(node)) else {
+                return false;
+            };
+            let lo = entry.bounds.as_bounds().0;
             if lo <= &T::ZERO {
                 return false;
             }
@@ -185,7 +199,7 @@ fn distribute<T: RealEndpoint>(
 /// at least one non-exact node below the next uniform precision.
 pub(super) fn plan<T: RealEndpoint>(
     root: &Node<T>,
-    cache: &BTreeMap<Key<T>, Enclosed<T>>,
+    cache: &Cache<T>,
     next: usize,
 ) -> Option<Schedule<T>> {
     if !matches!(
@@ -204,7 +218,8 @@ pub(super) fn plan<T: RealEndpoint>(
     // before taking on work in an already narrow branch.
     if !root_entry.bounds.contains_zero() {
         let near = if lo.is_sign_negative() { hi } else { lo };
-        goal = goal.max(near.adjusted() - root_entry.uniform as i64 + 4);
+        goal =
+            goal.max(near.adjusted() - cache.uniform_precision(&root_key, root_entry) as i64 + 4);
     }
     if goal >= prior_width {
         return None;
@@ -218,7 +233,7 @@ pub(super) fn plan<T: RealEndpoint>(
         let Some(request) = requests.remove(&key) else {
             continue;
         };
-        let entry = &cache[&key];
+        let entry = cache.get(&key)?;
         cx = T::Context::new(entry.precision).ok()?;
         let mut required = request.uniform;
         let mut subtree = request.uniform;
@@ -259,7 +274,7 @@ pub(super) fn plan<T: RealEndpoint>(
     let mut saved = false;
     for node in order {
         let key = core::ptr::from_ref(node);
-        let prior = cache[&key].precision;
+        let prior = cache.get(&key)?.precision;
         let dirty = children(node)
             .into_iter()
             .flatten()
@@ -321,8 +336,15 @@ mod tests {
         .into_iter()
         .enumerate()
         {
+            let traced = [&third, &sum, &cancelling, &exp, &partial, &point];
             let mut p = 16;
             for _ in 0..10 {
+                let previous_terms = eval.progress().series_terms;
+                let prior_precision = traced.map(|point| {
+                    eval.cache
+                        .get(&Rc::as_ptr(&point.node))
+                        .map(|entry| entry.precision)
+                });
                 if i == 0 {
                     eval.step()?;
                     assert!(!resumed.step_with_budget(0)?);
@@ -341,21 +363,21 @@ mod tests {
                     p *= 2;
                 }
                 let progress = eval.progress();
-                let traced = [&third, &sum, &cancelling, &exp, &partial, &point];
                 let mut entries = traced.map(|_| (0, false));
-                for (point, trace) in traced.into_iter().zip(&mut entries) {
+                for ((point, trace), previous) in
+                    traced.into_iter().zip(&mut entries).zip(prior_precision)
+                {
                     let entry = eval
                         .cache
                         .get(&Rc::as_ptr(&point.node))
                         .ok_or("missing traced node")?;
-                    *trace = (entry.precision, entry.pass == progress.passes);
+                    *trace = (entry.precision, previous != Some(entry.precision));
                 }
                 std::println!(
                     "policy {i}, working precision {}, {entries:?}",
                     progress.precision
                 );
-                let [_, _, _, (_, exp_ran), ..] = entries;
-                *series_passes += usize::from(exp_ran);
+                *series_passes += usize::from(progress.series_terms > previous_terms);
                 *high_precision += entries.iter().filter(|&&(p, ran)| ran && p >= 128).count();
                 if goal.satisfied(
                     eval.bounds().unwrap(),
@@ -423,6 +445,7 @@ mod tests {
         let nodes = [(displacement_key, 42), (Rc::as_ptr(&point.node), 45)]
             .into_iter()
             .collect();
+        let started = eval.progress().nodes_evaluated;
         eval.advance(
             60,
             Schedule::Local {
@@ -439,10 +462,7 @@ mod tests {
                 .precision,
             42
         );
-        assert_ne!(
-            eval.cache.get(&sum_key).ok_or("missing sum")?.pass,
-            eval.progress().passes
-        );
+        assert_eq!(eval.progress().nodes_evaluated - started, 2);
         Ok(())
     }
 
@@ -490,13 +510,9 @@ mod tests {
         let prior_width = eval.bounds().unwrap().width_with(&mut cx)?;
         eval.refine_with(&cx)?;
         assert_eq!(eval.progress().precision, 28);
-        assert_eq!(
-            eval.cache
-                .get(&Rc::as_ptr(&point.node))
-                .ok_or("missing root")?
-                .uniform,
-            28
-        );
+        let key = Rc::as_ptr(&point.node);
+        let root = eval.cache.get(&key).ok_or("missing root")?;
+        assert_eq!(eval.cache.uniform_precision(&key, root), 28);
         assert!(eval.bounds().unwrap().width_with(&mut cx)? < prior_width);
         Ok(())
     }
