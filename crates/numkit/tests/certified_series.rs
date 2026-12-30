@@ -59,6 +59,8 @@ fn check(data: &str, count: usize) -> Result {
             let mut cx = context.with_rounding(mode);
             let result = match op {
                 "log" => cx.ln_certified(&x),
+                "log10" => cx.log10_certified(&x),
+                "log1p" => cx.ln_1p_certified(&x),
                 "atan" => cx.atan_certified(&x),
                 _ => panic!("unknown operation {op}"),
             };
@@ -79,4 +81,9 @@ fn check(data: &str, count: usize) -> Result {
 #[test]
 fn odd_rational_series() -> Result {
     check(include_str!("series_odd.txt"), 6)
+}
+
+#[test]
+fn dense_and_cancelling_logs() -> Result {
+    check(include_str!("series_log.txt"), 5)
 }
