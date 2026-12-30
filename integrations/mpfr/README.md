@@ -20,6 +20,14 @@ macros. Never install [mpfr.h](mpfr.h) or the linker symlink system-wide,
 mix with system MPFR or load a plugin compiled against it. Use trusted
 test inputs. The adapter allocates memory.
 
+## Full upstream suites
+
+The [full consumer experiment](upstream/README.md) builds GNU MPC, MPFI
+and FLINT and runs their upstream tests with both system MPFR and
+numkit. It uses a separate system-header adapter for clients that read
+the MPFR object layout. See the [results and known failures](upstream/README.md#results-from-the-full-run)
+before choosing which experiment to run.
+
 ## Comparing other libraries
 
 Install the system MPFR and FLINT development headers, Python 3.10+ and
