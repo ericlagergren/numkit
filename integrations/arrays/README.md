@@ -55,8 +55,8 @@ take O(rows + columns + stored entries) work plus scalar arithmetic.
 Neither construction nor transpose allocates new buffers. Large shapes
 are possible because only the compressed axis needs an offset array.
 Conversion and multiplication check byte counts and reserve new storage
-before filling it. The default limit is 256 MiB. The `_with_limit` methods
-accept a byte limit per call.
+before filling it. Default methods apply no byte cap beyond checked
+allocation. The `_with_limit` methods accept an explicit byte limit per call.
 
 - Conversion charges one `usize` per output offset plus one per stored
   entry. Conversion consumes the input even on failure.
@@ -109,7 +109,7 @@ With s stored entries, symmetry checking takes O(n + s log(n + 1))
 comparisons using binary searches. Each update costs O(n + s) rational
 operations. `conjugate_gradient_with_limit` takes a fourth argument
 limiting the element storage of four length-n vectors, including the
-solution. The default is 256 MiB. Numerators and denominators can grow
+solution. Default calls apply no byte cap. Numerators and denominators can grow
 rapidly and internal allocations are outside that budget.
 
 ### Decimal conjugate gradients
@@ -150,12 +150,11 @@ with c ≤ 0 gives `NonPositiveCurvature` without changing the iterate.
 Rounding can lead to cycles or more steps than the matrix order. Check
 `stop` and the exact `residual_squared` even for positive-definite input.
 
-Choose 1–4096 digits. Nonzero inputs require ≤1024 coefficient digits
-and absolute stored exponent ≤1024. Zeros may have any quantum.
-Rounded nonzero coordinates have absolute adjusted exponent ≤4096.
+Choose `1..=Context::MAX_PRECISION` digits. Zeros may have any quantum.
+No fixed input digit or exponent cap is imposed.
 Each update takes O(n + s) rational operations for order n and s stored
 entries, including two sparse products. `conjugate_gradient_at_with_limit`
-takes a fifth argument for buffer bytes (default 256 MiB). It covers
+takes a fifth argument for buffer bytes (no default cap). It covers
 the decimal result, five length-n rational vectors and s rational matrix
 values. Internal coefficient allocations are excluded.
 
@@ -203,7 +202,7 @@ in it were zero and restarting would repeat it. This gives `Stagnation`.
 The restart length must be positive. With order n, s stored entries and
 k = min(n, restart, max_steps), each projection takes O(s + n k) rational
 operations. `gmres_with_limit` takes a fifth argument limiting storage
-for 2 n (1 + k) rationals. The default is 256 MiB. Large bit lengths
+for 2 n (1 + k) rationals. Default calls apply no byte cap. Large bit lengths
 and internal coefficient allocations can still make exact iteration
 expensive.
 
@@ -271,7 +270,7 @@ Choose 1–64 steps and 0–128 bisections per estimate. With order n,
 s stored entries and at most k steps, the projection and brackets take
 O(k (n + s) + k² (1 + bisections)) rational operations after checking
 symmetry by binary search. `lanczos_with_limit` takes a fourth argument
-limiting buffer bytes (default 256 MiB). With m = min(n, max_steps),
+limiting buffer bytes (no default cap). With m = min(n, max_steps),
 it reserves three length-n rational vectors, 2m − 1 rational recurrence
 entries and m estimates. Internal allocations for coefficients are
 excluded. Large numerator and denominator bit lengths can dominate cost.
@@ -726,13 +725,11 @@ index on entry and the lowest basic index among minimum-ratio ties.
 The pivot budget counts degenerate steps and cleanup across both phases.
 Zero permits any outcome provable from the initial basis.
 
-For m rows and n columns, each at most 32, the solver accepts up to
-4096 pivots. It uses O((m+1)(m+n+1)) stored ratios and that many
-rational operations per pivot or certificate check. Input numerators
-and denominators may each use up to 512 bits. Reduced arithmetic results
-are checked at 8192 bits per component, including during verification.
-Temporary arithmetic can use more bits. Exhausting a limit returns
-`LpError` without a certificate.
+For m rows and n columns, the solver accepts any caller-supplied pivot
+budget `max_pivots`. It uses O((m+1)(m+n+1)) stored ratios and that many
+rational operations per pivot or certificate check without fixed
+rational bit-length caps. Exhausting the pivot budget returns `LpError`
+without a certificate.
 
 ## Exact strictly convex quadratic programming
 
@@ -784,14 +781,13 @@ matrix is positive definite exactly for independent rows. Skipping
 singular subsets therefore preserves a witness even for duplicate
 constraints. The candidate point is x₀ − H⁻¹Gᵀλ.
 
-For m ≤ 10 rows and n ≤ 6 columns, the solver accepts budgets up to
-4096 feasibility pivots and 16,384 subsets. `pivots` and `active_sets`
+For m rows and n columns, the solver accepts any caller-supplied
+`max_pivots` and `max_active_sets` budgets. `pivots` and `active_sets`
 count work separately. Subsets of the m+n rows, A before −I, are tried
 by size then lexicographically. The empty set costs one attempt, as
-does each singular subset. The full search through size n takes at most
-14,893 attempts. A zero subset budget still permits an infeasibility
-certificate. Exhaustion is an error. The 512-bit input and 8192-bit
-reduced component limits above apply throughout.
+does each singular subset. A zero subset budget still permits an
+infeasibility certificate. Exhaustion is an error. Arithmetic uses
+unbounded exact rationals.
 
 Beyond the linear solve, preparing all pairwise products of constraint
 normals under H⁻¹ takes O((m+n)²(n+1)) rational operations. Each attempt
@@ -840,10 +836,9 @@ The algorithm rounds the sum of squares in each row and their product
 outward, then takes one outward square root for a symmetric bound.
 The empty determinant is one.
 
-Order is limited to 32 and precision to 1 through 4096 significant
-digits. Each nonzero endpoint can have at most 4096 digits and an
-adjusted exponent from −4096 through 4096. Arithmetic uses 16 extra
-digits and normal adjusted exponents from −524288 through 524288.
+Precision must lie in `1..=Context::MAX_PRECISION`. No fixed matrix
+order, input digit or input exponent cap is imposed. Arithmetic uses 16
+extra digits and the default context exponent bounds.
 Arithmetic failures propagate, including overflow. Rounding the
 result outward to the requested precision controls endpoint length.
 The enclosure can still be wide because of input uncertainty,
@@ -955,9 +950,8 @@ rounding. Transposing back preserves the largest absolute entrywise
 error. Only the final endpoints round, outward at the requested precision.
 Increasing that precision cannot change the rank decision.
 
-The longer axis is limited to 32 and the shorter to 16. Precision must
-lie in 1..=4096. Nonzero endpoints require at most 1,024 digits, adjusted
-exponent below 1,024 and scale at most 1,024. For an oriented m × n input
+Precision must lie in `1..=Context::MAX_PRECISION`. No fixed matrix
+dimension or input endpoint cap is imposed. For an oriented m × n input
 with n positive, the work is O(m² n) rational operations with O(m n)
 stored rationals. The size of the exact intermediates can grow.
 
@@ -1140,11 +1134,9 @@ columns. The algorithm provides approximate results without certifying
 rank or accuracy. Check residuals and use higher precision for sensitive
 systems.
 
-Each dimension is limited to 64 and context precision to 1,024. Nonzero
-inputs, including the cutoff, must have at most 1,024 digits and absolute
-adjusted exponent at most 1,024. Intermediate and output values have an
-absolute adjusted exponent limit of 8,192. Dot products are limited to a
-span of 32,768 decimal places. Zeros are normalized. Nonfinite inputs,
+No fixed dimension, precision, input digit, exponent or dot-product
+span cap is imposed. Dot products accumulate exactly with unbounded
+`DecimalDot`. Zeros are normalized. Nonfinite inputs,
 underflow and overflow fail the operation. New status flags, including
 those from working arithmetic, accumulate in the caller's context and
 traps remain deferred.
@@ -1315,9 +1307,8 @@ At q ≥ 1, `Unresolved` returns the same evidence and leaves the
 solution error undecided. Even A = I with the exact solution fails
 this test when R = 2I. A zero residual cannot replace contraction.
 
-The order limit is 32 and precision is 1 through 4,096. Nonzero
-endpoints and point inputs require at most 1,024 coefficient digits,
-adjusted exponent below 1,024 and scale at most 1,024. The verifier
+Precision must lie in `1..=Context::MAX_PRECISION`. No fixed order or
+input endpoint cap is imposed. The verifier
 uses O(n³) rational operations and O(n²) storage. Bit costs depend
 on the inputs. The [tests](tests/correction.rs) compare B, z and
 solution bounds with all 64 corners of a nonsymmetric family. They
@@ -1580,10 +1571,8 @@ and a family with determinant one that fails the contraction test.
 
 ### Limits for both operations
 
-The order is limited to 32 and the output precision to 1 through 4096
-significant digits. Every nonzero endpoint must have at most 1024
-coefficient digits, adjusted exponent below 1024 and scale at most
-1024. These limits bound powers of ten before exact conversion.
+Output precision must lie in `1..=Context::MAX_PRECISION`. No fixed
+order or input endpoint cap is imposed.
 The cost is O(n³) rational operations and O(n²) rational entries.
 Large intermediate integers can still make a small system expensive.
 The empty system returns empty bounds with both diagnostics zero.
@@ -1855,12 +1844,10 @@ crossing eigenvalues, strict rejection at δ = 1 and scale extremes.
 
 ### Limits for both symmetric methods
 
-Symmetry is checked before rounding. Order is limited to 16, sweeps to
-64 and context precision to 512 digits. Nonzero inputs including the
-tolerance require at most 512 digits and absolute adjusted exponent at
-most 512. Zero entries are normalized. Intermediate rotation results
-and returned eigenpairs have an absolute adjusted exponent limit of
-4,096. Exact dot products admit up to 32,768 decimal places of span.
+Symmetry is checked before rounding. No fixed order, sweep budget,
+precision, input digit, exponent or dot-product span cap is imposed.
+Zero entries are normalized. Exact dot products and diagnostics use
+unbounded `DecimalDot` and `Context::UNLIMITED`.
 Overflow and underflow are errors. The empty matrix has no eigenpairs
 and both error measures are zero. Each sweep and the final diagnostics
 cost O(n³) arithmetic with O(n²) storage.
@@ -1907,13 +1894,11 @@ below one and proving Q is invertible. Failure of this sufficient
 condition gives `UnresolvedBasis`. A small residual alone does not
 bound individual eigenvalue errors for general nonsymmetric matrices.
 
-Order is limited to 32 and precision to 512 digits. Nonzero inputs
-require at most 512 digits and absolute adjusted exponent ≤512.
-The shared QR reflectors use exact dot product accumulation, fused
-updates, 16 extra working digits and ties to even. Final rounding
-uses the caller's context. Conditions accumulate with deferred traps.
-The routine checks a working absolute adjusted exponent limit of
-8,192 and a dot product span of 32,768 places. Reduction and checks
+No fixed order, precision, input digit, exponent or dot-product span
+cap is imposed. The shared QR reflectors use exact dot product
+accumulation, fused updates, 16 extra working digits and ties to even.
+Final rounding uses the caller's context. Conditions accumulate with
+deferred traps. Reduction and checks
 take O(n³) arithmetic operations and O(n²) decimal storage.
 
 ## Real Schur decomposition
@@ -1968,7 +1953,7 @@ that avoids cancellation in λ − d. Otherwise keep the block and
 recheck Δ < 0 on the returned decimals. If rounding loses the pair,
 `UnresolvedPair` identifies its starting row.
 
-Order is limited to 16. Choose 0 ≤ τ < 1 and 0–512 global steps.
+Choose 0 ≤ τ < 1 and any caller-supplied global step budget `max_steps`.
 Each sweep or real pair reduction counts once. Classifying a complex
 pair or splitting a negligible link costs no step. Convergence is
 not guaranteed, especially with zero tolerance or extreme scaling.
@@ -2081,9 +2066,8 @@ continuously as a multiset, so none can cross the gap between disjoint
 components. At zero scaling the eigenvalues are the diagonal entries,
 one per row. This argument applies to every matrix in the family.
 
-Order is limited to 32 and precision to 1 through 4,096 digits. Before
-expanding a nonzero endpoint, check at most 1,024 coefficient digits,
-adjusted exponent below 1,024 and scale at most 1,024. A zero endpoint
+Precision must lie in `1..=Context::MAX_PRECISION`. No fixed order or
+input endpoint cap is imposed. A zero endpoint
 becomes rational zero regardless of scale. The cover takes O(n²) entry
 and pair checks. Coarser upper bounds can merge groups. The
 [tests](tests/gershgorin.rs) include a dense complex family, a
@@ -2129,10 +2113,8 @@ The component count proof applies to the transformed family. Exact
 intersection tests describe the returned regions. Overlap can arise
 from overestimation even for well-separated eigenvalues.
 
-The same precision, order and endpoint limits apply. Each weight
-must also meet the 1,024-digit, adjusted exponent and scale limits
-on nonzero endpoints before conversion. Weight ratios can exceed
-those scale limits. Weighting adds O(n) rational storage, O(n²)
+The same precision and capacity checks apply. Weighting adds O(n)
+rational storage, O(n²)
 rational multiplications and O(n) rational divisions. The bit cost
 depends on the coefficients and scales. The [tests](tests/weighted_gershgorin.rs)
 include strided views, repeated eigenvalues in real and complex
@@ -2150,7 +2132,7 @@ mode or context using the returned numkit accumulator.
 | Fixed, Numeric, BID and DPD | `ExactDot<T>` | Scalar count and available storage |
 | Compact64, Scaled and DotNetDecimal | `SparseDot<T>` | 32 distinct base-10¹⁸ positions, including canceled positions |
 | Decimal | `DecimalDot` | Available memory |
-| Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | 4,096 digits and absolute adjusted exponent 4,096 per nonzero endpoint, center or radius |
+| Complex decimal intervals or balls | [`ComplexBoxDot`](src/complex_product.rs) | Available memory |
 | All rational widths | `RationalDot` | Available memory, with bounded inputs widened before multiplication |
 
 ## Verified Hermitian inertia
@@ -2279,8 +2261,8 @@ and keep the count above the threshold. Restrict both ranges to
 At zero each strict count equals rank, so intersect both rank bounds
 and subtract from min(m, n) for the zero multiplicity.
 
-The [symmetric inertia](#verified-symmetric-inertia) limits apply to
-the dilation, including m + n ≤ 32. A zero dimension gives empty
+Dimension sums are checked for overflow before verifying the dilation.
+A zero dimension gives empty
 singular value lists. Counts are exact for point matrices and can
 be conservative for interval families. The [tests](tests/singular_counts.rs)
 check both adapters against two-row Gram matrices, including
@@ -2323,11 +2305,8 @@ and then divide in the supplied context. Ill conditioning can amplify
 rounding errors. Check residuals against the original matrix. Increasing
 only the solve precision cannot recover discarded factor digits.
 
-The limits are order 32, precision 1024, and at most 1024 coefficient
-digits and absolute adjusted exponent 1024 for each nonzero input.
-Stored rational numerators and denominators are limited to 8192 bits
-each. Temporary products can be wider. Each substitution residual has a
-32,768-place span limit. Exceeding these budgets returns
+No fixed order, precision, input digit, exponent, rational bit-length
+or substitution span cap is imposed. Capacity or overflow errors return
 `CholeskyError::Limit` without a partial output. Status flags raised
 before an error remain set. Overflows and underflows return an arithmetic
 error, including a directed overflow to a finite value. Traps remain
@@ -2378,11 +2357,9 @@ d and vᵢ|vᵢ|/d outward at 2p + 4 digits, followed by directed signed
 square roots at p digits. Here the signed square root of t means
 sign(t)√|t|. Bounds on different entries need not be jointly attainable.
 
-Orders 0 through 16 and precisions 1 through 1,024 use the
-[verified solve](#verified-interval-linear-systems) input endpoint limits.
-Each stored rational Schur endpoint must fit 8,192 bits per reduced
-numerator and denominator. Larger endpoints return
-`CholeskyError::Limit`. Intermediate expressions can grow before
+Precision must lie in `1..=Context::MAX_PRECISION`. No fixed order,
+input endpoint or rational bit-length cap is imposed. Intermediate
+expressions can grow before
 reduction. The algorithm uses cubic rational work and quadratic storage.
 [Tests](tests/verified_cholesky.rs) compare 729 three-row matrices at
 three precisions using exact minors and signed squares.
@@ -2422,7 +2399,7 @@ This keeps the diagonal real and captures a zero minimum for any
 coordinate interval crossing zero. Divide each component of v by
 √d using the same signed-square bounds as for real inputs. The
 [real Cholesky limits](#verified-cholesky-factors) and pivot outcomes
-apply, including the 8,192-bit cap for each stored component endpoint.
+apply without fixed order, endpoint or rational bit-length caps.
 The [tests](tests/verified_complex_cholesky.rs) cover a Gaussian integer
 factor, 512 corners of a complex interval family, conjugacy violations
 and inconclusive or nonpositive pivots.
@@ -2500,9 +2477,8 @@ against the original inputs, particularly for ill-conditioned systems.
 A higher solve precision cannot restore digits lost during factorization.
 
 Both adapters accept strided views and the empty square system.
-The limits are order 128, precision 1024, at most 1024 significant digits
-and absolute adjusted exponent 1024 per nonzero input, and 32,768 places
-per substitution residual. A limit error returns no partial result.
+No fixed order, precision, input digit, exponent or substitution span
+cap is imposed. A capacity error returns no partial result.
 Arithmetic flags remain sticky, including on errors. Overflow and underflow
 return `LuError::Arithmetic`. Traps remain deferred. Factorization takes
 O(n³) decimal operations and O(n²) entries. Solving takes O(n²) operations.
@@ -2547,10 +2523,9 @@ rows with fresh status flags. Merge flags in row order up to and including
 the first failing row and discard any later results. This gives the
 same failure and status as serial blocking with the same block size.
 
-Choose a width from 1 through 128. The matrix order n may reach 512
-and precision p may reach 1,024, provided n²p ≤ 16,777,216. This keeps
-the maximum rounded coefficient-digit count at the earlier 128 × 128
-budget. Storage also includes n² decimal headers and allocation overhead.
+Choose any positive width. No fixed matrix order, precision or
+coefficient-digit budget cap is imposed. Storage includes n² decimal
+headers and allocation overhead.
 In a dense solve the factorization uses at most n(n−1)/2 divisions and
 n(n−1)(2n−1)/6 fused updates, plus pivot comparisons and row exchanges.
 Input and arithmetic limits otherwise match the original LU. Substitution
@@ -2755,12 +2730,9 @@ variable, independent choices can widen the enclosure.
 The `IntervalDot` accumulator uses exact decimal interval products and
 fused multiply-adds before `finish_round`. Use it directly, through
 `CheckedArray::exact_dot` or in a `checked_matmul` finalizer. An empty
-inner dimension yields point zeros. Nonzero endpoints must have at
-most 4096 digits and adjusted exponents from −4096 to 4096. This
-bounds coefficient alignment even under extreme cancellation. A
-product has no place below 10⁻¹⁶³⁸² or adjusted exponent above 8193.
-An array dot product needs at most 20 additional carry digits on
-64-bit platforms. These totals fit the exact decimal precision limit.
+inner dimension yields point zeros. No fixed input digit or exponent
+cap is imposed; extreme zeros are normalized so arbitrary zero quanta
+do not affect product scales.
 Extreme zero scales are normalized before arithmetic.
 
 Run `cargo test --locked --features ndarray`,
@@ -2818,8 +2790,8 @@ so QᵀQ is invertible. Orthogonality remains approximate. Inspect
 `max_u_orthogonality_error` and `max_v_orthogonality_error` for the two
 errors. `FullSvdError::UnresolvedBasis` means the sufficient check failed
 or a working direction vanished. Higher precision or a tighter correlation
-tolerance can help. Compact limits apply, including order ≤16 and
-precision ≤512. Completion and checks add O(m³ + n³) arithmetic operations
+tolerance can help. Capacity checks apply without fixed order or
+precision caps. Completion and checks add O(m³ + n³) arithmetic operations
 and O(m² + n²) decimal storage.
 
 ## Compact decimal SVD
@@ -2879,15 +2851,14 @@ returned factors. They can have more digits than the context precision.
 Use these checks to assess the approximation after rounding or truncation.
 Vectors within a repeated singular subspace can vary.
 
-Each dimension is limited to 16, the sweep budget to 64 and precision
-to 512 digits. Nonzero inputs including both thresholds require at most
-512 digits and absolute adjusted exponent at most 512. Working arithmetic
-uses 16 extra digits, half-even rounding and wide exponent bounds.
-The caller's context rounds the factors and accumulates status from both
-stages with deferred traps. Zeros are normalized. The solver rejects
-nonfinite inputs, overflow, underflow, working or output components with
-absolute adjusted exponent above 4,096 and dot product spans above 32,768
-places. With k = min(m, n), each sweep and the final checks take O(m n k)
+No fixed dimension, sweep budget, precision, input digit, exponent or
+dot-product span cap is imposed. Working arithmetic uses 16 extra
+digits, half-even rounding and wide exponent bounds. The caller's
+context rounds the factors and accumulates status from both stages with
+deferred traps. Zeros are normalized. Exact dot products and
+diagnostics use unbounded `DecimalDot` and `Context::UNLIMITED`. The
+solver rejects nonfinite inputs, overflow and underflow. With
+k = min(m, n), each sweep and the final checks take O(m n k)
 arithmetic and working storage is O(m n) for nonempty inputs.
 
 ## Verified singular values

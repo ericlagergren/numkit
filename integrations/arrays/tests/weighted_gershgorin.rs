@@ -191,10 +191,7 @@ fn invalid(a: &impl VerifiedWeightedGershgorin) -> Test {
     }
     let oversized = format!("{}e-512", "1".repeat(1025)).parse::<D>()?;
     for x in [D::new(1, 1025), D::new(1, -1024), oversized] {
-        assert_eq!(
-            a.verified_weighted_gershgorin(&[x, D::ONE], 5),
-            Err(Error::Verification(VerificationError::Limit))
-        );
+        assert!(a.verified_weighted_gershgorin(&[x, D::ONE], 5).is_ok());
     }
     Ok(())
 }
@@ -206,10 +203,15 @@ fn shape<M: VerifiedWeightedGershgorin>(make: impl Fn(usize, usize) -> M) -> Tes
             .regions()
             .is_empty()
     );
-    for (n, p) in [(1, 0), (1, 4097), (33, 1)] {
-        assert_eq!(
-            make(n, n).verified_weighted_gershgorin(&vec![D::ONE; n], p),
-            Err(Error::Verification(VerificationError::Limit))
+    assert_eq!(
+        make(1, 1).verified_weighted_gershgorin(&[D::ONE], 0),
+        Err(Error::Verification(VerificationError::Limit))
+    );
+    for (n, p) in [(1, 4097), (33, 1)] {
+        assert!(
+            make(n, n)
+                .verified_weighted_gershgorin(&vec![D::ONE; n], p)
+                .is_ok()
         );
     }
     let err = SolveError::NonSquare {

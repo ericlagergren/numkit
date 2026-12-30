@@ -135,11 +135,9 @@ pub trait VerifiedCorrection<Rhs, Preconditioner, Approximation> {
     ///
     /// # Errors
     ///
-    /// A and R must be square with the same order, at most 32. Vectors
-    /// must have that length. Precision must be 1 through 4096. All point
-    /// values must be finite. Nonzero inputs, including point values, need
-    /// at most 1024 digits, adjusted exponent below 1024 and scale at most
-    /// 1024. Arithmetic errors propagate.
+    /// A and R must be square with the same order. Vectors must have
+    /// that length. Precision must be in `1..=Context::MAX_PRECISION`.
+    /// All point values must be finite. Arithmetic errors propagate.
     fn verified_correction(
         &self,
         rhs: &Rhs,
@@ -167,8 +165,8 @@ pub trait VerifiedComplexCorrection<Rhs, Preconditioner, Approximation> {
     ///
     /// # Errors
     ///
-    /// Maximum order is 16. Shape, precision, finite input and scale
-    /// requirements otherwise match [`VerifiedCorrection::verified_correction`].
+    /// Shape, precision and finite input requirements match
+    /// [`VerifiedCorrection::verified_correction`].
     fn verified_complex_correction(
         &self,
         rhs: &Rhs,

@@ -6,7 +6,7 @@ use numkit::Rational as Q;
 use super::{QpCertificate, QpError as Error, QuadraticProgram};
 use crate::{
     ExactLinearProgram, LpCertificate,
-    optimization::{Limit, add_product, bounded, dot, fits_input},
+    optimization::{Limit, add_product, bounded, dot},
 };
 
 type Result<T> = core::result::Result<T, Error>;
@@ -153,8 +153,8 @@ where
         &self,
         constraints: (usize, usize),
         hessian: (usize, usize),
-        max_pivots: usize,
-        max_active_sets: usize,
+        _max_pivots: usize,
+        _max_active_sets: usize,
     ) -> Result<Ldl> {
         let (m, n) = constraints;
         if m != self.b.len() || n != self.c.len() || hessian != (n, n) {
@@ -164,16 +164,6 @@ where
                 linear: self.c.len(),
                 bounds: self.b.len(),
             });
-        }
-        if m > 10
-            || n > 6
-            || max_pivots > 4096
-            || max_active_sets > 16384
-            || self.c.iter().chain(self.b).any(|x| !fits_input(x))
-            || (0..n).any(|i| (0..n).any(|j| !fits_input(&self.hessian[(i, j)])))
-            || (0..m).any(|i| (0..n).any(|j| !fits_input(&self.a[(i, j)])))
-        {
-            return Err(Error::Limit);
         }
         if (0..n).any(|i| (0..i).any(|j| self.hessian[(i, j)] != self.hessian[(j, i)])) {
             return Err(Error::Asymmetric);

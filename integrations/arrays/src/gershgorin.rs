@@ -101,9 +101,8 @@ pub trait VerifiedGershgorin {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices, orders above 32 and precision outside
-    /// 1..=4096. Nonzero endpoints require at most 1024 digits, adjusted
-    /// exponent below 1024 and scale at most 1024. Arithmetic errors
+    /// Rejects nonsquare matrices and precision outside
+    /// `1..=Context::MAX_PRECISION`. Arithmetic errors
     /// propagate.
     fn verified_gershgorin(&self, precision: usize) -> Result<GershgorinCover, VerificationError>;
 }

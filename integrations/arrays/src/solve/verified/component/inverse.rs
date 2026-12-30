@@ -35,7 +35,7 @@ pub trait VerifiedComponentInverse {
     ///
     /// # Errors
     ///
-    /// Shape, order (at most 32), precision and input limits match
+    /// Shape, precision and capacity checks match
     /// [`crate::VerifiedInverse::verified_inverse`]. Arithmetic and
     /// workspace errors propagate.
     fn verified_component_inverse(
@@ -56,7 +56,7 @@ pub trait VerifiedComplexComponentInverse {
     ///
     /// # Errors
     ///
-    /// Shape, order (at most 16), precision and input limits match
+    /// Shape, precision and capacity checks match
     /// [`crate::VerifiedComplexInverse::verified_complex_inverse`].
     /// Arithmetic and workspace errors propagate.
     fn verified_complex_component_inverse(

@@ -186,17 +186,19 @@ fn empty_maximum_order_and_preflight() -> Test {
             actual: 1
         }))
     );
-    for (n, p) in [(17, 7), (1, 0), (1, 4097)] {
-        assert_eq!(
-            matrix(n, n).verified_complex_component_solve(&rhs(n), p),
-            Err(VerificationError::Limit)
+    assert_eq!(
+        matrix(1, 1).verified_complex_component_solve(&rhs(1), 0),
+        Err(VerificationError::Limit)
+    );
+    for (n, p) in [(17, 7), (1, 4097)] {
+        assert!(
+            matrix(n, n)
+                .verified_complex_component_solve(&rhs(n), p)
+                .is_ok()
         );
     }
     let mut huge = matrix(1, 1);
     huge[(0, 0)].re = Interval::singleton(D::new(1, 1025))?;
-    assert_eq!(
-        huge.verified_complex_component_solve(&rhs(1), 9),
-        Err(VerificationError::Limit)
-    );
+    assert!(huge.verified_complex_component_solve(&rhs(1), 9).is_ok());
     Ok(())
 }

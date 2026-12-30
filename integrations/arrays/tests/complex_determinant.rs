@@ -140,24 +140,33 @@ fn limits(build: impl Fn(usize, usize, Z) -> Box<dyn VerifiedComplexDeterminant>
             columns: 3
         })
     );
-    for (rows, p, z) in [
-        (33, 16, point(0, 0)),
-        (0, 0, point(0, 0)),
-        (0, usize::MAX, point(0, 0)),
-        (1, 4097, point(0, 0)),
-        (1, 16, Z::new(real(0), outside)),
-        (1, 16, Z::new(I::singleton(D::new(1, 4097))?, real(1))),
-        (
-            1,
-            16,
-            Z::new(real(0), I::singleton("9".repeat(4097).parse()?)?),
-        ),
-    ] {
+    for (rows, p, z) in [(0, 0, point(0, 0)), (0, usize::MAX, point(0, 0))] {
         assert_eq!(
             build(rows, rows, z).verified_complex_determinant(p),
             Err(DeterminantError::Limit)
         );
     }
+    assert_eq!(
+        build(1, 1, Z::new(real(0), outside.clone())).verified_complex_determinant(16)?,
+        Z::new(real(0), outside)
+    );
+    assert_eq!(
+        build(33, 33, point(0, 0)).verified_complex_determinant(16)?,
+        point(0, 0)
+    );
+    assert_eq!(
+        build(0, 0, point(0, 0)).verified_complex_determinant(4097)?,
+        point(1, 0)
+    );
+    assert_eq!(
+        build(1, 1, Z::new(I::singleton(D::new(1, 4097))?, real(0)))
+            .verified_complex_determinant(16)?,
+        Z::new(I::singleton(D::new(1, 4097))?, real(0))
+    );
+    let long: D = "9".repeat(4097).parse()?;
+    let det_long = build(1, 1, Z::new(real(0), I::singleton(long.clone())?))
+        .verified_complex_determinant(4097)?;
+    assert_eq!(det_long, Z::new(real(0), I::singleton(long)?));
     assert_eq!(
         build(0, 0, point(0, 0)).verified_complex_determinant(4096)?,
         point(1, 0)

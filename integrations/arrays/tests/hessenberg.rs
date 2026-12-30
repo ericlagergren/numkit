@@ -166,19 +166,16 @@ mod nd {
             D::new(-1, 513),
             "1".repeat(513).parse().unwrap(),
         ] {
-            assert!(matches!(
-                arr2(&[[x]]).decimal_hessenberg(&mut cx),
-                Err(Error::Limit)
-            ));
+            let r = arr2(&[[x.clone()]]).decimal_hessenberg(&mut cx).unwrap();
+            assert_eq!(r.h[(0, 0)], cx.round(&x));
         }
-        assert!(matches!(
-            Array2::from_elem((33, 33), D::ZERO).decimal_hessenberg(&mut cx),
-            Err(Error::Limit)
-        ));
-        assert!(matches!(
-            arr2(&[[D::ONE]]).decimal_hessenberg(&mut Context::new(513).unwrap()),
-            Err(Error::Limit)
-        ));
+        let z33 = Array2::from_elem((33, 33), D::ZERO);
+        let r33 = z33.decimal_hessenberg(&mut cx).unwrap();
+        assert_eq!(r33.h, z33);
+        let r513 = arr2(&[[D::ONE]])
+            .decimal_hessenberg(&mut Context::new(513).unwrap())
+            .unwrap();
+        assert_eq!(r513.h[(0, 0)], D::ONE);
         let low = Array2::from_shape_fn((9, 9), |(_, j)| if j == 0 { D::ONE } else { D::ZERO });
         assert!(matches!(
             low.decimal_hessenberg(&mut Context::new(1).unwrap()),

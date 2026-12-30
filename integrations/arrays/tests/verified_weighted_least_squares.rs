@@ -289,12 +289,26 @@ fn validation_including_omitted_rows() -> Test {
     assert_eq!(fit.residual_sum_squares, point(0));
     let limit = Err(Error::Verification(VerificationError::Limit));
     assert_eq!(run(2, 1, &a, &b, Some(&w), 0), limit);
-    for exp in [-1025, 1024, MAX_EXPONENT] {
+    for exp in [-1025, 1024] {
         let x = Entry::singleton(D::from_parts(false, 1u8.into(), exp)?)?;
-        let bad = [point(1), x];
-        assert_eq!(run(2, 1, &a, &b, Some(&bad), 8), limit);
-        assert_eq!(run(2, 1, &a, &bad, Some(&w), 8), limit);
-        assert_eq!(run(2, 1, &bad, &b, Some(&w), 8), limit);
+        let wide = [point(1), x];
+        assert!(run(2, 1, &a, &b, Some(&wide), 8).is_ok());
+        assert!(run(2, 1, &a, &wide, Some(&w), 8).is_ok());
+        assert!(run(2, 1, &wide, &b, Some(&w), 8).is_ok());
     }
+    let x = Entry::singleton(D::from_parts(false, 1u8.into(), MAX_EXPONENT)?)?;
+    let bad = [point(1), x];
+    assert!(matches!(
+        run(2, 1, &a, &b, Some(&bad), 8),
+        Err(Error::Verification(VerificationError::Arithmetic(_)))
+    ));
+    assert!(matches!(
+        run(2, 1, &a, &bad, Some(&w), 8),
+        Err(Error::Verification(VerificationError::Arithmetic(_)))
+    ));
+    assert!(matches!(
+        run(2, 1, &bad, &b, Some(&w), 8),
+        Err(Error::Verification(VerificationError::Arithmetic(_)))
+    ));
     Ok(())
 }

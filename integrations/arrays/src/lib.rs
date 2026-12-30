@@ -103,8 +103,8 @@ pub use qr::{DecimalQr, Qr, QrError};
 
 mod sparse;
 pub use sparse::{
-    CgReport, CgStop, CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, GmresReport, GmresStop,
-    LanczosReport, LanczosStop, RitzEstimate, SparseError, SparseSolveError,
+    CgReport, CgStop, CscMatrix, CsrMatrix, GmresReport, GmresStop, LanczosReport, LanczosStop,
+    RitzEstimate, SparseError, SparseSolveError,
 };
 #[doc(inline)]
 pub use sparse::{DecimalCgReport, DecimalCgStop};

@@ -22,9 +22,7 @@ pub trait VerifiedPseudoinverse {
     ///
     /// # Errors
     ///
-    /// The longer axis is limited to 32 entries and the shorter to 16.
-    /// Precision must lie in 1..=4096. Nonzero endpoints require at most
-    /// 1,024 digits, adjusted exponent below 1,024 and scale at most 1,024.
+    /// Precision must lie in `1..=Context::MAX_PRECISION`.
     /// Arithmetic and workspace errors propagate.
     fn verified_pseudoinverse(
         &self,
@@ -50,9 +48,8 @@ pub trait VerifiedComplexPseudoinverse {
     ///
     /// # Errors
     ///
-    /// Limits the longer axis to 16 and the shorter to 8. Precision
-    /// and endpoint limits match [`VerifiedPseudoinverse`]. Arithmetic
-    /// and workspace errors propagate.
+    /// Precision and capacity limits match [`VerifiedPseudoinverse`].
+    /// Arithmetic and workspace errors propagate.
     fn verified_complex_pseudoinverse(
         &self,
         precision: usize,
@@ -176,12 +173,10 @@ mod normal {
         precision: usize,
         output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
-        // Check before doubling, including extremely long empty shapes.
-        if height.max(width) > 16 {
-            return Err(VerificationError::Limit);
-        }
+        let doubled_height = height.checked_mul(2).ok_or(VerificationError::Limit)?;
+        let doubled_width = width.checked_mul(2).ok_or(VerificationError::Limit)?;
         enclose(
-            (2 * height, 2 * width),
+            (doubled_height, doubled_width),
             2,
             |i, j| complex_entry(a, i, j),
             precision,
@@ -200,14 +195,18 @@ mod normal {
     ) -> Result<Verification<V>, VerificationError> {
         let (m, n) = (height.max(width), height.min(width));
         let mut cx = checked_context((m, m), None, precision)?;
-        if n > 16 {
-            return Err(VerificationError::Limit);
-        }
         let wide = height < width;
-        let mut rows = Vec::with_capacity(m);
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(m)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..m {
-            let mut mid = Vec::with_capacity(n);
-            let mut radii = Vec::with_capacity(n);
+            let mut mid = Vec::new();
+            mid.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            let mut radii = Vec::new();
+            radii
+                .try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
             for j in 0..n {
                 // Real block transposition is complex conjugate transposition.
                 let (x, e) = if wide { entry(j, i)? } else { entry(i, j)? };

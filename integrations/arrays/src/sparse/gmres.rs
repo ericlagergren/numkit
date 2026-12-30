@@ -2,8 +2,7 @@
 use numkit::Rational as Q;
 
 use super::{
-    CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError, Storage, budget,
-    buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, SparseSolveError, Storage, budget, buffer, bytes,
     iterative::{apply, dot, validate},
 };
 
@@ -170,7 +169,7 @@ macro_rules! gmres {
             ///
             /// Rejects rectangular matrices, incompatible response
             /// lengths, negative tolerance, zero restart length and
-            /// workspace failures. Uses [`DEFAULT_SPARSE_BYTES`].
+            /// workspace failures.
             pub fn gmres(
                 &self,
                 b: &[Q],
@@ -178,7 +177,7 @@ macro_rules! gmres {
                 restart: usize,
                 max_steps: usize,
             ) -> Result<GmresReport, SparseSolveError> {
-                self.gmres_with_limit(b, tolerance, restart, max_steps, DEFAULT_SPARSE_BYTES)
+                self.gmres_with_limit(b, tolerance, restart, max_steps, usize::MAX)
             }
 
             /// As [`Self::gmres`] with a byte limit for the solution,

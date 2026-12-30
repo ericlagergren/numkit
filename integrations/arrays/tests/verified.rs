@@ -166,30 +166,31 @@ mod nd {
             }))
         );
         let b = arr1(&[point(1)]);
-        assert_eq!(
+        assert!(
             a.broadcast((33, 33))
                 .unwrap()
-                .verified_solve(&b.broadcast(33).unwrap(), 1),
-            Err(VerificationError::Limit)
+                .verified_solve(&b.broadcast(33).unwrap(), 1)
+                .is_ok()
         );
-        for precision in [0, 4097] {
-            assert_eq!(
-                a.verified_solve(&b, precision),
-                Err(VerificationError::Limit)
-            );
+        assert_eq!(a.verified_solve(&b, 0), Err(VerificationError::Limit));
+        assert!(a.verified_solve(&b, 4097).is_ok());
+        for exponent in [-1024, 1025] {
+            let wide = Bounds::singleton(D::new(1, exponent))?;
+            assert!(matches!(
+                a.verified_solve(&arr1(&[wide]), 20)?,
+                Verification::Certified { .. }
+            ));
         }
-        for exponent in [-1024, 1025, i32::MAX, i32::MIN] {
-            let huge = Bounds::singleton(D::new(1, exponent))?;
-            assert_eq!(
-                a.verified_solve(&arr1(&[huge]), 20),
-                Err(VerificationError::Limit)
-            );
-        }
-        let too_many_digits = Bounds::singleton(D::new(1, -1023) + D::new(1, 1))?;
-        assert_eq!(
-            a.verified_solve(&arr1(&[too_many_digits]), 20),
-            Err(VerificationError::Limit)
-        );
+        let max_exp = Bounds::singleton(D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?)?;
+        assert!(matches!(
+            a.verified_solve(&arr1(&[max_exp]), 20),
+            Err(VerificationError::Arithmetic(_))
+        ));
+        let many_digits = Bounds::singleton(D::new(1, -1023) + D::new(1, 1))?;
+        assert!(matches!(
+            a.verified_solve(&arr1(&[many_digits]), 20)?,
+            Verification::Certified { .. }
+        ));
         let zero = Bounds::singleton(D::new(0, i32::MAX))?;
         assert!(matches!(
             a.verified_solve(&arr1(&[zero]), 20)?,

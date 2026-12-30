@@ -19,9 +19,9 @@ pub trait VerifiedComplexDeterminant {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices, order above 32 or precision outside
-    /// 1..=4096. Nonzero endpoints require at most 4096 digits and an
-    /// adjusted exponent in −4096..=4096. Arithmetic failures propagate.
+    /// Rejects nonsquare matrices and precision outside
+    /// `1..=Context::MAX_PRECISION`. Overflow, capacity errors and
+    /// arithmetic failures propagate.
     fn verified_complex_determinant(&self, precision: usize) -> Result<BoxEntry, DeterminantError>;
 }
 

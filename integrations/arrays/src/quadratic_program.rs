@@ -127,10 +127,8 @@ pub trait ExactQuadraticProgram<Hessian> {
     ///
     /// # Errors
     ///
-    /// Rejects incompatible lengths, invalid Hessians, more than 10 rows
-    /// or 6 columns of A, budgets above 4096 pivots or 16,384 subsets,
-    /// input components above 512 bits or reduced arithmetic components
-    /// above 8192 bits. Also reports exhausted budgets and failed checks.
+    /// Rejects incompatible lengths and invalid Hessians. Also reports
+    /// exhausted budgets and failed checks.
     fn exact_minimize(
         &self,
         hessian: &Hessian,

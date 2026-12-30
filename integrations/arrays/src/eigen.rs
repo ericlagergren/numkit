@@ -107,9 +107,7 @@ pub trait DecimalSymmetricEigen {
     /// # Errors
     ///
     /// Rejects nonsquare, asymmetric or nonfinite matrices, negative or
-    /// nonfinite tolerance, order above 16, budget above 64 sweeps, precision
-    /// above 512 and nonzero inputs exceeding 512 digits or absolute adjusted
-    /// exponent 512. Also checks workspace limits, arithmetic errors and
+    /// nonfinite tolerance. Also checks capacity, arithmetic errors and
     /// exhaustion of the supplied sweep budget.
     fn decimal_symmetric_eigen(
         &self,

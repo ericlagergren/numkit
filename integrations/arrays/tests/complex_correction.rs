@@ -300,7 +300,7 @@ fn limits_and_empty_system() -> Test {
         assert_eq!(evidence.residual.len(), 2 * n);
         assert_eq!(radius, Q::ZERO);
     }
-    assert_eq!(run(17, 17, point(10, 0)), Err(E::Verification(V::Limit)));
+    assert!(run(17, 17, point(10, 0)).is_ok());
     assert_eq!(
         run(2, 3, point(10, 0)),
         Err(E::Preconditioner {
@@ -312,9 +312,6 @@ fn limits_and_empty_system() -> Test {
         run(1, 1, Point::new(D::ONE, D::NAN)),
         Err(E::Verification(V::Arithmetic(ConversionError::NonFinite)))
     );
-    assert_eq!(
-        run(1, 1, Point::new(D::ONE, D::new(1, 1025))),
-        Err(E::Verification(V::Limit))
-    );
+    assert!(run(1, 1, Point::new(D::ONE, D::new(1, 1025))).is_ok());
     Ok(())
 }

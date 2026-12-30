@@ -54,7 +54,7 @@ pub(super) fn entry(
         lo.clone()
     } else if &m > hi {
         hi.clone()
-    } else if m.is_zero() || m.adjusted() < -512 {
+    } else if m.is_zero() {
         Decimal::ZERO
     } else {
         m

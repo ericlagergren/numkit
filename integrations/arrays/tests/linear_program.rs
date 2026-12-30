@@ -238,29 +238,31 @@ mod nd {
     }
 
     #[test]
-    fn dimension_and_arithmetic_limits() {
+    fn past_old_dimension_and_arithmetic_limits() {
         let side = Array2::from_elem((32, 32), Q::ZERO);
         let v = vec![Q::ZERO; 32];
         assert_eq!(verify(&side, &v, &v, 4096).pivots, 0);
-        assert_eq!(side.exact_maximize(&v, &v, 4097), Err(LpError::Limit));
+        assert_eq!(verify(&side, &v, &v, 4097).pivots, 0);
         let wide = Array2::from_elem((0, 33), Q::ZERO);
-        assert_eq!(
-            wide.exact_maximize(&[], &vec![Q::ONE; 33], 1),
-            Err(LpError::Limit)
-        );
+        let r_wide = verify(&wide, &[], &vec![Q::ONE; 33], 1);
+        assert!(matches!(
+            r_wide.certificate,
+            LpCertificate::Unbounded { .. }
+        ));
         let mut power = Q::ONE;
         for _ in 0..511 {
             power = &power + &power;
         }
-        let too_large = &power + &power;
-        for rejected in [Q::ONE / &too_large, too_large] {
-            assert_eq!(
-                arr2(&[[rejected]]).exact_maximize(&[Q::ONE], &[Q::ONE], 1),
-                Err(LpError::Limit)
-            );
+        let large_input = &power + &power;
+        for value in [Q::ONE / &large_input, large_input] {
+            let r = verify(&arr2(&[[value.clone()]]), &[Q::ONE], &[Q::ONE], 1);
+            let LpCertificate::Optimal { objective, .. } = r.certificate else {
+                panic!()
+            };
+            assert_eq!(objective, Q::ONE / value);
         }
         // x₀ ≤ 1, xᵢ ≤ 2⁵¹¹ xᵢ₋₁. The optimum gains 511 bits per row.
-        for n in [17, 18] {
+        for (n, expected_bits) in [(17, 8177), (18, 8688)] {
             let a = Array2::from_shape_fn((n, n), |(i, j)| {
                 if i == j {
                     Q::ONE
@@ -274,15 +276,11 @@ mod nd {
             let mut c = vec![Q::ZERO; n];
             b[0] = Q::ONE;
             c[n - 1] = Q::ONE;
-            if n == 17 {
-                let r = verify(&a, &b, &c, 32);
-                let LpCertificate::Optimal { objective, .. } = r.certificate else {
-                    panic!()
-                };
-                assert_eq!(objective.numerator().bits(), 8177);
-            } else {
-                assert_eq!(a.exact_maximize(&b, &c, 32), Err(LpError::Limit));
-            }
+            let r = verify(&a, &b, &c, 32);
+            let LpCertificate::Optimal { objective, .. } = r.certificate else {
+                panic!()
+            };
+            assert_eq!(objective.numerator().bits(), expected_bits);
         }
     }
 }

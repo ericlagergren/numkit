@@ -21,11 +21,9 @@ type Balls = Complex<Ball<Decimal>>;
 /// the exact range of each component. A corner of the resulting box
 /// need not be attainable as a single complex value.
 ///
-/// Products and partial sums use exact decimal arithmetic. Nonzero
-/// endpoints, centers and radii are limited to 4,096 digits and absolute
-/// adjusted exponent 4,096 before alignment. Zeros are normalized.
-/// This limit applies to the inputs, including when large terms cancel.
-/// Finalization leaves the state available for reuse.
+/// Products and partial sums use exact decimal arithmetic. Zeros are
+/// normalized so extreme zero quanta do not change scales. Finalization
+/// leaves the state available for reuse.
 ///
 /// ```
 /// use numkit::{Ball, Complex, Context, Decimal};
@@ -48,11 +46,11 @@ pub struct ComplexBoxDot {
 }
 
 fn bounded(x: &Decimal) -> Result<Decimal, ConversionError> {
+    if !x.is_finite() {
+        return Err(ConversionError::NonFinite);
+    }
     if x.is_zero() {
         return Ok(Decimal::ZERO);
-    }
-    if x.precision() > 4096 || x.adjusted().unsigned_abs() > 4096 {
-        return Err(ConversionError::Range);
     }
     Ok(x.clone())
 }

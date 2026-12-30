@@ -10,16 +10,10 @@ fn input(x: &Decimal) -> Result<(), Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
-    if !x.is_zero() && (x.precision() > 1024 || x.adjusted().unsigned_abs() > 1024) {
-        return Err(Error::Limit);
-    }
     Ok(())
 }
 
 pub(super) fn bounded(x: Rational) -> Result<Rational, Error> {
-    if x.numerator().bits() > 8192 || x.denominator().bits() > 8192 {
-        return Err(Error::Limit);
-    }
     Ok(x)
 }
 
@@ -35,9 +29,11 @@ fn squares(
             input(&matrix[(i, j)])?;
         }
     }
-    let mut a = Vec::with_capacity(n);
+    let mut a = Vec::new();
+    a.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     for i in 0..n {
-        let mut row = Vec::with_capacity(i + 1);
+        let mut row = Vec::new();
+        row.try_reserve_exact(i + 1).map_err(|_| Error::Limit)?;
         for j in 0..=i {
             let x = &matrix[(i, j)];
             if *x != matrix[(j, i)] {
@@ -126,15 +122,20 @@ pub(super) fn factor(
     if rows != columns {
         return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
     }
-    if rows > 32 || cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
+    let len = rows.checked_mul(rows).ok_or(Error::Limit)?;
     let squares = squares(rows, matrix)?;
-    let mut guard = Context::new(2 * cx.precision() + 4)
+    let guard_precision = cx
+        .precision()
+        .checked_mul(2)
+        .and_then(|p| p.checked_add(4))
+        .ok_or(Error::Limit)?;
+    let mut guard = Context::new(guard_precision)
         .map_err(|_| Error::Limit)?
         .with_rounding(Rounding::ZeroFiveUp);
     operation(cx, |work| {
-        let mut lower = vec![Decimal::ZERO; rows * rows];
+        let mut lower = Vec::new();
+        lower.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        lower.resize(len, Decimal::ZERO);
         for (i, row) in squares.iter().enumerate() {
             for (j, square) in row.iter().enumerate() {
                 lower[i * rows + j] = root(square, &mut guard, work)?;
@@ -156,10 +157,8 @@ pub(super) fn solve<'a>(
             actual: rhs.len(),
         }));
     }
-    if cx.precision() > 1024 {
-        return Err(Error::Limit);
-    }
-    let mut x = Vec::with_capacity(n);
+    let mut x = Vec::new();
+    x.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     for value in rhs {
         input(value)?;
         x.push(if value.is_zero() {
@@ -173,8 +172,7 @@ pub(super) fn solve<'a>(
             for step in 0..n {
                 let i = if transpose { n - 1 - step } else { step };
                 let known = if transpose { i + 1..n } else { 0..i };
-                let mut residual =
-                    DecimalDot::with_limits(32768, n + 1).map_err(|_| Error::Limit)?;
+                let mut residual = DecimalDot::new();
                 residual
                     .add_product(&Decimal::ONE, &x[i])
                     .map_err(|_| Error::Limit)?;

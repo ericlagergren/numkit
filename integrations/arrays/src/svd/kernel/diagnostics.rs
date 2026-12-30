@@ -1,11 +1,9 @@
 //! Exact checks on returned factors, independent of the working context.
 
-use super::{Context, Decimal, DecimalDot, Error, Factors, SPAN, Status, add, dot};
+use super::{Context, Decimal, DecimalDot, Error, Factors, Status, add, dot};
 
-// At most 17 terms per sum, so reserve two carry digits on top of
-// the dot product span. Even a scaled entry of U takes ≤ 1024 digits.
-fn exact() -> Result<Context, Error> {
-    Context::new(SPAN + 2).map_err(|_| Error::Limit)
+fn exact() -> Context {
+    Context::UNLIMITED
 }
 
 fn accumulate(max: &mut Decimal, sum: DecimalDot, cx: &mut Context) -> Result<(), Error> {
@@ -24,7 +22,7 @@ pub(super) fn residual(
     a: &[Decimal],
     f: &Factors,
 ) -> Result<Decimal, Error> {
-    let mut cx = exact()?;
+    let mut cx = exact();
     let mut max = Decimal::ZERO;
     let r = f.values.len();
     for i in 0..m {
@@ -35,7 +33,7 @@ pub(super) fn residual(
             .map(|(k, s)| cx.mul(s, &f.u[i * r + k]))
             .collect();
         for j in 0..n {
-            let mut sum = dot()?;
+            let mut sum = dot();
             for (k, x) in row.iter().enumerate() {
                 add(&mut sum, x, &f.v[j * r + k])?;
             }
@@ -47,11 +45,11 @@ pub(super) fn residual(
 }
 
 pub(super) fn orthogonality(rows: usize, r: usize, q: &[Decimal]) -> Result<Decimal, Error> {
-    let mut cx = exact()?;
+    let mut cx = exact();
     let mut max = Decimal::ZERO;
     for i in 0..r {
         for j in 0..=i {
-            let mut sum = dot()?;
+            let mut sum = dot();
             for k in 0..rows {
                 add(&mut sum, &q[k * r + i], &q[k * r + j])?;
             }

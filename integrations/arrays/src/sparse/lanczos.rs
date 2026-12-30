@@ -2,8 +2,7 @@
 use numkit::Rational as Q;
 
 use super::{
-    CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError, Storage, budget,
-    buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, SparseSolveError, Storage, budget, buffer, bytes,
     iterative::{apply, dot, square, symmetric},
 };
 
@@ -197,7 +196,7 @@ fn solve(
     limit: usize,
 ) -> Result<LanczosReport, SparseSolveError> {
     square(a, csc, seed.len())?;
-    if !(1..=64).contains(&max_steps) || bisections > 128 {
+    if max_steps == 0 {
         return Err(SparseSolveError::LanczosLimit);
     }
     if seed.iter().all(|x| x == &Q::ZERO) {
@@ -206,7 +205,13 @@ fn solve(
     symmetric(a, csc, &Q::ZERO)?;
     let n = seed.len();
     let steps = n.min(max_steps);
-    let small = bytes::<Q>(2 * steps - 1)? + bytes::<RitzEstimate>(steps)?;
+    let off_count = steps
+        .checked_mul(2)
+        .and_then(|v| v.checked_sub(1))
+        .ok_or(SparseError::Capacity)?;
+    let small = bytes::<Q>(off_count)?
+        .checked_add(bytes::<RitzEstimate>(steps)?)
+        .ok_or(SparseError::Capacity)?;
     let total = bytes::<Q>(n)?
         .checked_mul(3)
         .and_then(|x| x.checked_add(small))
@@ -284,16 +289,14 @@ macro_rules! lanczos {
             /// # Errors
             ///
             /// Rejects nonsquare or asymmetric matrices, wrong seed
-            /// length, zero seeds, steps outside 1..=64, more than 128
-            /// bisections, and workspace failures. The default budget
-            /// is [`DEFAULT_SPARSE_BYTES`].
+            /// length, zero seeds, zero `max_steps`, and workspace failures.
             pub fn lanczos(
                 &self,
                 seed: &[Q],
                 max_steps: usize,
                 bisections: usize,
             ) -> Result<LanczosReport, SparseSolveError> {
-                self.lanczos_with_limit(seed, max_steps, bisections, DEFAULT_SPARSE_BYTES)
+                self.lanczos_with_limit(seed, max_steps, bisections, usize::MAX)
             }
 
             /// As [`Self::lanczos`] with an explicit byte limit on three

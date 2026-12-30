@@ -47,12 +47,9 @@ pub trait VerifiedCholesky {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare or asymmetric matrices, order above 16 and
-    /// precision outside 1..=1024. Each nonzero input endpoint requires
-    /// at most 1,024 coefficient digits, adjusted exponent below 1,024
-    /// and scale at most 1,024. [`CholeskyError::Limit`] also reports
-    /// any stored Schur endpoint whose reduced numerator or denominator
-    /// exceeds 8,192 bits. Arithmetic errors propagate.
+    /// Rejects nonsquare or asymmetric matrices and precision outside
+    /// `1..=Context::MAX_PRECISION`. Overflow, capacity errors and
+    /// arithmetic errors propagate.
     fn verified_cholesky(
         &self,
         precision: usize,
@@ -72,7 +69,7 @@ pub trait VerifiedComplexCholesky {
     /// # Errors
     ///
     /// A violation of Hermitian symmetry gives [`CholeskyError::NotSymmetric`].
-    /// The shape, precision, endpoint and 8,192-bit rational limits of
+    /// The shape, precision and capacity checks of
     /// [`VerifiedCholesky::verified_cholesky`] apply to both components.
     fn verified_complex_cholesky(
         &self,
@@ -276,13 +273,15 @@ mod implementation {
         if rows != columns {
             return Err(Error::Shape(SolveError::NonSquare { rows, columns }));
         }
-        if rows > 16 || !(1..=1024).contains(&precision) {
+        if precision == 0 || precision > Context::MAX_PRECISION {
             return Err(Error::Limit);
         }
         let n = rows;
-        let mut a = Vec::with_capacity(n);
+        let mut a = Vec::new();
+        a.try_reserve_exact(n).map_err(|_| Error::Limit)?;
         for i in 0..n {
-            let mut row = Vec::with_capacity(i + 1);
+            let mut row = Vec::new();
+            row.try_reserve_exact(i + 1).map_err(|_| Error::Limit)?;
             for j in 0..n {
                 let entry = T::read(&matrix[(i, j)], &matrix[(j, i)], i, j)?;
                 if j <= i {
@@ -291,7 +290,8 @@ mod implementation {
             }
             a.push(row);
         }
-        let mut pivots = Vec::with_capacity(n);
+        let mut pivots = Vec::new();
+        pivots.try_reserve_exact(n).map_err(|_| Error::Limit)?;
         for k in 0..n {
             let (head, tail) = a.split_at_mut(k + 1);
             let d = head[k][k].pivot();
@@ -330,14 +330,24 @@ mod implementation {
         // its signed square is vᵢ|vᵢ|/d. Round both that argument and its
         // signed root outward. The guard fits every p-digit boundary squared.
         let cx = Context::new(precision).map_err(|_| Error::Limit)?;
-        let guard = Context::new(2 * precision + 4).map_err(|_| Error::Limit)?;
+        let guard_precision = precision
+            .checked_mul(2)
+            .and_then(|p| p.checked_add(4))
+            .ok_or(Error::Limit)?;
+        let guard = Context::new(guard_precision).map_err(|_| Error::Limit)?;
         let mut down = cx.with_rounding(Rounding::Floor);
         let mut up = cx.with_rounding(Rounding::Ceiling);
         let mut floor = guard.with_rounding(Rounding::Floor);
         let mut ceiling = guard.with_rounding(Rounding::Ceiling);
         let n = a.len();
+        let len = n.checked_mul(n).ok_or(Error::Limit)?;
         let invalid = |_| Error::Arithmetic(Status::INVALID_OPERATION);
-        let mut lower = vec![T::zero(Entry::singleton(Decimal::ZERO).map_err(invalid)?); n * n];
+        let mut lower = Vec::new();
+        lower.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        lower.resize(
+            len,
+            T::zero(Entry::singleton(Decimal::ZERO).map_err(invalid)?),
+        );
         for (i, row) in a.iter().enumerate() {
             for (j, v) in row.iter().enumerate() {
                 lower[i * n + j] = v.render(|v| {

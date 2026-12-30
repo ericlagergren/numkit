@@ -209,23 +209,24 @@ fn conjugate_pair_and_preflight_limits() -> Test {
             columns: 1
         }))
     );
-    for (n, p) in [(1, 0), (1, 4097), (33, 1)] {
-        assert_eq!(
-            matrix(n, n).verified_gershgorin(p),
-            Err(VerificationError::Limit)
-        );
+    assert_eq!(
+        matrix(1, 1).verified_gershgorin(0),
+        Err(VerificationError::Limit)
+    );
+    for (n, p) in [(1, 4097), (33, 1)] {
+        assert!(matrix(n, n).verified_gershgorin(p).is_ok());
     }
     let mut a = DMatrix::from_element(2, 2, Entry::new(point(0), point(0)));
     let oversized = format!("{}e-512", "1".repeat(1025)).parse::<D>()?;
-    for bad in [
-        D::new(1, 1025),
-        D::new(1, -1024),
-        D::new(1, i32::MAX),
-        oversized,
-    ] {
-        a[(1, 0)].im = Axis::singleton(bad)?;
-        assert_eq!(a.verified_gershgorin(1), Err(VerificationError::Limit));
+    for wide in [D::new(1, 1025), D::new(1, -1024), oversized] {
+        a[(1, 0)].im = Axis::singleton(wide)?;
+        assert!(a.verified_gershgorin(1).is_ok());
     }
+    a[(1, 0)].im = Axis::singleton(D::from_parts(false, 1u8.into(), numkit::MAX_EXPONENT)?)?;
+    assert!(matches!(
+        a.verified_gershgorin(1),
+        Err(VerificationError::Arithmetic(_))
+    ));
     a[(1, 0)].im = Axis::singleton(D::new(0, i32::MAX))?;
     assert_eq!(a.verified_gershgorin(1)?.regions()[1].radius(), &Q::ZERO);
     Ok(())

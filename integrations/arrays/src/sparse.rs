@@ -16,13 +16,6 @@ pub use gmres::{GmresReport, GmresStop};
 pub use iterative::SparseSolveError;
 pub use lanczos::{LanczosReport, LanczosStop, RitzEstimate};
 
-/// Default byte limit for newly requested sparse operation buffers (256 MiB).
-///
-/// Counts vector element storage, charging at least one byte per element.
-/// Excludes existing input buffers, allocation overhead and any allocations
-/// internal to scalar values or their accumulators.
-pub const DEFAULT_SPARSE_BYTES: usize = 256 * 1024 * 1024;
-
 /// Failure to validate, convert or multiply a compressed sparse matrix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SparseError {
@@ -411,13 +404,13 @@ macro_rules! compressed {
             }
 
             /// Change compression direction while preserving the shape and
-            /// all stored values. Uses [`DEFAULT_SPARSE_BYTES`].
+            /// all stored values.
             ///
             /// # Errors
             ///
-            /// Returns a budget or capacity error before permuting entries.
+            /// Returns a capacity error before permuting entries.
             pub fn $convert(self) -> Result<$other<T>, SparseError> {
-                self.$limited(DEFAULT_SPARSE_BYTES)
+                self.$limited(usize::MAX)
             }
 
             /// Change compression direction with a byte limit on the new
@@ -436,14 +429,13 @@ macro_rules! compressed {
             /// Multiply by a dense vector, returning one exact reduction
             /// state per row. An empty row gives the default state. Only
             /// stored entries participate, including explicit zeros.
-            /// Uses [`DEFAULT_SPARSE_BYTES`] for the output buffer.
             ///
             /// # Errors
             ///
-            /// Rejects vector length mismatches, output budget or capacity
-            /// failures, and scalar errors such as nonfinite operands.
+            /// Rejects vector length mismatches, output capacity failures,
+            /// and scalar errors such as nonfinite operands.
             pub fn exact_matvec(&self, x: &[T]) -> Result<Vec<T::Accumulator>, SparseError> {
-                self.exact_matvec_with_limit(x, DEFAULT_SPARSE_BYTES)
+                self.exact_matvec_with_limit(x, usize::MAX)
             }
 
             /// Multiply by a dense vector with a byte limit on the output

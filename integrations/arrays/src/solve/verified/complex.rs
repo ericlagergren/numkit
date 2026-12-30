@@ -14,8 +14,8 @@ pub trait VerifiedComplexSolve<Rhs> {
     ///
     /// # Errors
     ///
-    /// Checks the complex shapes and rejects order above 16. Precision
-    /// and endpoint limits match [`crate::VerifiedSolve::verified_solve`].
+    /// Checks the complex shapes. Precision and capacity limits match
+    /// [`crate::VerifiedSolve::verified_solve`].
     /// Arithmetic and workspace errors propagate.
     fn verified_complex_solve(
         &self,
@@ -36,8 +36,8 @@ pub trait VerifiedComplexInverse {
     ///
     /// # Errors
     ///
-    /// Rejects nonsquare matrices and order above 16. Precision and
-    /// endpoint limits match [`crate::VerifiedInverse::verified_inverse`].
+    /// Rejects nonsquare matrices. Precision and capacity limits match
+    /// [`crate::VerifiedInverse::verified_inverse`].
     /// Arithmetic and workspace errors propagate.
     fn verified_complex_inverse(
         &self,

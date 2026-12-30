@@ -60,10 +60,8 @@ pub trait VerifiedSingularCounts {
     ///
     /// # Errors
     ///
-    /// Rejects negative or nonfinite thresholds and matrices with
-    /// rows + columns greater than 32. Nonzero endpoints and thresholds
-    /// require at most 1,024 coefficient digits, adjusted exponent below
-    /// 1,024 and scale at most 1,024. Arithmetic errors propagate.
+    /// Rejects negative or nonfinite thresholds and dimension overflow.
+    /// Arithmetic errors propagate.
     fn verified_singular_counts(
         &self,
         threshold: &Decimal,

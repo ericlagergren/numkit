@@ -8,18 +8,12 @@ use super::{Context, Decimal, Status, Svd, SvdError as Error};
 
 mod diagnostics;
 
-const SIDE: usize = 16;
-const SPAN: usize = 32768;
-
 pub(super) fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
         return Err(Error::NonFinite);
     }
     if x.is_zero() {
         return Ok(Decimal::ZERO);
-    }
-    if x.precision() > 512 || x.adjusted().unsigned_abs() > 512 {
-        return Err(Error::Limit);
     }
     Ok(x.clone())
 }
@@ -31,14 +25,11 @@ fn check(x: Decimal, cx: &Context) -> Result<Decimal, Error> {
     if x.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    if x.adjusted().unsigned_abs() > 4096 {
-        return Err(Error::Limit);
-    }
     Ok(x)
 }
 
-fn dot() -> Result<DecimalDot, Error> {
-    DecimalDot::with_limits(SPAN, 2 * SIDE).map_err(|_| Error::Limit)
+fn dot() -> DecimalDot {
+    DecimalDot::new()
 }
 
 fn add(sum: &mut DecimalDot, x: &Decimal, y: &Decimal) -> Result<(), Error> {
@@ -46,7 +37,7 @@ fn add(sum: &mut DecimalDot, x: &Decimal, y: &Decimal) -> Result<(), Error> {
 }
 
 fn product(x: &[Decimal], y: &[Decimal], cx: &mut Context) -> Result<Decimal, Error> {
-    let mut sum = dot()?;
+    let mut sum = dot();
     for (a, b) in x.iter().zip(y) {
         add(&mut sum, a, b)?;
     }
@@ -87,7 +78,7 @@ impl Column {
     fn rotate(&mut self, other: &mut Self, xy: &Decimal, cx: &mut Context) -> Result<(), Error> {
         // Accumulate the difference of squared norms directly to preserve
         // small differences between columns of nearly equal length.
-        let mut delta = dot()?;
+        let mut delta = dot();
         for (x, y) in self.x.iter().zip(&other.x) {
             add(&mut delta, y, y)?;
             add(&mut delta, &-x, x)?;
@@ -105,8 +96,8 @@ impl Column {
         let left = self.x.iter_mut().chain(&mut self.v);
         let right = other.x.iter_mut().chain(&mut other.v);
         for (x, y) in left.zip(right) {
-            let mut a = dot()?;
-            let mut b = dot()?;
+            let mut a = dot();
+            let mut b = dot();
             add(&mut a, &c, x)?;
             add(&mut a, &-&s, y)?;
             add(&mut b, &s, x)?;
@@ -237,15 +228,9 @@ struct Factors {
 }
 
 pub(super) fn parameters(
-    (m, n): (usize, usize),
     tolerance: &Decimal,
     cutoff: &Decimal,
-    max_sweeps: usize,
-    cx: &Context,
 ) -> Result<(Decimal, Decimal), Error> {
-    if m.max(n) > SIDE || max_sweeps > 64 || cx.precision() > 512 {
-        return Err(Error::Limit);
-    }
     if !tolerance.is_finite() || tolerance < &Decimal::ZERO || tolerance >= &Decimal::ONE {
         return Err(Error::InvalidTolerance);
     }
@@ -264,8 +249,10 @@ pub(super) fn compute<M>(
     cx: &mut Context,
     wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
 ) -> Result<Svd<M>, Error> {
-    let thresholds = parameters((m, n), tolerance, cutoff, max_sweeps, cx)?;
-    let mut a = Vec::with_capacity(m * n);
+    let thresholds = parameters(tolerance, cutoff)?;
+    let len = m.checked_mul(n).ok_or(Error::Limit)?;
+    let mut a = Vec::new();
+    a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
     for i in 0..m {
         for j in 0..n {
             a.push(input(&matrix[(i, j)])?);
@@ -283,7 +270,8 @@ pub(super) fn solve<M>(
     cx: &mut Context,
     wrap: impl Fn(usize, usize, Vec<Decimal>) -> Result<M, Error>,
 ) -> Result<Svd<M>, Error> {
-    let mut guard = Context::new(cx.precision() + 16).map_err(|_| Error::Limit)?;
+    let guard_precision = cx.precision().checked_add(16).ok_or(Error::Limit)?;
+    let mut guard = Context::new(guard_precision).map_err(|_| Error::Limit)?;
     let result = Jacobi::new((m, n), a, &mut guard).and_then(|mut state| {
         state.iterate(&tolerance, &cutoff, max_sweeps, &mut guard)?;
         state.normalize(&mut guard)?;

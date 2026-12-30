@@ -239,7 +239,6 @@ fn exact_inclusion_before_output_rounding() -> Test {
 #[test]
 fn empty_singular_and_invalid_test_boxes() -> Test {
     use nalgebra::{DMatrix, DVector};
-    use numkit_arrays::{CorrectionError, VerificationError};
     let run = |n: usize, x: &[D], invertible: bool| {
         let a = DMatrix::from_fn(n, n, |i, j| {
             if i == j && invertible {
@@ -277,12 +276,7 @@ fn empty_singular_and_invalid_test_boxes() -> Test {
         );
     }
     for x in [D::new(1, 1025), D::new(1, -1024)] {
-        assert_eq!(
-            run(1, &[x], true),
-            Err(CorrectionBoxError::Correction(
-                CorrectionError::Verification(VerificationError::Limit)
-            ))
-        );
+        assert!(run(1, &[x], true).is_ok());
     }
     Ok(())
 }

@@ -274,19 +274,29 @@ fn response_length_endpoint_and_workspace_limits() -> Test {
         }))
     );
     let limit = Err(VerificationError::Limit);
-    assert_eq!(run(33, 0, &[], &vec![point(0); 33], 6), limit);
-    assert_eq!(run(0, 17, &[], &[], 6), limit);
-    for p in [0, 4097] {
-        assert_eq!(run(1, 1, &[point(1)], &[point(2)], p), limit);
+    assert!(run(33, 0, &[], &vec![point(0); 33], 6).is_ok());
+    assert!(run(0, 17, &[], &[], 6).is_ok());
+    assert_eq!(run(1, 1, &[point(1)], &[point(2)], 0), limit);
+    assert_eq!(
+        certificate(run(1, 1, &[point(1)], &[point(2)], 4097)?)
+            .0
+            .coefficients,
+        [point(2)]
+    );
+    for e in [1024, -1025] {
+        let x = Entry::singleton(D::from_parts(false, 1u8.into(), e)?)?;
+        assert!(run(1, 1, core::slice::from_ref(&x), &[point(1)], 6).is_ok());
+        assert!(run(1, 1, &[point(1)], &[x], 6).is_ok());
     }
-    for e in [1024, -1025, MAX_EXPONENT] {
-        let bad = Entry::singleton(D::from_parts(false, 1u8.into(), e)?)?;
-        assert_eq!(
-            run(1, 1, core::slice::from_ref(&bad), &[point(1)], 6),
-            limit
-        );
-        assert_eq!(run(1, 1, &[point(0)], &[bad], 6), limit);
-    }
+    let bad = Entry::singleton(D::from_parts(false, 1u8.into(), MAX_EXPONENT)?)?;
+    assert!(matches!(
+        run(1, 1, core::slice::from_ref(&bad), &[point(1)], 6),
+        Err(VerificationError::Arithmetic(_))
+    ));
+    assert!(matches!(
+        run(1, 1, &[point(0)], &[bad], 6),
+        Err(VerificationError::Arithmetic(_))
+    ));
     let zero = Entry::singleton(D::from_parts(true, 0u8.into(), MAX_EXPONENT)?)?;
     let mut data = vec![zero; 32 * 16];
     for i in 0..16 {

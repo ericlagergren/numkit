@@ -209,20 +209,13 @@ pub(crate) fn compute<M>(
     cx: &mut Context,
     wrap: impl Fn(usize, Vec<Decimal>) -> Result<M, Failure>,
 ) -> Result<RealSchur<M>, Error> {
-    if shape.0.max(shape.1) > 16 || max_steps > 512 {
-        return Err(Failure::Limit.into());
-    }
     if !tolerance.is_finite() || tolerance < &Decimal::ZERO || tolerance >= &Decimal::ONE {
         return Err(Error::InvalidTolerance);
     }
-    if !tolerance.is_zero()
-        && (tolerance.precision() > 512 || tolerance.adjusted().unsigned_abs() > 512)
-    {
-        return Err(Failure::Limit.into());
-    }
     let tolerance = exact(tolerance)?;
     let mut r = prepare(shape, matrix, cx)?;
-    let mut work = Context::new(cx.precision() + 16).map_err(|_| Failure::Limit)?;
+    let work_precision = cx.precision().checked_add(16).ok_or(Failure::Limit)?;
+    let mut work = Context::new(work_precision).map_err(|_| Failure::Limit)?;
     let result = iterate(&mut r, &tolerance, max_steps, &mut work);
     cx.raise(work.status());
     let (steps, pairs) = result?;

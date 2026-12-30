@@ -3,7 +3,7 @@
 use numkit::Rational as Q;
 
 use super::{
-    CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, Storage, budget, buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, Storage, budget, buffer, bytes,
     iterative::{SparseSolveError, apply, dot, symmetric, validate},
 };
 
@@ -121,14 +121,14 @@ macro_rules! cg {
             ///
             /// Rejects rectangular or asymmetric matrices, response length
             /// mismatches, negative tolerance, and failure to reserve the
-            /// four working vectors within [`DEFAULT_SPARSE_BYTES`].
+            /// four working vectors.
             pub fn conjugate_gradient(
                 &self,
                 b: &[Q],
                 tolerance: &Q,
                 max_steps: usize,
             ) -> Result<CgReport, SparseSolveError> {
-                self.conjugate_gradient_with_limit(b, tolerance, max_steps, DEFAULT_SPARSE_BYTES)
+                self.conjugate_gradient_with_limit(b, tolerance, max_steps, usize::MAX)
             }
 
             /// As [`Self::conjugate_gradient`] with an explicit byte budget

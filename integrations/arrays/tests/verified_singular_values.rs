@@ -163,12 +163,19 @@ fn limits<M: VerifiedSingularValues>(matrix: &impl Fn(usize, usize, Vec<I>) -> M
         a.verified_singular_values(&D::ZERO, &-D::ONE, 1, 16),
         Err(SvdError::InvalidCutoff)
     ));
-    for (digits, budget) in [(0, 1), (513, 1), (12, 65)] {
-        assert!(matches!(
-            a.verified_singular_values(&D::ZERO, &D::ZERO, budget, digits),
-            Err(SvdError::Limit)
-        ));
-    }
+    assert!(matches!(
+        a.verified_singular_values(&D::ZERO, &D::ZERO, 1, 0),
+        Err(SvdError::Limit)
+    ));
+    assert!(
+        matrix(1, 1, vec![point(2)])
+            .verified_singular_values(&D::ZERO, &D::ZERO, 1, 513)
+            .is_ok()
+    );
+    assert!(matches!(
+        a.verified_singular_values(&D::ZERO, &D::ZERO, 65, 12),
+        Err(SvdError::NoConvergence { sweeps: 65, .. })
+    ));
     let single = |s: &str| I::singleton(s.parse().unwrap()).unwrap();
     for a in [
         matrix(1, 17, vec![point(0); 17]),
@@ -176,10 +183,7 @@ fn limits<M: VerifiedSingularValues>(matrix: &impl Fn(usize, usize, Vec<I>) -> M
         matrix(1, 1, vec![single("1e-513")]),
         matrix(1, 1, vec![single("1e513")]),
     ] {
-        assert!(matches!(
-            a.verified_singular_values(&D::ZERO, &D::ZERO, 1, 4),
-            Err(SvdError::Limit)
-        ));
+        assert!(a.verified_singular_values(&D::ZERO, &D::ZERO, 1, 4).is_ok());
     }
     let scales = matrix(
         2,

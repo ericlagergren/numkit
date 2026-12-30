@@ -209,15 +209,18 @@ mod nd {
             Err(QpError::Shape { .. })
         ));
         for (p, k) in [(4097, 0), (0, 16385)] {
-            assert_eq!(a.exact_minimize(&h, &c, &b, p, k), Err(QpError::Limit));
+            assert!(!matches!(
+                a.exact_minimize(&h, &c, &b, p, k),
+                Err(QpError::Limit)
+            ));
         }
         for (m, n) in [(11, 2), (0, 7)] {
             let a = Array2::from_elem((m, n), Q::ZERO);
             let h = Array2::from_elem((n, n), Q::ONE);
-            assert_eq!(
+            assert!(matches!(
                 a.exact_minimize(&h, &vec![Q::ONE; n], &vec![Q::ZERO; m], 0, 0),
-                Err(QpError::Limit)
-            );
+                Err(QpError::NotPositiveDefinite)
+            ));
         }
         let mut large = Q::ONE;
         for _ in 0..511 {
@@ -234,13 +237,13 @@ mod nd {
         let mut diagonal = arr2(&[[Q::ONE, Q::ZERO], [Q::ZERO, large.clone()]]);
         assert!(run(diagonal.clone()).is_ok());
         diagonal[(1, 1)] = Q::ONE / &huge;
-        assert_eq!(run(diagonal), Err(QpError::Limit));
-        assert_eq!(
+        assert!(run(diagonal).is_ok());
+        assert!(!matches!(
             a.exact_minimize(&h, &[huge, Q::ONE], &b, 2, 1),
             Err(QpError::Limit)
-        );
-        // Strict diagonal dominance gives SPD, but the different large
-        // denominators of these small off-diagonals accumulate in LDLᵀ.
+        ));
+        // Strict diagonal dominance gives SPD, with large denominators
+        // accumulating well past 8192 bits in LDLᵀ.
         let h = Array2::from_shape_fn((6, 6), |(i, j)| {
             if i == j {
                 Q::ONE
@@ -249,10 +252,8 @@ mod nd {
             }
         });
         let a = Array2::from_elem((0, 6), Q::ZERO);
-        assert_eq!(
-            a.exact_minimize(&h, &vec![Q::ZERO; 6], &[], 0, 1),
-            Err(QpError::Limit)
-        );
+        let solved = a.exact_minimize(&h, &vec![Q::ZERO; 6], &[], 0, 1).unwrap();
+        assert!(matches!(solved.certificate, QpCertificate::Optimal { .. }));
     }
 
     // In two dimensions the minimum occurs at a stationary point,

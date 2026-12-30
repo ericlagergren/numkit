@@ -249,17 +249,15 @@ fn exact_empty_shapes_and_limits() -> Test {
             actual: 1
         }))
     );
-    for (n, p) in [(17, 2), (1, 0), (1, 4097)] {
-        assert_eq!(
-            matrix(n, n).verified_complex_inverse(p),
-            Err(VerificationError::Limit)
-        );
+    assert_eq!(
+        matrix(1, 1).verified_complex_inverse(0),
+        Err(VerificationError::Limit)
+    );
+    for (n, p) in [(17, 2), (1, 4097)] {
+        assert!(matrix(n, n).verified_complex_inverse(p).is_ok());
     }
     let mut huge = matrix(1, 1);
     huge[(0, 0)].im = Interval::singleton(D::new(1, 1025))?;
-    assert_eq!(
-        huge.verified_complex_inverse(10),
-        Err(VerificationError::Limit)
-    );
+    assert!(huge.verified_complex_inverse(10).is_ok());
     Ok(())
 }

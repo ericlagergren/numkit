@@ -3,7 +3,7 @@
 use core::ops::Index;
 
 use super::{LinearProgram, LpCertificate, LpError as Error, Rational as Q};
-use crate::optimization::{Limit, add_product, bounded, dot, fits_input};
+use crate::optimization::{Limit, add_product, bounded, dot};
 
 type Result<T> = core::result::Result<T, Error>;
 
@@ -306,14 +306,6 @@ pub(super) fn solve(
             rhs: b.len(),
             objective: c.len(),
         });
-    }
-    if rows > 32
-        || columns > 32
-        || max_pivots > 4096
-        || b.iter().chain(c).any(|x| !fits_input(x))
-        || (0..rows).any(|i| (0..columns).any(|j| !fits_input(&a[(i, j)])))
-    {
-        return Err(Error::Limit);
     }
     let mut table = Tableau::new(a, b, columns, max_pivots);
     let certificate = Original { a, b, c }.certify(&mut table)?;

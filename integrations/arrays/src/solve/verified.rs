@@ -99,9 +99,7 @@ pub trait VerifiedSolve<Rhs> {
     ///
     /// # Errors
     ///
-    /// Rejects invalid shapes, order above 32 or precision outside 1..=4096.
-    /// Nonzero endpoints require at most 1024 coefficient digits, an
-    /// adjusted exponent below 1024 and a scale at most 1024.
+    /// Rejects invalid shapes or precision outside `1..=Context::MAX_PRECISION`.
     /// Arithmetic and capacity errors also propagate.
     /// Singular midpoints and failed contractions are [`Verification`] outcomes.
     fn verified_solve(
@@ -128,9 +126,8 @@ pub trait VerifiedInverse {
     /// # Errors
     ///
     /// Returns [`VerificationError`] on nonsquare inputs, arithmetic
-    /// failure, order above 32 or precision outside 1..=4096. Nonzero
-    /// endpoints require at most 1024 coefficient digits, adjusted
-    /// exponent below 1024 and scale at most 1024. Singular midpoints
+    /// failure, capacity overflow or precision outside
+    /// `1..=Context::MAX_PRECISION`. Singular midpoints
     /// and failed contraction tests are [`Verification`] outcomes.
     fn verified_inverse(
         &self,
@@ -155,9 +152,6 @@ pub(super) mod kernel {
     pub(crate) fn exact(x: &Decimal) -> Result<Rational, VerificationError> {
         if x.is_zero() {
             return Ok(Rational::ZERO);
-        }
-        if x.precision() > 1024 || x.adjusted() >= 1024 || x.scale() > 1024 {
-            return Err(VerificationError::Limit);
         }
         Ok(x.to_rational()?)
     }
@@ -194,9 +188,6 @@ pub(super) mod kernel {
         precision: usize,
     ) -> Result<Context, VerificationError> {
         elimination::dimensions(shape, rhs_len).map_err(VerificationError::System)?;
-        if shape.0 > 32 || !(1..=4096).contains(&precision) {
-            return Err(VerificationError::Limit);
-        }
         Context::new(precision).map_err(|_| VerificationError::Limit)
     }
 
@@ -218,8 +209,13 @@ pub(super) mod kernel {
         output: impl FnOnce(Vec<Bounds>) -> V,
     ) -> Result<Verification<V>, VerificationError> {
         let cx = checked_context(shape, Some(rhs.len()), precision)?;
-        let mut mid = Vec::with_capacity(shape.0);
-        let mut radii = Vec::with_capacity(shape.0);
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(shape.0)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(shape.0)
+            .map_err(|_| VerificationError::Limit)?;
         for b in rhs {
             let (m, r) = split(b)?;
             mid.push(m);
@@ -258,11 +254,7 @@ pub(super) mod kernel {
         rhs_len: Option<usize>,
         precision: usize,
     ) -> Result<Context, VerificationError> {
-        let cx = checked_context(shape, rhs_len, precision)?;
-        if shape.0 > 16 {
-            return Err(VerificationError::Limit);
-        }
-        Ok(cx)
+        checked_context(shape, rhs_len, precision)
     }
 
     // Interleave Re, Im so each scalar a + ib becomes [[a, -b], [b, a]].
@@ -301,7 +293,7 @@ pub(super) mod kernel {
         output: impl FnOnce(Vec<BoxEntry>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
         let cx = complex_context(shape, rhs.as_ref().map(ExactSizeIterator::len), precision)?;
-        let n = 2 * shape.0;
+        let n = shape.0.checked_mul(2).ok_or(VerificationError::Limit)?;
         let rhs = if let Some(entries) = rhs {
             let mut mid = Vec::with_capacity(n);
             let mut radii = Vec::with_capacity(n);
@@ -339,9 +331,18 @@ pub(super) mod kernel {
         mut cx: Context,
         output: impl FnOnce(Vec<Bounds>) -> Result<V, VerificationError>,
     ) -> Result<Verification<V>, VerificationError> {
-        let mut mid = Vec::with_capacity(n * n);
-        let mut radii = Vec::with_capacity(n);
-        let mut row_sums = Vec::with_capacity(n);
+        let len = n.checked_mul(n).ok_or(VerificationError::Limit)?;
+        let mut mid = Vec::new();
+        mid.try_reserve_exact(len)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut radii = Vec::new();
+        radii
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
+        let mut row_sums = Vec::new();
+        row_sums
+            .try_reserve_exact(n)
+            .map_err(|_| VerificationError::Limit)?;
         for i in 0..n {
             let mut row_sum = Rational::ZERO;
             let mut row = Vec::with_capacity(n);

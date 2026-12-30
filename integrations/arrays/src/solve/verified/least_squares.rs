@@ -33,10 +33,8 @@ pub trait VerifiedLeastSquares<Rhs> {
     ///
     /// # Errors
     ///
-    /// Rejects response length mismatches, more than 32 rows or 16
-    /// columns, and precision outside 1..=4096. Nonzero endpoints require
-    /// at most 1,024 coefficient digits, adjusted exponent below 1,024 and
-    /// scale at most 1,024. Arithmetic and workspace errors propagate.
+    /// Rejects response length mismatches and precision outside
+    /// `1..=Context::MAX_PRECISION`. Arithmetic and workspace errors propagate.
     fn verified_least_squares(
         &self,
         rhs: &Rhs,
@@ -275,16 +273,19 @@ mod normal {
         rhs: impl ExactSizeIterator<Item = &'a Entry>,
         precision: usize,
     ) -> Result<(Vec<Row>, Context), VerificationError> {
-        // Apply the solve kernel's row, response and precision limits.
         let cx = checked_context((m, m), Some(rhs.len()), precision)?;
-        if n > 16 {
-            return Err(VerificationError::Limit);
-        }
-        let mut rows = Vec::with_capacity(m);
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(m)
+            .map_err(|_| VerificationError::Limit)?;
         for (i, b) in rhs.enumerate() {
             let (response, noise) = split(b)?;
-            let mut mid = Vec::with_capacity(n);
-            let mut radii = Vec::with_capacity(n);
+            let mut mid = Vec::new();
+            mid.try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
+            let mut radii = Vec::new();
+            radii
+                .try_reserve_exact(n)
+                .map_err(|_| VerificationError::Limit)?;
             for j in 0..n {
                 let (a, r) = split(&matrix[(i, j)])?;
                 mid.push(a);

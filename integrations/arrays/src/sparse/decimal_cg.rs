@@ -3,8 +3,7 @@
 use numkit::{Context, Decimal, Rational as Q};
 
 use super::{
-    CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError, SparseSolveError as Error, Storage,
-    budget, buffer, bytes,
+    CscMatrix, CsrMatrix, SparseError, SparseSolveError as Error, Storage, budget, buffer, bytes,
     iterative::{dot, square, symmetric},
 };
 
@@ -45,9 +44,6 @@ fn input(x: &Decimal) -> Result<Q, Error> {
     if x.is_zero() {
         return Ok(Q::ZERO);
     }
-    if x.precision() > 1024 || x.exponent().unsigned_abs() > 1024 {
-        return Err(Error::DecimalLimit);
-    }
     x.to_rational().map_err(|_| Error::DecimalLimit)
 }
 
@@ -63,10 +59,7 @@ fn inputs(xs: &[Decimal]) -> Result<Vec<Q>, Error> {
 // the next residual uses exactly the solution returned to the caller.
 fn rounded(x: &Q, cx: &mut Context) -> Result<(Decimal, Q), Error> {
     let y = x.to_decimal(cx);
-    if !y.is_finite()
-        || (y.is_zero() && x != &Q::ZERO)
-        || (!y.is_zero() && y.adjusted().unsigned_abs() > 4096)
-    {
+    if !y.is_finite() || (y.is_zero() && x != &Q::ZERO) {
         return Err(Error::DecimalLimit);
     }
     let q = y.to_rational().map_err(|_| Error::DecimalLimit)?;
@@ -95,9 +88,6 @@ fn solve(
 ) -> Result<DecimalCgReport, Error> {
     let n = b.len();
     square(a, csc, n)?;
-    if !(1..=4096).contains(&precision) {
-        return Err(Error::DecimalLimit);
-    }
     let mut cx = Context::new(precision).map_err(|_| Error::DecimalLimit)?;
     let tolerance = input(tolerance)?;
     if tolerance < Q::ZERO {
@@ -200,10 +190,7 @@ macro_rules! decimal_cg {
             ///
             /// Rejects nonsquare or asymmetric matrices, wrong response
             /// length, nonfinite inputs, negative tolerance, precision
-            /// outside 1..=4096, and workspace errors. Nonzero inputs have
-            /// at most 1024 digits and absolute stored exponent 1024.
-            /// Rounded nonzero iterates and directions must have absolute
-            /// adjusted exponent at most 4096.
+            /// outside `1..=Context::MAX_PRECISION`, and workspace errors.
             pub fn conjugate_gradient_at(
                 &self,
                 b: &[Decimal],
@@ -216,15 +203,14 @@ macro_rules! decimal_cg {
                     tolerance,
                     max_steps,
                     precision,
-                    DEFAULT_SPARSE_BYTES,
+                    usize::MAX,
                 )
             }
 
             /// As [`Self::conjugate_gradient_at`] with an explicit byte
             /// limit for the decimal solution, five rational vectors
-            /// and one rational per stored entry. The default is
-            /// [`DEFAULT_SPARSE_BYTES`]. Internal coefficient allocations
-            /// are excluded.
+            /// and one rational per stored entry. Internal coefficient
+            /// allocations are excluded.
             ///
             /// # Errors
             ///

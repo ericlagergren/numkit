@@ -224,20 +224,32 @@ fn symmetry_and_limits() -> Test {
             Err(InertiaError::NonFiniteShift)
         );
     }
-    let limit = Err(InertiaError::Verification(VerificationError::Limit));
-    assert_eq!(run(33, 33, &vec![point(0); 33 * 33], &D::ZERO), limit);
-    for exp in [1024, -1025, MAX_EXPONENT] {
+    assert_eq!(
+        run(33, 33, &vec![point(0); 33 * 33], &D::ZERO)?,
+        counts(0, 33, 0)
+    );
+    for exp in [1024, -1025] {
         let x = D::from_parts(false, 1u8.into(), exp)?;
-        assert_eq!(run(1, 1, &[point(0)], &x), limit);
-        assert_eq!(run(1, 1, &[Entry::singleton(x)?], &D::ZERO), limit);
+        assert_eq!(run(1, 1, &[point(0)], &x)?, counts(1, 0, 0));
+        assert_eq!(
+            run(1, 1, &[Entry::singleton(x)?], &D::ZERO)?,
+            counts(0, 0, 1)
+        );
     }
-    // Both representations of a mirrored pair are checked independently,
-    // even when their values are equal.
+    let max_exp = D::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
+    assert!(matches!(
+        run(1, 1, &[point(0)], &max_exp),
+        Err(InertiaError::Verification(VerificationError::Arithmetic(_)))
+    ));
+    assert!(matches!(
+        run(1, 1, &[Entry::singleton(max_exp)?], &D::ZERO),
+        Err(InertiaError::Verification(VerificationError::Arithmetic(_)))
+    ));
     let tiny = Entry::singleton(D::from_parts(false, 1u8.into(), -1024)?)?;
     let extra = Entry::singleton(D::from_parts(false, 10u8.into(), -1025)?)?;
     assert_eq!(
-        run(2, 2, &[point(0), extra, tiny, point(0)], &D::ZERO),
-        limit
+        run(2, 2, &[point(0), extra, tiny, point(0)], &D::ZERO)?,
+        counts(1, 0, 1)
     );
     let zero = D::from_parts(false, 0u8.into(), MAX_EXPONENT)?;
     let mut matrix = vec![Entry::singleton(zero.clone())?; 32 * 32];

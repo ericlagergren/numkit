@@ -70,9 +70,8 @@ pub trait DecimalHessenberg {
     ///
     /// # Errors
     ///
-    /// Requires finite square input of order ≤32, precision ≤512 and
-    /// nonzero entries of ≤512 digits and absolute adjusted exponent
-    /// ≤512. Rejects excessive intermediate exponents and dot spans,
+    /// Requires finite square input. Rejects capacity overflows and exact
+    /// arithmetic failures,
     /// overflow, underflow and inconclusive basis independence checks.
     fn decimal_hessenberg(
         &self,

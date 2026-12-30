@@ -194,7 +194,7 @@ fn inputs_and_exact_memory_limits() -> Test {
     let n = 4096;
     let large = CsrMatrix::new(n, n, vec![0; n + 1], vec![], vec![])?;
     assert!(matches!(
-        large.gmres(&vec![Q::ONE; n], &Q::ZERO, n, n),
+        large.gmres_with_limit(&vec![Q::ONE; n], &Q::ZERO, n, n, 1024),
         Err(Storage(SparseError::Limit { .. }))
     ));
     Ok(())

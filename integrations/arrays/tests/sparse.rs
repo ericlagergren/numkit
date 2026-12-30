@@ -3,7 +3,7 @@ use numkit::{
     Bid64, Context, ConversionError, Decimal, Rational as Q, RationalDot, Rounding, Scaled128,
     Status,
 };
-use numkit_arrays::{CscMatrix, CsrMatrix, DEFAULT_SPARSE_BYTES, SparseError};
+use numkit_arrays::{CscMatrix, CsrMatrix, SparseError};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -281,13 +281,13 @@ fn checked_lengths_and_buffer_budgets() -> Test {
         empty.transpose().exact_matvec(&[]),
         Err(SparseError::Capacity)
     ));
-    let large = CsrMatrix::<Q>::new(0, DEFAULT_SPARSE_BYTES, vec![0], vec![], vec![])?;
+    let large = CsrMatrix::<Q>::new(0, 256 * 1024 * 1024, vec![0], vec![], vec![])?;
     assert!(matches!(
-        large.clone().into_csc(),
+        large.clone().into_csc_with_limit(1024),
         Err(SparseError::Limit { .. })
     ));
     assert!(matches!(
-        large.transpose().exact_matvec(&[]),
+        large.transpose().exact_matvec_with_limit(&[], 1024),
         Err(SparseError::Limit { .. })
     ));
     Ok(())

@@ -172,19 +172,32 @@ fn shape_scale_and_threshold_limits() -> Test {
             assert_eq!(run(m, n, &[], &t)?, exact(0, 0, 0));
         }
     }
-    let limit = Err(Error::Inertia(InertiaError::Verification(
-        VerificationError::Limit,
-    )));
-    assert_eq!(run(0, 33, &[], &D::ZERO), limit);
-    assert_eq!(run(2, 31, &vec![point(1); 62], &D::ONE), limit);
+    assert_eq!(run(0, 33, &[], &D::ZERO)?, exact(0, 0, 0));
+    assert!(run(2, 31, &vec![point(1); 62], &D::ONE).is_ok());
     for x in [D::INFINITY, -D::INFINITY, D::NAN, -D::ONE] {
         assert_eq!(run(1, 1, &[point(0)], &x), Err(Error::InvalidThreshold));
     }
-    for e in [1024, -1025, MAX_EXPONENT] {
+    for e in [1024, -1025] {
         let v = D::from_parts(false, 1u8.into(), e)?;
-        assert_eq!(run(1, 1, &[point(0)], &v), limit);
-        assert_eq!(run(1, 1, &[Entry::singleton(v)?], &D::ZERO), limit);
+        assert_eq!(run(1, 1, &[point(0)], &v)?, exact(1, 0, 0));
+        assert_eq!(
+            run(1, 1, &[Entry::singleton(v)?], &D::ZERO)?,
+            exact(0, 0, 1)
+        );
     }
+    let max_v = D::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
+    assert!(matches!(
+        run(1, 1, &[point(0)], &max_v),
+        Err(Error::Inertia(InertiaError::Verification(
+            VerificationError::Arithmetic(_)
+        )))
+    ));
+    assert!(matches!(
+        run(1, 1, &[Entry::singleton(max_v)?], &D::ZERO),
+        Err(Error::Inertia(InertiaError::Verification(
+            VerificationError::Arithmetic(_)
+        )))
+    ));
     let tiny = D::from_parts(false, 1u8.into(), -1024)?;
     let huge = D::from_parts(false, 1u8.into(), 1023)?;
     let zero = D::from_parts(false, 0u8.into(), MAX_EXPONENT)?;

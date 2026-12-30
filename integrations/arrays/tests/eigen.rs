@@ -224,31 +224,30 @@ mod nd {
                 .unwrap_err(),
             Error::NotSymmetric { row: 1, column: 0 }
         );
-        for matrix in [
-            Array2::from_elem((17, 17), D::NAN),
-            arr2(&[[D::new(1, 513)]]),
-            arr2(&[[D::new(1, -513)]]),
-            arr2(&[["7".repeat(513).parse().unwrap()]]),
+        let diag17 = Array2::from_shape_fn((17, 17), |(i, j)| if i == j { d(2) } else { D::ZERO });
+        let r17 = diag17
+            .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
+            .unwrap();
+        assert_eq!(r17.values.len(), 17);
+        assert!(r17.values.iter().all(|v| *v == d(2)));
+        for value in [
+            D::new(1, 513),
+            D::new(1, -513),
+            "7".repeat(513).parse().unwrap(),
         ] {
-            assert_eq!(
-                matrix
-                    .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
-                    .unwrap_err(),
-                Error::Limit
-            );
+            let r = arr2(&[[value.clone()]])
+                .decimal_symmetric_eigen(&D::ZERO, 1, &mut cx)
+                .unwrap();
+            assert_eq!(r.values, [cx.round(&value)]);
         }
-        assert_eq!(
-            a.decimal_symmetric_eigen(&D::ZERO, 65, &mut cx)
-                .unwrap_err(),
-            Error::Limit
-        );
+        let r65 = a.decimal_symmetric_eigen(&D::ZERO, 65, &mut cx).unwrap();
+        assert_eq!(r65.values.len(), 1);
         let mut huge = Context::new(513).unwrap();
-        assert_eq!(
-            a.decimal_symmetric_eigen(&D::ZERO, 1, &mut huge)
-                .unwrap_err(),
-            Error::Limit
-        );
-        assert!(cx.status().is_empty());
+        let r513 = arr2(&[[d(3)]])
+            .decimal_symmetric_eigen(&D::ZERO, 1, &mut huge)
+            .unwrap();
+        assert_eq!(r513.values, [d(3)]);
+        assert!(cx.status().contains(Status::INEXACT));
     }
 
     #[test]

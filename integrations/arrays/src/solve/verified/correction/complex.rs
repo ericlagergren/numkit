@@ -120,12 +120,14 @@ pub(super) fn prepare<'a>(
 ) -> Result<kernel::Prepared, CorrectionError> {
     let cx = kernel::context(shapes, rhs.len(), y.len(), precision)?;
     let n = rhs.len();
-    if n > 16 {
-        return Err(VerificationError::Limit.into());
-    }
     let y = y.map(point).collect::<Result<Vec<_>, _>>()?;
-    let mut rows = Vec::with_capacity(n);
-    let mut right = Vec::with_capacity(n);
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(n)
+        .map_err(|_| VerificationError::Limit)?;
+    let mut right = Vec::new();
+    right
+        .try_reserve_exact(n)
+        .map_err(|_| VerificationError::Limit)?;
     for (i, b) in rhs.enumerate() {
         let mut b = BoxData::read(b)?;
         let mut row = Vec::with_capacity(n);

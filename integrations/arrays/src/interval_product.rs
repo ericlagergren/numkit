@@ -20,18 +20,10 @@ pub struct IntervalDot {
     sum: Option<Bounds>,
 }
 
-// Bound work before aligning any coefficients. Only extreme zero
-// quanta require a copy of the interval.
+// Normalize zeros so arbitrary zero quanta do not change product scales.
 fn bounded(x: &Bounds) -> Result<Cow<'_, Bounds>, ConversionError> {
     let (lo, hi) = x.as_bounds();
-    let mut normalize = false;
-    for value in [lo, hi] {
-        if value.is_zero() {
-            normalize |= value.scale().unsigned_abs() > 4096;
-        } else if value.precision() > 4096 || value.adjusted().unsigned_abs() > 4096 {
-            return Err(ConversionError::Range);
-        }
-    }
+    let normalize = (lo.is_zero() && lo.scale() != 0) || (hi.is_zero() && hi.scale() != 0);
     if normalize {
         let canonical = |v: &Decimal| {
             if v.is_zero() {
@@ -51,9 +43,8 @@ impl IntervalDot {
     ///
     /// # Errors
     ///
-    /// Returns `Range` for nonzero endpoints with more than 4096 digits
-    /// or adjusted exponent outside −4096..=4096. Exact arithmetic errors
-    /// also propagate. Failure leaves the accumulator unchanged.
+    /// Propagates exact arithmetic and representation errors. Failure leaves
+    /// the accumulator unchanged.
     pub fn add_product(&mut self, a: &Bounds, b: &Bounds) -> Result<(), ConversionError> {
         let (a, b) = (bounded(a)?, bounded(b)?);
         let mut cx = Context::UNLIMITED;
