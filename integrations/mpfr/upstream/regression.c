@@ -479,7 +479,205 @@ static void check_sparse_sum(void) {
     mpfr_clears(big, neg, one, tiny, result, (mpfr_ptr)0);
 }
 
+#ifdef NUMKIT_MPFR_STANDALONE
+/* Acb bounds identify the lower 144-bit magnitude and the side of its
+ * midpoint. At emax the two signs differ only near the 120th bit. */
+static void check_large_li2(void) {
+    const struct {
+        long e;
+        int k;
+        const char *m;
+        long shift;
+        int increment;
+    } cases[] = {
+#include "standalone-li2-vectors.inc"
+    };
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_t x, expected;
+    mpfr_inits2(144, x, expected, (mpfr_ptr)0);
+    mpz_t m;
+    mpz_init(m);
+    for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+        for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+            mpfr_rnd_t r = modes[k];
+            int incr = r == MPFR_RNDN ? cases[j].increment : r == MPFR_RNDD || r == MPFR_RNDA;
+            assert(mpz_set_str(m, cases[j].m, 10) == 0);
+            mpz_add_ui(m, m, incr);
+            mpz_neg(m, m);
+            assert(mpfr_set_z_2exp(expected, m, cases[j].shift, MPFR_RNDN) == 0);
+            assert(mpfr_set_si_2exp(x, cases[j].k, cases[j].e - 2, MPFR_RNDN) == 0);
+            mpfr_clear_flags();
+            mpfr_set_erangeflag();
+            int t = mpfr_li2(x, x, r);
+            assert(mpfr_equal_p(x, expected));
+            assert((incr ? -t : t) > 0);
+            assert(mpfr_flags_save() == (MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+        }
+    }
+    /* The least significant bit of u has shift -143067. The final
+     * displacement is below the Acb bracket width at 144 bits. */
+    mpfr_t wide;
+    mpfr_init2(wide, 143068);
+    assert(mpfr_set_si_2exp(wide, 3, mpfr_get_emax() - 2, MPFR_RNDN) == 0);
+    mpfr_nextabove(wide);
+    assert(mpfr_min_prec(wide) == 143068);
+    mpfr_set_prec(x, 53);
+    assert(mpfr_set_si_2exp(expected, -8655072057804175L, 69, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_li2(x, wide, MPFR_RNDN) < 0);
+    assert(mpfr_equal_p(x, expected));
+    assert(mpfr_flags_save() == MPFR_FLAGS_INEXACT);
+    mpfr_clear(wide);
+    /* The argument stays in range even when the result is below emin. */
+    assert(mpfr_set_si_2exp(x, -1, mpfr_get_emax() - 1, MPFR_RNDN) == 0);
+    assert(mpfr_set_emin(128) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_li2(x, x, MPFR_RNDN) > 0);
+    assert(mpfr_zero_p(x) && mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_UNDERFLOW));
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+    mpz_clear(m);
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+}
+
+/* Check the first guaranteed Ei overflow and underflow, both signs
+ * in place. Test the widest available bounds and a narrower range. */
+static void check_large_ei(void) {
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_t x, expected;
+    mpfr_inits2(53, x, expected, (mpfr_ptr)0);
+    for (int narrow = 0; narrow <= 1; ++narrow) {
+        assert(mpfr_set_emin(narrow ? -32 : mpfr_get_emin_min()) == 0);
+        assert(mpfr_set_emax(narrow ? 70 : mpfr_get_emax_max()) == 0);
+        const long exponents[] = {63, 64, mpfr_get_emax()};
+        for (size_t j = 0; j < sizeof exponents / sizeof exponents[0]; ++j) {
+            for (int sign = -1; sign <= 1; sign += 2) {
+                for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                    mpfr_rnd_t r = modes[k];
+                    int outward = r == MPFR_RNDA || (sign < 0 ? r == MPFR_RNDD :
+                        r == MPFR_RNDU || r == MPFR_RNDN);
+                    if (sign > 0 && !outward)
+                        assert(mpfr_set_ui_2exp(expected, (1UL << 53) - 1,
+                            mpfr_get_emax() - 53, MPFR_RNDN) == 0);
+                    if (sign < 0 && outward)
+                        assert(mpfr_set_si_2exp(expected, -1, mpfr_get_emin() - 1,
+                            MPFR_RNDN) == 0);
+                    assert(mpfr_set_d(x, sign * 0.5, MPFR_RNDN) == 0);
+                    assert(mpfr_set_exp(x, exponents[j]) == 0);
+                    mpfr_clear_flags();
+                    mpfr_set_erangeflag();
+                    int t = mpfr_eint(x, x, r);
+                    assert((outward ? sign : -sign) * t > 0);
+                    assert((mpfr_signbit(x) != 0) == (sign < 0));
+                    if (sign > 0 && outward) assert(mpfr_inf_p(x));
+                    else if (sign < 0 && !outward) assert(mpfr_zero_p(x));
+                    else assert(mpfr_equal_p(x, expected));
+                    mpfr_flags_t range = sign > 0 ? MPFR_FLAGS_OVERFLOW : MPFR_FLAGS_UNDERFLOW;
+                    assert(mpfr_flags_save() == (range | MPFR_FLAGS_ERANGE | MPFR_FLAGS_INEXACT));
+                }
+            }
+        }
+    }
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+}
+
+/* Truncated 53-bit magnitudes and the nearest increment for x=.75*2^e.
+ * Generate the table with tools/mpfr_origin.py. The Y1 shift includes -e. */
+static void check_origin(void) {
+    const struct {
+        long e;
+        long m[4], shift[4];
+        int increment[4];
+    } cases[] = {
+#include "standalone-origin-vectors.inc"
+    };
+    const mpfr_rnd_t modes[] = {MPFR_RNDN, MPFR_RNDZ, MPFR_RNDU, MPFR_RNDD, MPFR_RNDA};
+    mpfr_exp_t low = mpfr_get_emin(), high = mpfr_get_emax();
+    assert(mpfr_set_emin(mpfr_get_emin_min()) == 0);
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_t x, expected;
+    mpfr_inits2(53, x, expected, (mpfr_ptr)0);
+    for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+        /* Ei(+x), Y0, Y1, Ei(-x), Y_{-1}, Ai(+x), Ai(-x), all in place. */
+        const int columns[] = {0, 1, 2, 0, 2, 3, 3};
+        for (size_t op = 0; op < sizeof columns / sizeof columns[0]; ++op) {
+            int index = columns[op];
+            long sign = op >= 4 ? 1 : -1;
+            for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+                mpfr_rnd_t r = modes[k];
+                int incr = r == MPFR_RNDN ? cases[j].increment[index] :
+                    r == MPFR_RNDA || r == (sign < 0 ? MPFR_RNDD : MPFR_RNDU);
+                long m = sign * (cases[j].m[index] + incr);
+                assert(mpfr_set_si_2exp(expected, m, cases[j].shift[index], MPFR_RNDN) == 0);
+                assert(mpfr_set_d(x, op == 3 || op == 6 ? -0.75 : 0.75, MPFR_RNDN) == 0);
+                assert(mpfr_set_exp(x, cases[j].e) == 0);
+                mpfr_clear_flags();
+                mpfr_set_erangeflag();
+                int t = op >= 5 ? mpfr_ai(x, x, r) :
+                    op == 4 ? mpfr_yn(x, -1, x, r) :
+                    op == 2 ? mpfr_y1(x, x, r) :
+                    op == 1 ? mpfr_y0(x, x, r) : mpfr_eint(x, x, r);
+                assert(mpfr_equal_p(x, expected));
+                assert((incr ? sign : -sign) * t > 0);
+                assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_ERANGE));
+            }
+        }
+    }
+    /* The 92-bit standalone input has shift emin-1 after stripping zeros. */
+    mpfr_t tiny;
+    mpfr_init2(tiny, 92);
+    assert(mpfr_set_d(tiny, 0.5, MPFR_RNDN) == 0);
+    assert(mpfr_set_exp(tiny, mpfr_get_emin()) == 0);
+    assert(mpfr_set_emax(-2) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_ai(x, tiny, MPFR_RNDU) > 0);
+    assert(mpfr_inf_p(x) && !mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_OVERFLOW));
+    assert(mpfr_set_emax(mpfr_get_emax_max()) == 0);
+    mpfr_clear(tiny);
+    /* The very smallest positive input takes Y1 beyond emax. */
+    for (size_t k = 0; k < sizeof modes / sizeof modes[0]; ++k) {
+        mpfr_rnd_t r = modes[k];
+        int outward = r == MPFR_RNDD || r == MPFR_RNDA || r == MPFR_RNDN;
+        assert(mpfr_set_d(x, 0.5, MPFR_RNDN) == 0);
+        assert(mpfr_set_exp(x, mpfr_get_emin()) == 0);
+        mpfr_clear_flags();
+        int t = mpfr_y1(x, x, r);
+        assert((outward ? -t : t) > 0);
+        assert(mpfr_signbit(x) && (mpfr_inf_p(x) != 0) == outward);
+        assert(mpfr_flags_save() == (MPFR_FLAGS_INEXACT | MPFR_FLAGS_OVERFLOW));
+    }
+    assert(mpfr_set_si_2exp(x, -1, -200000, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_y0(x, x, MPFR_RNDN) == 0);
+    assert(mpfr_nan_p(x) && mpfr_flags_save() == MPFR_FLAGS_NAN);
+    assert(mpfr_set_emax(10) == 0);
+    assert(mpfr_set_ui_2exp(x, 1, -200000, MPFR_RNDN) == 0);
+    mpfr_clear_flags();
+    assert(mpfr_eint(x, x, MPFR_RNDD) < 0);
+    assert(mpfr_inf_p(x) && mpfr_signbit(x));
+    assert(mpfr_flags_save() == (MPFR_FLAGS_OVERFLOW | MPFR_FLAGS_INEXACT));
+    mpfr_clears(x, expected, (mpfr_ptr)0);
+    mpfr_clear_flags();
+    assert(mpfr_set_emin(low) == 0);
+    assert(mpfr_set_emax(high) == 0);
+}
+#endif
+
 int main(void) {
+#ifdef NUMKIT_MPFR_STANDALONE
+    check_large_li2();
+    check_large_ei();
+    check_origin();
+#endif
     check_sparse_sum();
     trig_ranges();
     check_hyperbolic();

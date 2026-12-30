@@ -57,15 +57,33 @@ int mpfr_log10p1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_log(x
 int mpfr_exp2m1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_exp(x, y, r, 0); }
 int mpfr_exp10m1(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { return shifted_exp(x, y, r, 1); }
 
-#define DECIMAL_SPECIAL(name, op) \
-    int mpfr_##name(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) { \
-        return unary(x, y, r, work(x), numkit_decimal_##op); \
+#include "standalone-origin.inc"
+
+int mpfr_ai(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
+        return origin_limit(x, y, r, ORIGIN_AI, 1);
+    return unary(x, y, r, work(x), numkit_decimal_airy_ai);
+}
+
+int mpfr_eint(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    /* For u >= 2^62, Ei(u) > exp(u-1)/u overflows even at the largest
+     * emax. |Ei(-u)| < exp(-u)/u lies below half the smallest positive
+     * value even at the lowest emin, so nearest rounds to negative zero. */
+    if (mpfr_regular_p(y) && y->_mpfr_exp >= 63) {
+        if (mpfr_signbit(y)) return extreme(x, -1, 0, away(-1, r));
+        return mpfr_overflow(x, r, 1);
     }
-DECIMAL_SPECIAL(ai, airy_ai)
-DECIMAL_SPECIAL(eint, ei)
-#undef DECIMAL_SPECIAL
+    if (mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT)
+        return origin_limit(x, y, r, ORIGIN_EI, -1);
+    return unary(x, y, r, work(x), numkit_decimal_ei);
+}
+
+#include "standalone-li2.inc"
 
 int mpfr_li2(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
+    if (mpfr_regular_p(y) && y->_mpfr_exp > MAX_DYADIC_SHIFT &&
+        mpfr_min_prec(y) <= 1 - MIN_DYADIC_SHIFT)
+        return large_li2(x, y, r);
     /* Li₂(y) − y is positive and O(y²) near the origin. */
     if (tiny(x, y)) return near_value(x, y, 1, r);
     uint32_t p = unary_work(x, y);
@@ -137,6 +155,11 @@ int mpfr_erf(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 static int bessel(mpfr_ptr x, long n, mpfr_srcptr y, mpfr_rnd_t r, int second) {
     if (!second && mpfr_inf_p(y)) { mpfr_set_zero(x, 1); return 0; }
     if (n < INT32_MIN || n > INT32_MAX) unsupported("Bessel order");
+    if (second && mpfr_regular_p(y) && y->_mpfr_exp < MIN_DYADIC_SHIFT) {
+        if (mpfr_signbit(y)) { mpfr_set_nan(x); return 0; }
+        if (!n) return origin_limit(x, y, r, ORIGIN_Y0, -1);
+        if (n == 1 || n == -1) return origin_limit(x, y, r, ORIGIN_Y1, -(int)n);
+    }
     numkit_decimal *a = decimal(y);
     numkit_decimal_result z = (second ? numkit_decimal_bessel_y : numkit_decimal_bessel_j)(
         a, (int32_t)n, work(x), mode(r));
