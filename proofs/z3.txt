@@ -97,6 +97,8 @@ log residual derivative for positive r
 log residual derivative for negative r
 log residual correction interval
 log residual quadratic error identity
+log near-one direct series exponent
+log near-one downward power step
 [odd_rational.py]
 odd series leaf
 odd series merge sign 1

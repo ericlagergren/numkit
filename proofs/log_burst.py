@@ -74,3 +74,16 @@ correction = z.Real("correction")
 prove("log residual quadratic error identity",
       [-1 < r, correction*(1+r) == r],
       z.And((r-correction)*(1+r) == r**2, r >= correction))
+
+# If z < 2^-k, its seventeenth power is below one grid unit.
+# Here k = floor(bits / 16) and the normalized bit length difference
+# is at least k+1. The recurrence rounds down at each multiplication.
+bits, k, remainder = z.Reals("bits k remainder")
+prove("log near-one direct series exponent",
+      [bits >= 4096, bits == 16*k+remainder, 0 <= remainder, remainder < 16],
+      17*k > bits)
+power, square, z2, exact_power, rounded = z.Reals("power square z2 exact_power rounded")
+prove("log near-one downward power step",
+      [0 <= power, power <= exact_power, 0 <= square, square <= z2,
+       0 <= rounded, rounded <= power*square],
+      rounded <= exact_power*z2)
