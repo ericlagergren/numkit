@@ -173,7 +173,9 @@ pub(super) fn integrate(
     for (j, r) in row.iter_mut().enumerate().skip(1) {
         *r = restrict(
             r.clone(),
-            coordinate.powi_with(j as i32, cx)?.mul_with(&mass, cx)?,
+            coordinate
+                .powi_with(i32::try_from(j).map_err(|_| RealError::Limit)?, cx)?
+                .mul_with(&mass, cx)?,
         )?;
     }
     row[0] = mass.clone();

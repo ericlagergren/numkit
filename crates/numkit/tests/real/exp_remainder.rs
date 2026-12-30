@@ -1,7 +1,7 @@
 //! Independent checks of analytic tails and the full value enclosure.
 
 use numkit::{
-    Ball, ConversionError, Decimal as D,
+    Ball, Context, ConversionError, Decimal as D,
     real::{BallPolynomial as Poly, Bounds, RealError, TruncatedPolynomial, TruncatedProduct},
 };
 
@@ -126,7 +126,13 @@ fn zero_remainders_and_restricted_evaluation() -> Test {
 fn limits_and_overflow_are_explicit() -> Test {
     let x = line()?;
     let unit = Bounds::new(-D::ONE, D::ONE)?;
-    for (order, p) in [(65, 16), (0, 0), (1, 4097), (usize::MAX, usize::MAX)] {
+    assert!(x.truncated_exp_on(65, &unit, 4097).is_ok());
+    for (order, p) in [
+        (i32::MAX as usize, 16),
+        (0, 0),
+        (1, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(x.truncated_exp_on(order, &unit, p), Err(RealError::Limit));
     }
     let model = x.truncated_exp_on(8, &unit, 32)?;

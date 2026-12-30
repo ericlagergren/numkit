@@ -2,7 +2,7 @@
 
 mod inverse_circular;
 
-use alloc::{rc::Rc, vec, vec::Vec};
+use alloc::{rc::Rc, vec::Vec};
 
 pub(crate) use inverse_hyperbolic::{acosh_bounds, asinh_bounds};
 
@@ -19,11 +19,27 @@ mod quadrature;
 pub use quadrature::{TaylorIntegral, TaylorStop, integrate_taylor};
 
 /// Check the order and precision, then make a context.
+/// Require positive order whose double fits in `i32` for power bounds.
 fn model_context<T: RealEndpoint>(order: usize, precision: usize) -> Result<T::Context, RealError> {
-    if !(1..=16).contains(&order) || !(1..=4096).contains(&precision) {
+    if order == 0 || order > (i32::MAX as usize) / 2 {
         return Err(RealError::Limit);
     }
     T::Context::new(precision).map_err(|_| RealError::Limit)
+}
+
+/// Make a working context with up to 24 guard digits within endpoint capacity.
+fn guard_context<T: RealEndpoint>(cx: &T::Context) -> Result<T::Context, RealError> {
+    T::Context::new(cx.precision().saturating_add(24).min(T::MAX_WORK))
+        .map_err(|_| RealError::Limit)
+}
+
+/// Copy model coefficients with fallible exact reservation.
+fn clone_terms<T: RealEndpoint>(terms: &[Bounds<T>]) -> Result<Vec<Bounds<T>>, RealError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(terms.len())
+        .map_err(|_| RealError::Limit)?;
+    out.extend_from_slice(terms);
+    Ok(out)
 }
 
 /// One independent measurement and the arithmetic used on its models.
@@ -77,9 +93,10 @@ impl<T: RealEndpoint> RealSet<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] outside orders 1 through 16 or working
-    /// precisions 1 through 4,096 significant digits. Propagates arithmetic
-    /// failures while enclosing the input and choosing the center.
+    /// Returns [`RealError::Limit`] for zero order, orders whose product
+    /// degree overflows `i32`, unsupported working precision, or coefficient
+    /// storage that overflows capacity. Propagates arithmetic failures while
+    /// enclosing the input and choosing the center.
     #[expect(clippy::indexing_slicing, reason = "the order is at least one")]
     pub fn taylor(
         &self,
@@ -87,12 +104,15 @@ impl<T: RealEndpoint> RealSet<T> {
         precision: usize,
     ) -> Result<Option<TaylorModel<T>>, RealError> {
         let mut cx = model_context::<T>(order, precision)?;
+        let len = order.checked_add(1).ok_or(RealError::Limit)?;
         let Some(domain) = self.bounds(&mut cx)? else {
             return Ok(None);
         };
         let center = midpoint(&domain, &mut cx)?;
         let remainder = Bounds::singleton(T::ZERO)?;
-        let mut terms = vec![remainder.clone(); order + 1];
+        let mut terms = Vec::new();
+        terms.try_reserve_exact(len).map_err(|_| RealError::Limit)?;
+        terms.resize(len, remainder.clone());
         terms[0] = center.clone();
         terms[1] = Bounds::singleton(T::ONE)?;
         Ok(Some(TaylorModel {
@@ -118,7 +138,7 @@ fn evaluate<T: RealEndpoint>(
         if c.is_singleton() && c.contains_zero() {
             continue;
         }
-        let power = h.powi_with(k as i32, cx)?;
+        let power = h.powi_with(i32::try_from(k).map_err(|_| RealError::Limit)?, cx)?;
         sum = c.mul_add_with(&power, &sum, cx)?;
     }
     Ok(sum)
@@ -170,12 +190,25 @@ impl<T: RealEndpoint> TaylorModel<T> {
     )]
     fn constant_interval(&self, value: Bounds<T>) -> Result<Self, RealError> {
         let remainder = Bounds::singleton(T::ZERO)?;
-        let mut terms = vec![remainder.clone(); self.terms.len()];
+        let mut terms = Vec::new();
+        terms
+            .try_reserve_exact(self.terms.len())
+            .map_err(|_| RealError::Limit)?;
+        terms.resize(self.terms.len(), remainder.clone());
         terms[0] = value;
         Ok(Self {
             axis: self.axis.clone(),
             terms,
             remainder,
+        })
+    }
+
+    /// Clone this model with fallible coefficient storage reservation.
+    fn try_clone(&self) -> Result<Self, RealError> {
+        Ok(Self {
+            axis: self.axis.clone(),
+            terms: clone_terms(&self.terms)?,
+            remainder: self.remainder.clone(),
         })
     }
 
@@ -264,7 +297,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
             return Ok(Bounds::singleton(T::ZERO)?);
         }
         let mut out = self.axis.cx;
-        let mut cx = T::Context::new(out.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut cx = guard_context::<T>(&out)?;
         let a = Bounds::singleton(from.clone())?;
         let b = Bounds::singleton(to.clone())?;
         let width = b.sub_with(&a, &mut cx)?;
@@ -324,12 +357,16 @@ impl<T: RealEndpoint> TaylorModel<T> {
                 a.add_with(b, &mut cx)
             }
         };
-        let mut z = self.clone();
-        for (a, b) in z.terms.iter_mut().zip(&rhs.terms) {
+        let mut terms = clone_terms(&self.terms)?;
+        for (a, b) in terms.iter_mut().zip(&rhs.terms) {
             *a = op(a, b)?;
         }
-        z.remainder = op(&self.remainder, &rhs.remainder)?;
-        Ok(z)
+        let remainder = op(&self.remainder, &rhs.remainder)?;
+        Ok(Self {
+            axis: self.axis.clone(),
+            terms,
+            remainder,
+        })
     }
 
     /// Add models coefficient by coefficient.
@@ -360,7 +397,15 @@ impl<T: RealEndpoint> TaylorModel<T> {
     pub fn mul(&self, rhs: &Self) -> Result<Self, RealError> {
         let mut cx = self.shared(rhs)?;
         let n = self.terms.len();
-        let mut terms = vec![Bounds::singleton(T::ZERO)?; 2 * n - 1];
+        let product_len = n
+            .checked_mul(2)
+            .and_then(|v| v.checked_sub(1))
+            .ok_or(RealError::Limit)?;
+        let mut terms = Vec::new();
+        terms
+            .try_reserve_exact(product_len)
+            .map_err(|_| RealError::Limit)?;
+        terms.resize(product_len, Bounds::singleton(T::ZERO)?);
         for (i, a) in self.terms.iter().enumerate() {
             for (out, b) in terms.iter_mut().skip(i).zip(&rhs.terms) {
                 *out = a.mul_add_with(b, out, &mut cx)?;
@@ -396,12 +441,8 @@ impl<T: RealEndpoint> TaylorModel<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for more than 65 coefficients.
     /// Propagates errors from [`Self::constant`] and [`Self::mul`].
     pub fn polynomial(&self, coefficients: &[T]) -> Result<Self, RealError> {
-        if coefficients.len() > 65 {
-            return Err(RealError::Limit);
-        }
         let mut p = self.constant(T::ZERO)?;
         for c in coefficients {
             p = p.mul(self)?.add(&self.constant(c.clone())?)?;
@@ -457,7 +498,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         }
 
         let mut cx = inner.axis.cx;
-        let mut delta = inner.clone();
+        let mut delta = inner.try_clone()?;
         delta.terms[0] = delta.terms[0].sub_with(&self.axis.center, &mut cx)?;
         let mut p = inner.constant(T::ZERO)?;
         // A nonzero constant in delta lets even high outer powers
@@ -486,7 +527,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         let c = midpoint(&self.terms[0], &mut cx)?;
         let delta = self.sub(&self.constant_interval(c.clone())?)?;
         let one = self.constant(T::ONE)?;
-        let mut p = one.clone();
+        let mut p = one.try_clone()?;
         let n = self.terms.len();
         for k in (1..n).rev() {
             p = delta.mul(&p)?;
@@ -498,7 +539,9 @@ impl<T: RealEndpoint> TaylorModel<T> {
         }
         p = p.mul(&self.constant_interval(c.exp_bounds(&mut cx)?)?)?;
         let slope = c.hull(self.range()?).exp_bounds(&mut cx)?;
-        let mut tail = delta.range()?.powi_with(n as i32, &mut cx)?;
+        let mut tail = delta
+            .range()?
+            .powi_with(i32::try_from(n).map_err(|_| RealError::Limit)?, &mut cx)?;
         for k in 2..=n {
             tail = tail.div_with(&Bounds::singleton(T::from(k))?, &mut cx)?;
         }

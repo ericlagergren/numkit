@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
 use crate::{
     Context, Decimal, FloatContext,
     real::{Limits, RealEndpoint, adaptive::Meter, endpoint::ElementaryBounds, series},
@@ -107,7 +107,7 @@ impl Function {
     )]
     fn apply<T: RealEndpoint>(self, y: &TaylorModel<T>) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let range = y.range()?;
         let (lo, hi) = range.as_bounds();
         match self {
@@ -173,7 +173,9 @@ impl Function {
             .coefficients(&range, &scale, m, &mut work)?
             .pop()
             .ok_or(RealError::Limit)?;
-        let power = d.range()?.powi_with(m as i32, &mut work)?;
+        let power = d
+            .range()?
+            .powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
         p.remainder = weight.mul_add_with(&power, &p.remainder, &mut cx)?;
         Ok(p)
     }
@@ -213,13 +215,18 @@ impl Function {
         } else {
             one.div_with(&gap.sqrt_with(cx)?, cx)?
         };
-        let mut result = Vec::with_capacity(n);
+        let mut result = Vec::new();
+        result.try_reserve_exact(n).map_err(|_| RealError::Limit)?;
         result.push(current.clone());
         for k in 1..n {
             let (a, b, c) = if tangent {
                 (2, 1, 1)
             } else {
-                (2 * k - 1, k - 1, k)
+                let odd = k
+                    .checked_mul(2)
+                    .and_then(|v| v.checked_sub(1))
+                    .ok_or(RealError::Limit)?;
+                (odd, k - 1, k)
             };
             let first = point(a)?.mul_with(&t, cx)?;
             let second = point(b)?.mul_with(&previous, cx)?;

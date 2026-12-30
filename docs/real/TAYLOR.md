@@ -49,12 +49,13 @@ sources of improvement.
   Restricting this model to 1/2 still gives [−1/4,0]. A fresh point
   model gives an exact value of −1/4 and closes the objective gap.
 
-Use order d from 1 through 16 and 1–4,096 digits. A search with s completed
-splits uses 1 + 2s box models and at most 3 + 2s point models. The
-point count at the split budget must fit in `usize`. Each extra
-Bernstein check needs at most d(d+1) interior
-control combinations. Model construction and arithmetic limits can
-dominate the cost. Check the returned objective gap and stop reason.
+Use positive order d with 2d representable in `i32` and representable
+working precision up to `Context::MAX_PRECISION`. A search with s
+completed splits uses 1 + 2s box models and at most 3 + 2s point models.
+The point count at the split budget must fit in `usize`. Each extra
+Bernstein check needs at most d(d+1) interior control combinations.
+Model construction and arithmetic limits can dominate the cost. Check the
+returned objective gap and stop reason.
 
 ## Integrate a subinterval
 
@@ -421,8 +422,10 @@ cargo test --locked --features alloc --test real taylor_tangents::
 
 ### General limits
 
-Orders range from 1 to 16, precision from 1 to 4,096 significant
-digits and polynomial inputs from 0 to 65 coefficients. Endpoint
+`TaylorModel` orders are `1..=(i32::MAX / 2)` while `BallPolynomial`
+supports `0..i32::MAX` as capacity permits,
+precision up to `Context::MAX_PRECISION` (or `binary::Context::MAX_PRECISION`),
+and polynomial inputs are bounded by available storage. Endpoint
 arithmetic and point certification can impose further limits.
 
 ### Principal arctangent in radians

@@ -1,9 +1,9 @@
 //! Half powers of a positive polynomial via 2P F′ = ±P′ F.
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context};
+use super::{BallPolynomial, TruncatedPolynomial, context, guard_context};
 use crate::{
-    Context, ConversionError, Decimal,
+    Context, Decimal,
     real::{Bounds, RealError},
 };
 
@@ -25,8 +25,8 @@ impl BallPolynomial {
     ///
     /// A nonpositive constant interval gives [`RealError::Domain`], even
     /// for the zero polynomial. If positivity is uncertain the result is
-    /// [`RealError::Unresolved`]. Returns [`RealError::Limit`] above order
-    /// 64 or outside 1 through 4096 digits. Arithmetic limits propagate.
+    /// [`RealError::Unresolved`]. Returns [`RealError::Limit`] for
+    /// unsupported order, precision, or storage. Arithmetic limits propagate.
     pub fn sqrt_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         self.root_series(order, precision, Root::Direct)
     }
@@ -105,22 +105,29 @@ impl BallPolynomial {
         if *lo <= Decimal::ZERO {
             return Err(RealError::Unresolved);
         }
-        let rest = terms
-            .map(|a| a.div_with(&constant, cx))
-            .collect::<Result<_, _>>()?;
+        let rest_len = terms.len();
+        let mut rest = Vec::new();
+        rest.try_reserve_exact(rest_len)
+            .map_err(|_| RealError::Limit)?;
+        for a in terms {
+            rest.push(a.div_with(&constant, cx)?);
+        }
         Ok((constant, rest))
     }
 
     /// Solve for the successive coefficients using the logarithmic derivative.
     fn root_series(&self, order: usize, precision: usize, root: Root) -> Result<Self, RealError> {
         let mut output = context(precision, order)?;
-        let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut cx = guard_context(&output)?;
         let (constant, a) = self.normalized_root_terms(order, &mut cx)?;
         let initial = constant.sqrt_with(&mut cx)?;
-        let mut q = vec![match root {
+        let q_len = if a.is_empty() { 1 } else { order + 1 };
+        let mut q = Vec::new();
+        q.try_reserve_exact(q_len).map_err(|_| RealError::Limit)?;
+        q.push(match root {
             Root::Direct => initial,
             Root::Reciprocal => Bounds::singleton(Decimal::ONE)?.div_with(&initial, &mut cx)?,
-        }];
+        });
         if !a.is_empty() {
             for k in 1..=order {
                 q.push(root.coefficient(&a, &q, k, &mut cx)?);
@@ -144,12 +151,12 @@ impl BallPolynomial {
         {
             zero
         } else {
-            let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+            let mut cx = guard_context(&output)?;
             let range = self.path_range(domain, cx.precision())?;
             if range.as_bounds().0 <= &Decimal::ZERO {
                 return Err(RealError::Unresolved);
             }
-            let (constant, a) = self.normalized_root_terms(DEGREE, &mut cx)?;
+            let (constant, a) = self.normalized_root_terms(self.degree_bound(), &mut cx)?;
             let q = polynomial.terms(order, &mut cx)?;
             // The integrating factor is a₀ F(x)/(P(tx)F(tx)). For the
             // reciprocal root this is a₀/√(P(x)P(tx)), in a₀/range.
@@ -159,7 +166,8 @@ impl BallPolynomial {
                 factor = factor.mul_with(&r.div_with(&r, &mut cx)?, &mut cx)?;
             }
             let mut sum = zero;
-            for k in (order + 1..=order + a.len()).rev() {
+            let top = order.checked_add(a.len()).ok_or(RealError::Limit)?;
+            for k in (order + 1..=top).rev() {
                 let term = root
                     .coefficient(&a, &q, k, &mut cx)?
                     .mul_with(&factor, &mut cx)?;
@@ -168,7 +176,10 @@ impl BallPolynomial {
             if sum.is_singleton() && sum.contains_zero() {
                 sum
             } else {
-                let power = domain.powi_with((order + 1) as i32, &mut cx)?;
+                let power = domain.powi_with(
+                    i32::try_from(order + 1).map_err(|_| RealError::Limit)?,
+                    &mut cx,
+                )?;
                 sum.mul_with(&power, &mut cx)?.round_with(&mut output)?
             }
         };
@@ -192,21 +203,27 @@ impl Root {
         q: &[Bounds],
         k: usize,
         cx: &mut Context,
-    ) -> Result<Bounds, ConversionError> {
+    ) -> Result<Bounds, RealError> {
         let mut sum = Bounds::singleton(Decimal::ZERO)?;
         for (index, ai) in a.iter().enumerate().take(k).skip(k.saturating_sub(q.len())) {
             let i = index + 1;
             let j = k - i;
+            let i_signed = i64::try_from(i).map_err(|_| RealError::Limit)?;
+            let j_signed = i64::try_from(j).map_err(|_| RealError::Limit)?;
             let slope = match self {
-                Self::Direct => i as i32,
-                Self::Reciprocal => -(i as i32),
+                Self::Direct => i_signed,
+                Self::Reciprocal => -i_signed,
             };
-            let weight = slope - 2 * j as i32;
+            let weight = j_signed
+                .checked_mul(2)
+                .and_then(|v| slope.checked_sub(v))
+                .ok_or(RealError::Limit)?;
             if weight != 0 {
                 let term = q[j].mul_with(&Bounds::singleton(Decimal::from(weight))?, cx)?;
                 sum = ai.mul_add_with(&term, &sum, cx)?;
             }
         }
-        sum.div_with(&Bounds::singleton(Decimal::from(2 * k))?, cx)
+        let two_k = k.checked_mul(2).ok_or(RealError::Limit)?;
+        Ok(sum.div_with(&Bounds::singleton(Decimal::from(two_k))?, cx)?)
     }
 }

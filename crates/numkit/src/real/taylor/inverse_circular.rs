@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
 use crate::{
     FloatContext,
     real::{Limits, RealEndpoint, adaptive::Meter, series::Inverse},
@@ -91,7 +91,7 @@ impl<T: RealEndpoint> Expansion<T> {
         }
 
         let mut cx = y.axis.cx;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let mut a = midpoint(&y.terms[0], &mut cx)?;
         if !range.encloses(a.clone()) {
             a = midpoint(&range, &mut cx)?;
@@ -104,7 +104,9 @@ impl<T: RealEndpoint> Expansion<T> {
             p = p.mul(&d)?;
         }
 
-        let power = d.range()?.powi_with(m as i32, &mut work)?;
+        let power = d
+            .range()?
+            .powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
         let factor = lagrange(&range, m, &mut work)?;
         p.remainder = factor.mul_add_with(&power, &p.remainder, &mut cx)?;
         Ok(Self {
@@ -116,7 +118,7 @@ impl<T: RealEndpoint> Expansion<T> {
     /// A model of asin(y) or acos(y).
     fn angle(&self, y: &TaylorModel<T>, op: Inverse) -> Result<TaylorModel<T>, RealError> {
         let mut cx = y.axis.cx;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let value = op.enclose(&self.argument, &mut work, &mut meter)?;
         let value = value.round_with(&mut cx)?;
@@ -148,11 +150,16 @@ fn coefficients<T: RealEndpoint>(
     let gap = one.sub_with(a, cx)?.mul_with(&one.add_with(a, cx)?, cx)?;
     let mut previous = Bounds::singleton(T::ZERO)?;
     let mut current = one.div_with(&gap.sqrt_with(cx)?, cx)?;
-    let mut result = Vec::with_capacity(n);
+    let mut result = Vec::new();
+    result.try_reserve_exact(n).map_err(|_| RealError::Limit)?;
     result.push(current.clone());
     for k in 1..n {
         let left = Bounds::singleton(T::from(k - 1))?.mul_with(&previous, cx)?;
-        let right = Bounds::singleton(T::from(2 * k - 1))?.mul_with(a, cx)?;
+        let odd = k
+            .checked_mul(2)
+            .and_then(|v| v.checked_sub(1))
+            .ok_or(RealError::Limit)?;
+        let right = Bounds::singleton(T::from(odd))?.mul_with(a, cx)?;
         let denominator = Bounds::singleton(T::from(k))?.mul_with(&gap, cx)?;
         let next = right
             .mul_add_with(&current, &left, cx)?

@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
 use crate::{
     FloatContext,
     real::{Limits, RealEndpoint, adaptive::Meter, series::Inverse},
@@ -39,11 +39,11 @@ impl<T: RealEndpoint> TaylorModel<T> {
     )]
     pub fn atan(&self) -> Result<Self, RealError> {
         let mut cx = self.axis.cx;
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let mut meter = Meter::new(Limits::new(work.precision()));
         let a = midpoint(&self.terms[0], &mut cx)?;
         let relative = a.as_bounds().0.abs() > T::ONE;
-        let mut d = self.clone();
+        let mut d = self.try_clone()?;
         if relative {
             // d = Y/a − 1, including every contribution to Y.
             for t in d.terms.iter_mut().chain(core::iter::once(&mut d.remainder)) {
@@ -99,7 +99,10 @@ fn coefficients<T: RealEndpoint>(
     if !relative {
         first = first.mul_with(a, cx)?;
     }
-    let mut result = Vec::with_capacity(m - 1);
+    let mut result = Vec::new();
+    result
+        .try_reserve_exact(m - 1)
+        .map_err(|_| RealError::Limit)?;
     for k in 1..m {
         result.push(current.div_with(&Bounds::singleton(T::from(k))?, cx)?);
         if k + 1 < m {
@@ -125,7 +128,9 @@ fn tail<T: RealEndpoint>(
     cx: &mut T::Context,
 ) -> Result<Bounds<T>, RealError> {
     let divisor = Bounds::singleton(T::from(m))?;
-    let integral = d.powi_with(m as i32, cx)?.div_with(&divisor, cx)?;
+    let integral = d
+        .powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, cx)?
+        .div_with(&divisor, cx)?;
     if !relative {
         return Ok(integral);
     }

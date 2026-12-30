@@ -159,7 +159,7 @@ mod sealed {
             _: DecimalKernel,
             f: Unary<binary::Float>,
         ) -> Result<Bounds<binary::Float>, RealError> {
-            let p = cx.precision() + 24;
+            let p = cx.precision().saturating_add(24).min(Self::MAX_WORK);
             let mut work = binary::Context::new(p).map_err(|_| RealError::Limit)?;
             let mut meter = Meter::new(Limits::new(p));
             // A numeric singleton can still carry both signs of zero.

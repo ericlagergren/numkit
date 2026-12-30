@@ -1,6 +1,6 @@
 //! Independent half-power coefficients, signed residuals and path checks.
 use numkit::{
-    Ball, Decimal as D, MAX_EXPONENT,
+    Ball, Context, Decimal as D, MAX_EXPONENT,
     real::{BallPolynomial as Poly, Bounds, RealError},
 };
 
@@ -140,8 +140,13 @@ fn strict_positive_domain_and_work_limits() -> Test {
     ] {
         assert_eq!(m.tail(), &zero);
     }
-    assert_eq!(line.sqrt_series_at(0, 4096)?.coefficients(), &[point(1)?]);
-    for (n, t) in [(65, 16), (usize::MAX, 1), (0, 0), (0, 4097)] {
+    assert_eq!(line.sqrt_series_at(65, 4097)?.coefficients()[65], point(1)?);
+    for (n, t) in [
+        (i32::MAX as usize, 16),
+        (usize::MAX, 1),
+        (0, 0),
+        (0, Context::MAX_PRECISION + 1),
+    ] {
         assert_eq!(constant.sqrt_series_at(n, t), Err(RealError::Limit));
         assert_eq!(constant.recip_sqrt_series_at(n, t), Err(RealError::Limit));
         assert_eq!(

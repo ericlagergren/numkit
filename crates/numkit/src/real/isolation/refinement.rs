@@ -73,7 +73,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Rejects precision outside 1 through 4096 or negative or nonfinite
+    /// Rejects invalid precision or negative or nonfinite
     /// tolerance. Returns [`RealError::Domain`] on proved exclusion and
     /// [`RealError::Unresolved`] without a uniform simple-root certificate.
     /// Propagates arithmetic failures in certification or width evaluation.

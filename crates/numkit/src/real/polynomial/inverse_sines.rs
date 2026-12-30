@@ -1,7 +1,7 @@
 //! Principal inverse sine, cosine and hyperbolic series from reciprocal roots.
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use super::{BallPolynomial, DEGREE, TruncatedPolynomial, context, convolve, roots::Root};
+use super::{BallPolynomial, TruncatedPolynomial, context, convolve, guard_context, roots::Root};
 use crate::{
     Context, Decimal,
     real::{Bounds, Limits, RealError, adaptive::Meter, series::Inverse, taylor},
@@ -18,8 +18,8 @@ impl BallPolynomial {
     /// [`RealError::Unresolved`] for partial overlap. A nonconstant
     /// polynomial requires P(0) strictly inside (−1, 1), even at order zero.
     /// Rounding onto a boundary also gives `Unresolved`. Returns
-    /// [`RealError::Limit`] above order 64 or outside 1 through 4,096
-    /// digits. Arithmetic and scalar evaluation limits propagate.
+    /// [`RealError::Limit`] for unsupported order, precision, or storage.
+    /// Arithmetic and scalar evaluation limits propagate.
     pub fn asin_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         Kind::Asin.series(self, order, precision)
     }
@@ -213,12 +213,19 @@ impl Kind {
         precision: usize,
     ) -> Result<TruncatedPolynomial, RealError> {
         let mut out = context(precision, order)?;
-        let mut cx = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut cx = guard_context(&out)?;
         let zero = Bounds::singleton(Decimal::ZERO)?;
         let need_tail = !(domain.is_singleton() && domain.contains_zero());
-        let a = p.terms(if need_tail { DEGREE } else { order }, &mut cx)?;
+        let a = if need_tail {
+            p.all_terms(&mut cx)?
+        } else {
+            p.terms(order, &mut cx)?
+        };
         let c = a.first().unwrap_or(&zero);
-        let mut q = vec![self.constant(c, &mut cx)?];
+        let mut q = Vec::new();
+        q.try_reserve_exact(order + 1)
+            .map_err(|_| RealError::Limit)?;
+        q.push(self.constant(c, &mut cx)?);
         let mut tail = zero.clone();
         if p.degree_bound() > 0 {
             let d0 = self.radicand(c, &mut cx)?;
@@ -229,14 +236,24 @@ impl Kind {
                 None
             };
             let weights = self.weights(&a, &d0, order, range.as_ref(), &mut cx)?;
-            let count = if need_tail { 4 * DEGREE - 1 } else { order };
+            let count = if need_tail {
+                a.len()
+                    .saturating_sub(2)
+                    .checked_add(weights.len())
+                    .ok_or(RealError::Limit)?
+            } else {
+                order
+            };
             let terms = integrate(&a, &weights, matches!(self, Self::Acos), count, &mut cx)?;
             if need_tail {
                 for coeff in terms.iter().skip(order).rev() {
                     tail = tail.mul_add_with(domain, coeff, &mut cx)?;
                 }
                 if !(tail.is_singleton() && tail.contains_zero()) {
-                    let power = domain.powi_with((order + 1) as i32, &mut cx)?;
+                    let power = domain.powi_with(
+                        i32::try_from(order + 1).map_err(|_| RealError::Limit)?,
+                        &mut cx,
+                    )?;
                     tail = tail.mul_with(&power, &mut cx)?.round_with(&mut out)?;
                 }
             }
@@ -264,13 +281,28 @@ impl Kind {
         if n == 0 {
             // Integrate P′ times the entire reciprocal-root range.
             return match range {
-                Some(d) => Ok(vec![one.div_with(&d.sqrt_with(cx)?, cx)?]),
+                Some(d) => {
+                    let mut out = Vec::new();
+                    out.try_reserve_exact(1).map_err(|_| RealError::Limit)?;
+                    out.push(one.div_with(&d.sqrt_with(cx)?, cx)?);
+                    Ok(out)
+                }
                 None => Ok(Vec::new()),
             };
         }
-        let limit = if range.is_some() { 2 * DEGREE } else { n - 1 };
+        let limit = if range.is_some() {
+            a.len()
+                .saturating_sub(1)
+                .checked_mul(2)
+                .ok_or(RealError::Limit)?
+        } else {
+            n - 1
+        };
         let square = convolve(a, a, limit, cx)?;
         let mut normalized = Vec::new();
+        normalized
+            .try_reserve_exact(square.len().saturating_sub(1))
+            .map_err(|_| RealError::Limit)?;
         for term in square.into_iter().skip(1) {
             let b = if matches!(self, Self::Asin | Self::Acos) {
                 term.try_neg()?
@@ -279,7 +311,14 @@ impl Kind {
             };
             normalized.push(b.div_with(d0, cx)?);
         }
-        let mut r = vec![one.div_with(&d0.sqrt_with(cx)?, cx)?];
+        let total = if range.is_some() {
+            n.checked_add(normalized.len()).ok_or(RealError::Limit)?
+        } else {
+            n
+        };
+        let mut r = Vec::new();
+        r.try_reserve_exact(total).map_err(|_| RealError::Limit)?;
+        r.push(one.div_with(&d0.sqrt_with(cx)?, cx)?);
         for k in 1..n {
             r.push(Root::Reciprocal.coefficient(&normalized, &r, k, cx)?);
         }
@@ -288,7 +327,7 @@ impl Kind {
             // average of D₀/√(D(y)D(ty)) over 0 ≤ t ≤ 1. Bound each
             // separately *before* the outer integration with P′.
             let factor = d0.div_with(d, cx)?;
-            for k in n..n + normalized.len() {
+            for k in n..total {
                 let rho = Root::Reciprocal.coefficient(&normalized, &r[..n], k, cx)?;
                 r.push(rho.mul_with(&factor, cx)?);
             }
@@ -299,7 +338,7 @@ impl Kind {
 
 /// Integrate ±P′ R. For k > n each contributing weight can vary
 /// independently with y = tx. Averaging against k t^(k−1) preserves
-/// its interval. Return powers 1 through at most n−1+3d (255).
+/// its interval. Return powers 1 through `count`.
 fn integrate(
     a: &[Bounds],
     weights: &[Bounds],
@@ -308,13 +347,18 @@ fn integrate(
     cx: &mut Context,
 ) -> Result<Vec<Bounds>, RealError> {
     let mut slope = Vec::new();
+    slope
+        .try_reserve_exact(a.len().saturating_sub(1))
+        .map_err(|_| RealError::Limit)?;
     for (j, coeff) in a.iter().enumerate().skip(1) {
-        let factor = if negate { -(j as i32) } else { j as i32 };
+        let j_signed = i64::try_from(j).map_err(|_| RealError::Limit)?;
+        let factor = if negate { -j_signed } else { j_signed };
         slope.push(coeff.mul_with(&Bounds::singleton(Decimal::from(factor))?, cx)?);
     }
     let mut terms = convolve(&slope, weights, count.saturating_sub(1), cx)?;
     for (i, term) in terms.iter_mut().enumerate() {
-        *term = term.div_with(&Bounds::singleton(Decimal::from(i + 1))?, cx)?;
+        let divisor = i.checked_add(1).ok_or(RealError::Limit)?;
+        *term = term.div_with(&Bounds::singleton(Decimal::from(divisor))?, cx)?;
     }
     Ok(terms)
 }

@@ -213,9 +213,11 @@ fn validate_work_before_model_construction() -> Test {
     let unused = |_: &TaylorModel| Err(RealError::Unresolved);
     for (order, precision, splits) in [
         (0, 1, 1),
-        (17, 1, 1),
+        ((i32::MAX as usize) / 2 + 1, 1, 1),
+        (usize::MAX, 1, 1),
         (1, 0, 1),
-        (1, 4097, 1),
+        (1, Context::MAX_PRECISION + 1, 1),
+        (1, usize::MAX, 1),
         (1, 1, usize::MAX),
     ] {
         assert_eq!(
@@ -230,7 +232,110 @@ fn validate_work_before_model_construction() -> Test {
         );
     }
     let giant = point("1".repeat(4097).parse::<D>()?)?;
-    let r = minimize_taylor(&giant, 1, 513, &D::ZERO, 0, |x| x.constant(D::ONE))?;
+    let r = minimize_taylor(&giant, 1, 4097, &D::ZERO, 0, |x| x.constant(D::ONE))?;
     assert_eq!(r.minimum, point(1)?);
+    Ok(())
+}
+
+#[test]
+fn order_17_and_precision_4097_at_subdivision_endpoint_with_cancellation() -> Test {
+    // Expand (10^4096) * (x - 1)^2 + (x - 1)^17 in monomial form in x on [0, 4].
+    // On [0, 4], u = x - 1 lies in [-1, 3], where f'(1 + u) = u(2*10^4096 + 17*u^15)
+    // has the sign of u, so the unique global minimum is 0 at x = 1.
+    // The root midpoint is 2; the first split produces [0, 2] and [2, 4], and
+    // subsequent subdivision puts x = 1 at the shared endpoint of [0, 1] and [1, 2].
+    // Representing coefficients such as 10^4096 + 1 requires 4,097 digits.
+    let scale = D::from_parts(false, 1u8.into(), 4096)?;
+    let mut coeffs = vec![D::ZERO; 18];
+    // (x - 1)^17 = sum_{j=0}^{17} (-1)^j binom(17, j) x^{17 - j}.
+    let mut binom = 1i64;
+    for (j, slot) in coeffs.iter_mut().enumerate() {
+        let sign = if j % 2 == 0 { 1 } else { -1 };
+        *slot = D::from(sign * binom);
+        if j < 17 {
+            binom = binom * (17 - j as i64) / (j as i64 + 1);
+        }
+    }
+    // Add scale * (x^2 - 2x + 1) to degrees 2, 1, 0 (indices 15, 16, 17).
+    coeffs[15] = &coeffs[15] + &scale;
+    coeffs[16] = &coeffs[16] - &(D::from(2) * &scale);
+    coeffs[17] = &coeffs[17] + &scale;
+
+    let domain = span(0, 4)?;
+    let tight_target = D::from(1);
+    let r = minimize_taylor(&domain, 17, 4097, &tight_target, 16, |x| {
+        x.polynomial(&coeffs)
+    })?;
+    assert_eq!(r.stop, Stop::Target);
+    assert_eq!(r.point, [D::ONE]);
+    assert!(r.minimum.contains(D::ZERO));
+    assert!(r.gap <= tight_target);
+
+    // Also verify order 17 on a degree-17 polynomial with a non-dyadic interior minimum
+    // on [0, 3]: Q(x) = (x - 1)^2 * (x^15 + 2) + 3 has unique global minimum 3 at x = 1.
+    let mut q_coeffs = vec![D::ZERO; 18];
+    // (x^2 - 2x + 1)(x^15 + 2) + 3 = x^17 - 2x^16 + x^15 + 2x^2 - 4x + 5.
+    q_coeffs[0] = D::ONE;
+    q_coeffs[1] = D::from(-2);
+    q_coeffs[2] = D::ONE;
+    q_coeffs[15] = D::from(2);
+    q_coeffs[16] = D::from(-4);
+    q_coeffs[17] = D::from(5);
+    let d_nondyadic = span(0, 3)?;
+    let loose = D::from(1);
+    let r_loose = minimize_taylor(&d_nondyadic, 17, 4097, &loose, 20, |x| {
+        x.polynomial(&q_coeffs)
+    })?;
+    assert_eq!(r_loose.stop, Stop::Target);
+    assert!(r_loose.gap <= loose);
+    assert!(r_loose.minimum.contains(D::from(3)));
+
+    let tight = D::new(1, 4);
+    let r_tight = minimize_taylor(&d_nondyadic, 17, 4097, &tight, 20, |x| {
+        x.polynomial(&q_coeffs)
+    })?;
+    assert_eq!(r_tight.stop, Stop::Target);
+    assert!(r_tight.gap <= tight);
+    assert!(r_tight.minimum.contains(D::from(3)));
+    // Tighter caller tolerance must force additional refinement and strictly reduce the gap.
+    assert!(r_tight.splits > r_loose.splits);
+    assert!(r_tight.gap < r_loose.gap);
+    Ok(())
+}
+
+#[test]
+fn preserves_high_precision_caller_tolerance_and_order_above_64() -> Test {
+    // Tolerance with 4,097+ significant digits must be preserved verbatim.
+    let explicit_4097 = "1e-4090".parse::<D>()?
+        + &format!("0.{}{}", "0".repeat(4100), "1".repeat(4097)).parse::<D>()?;
+    assert!(explicit_4097.precision() >= 4097);
+
+    let obj = |x: &TaylorModel| {
+        let three_x = x.mul(&x.constant(D::from(3))?)?;
+        let d = three_x.sub(&x.constant(D::ONE)?)?;
+        d.mul(&d)
+    };
+    let loose = D::new(1, 1);
+    let r_loose = minimize_taylor(&span(0, 1)?, 17, 4097, &loose, 3, obj)?;
+    assert_eq!(r_loose.stop, Stop::Target);
+    assert!(r_loose.gap <= loose);
+
+    // (x - 1/3)^2 on [0, 1] cannot attain 0 at any finite decimal; a tight
+    // 4,097-digit target must not be rejected or weakened to a coarser stop.
+    let r = minimize_taylor(&span(0, 1)?, 17, 4097, &explicit_4097, 3, obj)?;
+    assert_eq!(r.stop, Stop::Budget);
+    assert!(r.gap > explicit_4097);
+    assert!(r.gap < r_loose.gap);
+    assert!(r.splits > r_loose.splits);
+    assert!(r.minimum.contains(D::ZERO));
+
+    // Order 65 exceeds the former Bernstein degree-64 ceiling.
+    let r65 = minimize_taylor(&span(0, 2)?, 65, 32, &D::ZERO, 0, |x| {
+        let d = x.sub(&x.constant(D::ONE)?)?;
+        d.mul(&d)
+    })?;
+    assert_eq!(r65.stop, Stop::Target);
+    assert_eq!(r65.point, [D::ONE]);
+    assert_eq!(r65.minimum, point(0)?);
     Ok(())
 }

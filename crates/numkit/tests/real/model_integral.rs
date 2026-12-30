@@ -93,7 +93,11 @@ fn signed_tail_and_domain_checks() -> Test {
         );
         assert_eq!(q.integral_between(&b, &outside, 8), Err(RealError::Domain));
     }
-    for invalid in [0, 4097, usize::MAX] {
+    assert_eq!(
+        q.integral_at(4097)?,
+        Bounds::new(D::new(3125, 4), D::new(5, 1))?
+    );
+    for invalid in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(q.integral_at(invalid), Err(RealError::Limit));
         assert_eq!(p.integral_between(&a, &a, invalid), Err(RealError::Limit));
     }

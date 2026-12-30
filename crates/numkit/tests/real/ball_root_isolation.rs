@@ -1,6 +1,6 @@
 //! Exact real roots checked against family certificates at different budgets.
 use numkit::{
-    Ball, Decimal as D, MAX_EXPONENT,
+    Ball, Context, Decimal as D, MAX_EXPONENT,
     real::{BallPolynomial as P, BallRootIsolation, Bounds, RealError},
 };
 
@@ -219,11 +219,11 @@ fn zero_family_impossible_split_and_arithmetic_limits() -> Test {
     assert_eq!(overflow.unresolved, [extreme]);
     assert!(!overflow.exhausted);
     let p = poly(&[1, 0])?;
-    for digits in [0, 4097, usize::MAX] {
+    for digits in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(p.isolate_roots_at(&unit, digits, 0), Err(RealError::Limit));
     }
     assert_eq!(
-        p.isolate_roots_at(&unit, 4096, 1)?.simple,
+        p.isolate_roots_at(&unit, 4097, 1)?.simple,
         [Bounds::singleton(D::ZERO)?]
     );
     Ok(())

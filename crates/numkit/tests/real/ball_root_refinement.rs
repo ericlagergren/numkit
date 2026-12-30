@@ -1,6 +1,6 @@
 //! Uniform simple-root enclosures and bounds on the variation of the root.
 use numkit::{
-    Ball, ConversionError, Decimal as D, MAX_EXPONENT, Rational,
+    Ball, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational,
     real::{
         BallPolynomial as P, BallRefinementStop as Stop, BallRootRefinement, Bounds, RealError,
     },
@@ -183,12 +183,16 @@ fn recheck_isolated_boxes_and_signed_coefficient_extremes() -> Test {
 fn unproved_inputs_and_limits() -> Test {
     let domain = Bounds::new(-D::ONE, D::ONE)?;
     let f = family(&[(1, 0), (0, 0)])?;
-    for precision in [0, 4097, usize::MAX] {
+    for precision in [0, Context::MAX_PRECISION + 1, usize::MAX] {
         assert_eq!(
             f.refine_simple_root_at(&domain, precision, &D::ONE, 0),
             Err(RealError::Limit)
         );
     }
+    assert_eq!(
+        f.refine_simple_root_at(&domain, 4097, &D::ZERO, 1)?.bounds,
+        Bounds::singleton(D::ZERO)?
+    );
     for (t, e) in [
         (-D::ONE, ConversionError::Invalid),
         (D::NAN, ConversionError::NonFinite),

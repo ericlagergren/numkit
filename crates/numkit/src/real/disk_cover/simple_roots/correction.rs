@@ -5,7 +5,7 @@ use alloc::{borrow::Cow, vec::Vec};
 use super::point;
 use crate::{
     Complex, Context, Decimal,
-    real::{ComplexBallPolynomial, RealError, polynomial::context},
+    real::{ComplexBallPolynomial, RealError, complex_polynomial::context},
 };
 
 /// Maximum number of simultaneous Newton sweeps.

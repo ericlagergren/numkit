@@ -76,7 +76,7 @@ impl BallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] outside 1 through 4096 digits.
+    /// Returns [`RealError::Limit`] for invalid working precision.
     /// A range or working limit inside the search retains the affected
     /// region. Other arithmetic errors propagate.
     pub fn isolate_roots_at(

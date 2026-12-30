@@ -1,8 +1,8 @@
 //! Coefficient enclosures in the quotient by x^(order + 1).
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use super::{BallPolynomial, context};
+use super::{BallPolynomial, context, guard_context};
 use crate::{
     Context, ConversionError, Decimal,
     real::{Bounds, RealError, RealSet, SetImage},
@@ -17,11 +17,10 @@ pub(super) enum Pair {
     Hyperbolic,
 }
 
-/// Enclose formal coefficients through degree `order` about zero. The
-/// arguments are the highest retained degree (0 to 64) and the number of
-/// significant digits (1 to 4,096). These results carry no bound on the
-/// discarded analytic tail. Evaluating a returned polynomial at a point
-/// need not enclose the original function there.
+/// Enclose formal coefficients through degree `order` about zero. These
+/// results carry no bound on the discarded analytic tail. Evaluating a
+/// returned polynomial at a point need not enclose the original function
+/// there.
 ///
 /// ```
 /// use numkit::{Ball, Decimal};
@@ -57,7 +56,10 @@ impl BallPolynomial {
     /// constant terms and unrepresentable bounds.
     pub fn exp_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         let mut s = Series::new(self, order, precision)?;
-        let mut y = vec![s.constant.exp_with(&mut s.work)?];
+        let mut y = Vec::new();
+        y.try_reserve_exact(s.order + 1)
+            .map_err(|_| RealError::Limit)?;
+        y.push(s.constant.exp_with(&mut s.work)?);
         let derivative = s.derivative()?;
         for n in 1..=s.order {
             // y' = p' y.
@@ -83,7 +85,10 @@ impl BallPolynomial {
         if *lo <= Decimal::ZERO {
             return Err(RealError::Unresolved);
         }
-        let mut y = vec![s.constant.ln_with(&mut s.work)?];
+        let mut y = Vec::new();
+        y.try_reserve_exact(s.order + 1)
+            .map_err(|_| RealError::Limit)?;
+        y.push(s.constant.ln_with(&mut s.work)?);
         if s.order != 0 {
             // y' = p' / p, so the reciprocal needs only n terms.
             let q = s.reciprocal(s.order)?;
@@ -143,8 +148,14 @@ impl BallPolynomial {
         let (SetImage::Defined(sine), SetImage::Defined(cosine)) = initial else {
             return Err(RealError::Unresolved);
         };
-        let mut sin = vec![sine];
-        let mut cos = vec![cosine];
+        let mut sin = Vec::new();
+        sin.try_reserve_exact(s.order + 1)
+            .map_err(|_| RealError::Limit)?;
+        sin.push(sine);
+        let mut cos = Vec::new();
+        cos.try_reserve_exact(s.order + 1)
+            .map_err(|_| RealError::Limit)?;
+        cos.push(cosine);
         let derivative = s.derivative()?;
         for n in 1..=s.order {
             // s' = p' c and c' = ±p' s. Both use only prior coefficients.
@@ -182,7 +193,7 @@ impl Series {
     fn new(p: &BallPolynomial, order: usize, precision: usize) -> Result<Self, RealError> {
         let output = context(precision, order)?;
         // Guard digits limit widening. Directed bounds ensure containment.
-        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context(&output)?;
         let mut terms = p.terms(order, &mut work)?;
         let constant = if terms.is_empty() {
             Bounds::singleton(Decimal::ZERO)?
@@ -199,12 +210,14 @@ impl Series {
     }
 
     /// Coefficients of the derivative in ascending powers.
-    fn derivative(&mut self) -> Result<Vec<Bounds>, ConversionError> {
-        self.tail
-            .iter()
-            .enumerate()
-            .map(|(i, c)| c.mul_with(&integer(i + 1)?, &mut self.work))
-            .collect()
+    fn derivative(&mut self) -> Result<Vec<Bounds>, RealError> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.tail.len())
+            .map_err(|_| RealError::Limit)?;
+        for (i, c) in self.tail.iter().enumerate() {
+            out.push(c.mul_with(&integer(i + 1)?, &mut self.work)?);
+        }
+        Ok(out)
     }
 
     /// The first `length` coefficients of the reciprocal.
@@ -216,7 +229,9 @@ impl Series {
                 RealError::Unresolved
             });
         }
-        let mut q = vec![integer(1)?.div_with(&self.constant, &mut self.work)?];
+        let mut q = Vec::new();
+        q.try_reserve_exact(length).map_err(|_| RealError::Limit)?;
+        q.push(integer(1)?.div_with(&self.constant, &mut self.work)?);
         for _ in 1..length {
             // Set coefficient n of p q to zero and solve for qₙ.
             let sum = dot(&self.tail, &q, &mut self.work)?;
@@ -228,7 +243,7 @@ impl Series {
 
 /// An exact integer.
 fn integer(n: usize) -> Result<Bounds, ConversionError> {
-    Bounds::singleton(Decimal::from(n as u32))
+    Bounds::singleton(Decimal::from(n))
 }
 
 /// Coefficient of degree b.len() - 1 in the product of two series.

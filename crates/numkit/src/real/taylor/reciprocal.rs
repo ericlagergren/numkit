@@ -1,7 +1,7 @@
 //! Reciprocal, quotient and integer power models.
 
-use super::{Bounds, RealError, TaylorModel, midpoint};
-use crate::{FloatContext, real::RealEndpoint};
+use super::{Bounds, RealError, TaylorModel, guard_context, midpoint};
+use crate::real::RealEndpoint;
 
 impl<T: RealEndpoint> TaylorModel<T> {
     /// Enclose the reciprocal on the full seed domain.
@@ -52,7 +52,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         let mut d = self.constant_interval(a.clone())?.sub(self)?;
         divide(&mut d, &a, &mut cx)?;
         let one = self.constant(T::ONE)?;
-        let mut p = one.clone();
+        let mut p = one.try_clone()?;
         let m = self.terms.len();
         for _ in 1..m {
             p = p.mul(&d)?.add(&one)?;
@@ -61,9 +61,9 @@ impl<T: RealEndpoint> TaylorModel<T> {
 
         // Bound the exact ratio from the original range. The products
         // above already include the errors of the model for D.
-        let mut work = T::Context::new(cx.precision() + 24).map_err(|_| RealError::Limit)?;
+        let mut work = guard_context::<T>(&cx)?;
         let ratio = a.sub_with(&range, &mut work)?.div_with(&a, &mut work)?;
-        let power = ratio.powi_with(m as i32, &mut work)?;
+        let power = ratio.powi_with(i32::try_from(m).map_err(|_| RealError::Limit)?, &mut work)?;
         let tail = power.div_with(&range, &mut work)?;
         p.remainder = p.remainder.add_with(&tail, &mut cx)?;
         Ok(p)
@@ -121,7 +121,7 @@ impl<T: RealEndpoint> TaylorModel<T> {
         };
         // Start at the leading one. For each following bit b replace
         // the current power j by 2j + b, retaining every product error.
-        let mut result = base.clone();
+        let mut result = base.try_clone()?;
         for bit in (0..top).rev() {
             result = result.mul(&result)?;
             if magnitude & (1 << bit) != 0 {

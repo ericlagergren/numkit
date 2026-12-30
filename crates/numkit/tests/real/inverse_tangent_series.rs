@@ -236,7 +236,13 @@ fn tiny_constants_zero_tails_and_limits() -> Test {
     }
     assert_eq!(x.truncated_atan_on(1, &zero, 8)?.tail(), &zero);
     assert_eq!(x.truncated_atanh_on(1, &zero, 8)?.tail(), &zero);
-    for (n, p) in [(65, 16), (1, 0), (4, 4097), (usize::MAX, usize::MAX)] {
+    assert!(x.truncated_atan_on(65, &zero, 4097).is_ok());
+    for (n, p) in [
+        (i32::MAX as usize, 16),
+        (1, 0),
+        (4, Context::MAX_PRECISION + 1),
+        (usize::MAX, usize::MAX),
+    ] {
         assert_eq!(x.atan_series_at(n, p), Err(RealError::Limit));
         assert_eq!(x.atanh_series_at(n, p), Err(RealError::Limit));
         assert_eq!(x.truncated_atan_on(n, &zero, p), Err(RealError::Limit));

@@ -6,13 +6,18 @@ use alloc::vec::Vec;
 
 pub use product::TruncatedComplexPolynomial;
 
-use crate::{
-    Ball, Complex, Context, ConversionError, Decimal,
-    real::{
-        RealError,
-        polynomial::{DEGREE, context},
-    },
-};
+use crate::{Ball, Complex, Context, ConversionError, Decimal, real::RealError};
+
+/// Highest supported degree and series order.
+const DEGREE: usize = 64;
+
+/// Check the order and precision, then make a context.
+pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealError> {
+    if order > DEGREE || !(1..=4096).contains(&precision) {
+        return Err(RealError::Limit);
+    }
+    Context::new(precision).map_err(|_| RealError::Limit)
+}
 
 mod analytic_integral;
 mod exponential;
@@ -178,7 +183,11 @@ impl ComplexBallPolynomial {
     /// Returns [`RealError::Limit`] for invalid precision or a sum of
     /// degree bounds above 64. Propagates unrepresentable results.
     pub fn mul_at(&self, rhs: &Self, precision: usize) -> Result<Self, RealError> {
-        self.mul_truncated_at(rhs, self.degree_bound() + rhs.degree_bound(), precision)
+        let order = self
+            .degree_bound()
+            .checked_add(rhs.degree_bound())
+            .ok_or(RealError::Limit)?;
+        self.mul_truncated_at(rhs, order, precision)
     }
 
     /// Formal product modulo z^(order + 1). Order zero retains the
@@ -207,7 +216,11 @@ impl ComplexBallPolynomial {
     /// Returns [`RealError::Limit`] for invalid precision or a product of
     /// degree bounds above 64. Propagates unrepresentable results.
     pub fn compose_at(&self, inner: &Self, precision: usize) -> Result<Self, RealError> {
-        let mut cx = context(precision, self.degree_bound() * inner.degree_bound())?;
+        let bound = self
+            .degree_bound()
+            .checked_mul(inner.degree_bound())
+            .ok_or(RealError::Limit)?;
+        let mut cx = context(precision, bound)?;
         let mut result = Vec::new();
         for coefficient in &self.coefficients {
             result = convolve(&result, &inner.coefficients, DEGREE, &mut cx)?;
