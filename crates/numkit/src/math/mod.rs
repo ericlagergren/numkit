@@ -11,6 +11,8 @@ mod beta;
 mod elliptic;
 
 pub(crate) use self::{
+    certified_exp::power_fits,
+    compound::workspace,
     gamma::factorial,
     work::{Work, pi_bounds},
 };
@@ -176,7 +178,7 @@ mod weierstrass;
 
 /// Double the working places after an undecided attempt. None means that
 /// the allocator refuses the space or that no context has so many digits.
-fn finer(places: usize) -> Option<usize> {
+pub(crate) fn finer(places: usize) -> Option<usize> {
     let next = places.checked_mul(2)?;
     (next <= Context::MAX_PRECISION && fits(next as u64)).then_some(next)
 }

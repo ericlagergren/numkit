@@ -17,13 +17,15 @@ payments. Only the final division rounds in the caller's context.
 Unlike the [loan example](../../crates/numkit/examples/loan.rs), this
 calculation assumes no intermediate posting to cents.
 
-A single receipt due now is independent of the rate. Otherwise,
-aligning a nonzero rate with one requires at most 100,000 places,
-including the ones position. For NPV, the period count times the
-reduced digit count of q must also fit 100,000 digits. The final exact
-polynomial must fit the library's exact arithmetic limits. On exhaustion
-NPV raises `INSUFFICIENT_STORAGE`. An exact context signals invalid
-operation for a nonterminating quotient.
+A single receipt due now is independent of the rate. When exact
+alignment and the denominator power fit the direct budget (or in an
+exact context), Horner evaluation clears `(1 + rate)^n` before dividing
+once. In rounded contexts, larger alignments or period counts fall back
+to outward-rounded reverse Horner evaluation in the discount factor
+`1 / (1 + rate)` and double working precision until rounding and flags
+are decided. On allocator or exponent exhaustion NPV raises
+`INSUFFICIENT_STORAGE`. An exact context signals invalid operation for
+a nonterminating quotient.
 
 ## Finding a return
 
@@ -67,9 +69,12 @@ in period n. The three sums below have a common denominator qⁿ.
     B = Σ t Cₜ qⁿ⁻ᵗ
     D = Σ t(t + 1) Cₜ qⁿ⁻ᵗ
 
-The `measures` method evaluates them with exact Horner steps. Price is
-A/qⁿ, Macaulay duration is B/A, modified duration is B/(Aq) and convexity
-is D/(Aq²). Each quotient rounds independently in the supplied context.
+The `measures` method evaluates them in `O(log n)` block-doubling steps
+when they fit the direct exact budget (or in an exact context), and
+otherwise refines outward-rounded discount-factor block sums until each
+quotient's rounding and flags are decided. Price is A/qⁿ, Macaulay
+duration is B/A, modified duration is B/(Aq) and convexity is D/(Aq²).
+Each quotient rounds independently in the supplied context.
 Duration uses periods and convexity uses squared periods. These formulas
 assume fixed coupons, no embedded options and no irregular first or last
 period.
@@ -124,8 +129,7 @@ retains the next coupon. The methods do not infer an entitlement date.
 
 All later coupons and the principal go to the buyer. The ex-coupon
 calculation removes the next coupon before discounting any cash flow.
-When only one payment remains, recover the exact principal from the
-redemption amount. Apply the same fractional-period growth factor qᶠ
+When only one payment remains, only the face principal is retained. Apply the same fractional-period growth factor qᶠ
 as in the cum-coupon calculation. Compute f − 1 as an exact rational
 before enclosing it. At f = 0 the explicit ex-coupon convention gives
 accrual −C. A zero cash coupon makes the two conventions identical.
@@ -182,9 +186,8 @@ Recover the periodic yield from a bracket with
 make endpoint signs difficult to distinguish. An ambiguous endpoint
 returns `Inexact`. Retry at higher precision or with a wider bracket.
 
-Reduced input numerators and denominators are limited to 8,192 bits
-each. Exact products for time and accrual have at most 16,384 bits per
-component. These quantities are formed before decimal conversion.
+Reduced input fractions are formed directly before decimal conversion
+with no fixed bit cap on their numerators or denominators.
 Pricing and yield search with L = 1 delegate to the regular settlement
 methods after validation. The [tests](../../crates/numkit/tests/bond_first_coupon.rs)
 include 360 directly discounted rational schedules, exact yield
@@ -194,8 +197,8 @@ recovery and boundary cases for the elapsed fraction and yield.
 
 Use [`schedule_bounds` and `yield_from_schedule_clean_price`](../../crates/numkit/src/cash_flow/bond/settlement/first/schedule.rs)
 with a `FirstCouponPeriod` and the final period length H in regular
-periods. Both ends may be irregular. H must be in (0, 2] with at most
-8,192 bits in each reduced component. A final length of one selects
+periods. Both ends may be irregular. H must be in (0, 2] with no fixed
+bit cap on its reduced components. A final length of one selects
 the regular final payment when at least two dates remain.
 
 **With only one date left the two lengths must match.** That date

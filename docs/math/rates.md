@@ -19,28 +19,29 @@ must terminate, since the reduced denominator raised to the mth power
 has only 2 and 5 as prime factors. The exact
 [root test](roots.md) therefore settles every rational result.
 
-For an irrational root, transform both directed bounds with exact
-arithmetic. The transformation is increasing and preserves irrationality,
-so the result cannot be an exact decimal or a rounding midpoint.
-Return only when both endpoints round to the same representation,
-agree on the flags and signal inexactness. If cancellation obscures
-the decision, double the working precision within the root budget.
+For an irrational root, refine directed root bounds with outward-rounded
+working arithmetic and transform both endpoints. The transformation is
+increasing and preserves irrationality, so the result cannot be an exact
+decimal or a rounding midpoint. Return only when both endpoints round to
+the same representation, agree on the flags and signal inexactness. If
+cancellation obscures the decision, double the working precision until
+resolved or the allocator or context precision limit is reached.
 
 ## Limits and verification
 
 Inputs must be finite, with j ≥ −m, i ≥ −1 and m positive. NaNs
-propagate. Counts above 1024 exceed the root kernel's degree limit.
-After handling one period, zero rates and the endpoints, cap the
-destination precision for rounded contexts, alignment spans, powered
-coefficient bounds and scaled root radicands at 100,000 digits each.
-Arithmetic scratch space is additional. An exhausted budget gives
-`INSUFFICIENT_STORAGE`. An exact context rejects repeating quotients
-and irrational roots with `INVALID_OPERATION`.
+propagate. There are no fixed caps on period count, destination precision
+or alignment width: when exact intermediates exceed the direct budget in
+a rounded context, both conversions switch to outward-rounded bounds (with
+tiny-rate shortcuts from the binomial bounds) and double working
+precision as needed. Only allocator exhaustion, `Context::MAX_PRECISION`
+or exponent limits signal `INSUFFICIENT_STORAGE`. An exact context
+rejects repeating quotients and irrational roots with `INVALID_OPERATION`.
 
 [The tests](../../crates/numkit/tests/rates.rs) compute the forward
-map independently using exact fractions. They check each irrational
-inverse by raising two adjacent candidates and their midpoint to
-the original power, then verifying all ten rounding modes.
+map independently using exact fractions and high-precision formulas, and
+check each irrational inverse by raising two adjacent candidates and
+their midpoint to the original power across all ten rounding modes.
 
 ```sh
 cargo test --locked --features alloc --test rates
