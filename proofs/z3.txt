@@ -276,3 +276,25 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[trig_burst.py]
+split application
+split associativity
+rotation 0 real
+rotation 0 imaginary
+rotation 1 real
+rotation 1 imaginary
+rotation 2 real
+rotation 2 imaginary
+rotation 3 real
+rotation 3 imaginary
+alternating sum magnitude
+successive Taylor terms
+truncate before dividing
+product error
+sine correction
+cosine correction
+sine correction subtraction is ordered
+sine reconstruction error
+cosine reconstruction error
+clip in the range of the functions
+later window shift capacity

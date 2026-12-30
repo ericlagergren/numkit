@@ -10,7 +10,7 @@ import ctypes as c
 import decimal as d
 import hashlib
 
-from transcendental import DOWN, UP, Real, finish, lib, modes, set_decimal
+from transcendental import DOWN, PI, UP, Real, finish, lib, modes, set_decimal
 
 
 def decimal_endpoint(result, digits, direction):
@@ -25,8 +25,7 @@ def decimal_endpoint(result, digits, direction):
 
 
 def enclosure(op, value, digits):
-    lo, hi, lower, upper = (Real() for _ in range(4))
-    values = (lo, hi, lower, upper)
+    lo, hi, lower, upper, width = values = tuple(Real() for _ in range(5))
     for x in values:
         lib.mpfr_init2(c.byref(x), c.c_long(4 * digits))
     try:
@@ -34,7 +33,15 @@ def enclosure(op, value, digits):
         set_decimal(hi, value, UP)
         eval_mpfr = getattr(lib, "mpfr_" + op)
         eval_mpfr(c.byref(lower), c.byref(lo), DOWN)
-        eval_mpfr(c.byref(upper), c.byref(hi), UP)
+        if op in ("sin", "cos"):
+            # Both functions are 1-Lipschitz, including across quadrant
+            # boundaries. Evaluate at lo and widen by the directed width.
+            eval_mpfr(c.byref(upper), c.byref(lo), UP)
+            lib.mpfr_sub(c.byref(width), c.byref(hi), c.byref(lo), UP)
+            lib.mpfr_sub(c.byref(lower), c.byref(lower), c.byref(width), DOWN)
+            lib.mpfr_add(c.byref(upper), c.byref(upper), c.byref(width), UP)
+        else:
+            eval_mpfr(c.byref(upper), c.byref(hi), UP)
         return decimal_endpoint(lower, digits, DOWN), decimal_endpoint(upper, digits, UP)
     finally:
         for x in values:
@@ -88,12 +95,28 @@ def log_cases():
     yield 1420, 6144, "log1p", "-0." + "9" * 186 + "27"
 
 
+def trig_cases():
+    yield 1440, 6144, "sin_cos", "-0.7" + dense(b"sin_cos", 1530)
+    yield 1400, 6144, "sin_cos", "7.25e401"
+    with d.localcontext(prec=100):
+        close_to_axis = -(PI / 2 + d.Decimal("1e-70"))
+    yield 1400, 6144, "sin_cos", str(close_to_axis)
+    yield 1400, 128, "sin_cos", "1e-189"
+
+
 def main():
-    datasets = {"odd": odd_cases, "log": log_cases}
+    datasets = {"odd": odd_cases, "log": log_cases, "trig": trig_cases}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=datasets)
     for p, emax, op, value in datasets[parser.parse_args().dataset]():
-        print(p, emax, op, value, *compact(references(op, d.Decimal(value), p, emax)))
+        operand = d.Decimal(value)
+        if op == "sin_cos":
+            sin = references("sin", operand, p, emax)
+            cos = references("cos", operand, p, emax)
+            projected = [f"{a},{b}" for a, b in zip(sin, cos)]
+        else:
+            projected = references(op, operand, p, emax)
+        print(p, emax, op, value, *compact(projected))
 
 
 if __name__ == "__main__":
