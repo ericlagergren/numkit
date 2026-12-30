@@ -131,8 +131,10 @@ static void restore(struct environment saved) {
     restore(saved); \
 } while (0)
 
+enum { ADAPTER_PREC_MAX = 1000000 };
+
 static size_t limbs(mpfr_prec_t p) {
-    if (p < 1 || p > 1000000)
+    if (p < 1 || p > ADAPTER_PREC_MAX)
         unsupported("precision");
     return (size_t)(p + 63) / 64;
 }
@@ -2923,4 +2925,5 @@ int mpfr_lngamma(mpfr_ptr x, mpfr_srcptr y, mpfr_rnd_t r) {
 #include "standalone-special.inc"
 #include "standalone-powers.inc"
 #include "standalone-fractions.inc"
+#include "standalone-fpif.inc"
 #endif

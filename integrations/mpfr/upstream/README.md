@@ -278,6 +278,30 @@ MPFR 4.2.1 run of `tli2` passes with `decimal_conversion=yes` and
 `rust_arithmetic=dilog,log`. The full program inventory above has
 not been rerun.
 
+The [private interchange adapter](standalone-fpif.inc) subsequently
+passed `tfpif` without libmpfr. To reproduce, use a new output directory.
+
+```sh
+python3 integrations/mpfr/upstream/standalone.py ROOT OUT --tests tfpif
+```
+
+The field layout comes from stock MPFR 4.2.1 exports on x86-64 Linux
+with GMP 6.3.0 and 64-bit limbs. The [regressions](regression.c) compare
+literal records for mixed-width limbs, extended exponents, signed zero,
+infinity and a signed NaN. To check those same records against stock
+MPFR, compile the regression program with `-DNUMKIT_TEST_FPIF` and link
+to libmpfr and GMP. A separate two-way check on this host transferred
+3,948 records at 47 precisions from 1 to 1,000,000 bits. Both programs
+produced identical bytes and read the other's output with matching
+precision, sign, exponent and significand. Other systems are untested.
+
+Import rejects a missing or excessive precision before modifying the
+destination. The adapter's existing limit is 1,000,000 bits. Failures
+after the precision is decoded set the destination to NaN. The adapter
+also rejects unnormalized significands and nonzero padding that stock
+MPFR 4.2.1 accepted in local probes. This avoids constructing invalid
+operands for subsequent arithmetic.
+
 Standalone angle functions use [Rust angle reduction](../../../docs/math/half-turn.md)
 and the C adapter translates MPFR's exceptional conventions, including
 `atan2u` at zero scale. The [real dilogarithm](../../../docs/math/polylog.md)

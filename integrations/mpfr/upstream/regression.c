@@ -321,6 +321,100 @@ static void check_tiny_j1(void) {
 }
 #endif
 
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_FPIF)
+/* Check exports against literal bytes, then import the same record.
+ * In particular a stored NaN must preserve its sign and the old flags. */
+static void fpif_record(mpfr_ptr x, const unsigned char *bytes, size_t count) {
+    FILE *stream = tmpfile();
+    assert(stream);
+    mpfr_t y;
+    mpfr_init2(y, 2);
+    mpfr_clear_flags();
+    mpfr_set_divby0();
+    assert(mpfr_fpif_export(stream, x) == 0);
+    rewind(stream);
+    for (size_t i = 0; i < count; ++i) assert(fgetc(stream) == bytes[i]);
+    assert(fgetc(stream) == EOF && feof(stream));
+    rewind(stream);
+    assert(mpfr_fpif_import(y, stream) == 0 && ftell(stream) == (long)count);
+    assert(mpfr_flags_save() == MPFR_FLAGS_DIVBY0);
+    assert(mpfr_get_prec(x) == mpfr_get_prec(y));
+    assert(!!mpfr_signbit(x) == !!mpfr_signbit(y));
+    assert(mpfr_nan_p(x) ? mpfr_nan_p(y) : mpfr_equal_p(x, y));
+    mpfr_clear(y);
+    assert(fclose(stream) == 0);
+}
+
+static void check_fpif(void) {
+    mpfr_t x;
+    mpfr_init2(x, 13);
+    /* Exponent -175, the first negative exponent needing two extra bytes. */
+    assert(mpfr_set_si_2exp(x, -0x1789, -188, MPFR_RNDN) == 0);
+    const unsigned char narrow[] = {0x14, 0xe0, 0x80, 0x80, 0xbc, 0x48};
+    fpif_record(x, narrow, sizeof narrow);
+
+    /* A partial limb followed by a complete limb, at exponent +47. */
+    mpfr_set_prec(x, 80);
+    mpz_t m;
+    assert(mpz_init_set_str(m, "923456789abcdeff91ab", 16) == 0);
+    assert(mpfr_set_z_2exp(x, m, -33, MPFR_RNDN) == 0);
+    mpz_clear(m);
+    const unsigned char mixed[] = {
+        0x57, 0x5e, 0x91, 0xab, 0xff, 0xde, 0xbc, 0x9a, 0x78, 0x56, 0x34, 0x92
+    };
+    fpif_record(x, mixed, sizeof mixed);
+
+    mpfr_set_prec(x, 248);
+    mpfr_set_zero(x, -1);
+    const unsigned char zero[] = {0xff, 0xf7};
+    fpif_record(x, zero, sizeof zero);
+    mpfr_set_prec(x, 249);
+    mpfr_set_inf(x, 1);
+    const unsigned char inf[] = {0x00, 0x00, 0x78};
+    fpif_record(x, inf, sizeof inf);
+    mpfr_set_prec(x, 505);
+    mpfr_set_nan(x);
+    mpfr_setsign(x, x, 1, MPFR_RNDN);
+    const unsigned char nan[] = {0x01, 0x00, 0x01, 0xf9};
+    fpif_record(x, nan, sizeof nan);
+
+    /* A bad precision leaves x unchanged. Once precision has been
+     * accepted, a bad record instead produces a NaN. */
+    const struct {
+        unsigned char bytes[10];
+        int length, bad_precision;
+    } bad[] = {
+        {{7, 255, 255, 255, 255, 255, 255, 255, 255}, 9, 1},
+        {{23, 122}, 2, 0},                    /* Reserved tag. */
+        {{23, 97, 1, 2}, 4, 0},              /* Truncated exponent. */
+        {{23, 47, 128}, 3, 0},               /* Truncated significand. */
+#ifdef NUMKIT_MPFR_STANDALONE
+        {{2, 72, 65, 15, 119}, 5, 1},        /* 1,000,001 bits. */
+        {{8, 47, 0}, 3, 0},                  /* Missing high bit. */
+        {{8, 47, 129}, 3, 0},                /* Nonzero padding. */
+#endif
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        FILE *stream = tmpfile();
+        assert(stream && fwrite(bad[i].bytes, bad[i].length, 1, stream) == 1);
+        rewind(stream);
+        mpfr_set_prec(x, 17);
+        mpfr_set_ui(x, 42, MPFR_RNDN);
+        mpfr_clear_flags();
+        assert(mpfr_fpif_import(x, stream) != 0);
+        if (bad[i].bad_precision) {
+            assert(mpfr_get_prec(x) == 17 && mpfr_cmp_ui(x, 42) == 0);
+            assert(mpfr_flags_save() == 0);
+        } else {
+            assert(mpfr_nan_p(x) && mpfr_flags_save() == MPFR_FLAGS_NAN);
+        }
+        assert(fclose(stream) == 0);
+    }
+    mpfr_clear_flags();
+    mpfr_clear(x);
+}
+#endif
+
 static void check_tiny(void) {
 #ifdef NUMKIT_MPFR_STANDALONE
     check_jn_underflow();
@@ -1038,6 +1132,9 @@ int main(void) {
     check_rounding_range();
     check_logs();
     check_rationals();
+#if defined(NUMKIT_MPFR_STANDALONE) || defined(NUMKIT_TEST_FPIF)
+    check_fpif();
+#endif
     check_tiny();
     mpfr_t a, b, c, v;
     mpfr_inits2(53, a, b, c, v, (mpfr_ptr)0);
