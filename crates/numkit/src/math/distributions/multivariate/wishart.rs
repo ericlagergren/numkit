@@ -4,7 +4,7 @@ use alloc::{vec, vec::Vec};
 
 use super::{
     super::{Pass, circle, log_gamma, point},
-    DIM, Minor, Model, eliminate, unscale,
+    Minor, Model, eliminate, unscale,
 };
 use crate::{BigInt, Context, Decimal, Operand};
 
@@ -90,7 +90,7 @@ fn factors(s: &Model, x: &Model) -> Option<Factors> {
         observation,
         numerator: unscale(variation.slope, x.scale),
         denominator: unscale(variation.value.clone(), s.scale),
-        scale: unscale(variation.value, s.scale * n as u32),
+        scale: unscale(variation.value, s.scale * n),
     })
 }
 
@@ -102,9 +102,6 @@ fn parameters(
     df: &Decimal,
 ) -> Result<Model, Decimal> {
     let n = s.len().isqrt();
-    if n > DIM {
-        return Err(cx.limit());
-    }
     if n == 0 || n * n != s.len() || x.is_some_and(|v| v.len() != s.len()) {
         return Err(cx.invalid());
     }
@@ -114,10 +111,6 @@ fn parameters(
     }
     if !df.is_finite() || df <= &Decimal::from(n - 1) {
         return Err(cx.invalid());
-    }
-    if df.precision() > 128 || df.adjusted().unsigned_abs() > 128 || df > &Decimal::from(1_000_000)
-    {
-        return Err(cx.limit());
     }
     Model::new(cx, &vec![Decimal::ZERO; n], s, None)
 }
@@ -161,9 +154,9 @@ fn log_density(c: &mut Context, f: &Factors, df: &Decimal) -> Pass {
 /// with respect to the independent upper-triangular entries of X.
 /// In this parameterization the expected matrix is νS.
 ///
-/// The dimension d is 1–16, with d−1 < ν ≤ 10⁶. Nonzero inputs
-/// have at most 128 digits and absolute adjusted exponent at most 128.
-/// The density and log density use directed bounds. Entry means and covariances round once.
+/// For positive dimension d, ν must be finite and greater than d−1.
+/// The density and log density use directed bounds. Entry means and
+/// covariances round once.
 ///
 /// Malformed data, including singular matrices, give NaN with
 /// [`crate::Status::INVALID_OPERATION`]. Size and work limits or

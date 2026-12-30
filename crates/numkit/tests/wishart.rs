@@ -167,13 +167,10 @@ fn domain_and_size_checks() -> Test {
         c.wishart_mean(&vec![D::ZERO; 17 * 17], &D::from(17), 0, 0)
             .is_nan()
     );
-    assert!(c.wishart_mean(&id, &D::from(1_000_001), 0, 0).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    let remote = "1e-999999999999999999".parse::<D>()?;
     assert!(
-        c.wishart_mean(&[D::ONE], &"1e-129".parse::<D>()?, 0, 0)
-            .is_nan()
-    );
-    assert!(
-        c.wishart_pdf(&id, &["1e129".parse()?, D::ZERO, D::ZERO, D::ONE], &df)
+        c.wishart_pdf(&id, &[remote, D::ZERO, D::ZERO, D::ONE], &df)
             .is_nan()
     );
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
@@ -197,5 +194,66 @@ fn directed_log_density_keeps_normalization() -> Test {
     let log = cx.wishart_log_pdf(&[D::new(18, -99)], &[D::ONE], &D::from(2));
     assert!(log.is_infinite() && log.is_sign_negative());
     assert!(cx.status().contains(Status::OVERFLOW));
+    Ok(())
+}
+
+#[test]
+fn wider_matrices_and_degrees_of_freedom() -> Test {
+    let mut id = vec![D::ZERO; 17 * 17];
+    for i in 0..17 {
+        id[i * 18] = D::ONE;
+    }
+    let mut c = Context::new(16)?;
+    let df = D::from(17);
+    assert_eq!(c.wishart_mean(&id, &df, 16, 16), df);
+    assert_eq!(c.wishart_covariance(&id, &df, (0, 16), (0, 16)), df);
+    assert!(c.status().is_empty());
+    // Direct log-gamma products for identity matrices at 70 and 100
+    // decimal places with mpmath, including the scalar reductions.
+    assert_eq!(
+        c.wishart_log_pdf(&id, &id, &df),
+        "-243.1512478951523".parse::<D>()?
+    );
+    for (input, expected) in [
+        ("1000001", "-6407757.044494177"),
+        ("1e-129", "-298.2266241767918"),
+    ] {
+        let df = input.parse::<D>()?;
+        assert_eq!(
+            c.wishart_log_pdf(&[D::ONE], &[D::ONE], &df),
+            expected.parse::<D>()?
+        );
+    }
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    // Scale and observation have different lifts. For two degrees of
+    // freedom, log f(1) = -ln(2 S) - 1/(2 S).
+    assert_eq!(
+        c.wishart_log_pdf(&[D::ONE], &["1e129".parse()?], &D::from(2)),
+        "-297.7266241767918".parse::<D>()?
+    );
+    let mut exact = Context::UNLIMITED;
+    let wide: D = "9".repeat(129).parse()?;
+    assert_eq!(
+        exact.wishart_mean(&[wide], &"1e-129".parse::<D>()?, 0, 0),
+        format!("0.{}", "9".repeat(129)).parse::<D>()?
+    );
+    assert!(exact.status().is_empty());
+    Ok(())
+}
+
+#[test]
+fn extreme_degrees_of_freedom_keep_density_limits_separate_from_moments() -> Test {
+    // A scalar Wishart has a finite mean at unit scale even when
+    // the exact subtraction in its log density exceeds storage.
+    let df: D = "1e999999999999999999".parse()?;
+    let unit = [D::ONE];
+    let mut c = Context::new(21)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.wishart_mean(&unit, &df, 0, 0), df);
+    assert_eq!(c.status(), Status::EMPTY);
+    for density in [Context::wishart_pdf, Context::wishart_log_pdf] {
+        assert!(density(&mut c, &unit, &unit, &df).is_nan());
+        assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     Ok(())
 }

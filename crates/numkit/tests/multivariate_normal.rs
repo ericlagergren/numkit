@@ -158,7 +158,7 @@ fn cancellation_and_single_rounding() -> Test {
 }
 
 #[test]
-fn maximum_dimension_and_states() -> Test {
+fn independent_coordinates_and_many_states() -> Test {
     let mean = [const { D::ONE }; 16];
     let mut covariance = vec![D::ZERO; 16 * 16];
     for i in 0..16 {
@@ -231,19 +231,19 @@ fn budget_and_nan_priority() -> Test {
         c.multivariate_normal_pdf(&long, &long, &vec![D::ZERO; 17 * 17])
             .is_nan()
     );
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     assert!(
         c.multivariate_normal_moment(&x, &sigma, &[u32::MAX])
             .is_nan()
     );
-    assert!(c.multivariate_normal_moment(&x, &sigma, &[13]).is_nan());
-    for value in [
-        "1e-129".parse::<D>()?,
-        "1e129".parse()?,
-        "1".repeat(129).parse()?,
-    ] {
-        assert!(c.multivariate_normal_log_pdf(&[value], &x, &sigma).is_nan());
-    }
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for value in ["1e-999999999999999999", "1e999999999999999999"] {
+        assert!(
+            c.multivariate_normal_log_pdf(&[value.parse()?], &x, &sigma)
+                .is_nan()
+        );
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    }
     let mut high = Context::new(97)?;
     assert!(high.multivariate_normal_pdf(&x, &x, &sigma).is_finite());
     assert_eq!(high.clear_status(), Status::INEXACT | Status::ROUNDED);
@@ -265,5 +265,105 @@ fn directed_log_density_keeps_normalization() -> Test {
     let log = cx.multivariate_normal_log_pdf(&[D::new(3, -50)], &[D::ZERO], &[D::from(5)]);
     assert!(log.is_infinite() && log.is_sign_negative());
     assert!(cx.status().contains(Status::OVERFLOW));
+    Ok(())
+}
+
+#[test]
+fn wider_models_and_moment_tables() -> Test {
+    let mean = [const { D::ZERO }; 17];
+    let mut covariance = vec![D::ZERO; 17 * 17];
+    for i in 0..17 {
+        covariance[i * 18] = D::ONE;
+    }
+    let mut c = Context::new(16)?;
+    // The density at the origin is (2π)^(-17/2).
+    assert_eq!(
+        c.multivariate_normal_pdf(&mean, &mean, &covariance),
+        "1.642370436665816e-7".parse::<D>()?
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    // Fourteenth standard-normal moment is 13!!.
+    let mut orders = [0; 17];
+    orders[16] = 14;
+    assert_eq!(
+        c.multivariate_normal_moment(&mean, &covariance, &orders),
+        D::from(135135)
+    );
+    // The mixed-radix state count itself cannot be represented.
+    assert!(
+        c.multivariate_normal_moment(&mean, &covariance, &[u32::MAX; 17])
+            .is_nan()
+    );
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn wide_decimal_lifts_keep_cancellation_exact() -> Test {
+    let mut c = Context::new(16)?;
+    let huge: D = "1e129".parse()?;
+    let tiny: D = "1e-129".parse()?;
+    // 259-digit point minus its mean is exactly one. For the second
+    // coordinate, the product of the two means is exactly one.
+    let x: D = format!("1{}1.{}", "0".repeat(128), "0".repeat(129)).parse()?;
+    assert_eq!(
+        c.multivariate_normal_log_pdf(&[x], core::slice::from_ref(&huge), &[D::ONE]),
+        "-1.418938533204673".parse::<D>()?
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(
+        c.multivariate_normal_moment(&[huge, tiny], &[D::ONE, D::ZERO, D::ZERO, D::ONE], &[1, 1]),
+        D::ONE
+    );
+    assert!(c.status().is_empty());
+    Ok(())
+}
+
+#[test]
+fn mixed_moment_cancellation_returns_exact_zero() -> Test {
+    let mean = [D::new(5, 1), D::new(-5, 1)];
+    let covariance = [D::ONE, D::new(25, 2), D::new(25, 2), D::ONE];
+    // E[XY] = μₓμᵧ + cov(X,Y) = −1/4 + 1/4.
+    for mode in [Rounding::Floor, Rounding::Ceiling] {
+        let mut c = Context::new(1)?.with_rounding(mode);
+        let moment = c.multivariate_normal_moment(&mean, &covariance, &[1, 1]);
+        assert!(moment.total_cmp(&D::ZERO).is_eq());
+        assert!(c.status().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_moment_table_size_overflow_reports_storage_limit() -> Test {
+    let mean = [D::ZERO, D::ZERO];
+    let covariance = [D::ONE, D::ZERO, D::ZERO, D::ONE];
+    let mut c = Context::new(21)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    // Each dimension needs 2^32 table entries. Their product cannot
+    // be represented in the host's usize on 32- or 64-bit targets.
+    c.raise(Status::DIVISION_BY_ZERO);
+    assert!(
+        c.multivariate_normal_moment(&mean, &covariance, &[u32::MAX; 2])
+            .is_nan()
+    );
+    assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(
+        c.clear_status(),
+        Status::INSUFFICIENT_STORAGE | Status::DIVISION_BY_ZERO
+    );
+    assert_eq!(
+        c.multivariate_normal_moment(&mean, &covariance, &[2, 2]),
+        D::ONE
+    );
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // On 64-bit targets the state count fits, but the coefficient
+    // storage bound for all 8e18 states does not fit in a u64.
+    let mean = [D::ZERO, D::ZERO, D::ZERO];
+    let covariance = [1, 0, 0, 0, 1, 0, 0, 0, 1].map(D::from);
+    assert!(
+        c.multivariate_normal_moment(&mean, &covariance, &[2_000_000; 3])
+            .is_nan()
+    );
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

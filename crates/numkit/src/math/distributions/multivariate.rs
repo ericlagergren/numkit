@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use super::{circle, point};
-use crate::{BigInt, Context, Decimal};
+use crate::{BigInt, Context, Decimal, coeff};
 
 mod wishart;
 
@@ -55,30 +55,61 @@ fn eliminate<T: Minor>(a: &mut [Vec<T>], n: usize) -> Option<T> {
     Some(previous)
 }
 
-/// Limit the order of the exact covariance elimination.
-const DIM: usize = 16;
-/// Limit the number and sizes of stored mixed moments.
-const ORDER: u64 = 12;
+/// Check a single coefficient's arithmetic width and probe storage for
+/// a dense table of such values before expanding any powers of ten.
+fn fits(digits: u128, count: usize) -> bool {
+    digits <= Context::MAX_PRECISION as u128
+        && digits
+            .checked_mul(count as u128)
+            .and_then(|total| u64::try_from(total).ok())
+            .is_some_and(coeff::fits)
+}
+
+/// Bound the exact integer lift, all minors and the temporary products
+/// in both ordinary and differentiated Bareiss updates.
+fn lift(values: &[&Decimal], n: usize) -> Option<(usize, usize)> {
+    let mut lo = 0;
+    let mut hi = 0;
+    for v in values {
+        if !v.is_zero() {
+            lo = lo.min(v.exp);
+            hi = hi.max(v.adjusted());
+        }
+    }
+    // Every lifted entry and Q have at most width digits. The border
+    // subtracts two such entries and can need one additional digit.
+    let width = usize::try_from(hi - lo + 1).ok()?;
+    let k = n + 1;
+    let d = u128::from(k.ilog10()) + 1;
+    // k! <= k^k, and a derivative can introduce another factor k.
+    let minor = (k as u128) * (width as u128 + 1 + d) + d;
+    // The differentiated update adds at most five products of minors.
+    // The same bound covers Q times the determinant and Q^n.
+    if !fits(2 * minor + 1, k.checked_mul(k)?) {
+        return None;
+    }
+    Some((usize::try_from(-lo).ok()?, width))
+}
 
 /// Multiply a checked decimal by Q = 10^scale. Zero cohorts are
 /// independent of the common scale, even at an extreme exponent.
-fn integer(value: &Decimal, scale: u32) -> BigInt {
+fn integer(value: &Decimal, scale: usize) -> BigInt {
     if value.is_zero() {
         return BigInt::ZERO;
     }
-    let places = (i64::from(scale) + value.exp) as u32;
-    let a = BigInt::from(value.coefficient()) * BigInt::from(10).pow(places);
+    let places = (scale as i64 + value.exp) as usize;
+    let a = BigInt::from(value.coefficient()) * BigInt::from(coeff::ten(places));
     if value.is_sign_negative() { -a } else { a }
 }
 
 /// Convert an exact integer over a power of ten back to a decimal,
 /// stripping only fractional trailing zeros.
-fn unscale(value: BigInt, places: u32) -> Decimal {
+fn unscale(value: BigInt, places: usize) -> Decimal {
     if value == BigInt::ZERO {
         return Decimal::ZERO;
     }
     let mut z = Decimal::from(value);
-    z.exp = z.coeff.strip(places as usize) as i64 - i64::from(places);
+    z.exp = z.coeff.strip(places) as i64 - places as i64;
     z
 }
 
@@ -89,7 +120,9 @@ struct Model {
     /// Symmetric scaled covariance entries.
     covariance: Vec<BigInt>,
     /// Number of decimal places in Q.
-    scale: u32,
+    scale: usize,
+    /// Decimal digits sufficient for any lifted entry and Q.
+    width: usize,
 }
 
 /// Determinant of Σ and a nonnegative exact quotient for zᵀΣ⁻¹z.
@@ -112,10 +145,7 @@ impl Model {
         x: Option<&[Decimal]>,
     ) -> Result<Self, Decimal> {
         let n = mean.len();
-        if n > DIM {
-            return Err(cx.limit());
-        }
-        if n == 0 || covariance.len() != n * n || x.is_some_and(|v| v.len() != n) {
+        if n == 0 || n.checked_mul(n) != Some(covariance.len()) || x.is_some_and(|v| v.len() != n) {
             return Err(cx.invalid());
         }
         let values: Vec<_> = x
@@ -130,17 +160,7 @@ impl Model {
         if values.iter().any(|v| !v.is_finite()) {
             return Err(cx.invalid());
         }
-        let mut scale = 0;
-        for v in values {
-            if v.is_zero() {
-                continue;
-            }
-            if v.precision() > 128 || v.adjusted().unsigned_abs() > 128 {
-                return Err(cx.limit());
-            }
-            scale = scale.max(-v.exp);
-        }
-        let scale = scale as u32;
+        let (scale, width) = lift(&values, n).ok_or_else(|| cx.limit())?;
         let mean = mean.iter().map(|v| integer(v, scale)).collect();
         let covariance: Vec<_> = covariance.iter().map(|v| integer(v, scale)).collect();
         for (i, row) in covariance.chunks_exact(n).enumerate() {
@@ -154,6 +174,7 @@ impl Model {
             mean,
             covariance,
             scale,
+            width,
         })
     }
 
@@ -189,8 +210,8 @@ impl Model {
         if numerator < BigInt::ZERO {
             return None;
         }
-        let denominator = Decimal::from(&previous * BigInt::from(10).pow(self.scale));
-        let determinant = unscale(previous, self.scale * n as u32);
+        let denominator = Decimal::from(&previous * BigInt::from(coeff::ten(self.scale)));
+        let determinant = unscale(previous, self.scale * n);
         Some(Geometry {
             determinant,
             numerator: Decimal::from(numerator),
@@ -201,16 +222,28 @@ impl Model {
     /// Gaussian integration by parts. Store Q^|k| times each moment as
     /// an integer. Removing one factor of coordinate i leaves powers b.
     /// M(k) = μᵢ M(b) + Σⱼ bⱼ Σᵢⱼ M(b−eⱼ). Each predecessor has a
-    /// smaller mixed-radix index. The size bound follows from k+1 ≤ 2^k.
-    fn moment(&self, orders: &[u32], order: u32) -> Option<Decimal> {
+    /// smaller mixed-radix index.
+    fn moment(&self, orders: &[u32]) -> Option<Decimal> {
         let mut states = 1usize;
+        let mut order = 0usize;
         let mut strides = Vec::with_capacity(orders.len());
         for &k in orders {
             strides.push(states);
-            states *= k as usize + 1;
+            let k = usize::try_from(k).ok()?;
+            states = states.checked_mul(k.checked_add(1)?)?;
+            order = order.checked_add(k)?;
         }
-        let unit = BigInt::from(10).pow(self.scale);
-        let mut values = Vec::with_capacity(states);
+        // At degree j, the multiplicities sum to j and each integer
+        // multiplier is bounded by 10^(2*width). Induction bounds all
+        // partial moments and the final decimal scale.
+        let digits = u128::from(order.max(1).ilog10()) + 1;
+        let growth = 2 * self.width as u128 + digits;
+        if !fits(1 + order as u128 * growth, states) {
+            return None;
+        }
+        let unit = BigInt::from(coeff::ten(self.scale));
+        let mut values = Vec::new();
+        values.try_reserve_exact(states).ok()?;
         values.push(BigInt::from(1));
         for index in 1..states {
             let (i, (&step, _)) = strides
@@ -233,17 +266,17 @@ impl Model {
     }
 }
 
-/// Multivariate normal law with 1–16 coordinates. Supply the entire
+/// Multivariate normal law with a positive number of coordinates. Supply the entire
 /// covariance matrix in row-major order, including both triangles.
 /// The matrix must be exactly symmetric and positive definite.
-/// Every input is finite, with at most 128 digits and absolute adjusted
-/// exponent at most 128 for nonzero entries. Malformed data signal
+/// Every input must be finite. Malformed data signal
 /// [`crate::Status::INVALID_OPERATION`]. Size limits, excessive precision
 /// and unresolved cancellation signal [`crate::Status::INSUFFICIENT_STORAGE`].
 /// Both return NaN.
 ///
-/// Density operations use directed log-density bounds after an exact determinant and quadratic form. Raw moments
-/// through total order 12 round once from exact arithmetic.
+/// Density operations use directed log-density bounds after an exact
+/// determinant and quadratic form. Raw moments round once from exact
+/// arithmetic.
 ///
 /// ```
 /// use numkit::{Context,Decimal as D};
@@ -279,7 +312,8 @@ impl Context {
     }
 
     /// Mixed raw moment `E[∏ Xᵢ^ordersᵢ]` with one nonnegative
-    /// exponent per coordinate. Their sum must not exceed 12.
+    /// exponent per coordinate. The dense table stores the product of
+    /// `orders[i] + 1` entries. Its size can grow exponentially.
     pub fn multivariate_normal_moment(
         &mut self,
         mean: &[Decimal],
@@ -293,22 +327,17 @@ impl Context {
             Ok(model) => model,
             Err(e) => return e,
         };
-        let order = orders.iter().map(|&k| u64::from(k)).sum::<u64>();
-        if order > ORDER {
-            return self.limit();
-        }
         if model.geometry(None).is_none() {
             return self.invalid();
         }
-        let Some(value) = model.moment(orders, order as u32) else {
+        let Some(value) = model.moment(orders) else {
             return self.limit();
         };
         self.round(&value)
     }
 
     /// Combine the exact determinant and distance only in logarithmic
-    /// form. The determinant exponent is bounded by the integer lifting
-    /// and dimension limits. Cancellation near zero may require retries.
+    /// form. Cancellation near zero may require retries.
     fn multivariate_normal_density(
         &mut self,
         x: &[Decimal],

@@ -65,8 +65,12 @@ This takes cubic arithmetic work and quadratic matrix storage.
 
 ## Limits
 
-- Supply 1–16 rows, ν ≤ 10⁶ and at most 128 digits with absolute
-  adjusted exponent at most 128 for each nonzero input. Both triangles
+- Supply square matrices of positive order d and finite degrees of freedom ν > d−1.
+  The [integer lift](multivariate-normal.md#resource-limits-and-tests)
+  uses the supplied exponents and matrix dimension to check intermediate
+  widths. A derivative of a minor of order k has at most k times as
+  many products as the minor itself. The wider of the two lifts covers
+  each product even when X and S use different scales. Both triangles
   must match exactly. Malformed inputs and singular or indefinite
   matrices give NaN with `INVALID_OPERATION`. There is no extension to
   a singular boundary here.
