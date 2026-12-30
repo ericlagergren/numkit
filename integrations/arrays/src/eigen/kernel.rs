@@ -84,17 +84,23 @@ struct Jacobi {
 }
 
 impl Jacobi {
-    fn new(n: usize, original: &[Decimal]) -> Self {
-        let mut v = vec![Decimal::ZERO; n * n];
+    fn new(n: usize, original: &[Decimal]) -> Result<Self, Error> {
+        let len = original.len();
+        let mut v = Vec::new();
+        v.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        v.resize(len, Decimal::ZERO);
         for i in 0..n {
             v[i * n + i] = Decimal::ONE;
         }
-        Self {
+        let mut a = Vec::new();
+        a.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        a.extend_from_slice(original);
+        Ok(Self {
             n,
-            a: original.to_vec(),
+            a,
             v,
             rotations: 0,
-        }
+        })
     }
 
     fn rotate(&mut self, p: usize, q: usize, cx: &mut Context) -> Result<(), Error> {
@@ -161,10 +167,21 @@ impl Jacobi {
 
     fn sorted(&self, cx: &mut Context) -> Result<(Vec<Decimal>, Vec<Decimal>), Error> {
         let n = self.n;
-        let mut order: Vec<_> = (0..n).collect();
-        order.sort_by(|&i, &j| self.a[i * n + i].total_cmp(&self.a[j * n + j]));
-        let mut values = Vec::with_capacity(n);
-        let mut vectors = vec![Decimal::ZERO; n * n];
+        let mut order = Vec::new();
+        order.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        order.extend(0..n);
+        // Preserve the original order of equal eigenvalues without sort scratch space.
+        order.sort_unstable_by(|&i, &j| {
+            self.a[i * n + i]
+                .total_cmp(&self.a[j * n + j])
+                .then_with(|| i.cmp(&j))
+        });
+        let mut values = Vec::new();
+        values.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+        let len = self.v.len();
+        let mut vectors = Vec::new();
+        vectors.try_reserve_exact(len).map_err(|_| Error::Limit)?;
+        vectors.resize(len, Decimal::ZERO);
         for (column, &j) in order.iter().enumerate() {
             values.push(check(cx.round(&self.a[j * n + j]), cx)?);
             for i in 0..n {
@@ -256,9 +273,9 @@ pub(super) fn solve<M>(
     cx: &mut Context,
     wrap: impl FnOnce(Vec<Decimal>) -> Result<M, Error>,
 ) -> Result<Eigenpairs<M>, Error> {
-    let mut state = Jacobi::new(rows, a);
     let guard_precision = cx.precision().checked_add(12).ok_or(Error::Limit)?;
     let mut guard = Context::new(guard_precision).map_err(|_| Error::Limit)?;
+    let mut state = Jacobi::new(rows, a)?;
     let result = state.iterate(tolerance, max_sweeps, &mut guard);
     cx.raise(guard.status());
     let (sweeps, max_off_diagonal) = result?;
