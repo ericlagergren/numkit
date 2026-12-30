@@ -42,7 +42,7 @@ assert_eq!(amount.unwrap().to_string(), "12.34");
 
 ## Native library and tests
 
-This standalone package uses the native decimal API in `duckdb` 1.20001.0.
+This package uses the native decimal API in `duckdb` 1.20001.0.
 It disables the driver's default build-time download. Applications can
 choose how to supply DuckDB when enabling their own driver features.
 
@@ -58,3 +58,9 @@ cargo test --locked
 The suite checks SQL parameter types, all four width classes, nullable
 appends, prepared inserts, full 38-digit coefficients, rejection of
 mismatched reads and all ten rounding modes.
+
+[Shared cases](../../crates/numkit/tests/support/database_cases.rs) check
+`DECIMAL(38,2)` alongside SQLite TEXT. Native parameters and DuckDB's
+text parser must produce the same signed coefficient at each limit.
+Both signs of zero become `0.00`. The exact adapter rejects nonfinite
+values, inexact cents and overflow before binding.

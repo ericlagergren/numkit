@@ -17,12 +17,11 @@ quantum subject to the caller's exponent limits.
 
 The trigonometric pair uses the full decimal exponent range and
 nearest-even rounding with 24 guard digits plus twice the stored
-fractional places of the angle. The extra places are capped at 512
-and total precision is capped at `MAX_PRECISION`.
+fractional places of the angle, with at most 512 extra places.
 This helps preserve the small corrections to cos(θ) ≈ 1 and sin(θ) ≈ θ
 near zero. Smaller corrections can still affect directed rounding.
-The final products use the caller's context. Even for zero radius,
-determining the signs can exceed the trigonometric work limit.
+The final products use the caller's context. Even for zero radius the
+signs need a full argument reduction.
 
 The [polar tests](../../crates/numkit/tests/complex_decimal_polar.rs)
 check the two directions against [independent reference values](../../crates/numkit/tests/complex_decimal_polar.txt)

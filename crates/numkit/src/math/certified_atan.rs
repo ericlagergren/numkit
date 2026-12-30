@@ -1,12 +1,15 @@
 //! Integer enclosures for the principal arctangent. The error argument
 //! and reference generator are in docs/math/certified-atan.md.
 
+mod arcs;
+mod polar;
+
 use num_integer::Integer;
 use num_traits::CheckedSub;
 
 use super::{
-    MATH_PLACES,
     constants::{Bounds, circle},
+    finer,
 };
 use crate::{BigUint, Context, Decimal, Small, Status, coeff::ten};
 
@@ -17,6 +20,40 @@ fn difference(a: Bounds, b: Bounds) -> Bounds {
         lo: a.lo.checked_sub(&b.hi).unwrap_or_default(),
         hi: a.hi - b.lo,
     }
+}
+
+/// Split a wide angle into reciprocal arguments. Choosing the closest
+/// integer q to d/n leaves |qn-d| ≤ n/2, so the next reciprocal is at
+/// least 2q²−q+2. The u32 denominator of the split kernel bounds the
+/// recursion. If the reduction does not finish, use the ordinary series.
+fn reciprocal_angle(n: &BigUint, d: &BigUint, bits: usize) -> Option<Bounds> {
+    if *n == BigUint::ZERO || n.bits() + bits as u64 <= d.bits() + 1 {
+        // 0 ≤ atan(n/d) ≤ n/d < 4 × 2^(-bits).
+        return Some(Bounds {
+            lo: BigUint::ZERO,
+            hi: BigUint::from(4u8),
+        });
+    }
+    let (q, r) = d.div_rem(n);
+    let mut q = u32::try_from(q).ok()?;
+    let subtract = (&r << 1usize) <= *n;
+    let residual = if subtract {
+        r
+    } else {
+        q = q.checked_add(1)?;
+        n - r
+    };
+    // atan(n/d) = atan(1/q) + atan((qn−d)/(qd+n)).
+    let tail = reciprocal_angle(&residual, &(d * q + n), bits)?;
+    let (lo, hi) = super::work::reciprocal_series(&BigUint::from(1u8), &q.into(), bits, true)?;
+    Some(if subtract {
+        difference(Bounds { lo, hi }, tail)
+    } else {
+        Bounds {
+            lo: lo + tail.lo,
+            hi: hi + tail.hi,
+        }
+    })
 }
 
 /// Enclose atan(n/d) in units of 1/B for B = 10^w and 0 ≤ n/d ≤ 1/2.
@@ -30,6 +67,14 @@ fn series(n: &BigUint, d: &BigUint, scale: &BigUint) -> Bounds {
     // Work in units of 1/D for D = 2^bits > B. Rounding the argument
     // down loses less than one such unit since atan has slope at most 1.
     let bits = scale.bits() as usize;
+    if bits >= 4096
+        && let Some(Bounds { lo, hi }) = reciprocal_angle(n, d, bits)
+    {
+        return Bounds {
+            lo: (lo * scale) >> bits,
+            hi: ((hi * scale) >> bits) + 1u8,
+        };
+    }
     let mut power = (n << bits) / d;
     let square = (&power * &power) >> bits;
     let mut sum = BigUint::ZERO;
@@ -100,7 +145,17 @@ fn bounds(x: &Decimal, w: usize) -> Bounds {
     if x.is_infinite() {
         return circle(w, 1, 2);
     }
-    let t = unit(x, w);
+    let angle = unit_angle(unit(x, w), w);
+    if x.adjusted() >= 0 {
+        difference(circle(w, 1, 2), angle)
+    } else {
+        angle
+    }
+}
+
+/// Enclose the angle of t in [0,1] using a lower endpoint and a
+/// Lipschitz allowance for the width. Both use the grid 10^-w.
+fn unit_angle(t: Bounds, w: usize) -> Bounds {
     let scale = ten(w);
     let mut angle = if (&t.lo << 1usize) <= scale {
         series(&t.lo, &scale, &scale)
@@ -110,18 +165,14 @@ fn bounds(x: &Decimal, w: usize) -> Bounds {
         difference(circle(w, 1, 4), small)
     };
     angle.hi += t.hi - t.lo;
-    if x.adjusted() >= 0 {
-        difference(circle(w, 1, 2), angle)
-    } else {
-        angle
-    }
+    angle
 }
 
-/// For u = |x| > 0, the inward correction u − atan(u) is strictly
-/// between 0 and u³/3. Require it below both the input quantum and
-/// the grid at p+2 digits. A nonzero discarded tail then exceeds the
-/// correction. At a grid point move into the preceding open cell.
-fn tiny(cx: &mut Context, x: &Decimal) -> Option<Decimal> {
+/// For u = |x| > 0, atan moves inward and asin moves outward. In
+/// either case the correction is positive and less than u³ for u < 1/2.
+/// Require it below both the input quantum and the grid at p+2 digits.
+/// An off-grid input then stays in the same open cell.
+fn tiny(cx: &mut Context, x: &Decimal, inward: bool) -> Option<Decimal> {
     let a = x.adjusted();
     let e = a - cx.p as i64 - 1;
     if 3 * (i128::from(a) + 1) > i128::from(x.exp.min(e)) {
@@ -134,14 +185,46 @@ fn tiny(cx: &mut Context, x: &Decimal) -> Option<Decimal> {
         (q, tail)
     };
     // Even a power of ten retains p+1 digits after the decrement.
-    let m = if lost { q } else { q.sub(&Small(1)) };
+    let m = if inward && !lost { q.sub(&Small(1)) } else { q };
     Some(cx.finish(Decimal::raw(x.neg, m, e), true))
+}
+
+/// Test both endpoint representations in the destination context.
+/// Nonzero arctangents of rationals and the nonzero axis angles are
+/// transcendental, so exact endpoints cannot certify the result.
+/// A sticky input represents an open cell with an explicit guard digit.
+fn decide(
+    cx: &mut Context,
+    range: Bounds,
+    negative: bool,
+    exp: i64,
+    sticky: bool,
+) -> Option<Decimal> {
+    let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), exp);
+    let mut work = *cx;
+    work.clear_status();
+    let a = work.finish(endpoint(range.lo), sticky);
+    let flags = work.clear_status();
+    let b = work.finish(endpoint(range.hi), sticky);
+    if flags.contains(Status::INEXACT)
+        && !flags.intersects(Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION)
+        && flags == work.status()
+        && a.total_cmp(&b).is_eq()
+    {
+        cx.raise(flags);
+        Some(a)
+    } else {
+        None
+    }
 }
 
 impl Context {
     /// Correctly round the principal arctangent in radians using the
     /// context's rounding mode. Infinities give the corresponding signed
-    /// limit ±π/2. See [`Self::atan_certified_with_limit`] for work limits.
+    /// limit ±π/2. Working places grow until directed bounds decide the
+    /// result and its conditions. Zeros are exact. Other results are
+    /// transcendental, so an exact context gives a quiet NaN and raises
+    /// only [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -151,59 +234,31 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn atan_certified(&mut self, x: &Decimal) -> Decimal {
-        self.atan_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::atan_certified`], using at most `max_precision` working
-    /// decimal places, capped at 100,000. Zeros and NaNs bypass the
-    /// budget. Other inputs require a finite precision within the budget.
-    /// If the result and conditions cannot be determined, return a quiet
-    /// NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn atan_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
         if x.is_zero() {
             return self.round(x);
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let mut w = self.p + 16;
         if x.is_finite() && x.adjusted() < 0 {
-            if let Some(value) = tiny(self, x) {
+            if let Some(value) = tiny(self, x, true) {
                 return value;
             }
-            let loss = x.adjusted().unsigned_abs();
-            if loss > limit as u64 {
-                return self.limit();
-            }
-            w += loss as usize;
+            // Otherwise the precision and the digits of x bound this loss.
+            w += x.adjusted().unsigned_abs() as usize;
         }
-        w = w.min(limit);
         loop {
-            let range = bounds(x, w);
-            let endpoint = |m: BigUint| Decimal::raw(x.neg, m.into(), -(w as i64));
-            let mut work = *self;
-            work.clear_status();
-            let a = work.finish(endpoint(range.lo), false);
-            let flags = work.clear_status();
-            let b = work.finish(endpoint(range.hi), false);
-            // atan of a nonzero rational is transcendental, as is π/2.
-            // Exact endpoint flags cannot certify the enclosed value.
-            if flags.contains(Status::INEXACT)
-                && !flags.intersects(Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION)
-                && flags == work.status()
-                && a.total_cmp(&b).is_eq()
-            {
-                self.raise(flags);
-                return a;
+            if let Some(value) = decide(self, bounds(x, w), x.neg, -(w as i64), false) {
+                return value;
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

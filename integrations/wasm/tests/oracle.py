@@ -53,7 +53,7 @@ def cases():
 # checks exceptional conditions and the two extra signed tie modes.
 CHECK = """
 const assert = require('node:assert/strict');
-const d = require('./target/node/numkit_wasm.js');
+const d = require('../../target/node/numkit_wasm.js');
 const cases = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 for (const [fn, args, value, flags] of cases) {
     const result = d[fn](...args);

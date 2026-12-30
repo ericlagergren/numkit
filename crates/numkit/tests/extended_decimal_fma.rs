@@ -137,8 +137,9 @@ fn zero_product_rounds_the_addend_and_preserves_context() -> Test {
 }
 
 #[test]
-fn exact_budget_and_unneeded_additions() -> Test {
-    let huge = I::from(Interval::singleton(D::new(1, -100_000_000))?);
+fn storage_and_unneeded_additions() -> Test {
+    let vast: D = "1e999999999999999".parse()?;
+    let huge = I::from(Interval::singleton(vast.clone())?);
     let mut cx = Context::UNLIMITED;
     assert_eq!(
         huge.mul_add_with(&point(1), &I::entire(), &mut cx)?,
@@ -150,11 +151,7 @@ fn exact_budget_and_unneeded_additions() -> Test {
     );
     assert!(cx.status().is_empty());
     assert_eq!(
-        point(1).mul_add_with(
-            &point(1),
-            &I::new(Some(D::new(1, -100_000_000)), None),
-            &mut cx
-        ),
+        point(1).mul_add_with(&point(1), &I::new(Some(vast), None), &mut cx),
         Err(ConversionError::Range)
     );
     assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));

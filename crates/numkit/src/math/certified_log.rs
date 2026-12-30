@@ -3,35 +3,32 @@
 
 mod asinh;
 mod base;
+pub(crate) use base::common_power;
+pub(super) use base::factors;
+mod plus_one;
 
 use num_integer::Integer;
 
-use super::MATH_PLACES;
+use super::{finer, work::atanh_bounds};
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
-/// Each odd power supplied by the recurrence is low by less than
-/// two units, including the first one that rounds to zero.
-fn series(mut power: BigUint, next: impl Fn(BigUint) -> BigUint) -> (BigUint, BigUint) {
+/// The supplied integer is floor(z * 2^bits).
+fn series(mut power: BigUint, bits: usize) -> (BigUint, BigUint) {
+    // The square is low by less than two units. The same bound holds
+    // for each successive odd power, including when it reaches zero.
+    let square = (&power * &power) >> bits;
     let mut lower = BigUint::ZERO;
-    let mut terms = 0u32;
+    let mut terms = 0u64;
     while power != BigUint::ZERO {
         lower += &power / (2 * terms + 1);
-        power = next(power);
+        power = (power * &square) >> bits;
         terms += 1;
     }
     lower <<= 1usize;
     // Three units per term and three for the geometric tail, doubled.
     let upper = &lower + 6 * (terms + 1);
     (lower, upper)
-}
-
-/// For z = 1/d, floor(floor(S/d^k)/d²) = floor(S/d^(k+2)).
-/// Dividing by one word keeps the error below one unit and avoids
-/// a full-width multiplication for every term of the constants.
-fn reciprocal_series(unit: &BigUint, d: u32) -> (BigUint, BigUint) {
-    let square = d * d;
-    series(unit / d, |power| power / square)
 }
 
 /// Bounds for ln(m), where x = m * 10^k with 1 <= m < 10.
@@ -51,9 +48,14 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
         twos += 1;
     }
     // For y = head/denominator in [1,2), z = (y-1)/(y+1).
-    let z = ((&head - &denominator) << bits) / (head + denominator);
-    let square = (&z * &z) >> bits;
-    let (lo, mut hi) = series(z, |power| (power * &square) >> bits);
+    let numerator = &head - &denominator;
+    let divisor = head + denominator;
+    let (lo, mut hi) =
+        if let Some((a, b)) = super::work::reciprocal_series(&numerator, &divisor, bits, false) {
+            (a << 1usize, b << 1usize)
+        } else {
+            series((numerator << bits) / divisor, bits)
+        };
     if lost {
         // On [1,10], ln has slope at most one. The omitted mantissa
         // is less than 1/scale, at most two binary fixed-point units.
@@ -67,11 +69,11 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
 pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
     let scale = ten(places);
     let bits = scale.bits() as usize;
-    let unit = BigUint::from(1u8) << bits;
     let k = x.adjusted();
     let (twos, mut lo, mut hi) = reduce(x, places, &scale, bits);
     let (two_lo, two_hi) = if twos != 0 || k != 0 || base10 {
-        reciprocal_series(&unit, 3)
+        let (a, b) = atanh_bounds(3, bits);
+        (a << 1usize, b << 1usize)
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -79,8 +81,8 @@ pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigIn
     hi += &two_hi * twos;
     let (ten_lo, ten_hi) = if k != 0 || base10 {
         // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
-        let (a, b) = reciprocal_series(&unit, 9);
-        (two_lo * 3u8 + a, two_hi * 3u8 + b)
+        let (a, b) = atanh_bounds(9, bits);
+        (two_lo * 3u8 + (a << 1usize), two_hi * 3u8 + (b << 1usize))
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -118,8 +120,10 @@ fn rounded(mut cx: Context, n: BigInt, places: usize) -> (Decimal, Status) {
 
 impl Context {
     /// Natural logarithm, certified for the context's rounding mode.
-    /// Returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the
-    /// enclosure cannot decide rounding within 100,000 working places.
+    /// Working places grow until directed bounds decide the result and
+    /// its conditions. Special values and one are exact. Other results
+    /// are transcendental, so an exact context returns a quiet NaN with
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -128,28 +132,21 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn ln_certified(&mut self, x: &Decimal) -> Decimal {
-        self.ln_certified_with_limit(x, MATH_PLACES)
+        self.ln_certified_with_limit(x, Self::MAX_PRECISION)
     }
 
-    /// As [`Self::ln_certified`], limiting fractional working places to
-    /// `max_precision` (capped at 100,000). Special and exact cases bypass
-    /// the budget. Other inputs require at least the context precision.
-    pub fn ln_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, false, max_precision)
+    /// As [`Self::ln_certified`] for kernels that bound their own work.
+    /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` fractional
+    /// working places cannot decide the result.
+    pub(crate) fn ln_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
+        self.certified_log(x, false, limit)
     }
 
     /// Base-ten logarithm, certified for the context's rounding mode.
-    /// Powers of ten give the context-rounded integer exponent. Returns
-    /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the enclosure
-    /// cannot decide rounding within 100,000 working places.
+    /// Powers of ten give the context-rounded integer exponent. See
+    /// [`Self::ln_certified`] for the work and exact contexts.
     pub fn log10_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log10_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::log10_certified`], using the same working budget as
-    /// [`Self::ln_certified_with_limit`].
-    pub fn log10_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, true, max_precision)
+        self.certified_log(x, true, Self::MAX_PRECISION)
     }
 
     /// Preserve the logarithm domain conventions, then refine until both
@@ -174,54 +171,38 @@ impl Context {
             return self.round(&Decimal::from(x.adjusted()));
         }
 
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || limit < self.p {
+        let limit = limit.min(Self::MAX_PRECISION);
+        if !self.refinable() || limit < self.p {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(limit);
-        loop {
-            let (lo, hi) = bounds(x, places, base10);
-            let (a, left) = rounded(*self, lo, places);
-            let (b, right) = rounded(*self, hi, places);
-            // All remaining results are irrational. Do not let an exact
-            // endpoint suppress an inexact or underflow condition.
-            if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
-                self.raise(left);
-                return a;
-            }
-            if places == limit {
-                return self.limit();
-            }
-            places = (2 * places).min(limit);
-        }
+        self.refine_log(self.p + 16, limit, |w| Some(bounds(x, w, base10)))
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::{BigUint, reciprocal_series};
-
-    #[test]
-    fn enclose_log_constants_by_direct_odd_denominators() {
-        for bits in (1usize..=128).chain([255, 512, 1024, 4096]) {
-            let unit = BigUint::ONE << bits;
-            let twice = &unit << 1usize;
-            for d in [3u32, 9] {
-                let (lo, hi) = reciprocal_series(&unit, d);
-                // Independently round each 2S / (k d^k) down, losing
-                // less than one unit. Once d^k > 2S the remaining
-                // sum is below 1/(1 - 1/d²) < 2 units.
-                let mut sum = BigUint::ZERO;
-                let mut denom = BigUint::from(d);
-                let mut terms = 0u32;
-                while denom <= twice {
-                    sum += &twice / (&denom * (2 * terms + 1));
-                    denom *= d * d;
-                    terms += 1;
+    /// Double the working places until the enclosure decides both the
+    /// encoding and the flags. Near −1 the shifted input may need more
+    /// places before the first positive lower argument can be established.
+    fn refine_log(
+        &mut self,
+        start: usize,
+        limit: usize,
+        enclose: impl Fn(usize) -> Option<(BigInt, BigInt)>,
+    ) -> Decimal {
+        let mut places = start.min(limit);
+        loop {
+            if let Some((lo, hi)) = enclose(places) {
+                let (a, left) = rounded(*self, lo, places);
+                let (b, right) = rounded(*self, hi, places);
+                // All remaining results are irrational. Do not let an exact
+                // endpoint suppress an inexact or underflow condition.
+                if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
+                    self.raise(left);
+                    return a;
                 }
-                assert!(lo <= sum);
-                assert!(hi >= sum + terms + 2u8);
             }
+            let Some(next) = finer(places).filter(|_| places < limit) else {
+                return self.limit();
+            };
+            places = next.min(limit);
         }
     }
 }

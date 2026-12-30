@@ -1,11 +1,10 @@
-//! Exact set comparisons and outward interval results for decimal balls.
+//! Exact set comparisons and outward interval results for balls.
 use core::cmp::Ordering;
 
 use Edge::{Lower, Upper};
 
-use super::{
-    Ball, Ceiling, Context, ConversionError, Decimal, Floor, Interval, directed, sum_sign,
-};
+use super::{Ball, Ceiling, ConversionError, FloatContext, Floor, Interval, directed, sum_sign};
+use crate::{Arithmetic, Inspect};
 
 /// Coefficient of the radius in an endpoint.
 enum Edge {
@@ -13,10 +12,9 @@ enum Edge {
     Upper = 1,
 }
 
-/// Compare two exact endpoints without constructing either sum. Reading
-/// stored coefficient digits in place requires constant auxiliary space,
+/// Compare two exact endpoints without constructing either sum,
 /// even when centers and radii have widely separated exponents.
-fn compare(a: &Ball<Decimal>, x: Edge, b: &Ball<Decimal>, y: Edge) -> Ordering {
+fn compare<T: Arithmetic + Inspect>(a: &Ball<T>, x: Edge, b: &Ball<T>, y: Edge) -> Ordering {
     sum_sign([
         (&a.center, 1),
         (&a.radius, x as i32),
@@ -28,11 +26,11 @@ fn compare(a: &Ball<Decimal>, x: Edge, b: &Ball<Decimal>, y: Edge) -> Ordering {
 /// A zero operand carries no geometric uncertainty. Round its partner
 /// directly so a distant zero exponent cannot force an exact operation
 /// to allocate an enormous coefficient just to preserve trailing zeros.
-fn endpoint(
-    ball: &Ball<Decimal>,
+fn endpoint<T: Arithmetic>(
+    ball: &Ball<T>,
     edge: Edge,
-    cx: &mut Context,
-) -> Result<Decimal, ConversionError> {
+    cx: &mut impl FloatContext<Value = T>,
+) -> Result<T, ConversionError> {
     let mode = match edge {
         Lower => Floor,
         Upper => Ceiling,
@@ -52,15 +50,15 @@ fn endpoint(
 
 /// Round only the selected endpoints. An unselected endpoint might
 /// overflow or require an exact sum beyond the caller's storage limit.
-fn enclose(
-    left: &Ball<Decimal>,
-    right: &Ball<Decimal>,
-    cx: &mut Context,
-) -> Result<Interval<Decimal>, ConversionError> {
+fn enclose<T: Arithmetic + crate::Convert>(
+    left: &Ball<T>,
+    right: &Ball<T>,
+    cx: &mut impl FloatContext<Value = T>,
+) -> Result<Interval<T>, ConversionError> {
     Interval::new(endpoint(left, Lower, cx)?, endpoint(right, Upper, cx)?)
 }
 
-impl Ball<Decimal> {
+impl<T: Arithmetic + Inspect + crate::Convert> Ball<T> {
     /// Whether every point of `other` belongs to this closed ball.
     /// A shared boundary is included. The comparison is exact and
     /// requires no allocation or rounding context.
@@ -96,8 +94,8 @@ impl Ball<Decimal> {
     pub fn hull_with(
         &self,
         other: &Self,
-        cx: &mut Context,
-    ) -> Result<Interval<Decimal>, ConversionError> {
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Interval<T>, ConversionError> {
         let left = if compare(self, Lower, other, Lower).is_le() {
             self
         } else {
@@ -136,8 +134,8 @@ impl Ball<Decimal> {
     pub fn intersection_with(
         &self,
         other: &Self,
-        cx: &mut Context,
-    ) -> Result<Option<Interval<Decimal>>, ConversionError> {
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Option<Interval<T>>, ConversionError> {
         if !self.overlaps(other) {
             return Ok(None);
         }

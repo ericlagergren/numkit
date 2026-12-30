@@ -26,6 +26,31 @@ cargo test --locked --features alloc --examples
 | [json_import](json_import.rs) | `alloc` | How do you reject rounding when importing nullable JSON for `NUMERIC(20, 2)`? |
 | [rotation](rotation.rs) | `alloc` | How do you get a 15-degree rotation to 50 places? |
 | [recurrence](recurrence.rs) | `alloc` | How do you notice that extra digits still converge to the wrong limit? |
+| [balance](balance.rs) | `alloc` | How many digits prove which way a balance rounds? |
+| [taylor_gaussian](taylor_gaussian/main.rs) | `alloc` | How tightly can you bound the integral of a Gaussian? |
+
+## Import an untrusted JSON amount
+
+```sh
+cargo run --locked --features alloc --example json_import
+```
+
+[json_import.rs](json_import.rs) imports one nullable field into
+`NUMERIC(20, 2)`. This example feed accepts up to 128 bytes per token,
+including quotes, escapes and surrounding whitespace. In a service, limit
+the request size and row count while reading, before buffering the batch.
+
+The importer checks the raw length before decoding. After parsing, it
+accepts only finite amounts with at most 38 coefficient digits and a stored
+exponent from −38 to 38. These are application choices. The stored exponent
+includes the fractional digits, so `0.0e-38` has exponent −39. Check it even
+on zero. A short value such as `1e-100000000` can require a large denominator
+if converted to an exact ratio.
+
+Choose the arithmetic context from the destination schema. This importer
+creates a fresh 20-digit context per row and traps any change in value
+when reducing to cents. It accepts `12.340` and rejects `12.345`. A caller's
+precision setting cannot bound the cost of parsing or exact conversion.
 
 ## Reconcile a compute invoice
 

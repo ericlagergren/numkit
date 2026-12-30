@@ -6,14 +6,23 @@ use numkit::{ConversionError, Rational};
 use super::SolveError;
 
 mod complex;
+pub(crate) mod condition;
 pub use complex::{VerifiedComplexInverse, VerifiedComplexSolve};
 
 /// Result of testing an entire family of square systems.
+///
+/// For [`crate::VerifiedLeastSquares`], nonsingularity refers to the
+/// normal matrix AᵀA. Its reference point is MᵀM for the midpoint
+/// design M. The radius bounds coefficient displacement, while the
+/// returned loss interval encloses the optimal residual sum of squares.
+/// [`crate::VerifiedWeightedLeastSquares`] uses AᵀWA and MᵀCM for
+/// diagonal weights W and their midpoint C.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verification<V> {
     /// Every admissible matrix is nonsingular. The bounds enclose the
     /// unique solutions for the supplied vector or every column of the
-    /// inverse when solving against the identity.
+    /// inverse when solving against the identity. For least squares
+    /// these are the unique solutions of the normal equations.
     Certified {
         /// Outward-rounded component intervals, including decimal rounding.
         bounds: V,
@@ -36,6 +45,9 @@ pub enum Verification<V> {
         defect: Rational,
     },
 }
+
+mod pseudoinverse;
+pub use pseudoinverse::{VerifiedComplexPseudoinverse, VerifiedPseudoinverse};
 
 /// A malformed or unsupported verification request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +138,8 @@ pub trait VerifiedInverse {
     ) -> Result<Verification<Self::Output>, VerificationError>;
 }
 
+pub(crate) mod least_squares;
+
 #[cfg(any(feature = "ndarray", feature = "nalgebra"))]
 pub(super) mod kernel {
     use core::ops::Index;
@@ -170,7 +184,7 @@ pub(super) mod kernel {
         if x < &Rational::ZERO { -x } else { x.clone() }
     }
 
-    fn max(values: &[Rational]) -> Rational {
+    pub(super) fn max(values: &[Rational]) -> Rational {
         values.iter().max().cloned().unwrap_or(Rational::ZERO)
     }
 
@@ -268,6 +282,7 @@ pub(super) mod kernel {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "each real column has even length")]
     pub(super) fn complex_bounds(data: Vec<Bounds>) -> Vec<BoxEntry> {
         let mut bounds = Vec::with_capacity(data.len() / 2);
         let mut axes = data.into_iter();
@@ -485,3 +500,4 @@ mod na {
 }
 
 pub(crate) mod component;
+pub(crate) mod correction;

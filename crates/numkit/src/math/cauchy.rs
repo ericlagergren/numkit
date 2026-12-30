@@ -1,16 +1,11 @@
 //! Cauchy location-scale law, with direct small tails.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Small, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Symmetry probability.
 const HALF: Decimal = Decimal::new(5, 1);
 /// The tangent and cotangent formulas agree exactly here.
 const QUARTER: Decimal = Decimal::new(25, 2);
-/// Bound the precision of a nontrivial evaluation.
-const PRECISION: usize = 512;
-/// Bound retries after cancellation with a nonzero location.
-const WORK: usize = 2048;
-
 /// Choose support and exact endpoint rules.
 #[derive(Clone, Copy, PartialEq)]
 enum Request {
@@ -41,15 +36,15 @@ fn density(mut c: Context, d: &Decimal, s: &Decimal) -> Decimal {
     opposite.div(s, &denominator)
 }
 
-/// Work in the nearer quarter turn. The uncertainty allowance around
-/// tan_pi guards against intermediate rounding and has no formal proof.
+/// Enclose the tangent on the nearer quarter turn. Reverse the
+/// endpoints when taking the reciprocal.
 fn displacement(
     p: usize,
     small: &Decimal,
     scale: &Decimal,
     negative: bool,
 ) -> Option<(Decimal, Decimal)> {
-    let mut c = Context {
+    let c = Context {
         p,
         ..Context::DEFAULT
     };
@@ -60,15 +55,13 @@ fn displacement(
     } else {
         exact.sub(&HALF, small)
     };
-    let t = c.tan_pi(&angle);
-    if !t.is_finite() || t <= Decimal::ZERO {
-        return None;
-    }
-    let margin = Decimal::raw(false, Small(1), t.adjusted() - p as i64 + 8);
     let mut lo = c.with_rounding(Rounding::Floor);
     let mut hi = c.with_rounding(Rounding::Ceiling);
-    let a = lo.sub(&t, &margin);
-    let b = hi.add(&t, &margin);
+    let a = lo.tan_pi_certified(&angle);
+    let b = hi.tan_pi_certified(&angle);
+    if !b.is_finite() || !a.is_finite() || a <= Decimal::ZERO {
+        return None;
+    }
     let (u, v) = if reciprocal {
         (lo.div(scale, &b), hi.div(scale, &a))
     } else {
@@ -83,9 +76,9 @@ macro_rules! method {
         #[doc=$doc]
         pub fn $name(
             &mut self,
-            $arg: &impl DecimalOperand,
-            location: &impl DecimalOperand,
-            scale: &impl DecimalOperand,
+            $arg: &impl Operand,
+            location: &impl Operand,
+            scale: &impl Operand,
         ) -> Decimal {
             self.cauchy(
                 Request::$op,
@@ -102,9 +95,8 @@ macro_rules! method {
 /// return signed infinity with [`Status::DIVISION_BY_ZERO`]. Invalid
 /// parameters or probabilities signal [`Status::INVALID_OPERATION`].
 ///
-/// Nontrivial calculations accept 512 output digits and inputs with
-/// up to 1,024 coefficient digits and adjusted exponent magnitude up to
-/// 16,384. Tails and quantiles use guarded trigonometric estimates.
+/// Tails use a certified polar angle. Quantiles and density use
+/// directed enclosures with adaptive precision.
 /// Unsupported precision or unresolved rounding returns a quiet NaN
 /// with [`Status::INSUFFICIENT_STORAGE`].
 ///
@@ -171,12 +163,6 @@ impl Context {
         } else if op != Request::Pdf && x == location {
             return self.round(&HALF);
         }
-        if [x, location, scale]
-            .iter()
-            .any(|v| !v.is_zero() && (v.precision() > 1024 || v.adjusted().unsigned_abs() > 16_384))
-        {
-            return self.limit();
-        }
         let mut exact = Self::UNLIMITED;
         let negative = (x < &HALF) != (op == Request::Isf);
         let argument = if inverse {
@@ -202,8 +188,11 @@ impl Context {
         } else {
             exact.sub(x, location)
         };
+        if !argument.is_finite() {
+            return self.limit();
+        }
         if matches!(op, Request::Cdf | Request::Sf) {
-            if argument.abs() != *scale && (self.exact || self.p > PRECISION) {
+            if argument.abs() != *scale && self.exact {
                 return self.limit();
             }
             // atan2 returns the requested tail directly even when adding
@@ -215,11 +204,11 @@ impl Context {
             };
             return self.atan2_pi(scale, &horizontal);
         }
-        if self.exact || self.p > PRECISION {
+        if !self.refinable() {
             return self.limit();
         }
         let mut p = self.p + 48;
-        loop {
+        while p <= Self::MAX_PRECISION {
             let (a, b) = if inverse {
                 let Some(pair) = displacement(p, &argument, scale, negative) else {
                     return self.limit();
@@ -232,6 +221,9 @@ impl Context {
                     density(c.with_rounding(Rounding::Floor), &argument, scale),
                 )
             };
+            if !a.is_finite() || !b.is_finite() {
+                return self.limit();
+            }
             let round = |v: &Decimal| {
                 let mut out = *self;
                 out.clear_status();
@@ -248,10 +240,11 @@ impl Context {
                 self.raise(flags);
                 return left;
             }
-            if p == WORK {
+            let Some(next) = super::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
+        self.limit()
     }
 }

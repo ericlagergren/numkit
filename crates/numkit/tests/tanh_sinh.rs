@@ -1,7 +1,7 @@
 //! Nested decimal quadrature with integrable endpoint singularities.
 #![cfg(feature = "alloc")]
 
-use numkit::{Context, ConversionError, Decimal, TanhSinhStop};
+use numkit::{Context, ConversionError, Decimal, Rounding, Status, TanhSinhStop};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -198,7 +198,7 @@ fn request_and_callback_errors() {
             Err(ConversionError::DivisionByZero)
         })
     };
-    for p in [0, 99_957, usize::MAX] {
+    for p in [0, Context::MAX_PRECISION, usize::MAX] {
         assert_eq!(
             run(Decimal::ZERO, p, Decimal::ONE),
             Err(ConversionError::Range)
@@ -233,4 +233,59 @@ fn request_and_callback_errors() {
         run(Decimal::ZERO, 20, Decimal::ONE),
         Err(ConversionError::DivisionByZero)
     );
+}
+
+#[test]
+fn callback_context_is_fresh_and_errors_propagate_after_first_grid() -> Test {
+    let tolerance = Decimal::new(1, 12);
+    let mut calls = 0;
+    let initial = Decimal::tanh_sinh(
+        Decimal::ZERO,
+        Decimal::ONE,
+        20,
+        &tolerance,
+        0,
+        1000,
+        |_, _| Ok(Decimal::ONE),
+    )?;
+    assert_eq!(initial.stop, TanhSinhStop::RefinementLimit);
+    let result = Decimal::tanh_sinh(
+        Decimal::ZERO,
+        Decimal::ONE,
+        20,
+        &tolerance,
+        4,
+        1000,
+        |cx, _| {
+            calls += 1;
+            assert_eq!(cx.precision(), 20);
+            assert_eq!(cx.rounding, Rounding::HalfEven);
+            assert_eq!(cx.status(), Status::EMPTY);
+            cx.rounding = Rounding::Floor;
+            cx.raise(Status::INEXACT);
+            if calls == initial.evaluations + 2 {
+                return Err(ConversionError::DivisionByZero);
+            }
+            Ok(Decimal::ONE)
+        },
+    );
+    assert_eq!(result, Err(ConversionError::DivisionByZero));
+    assert_eq!(calls, initial.evaluations + 2);
+    Ok(())
+}
+
+#[test]
+fn rejects_an_integral_above_the_output_range() -> Test {
+    let magnitude: Decimal = "9e999999999999999999".parse()?;
+    let result = Decimal::tanh_sinh(
+        Decimal::ZERO,
+        Decimal::from(2),
+        24,
+        &Decimal::ONE,
+        8,
+        1000,
+        |_, _| Ok(magnitude.clone()),
+    );
+    assert_eq!(result, Err(ConversionError::Range));
+    Ok(())
 }

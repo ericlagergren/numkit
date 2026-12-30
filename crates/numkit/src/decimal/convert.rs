@@ -7,8 +7,11 @@ use alloc::{
 
 use num_bigint::Sign;
 
+#[cfg(has_allocator_api)]
+use crate::allocator::Allocator;
 use crate::{
-    BigInt, BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Small, coeff::fives,
+    BigInt, BigUint, Context, ConversionError, Decimal, Small,
+    coeff::{fits, fives},
 };
 
 impl Decimal {
@@ -193,8 +196,8 @@ impl Decimal {
     /// # Errors
     ///
     /// Special values return [`ConversionError::NonFinite`].
-    /// An exponent above [`MAX_PRECISION`] requires too much
-    /// expansion and returns [`ConversionError::Range`].
+    /// A positive exponent appends that many zeros. If the allocator
+    /// refuses the space, returns [`ConversionError::Range`].
     pub fn to_bigint(&self) -> Result<BigInt, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -202,7 +205,7 @@ impl Decimal {
         if self.is_zero() {
             return Ok(BigInt::ZERO);
         }
-        if self.exp > MAX_PRECISION as i64 {
+        if self.exp > 0 && !fits(self.exp as u64) {
             return Err(ConversionError::Range);
         }
         let n = if self.exp < 0 {
@@ -218,20 +221,19 @@ impl Decimal {
 
     /// Returns a reduced exact numerator and positive denominator.
     ///
-    /// The result holds a power of ten as long as the exponent asks for, up
-    /// to [`MAX_PRECISION`] digits. Check the exponent of an untrusted value
-    /// first.
+    /// The result holds a power of ten as long as the exponent asks for.
+    /// Check the exponent of an untrusted value first.
     ///
     /// # Errors
     ///
     /// Returns [`ConversionError::NonFinite`] for special values or
-    /// [`ConversionError::Range`] if the required power of ten exceeds the
-    /// expansion limit.
+    /// [`ConversionError::Range`] if the allocator refuses the space for
+    /// the required power of ten.
     pub fn to_ratio(&self) -> Result<(BigInt, BigUint), ConversionError> {
         if self.exp >= 0 || self.is_zero() {
             return Ok((self.to_bigint()?, 1u8.into()));
         }
-        if self.scale() > MAX_PRECISION as i64 {
+        if !fits(self.exp.unsigned_abs()) {
             return Err(ConversionError::Range);
         }
         // Only twos and fives can cancel against a power of ten.
@@ -358,17 +360,33 @@ impl Context {
 
 /// Decimal parts for database interchange. A single NaN form represents both
 /// signaling and quiet NaNs without diagnostic digits.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Parts {
+#[derive(Clone, Debug)]
+pub struct Parts<#[cfg(has_allocator_api)] A: Allocator = crate::allocator::Global> {
     /// 0 for finite, 1 for infinity, 2 for NaN.
     pub form: u8,
     /// Sign bit.
     pub negative: bool,
     /// Big-endian absolute coefficient.
+    #[cfg(not(has_allocator_api))]
     pub coefficient: Vec<u8>,
+    /// Big-endian absolute coefficient in the selected allocator.
+    #[cfg(has_allocator_api)]
+    pub coefficient: Vec<u8, A>,
     /// Decimal exponent.
     pub exponent: i32,
 }
+
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, Parts)> for allocated!(A, Parts)
+{
+    fn eq(&self, other: &allocated!(B, Parts)) -> bool {
+        self.negative == other.negative
+            && self.form == other.form
+            && self.exponent == other.exponent
+            && self.coefficient == other.coefficient
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator> Eq for allocated!(A, Parts) {}
 
 impl Decimal {
     /// Construct a value from its sign, form, coefficient bytes and exponent.
@@ -376,7 +394,9 @@ impl Decimal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] for an unknown form.
-    pub fn compose(parts: &Parts) -> Result<Self, ConversionError> {
+    pub fn compose<#[cfg(has_allocator_api)] A: Allocator>(
+        parts: &allocated!(A, Parts),
+    ) -> Result<Self, ConversionError> {
         match parts.form {
             0 => Self::from_parts(
                 parts.negative,
@@ -388,6 +408,76 @@ impl Decimal {
             _ => Err(ConversionError::Invalid),
         }
     }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
+    /// Compose a decimal with the specified allocator.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Decimal::compose`].
+    #[cfg(has_allocator_api)]
+    pub fn compose_in<B: Allocator>(
+        parts: &Parts<B>,
+        allocator: A,
+    ) -> Result<Self, ConversionError> {
+        let mut out = Self::zero_in(allocator);
+        out.neg = parts.negative;
+        match parts.form {
+            0 => {
+                out.exp = i64::from(parts.exponent);
+                Decimal::check_exponent(out.exp)?;
+                let words = parts.coefficient.rchunks(8).rev().map(|chunk| {
+                    chunk
+                        .iter()
+                        .fold(0u64, |n, &byte| (n << 8) | u64::from(byte))
+                });
+                out.coeff = if words.len() <= 2 {
+                    Small(words.fold(0u128, |n, w| (n << 64) | u128::from(w)))
+                } else {
+                    crate::coeff::import_words(words, out.alloc.clone())
+                };
+            }
+            1 => out.kind = crate::Kind::Infinite,
+            2 => out.kind = crate::Kind::Quiet,
+            _ => return Err(ConversionError::Invalid),
+        }
+        Ok(out)
+    }
+
+    /// Split a value into parts, storing coefficient bytes in `allocator`.
+    ///
+    /// # Errors
+    /// Rejects an exponent that does not fit an `i32`.
+    #[cfg(has_allocator_api)]
+    pub fn decompose_in<B: Allocator>(&self, allocator: B) -> Result<Parts<B>, ConversionError> {
+        let exponent = self.exp.try_into().map_err(|_| ConversionError::Range)?;
+        let form = self.parts_form();
+        let coefficient = if !self.is_finite() {
+            Vec::new_in(allocator)
+        } else if let Some(n) = self.mantissa().and_then(|n| u64::try_from(n).ok()) {
+            let mut out = Vec::with_capacity_in(8, allocator);
+            out.extend_from_slice(&n.to_be_bytes());
+            out
+        } else {
+            crate::coeff::export_bytes(self.coefficient_limbs().as_slice(), allocator)
+        };
+        Ok(Parts {
+            form,
+            negative: self.neg,
+            coefficient,
+            exponent,
+        })
+    }
+
+    /// Interchange collapses signaling and quiet NaNs to one tag.
+    const fn parts_form(&self) -> u8 {
+        if self.is_nan() {
+            2
+        } else if self.is_infinite() {
+            1
+        } else {
+            0
+        }
+    }
 
     /// Split a value into [`Parts`]. NaNs lose signaling state and payload.
     ///
@@ -396,13 +486,7 @@ impl Decimal {
     /// Returns [`ConversionError::Range`] if the exponent does not fit an
     /// `i32`.
     pub fn decompose(&self) -> Result<Parts, ConversionError> {
-        let form = if self.is_nan() {
-            2
-        } else if self.is_infinite() {
-            1
-        } else {
-            0
-        };
+        let form = self.parts_form();
         let coefficient = if self.is_finite() {
             match self.mantissa().and_then(|n| u64::try_from(n).ok()) {
                 Some(n) if n != u64::MAX => n.to_be_bytes().to_vec(),

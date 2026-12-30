@@ -25,7 +25,7 @@ different versions of num-bigint. `from_bigdecimal(&value)` and
 and a sign, retaining the scale without expanding powers of ten.
 
 The importer rejects a scale whose magnitude exceeds
-`MAX_EXPONENT + MAX_PRECISION`, even on zero. The exporter rejects NaNs
+`MAX_EXPONENT + Context::MAX_PRECISION`, even on zero. The exporter rejects NaNs
 and infinities with `ConversionError::NonFinite` and negative zero with
 `ConversionError::Inexact`. Applications that explicitly allow losing a
 zero sign can pass a positive zero of the same scale instead.

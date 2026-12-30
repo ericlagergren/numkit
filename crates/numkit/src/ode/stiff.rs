@@ -67,7 +67,7 @@ pub fn solve_stiff<const N: usize>(
 }
 
 /// Joint derivative and Jacobian evaluation at one linearization point.
-type System<'a, const N: usize> = dyn FnMut(
+pub(super) type System<'a, const N: usize> = dyn FnMut(
         &mut Context,
         &Decimal,
         &[Decimal; N],
@@ -75,6 +75,23 @@ type System<'a, const N: usize> = dyn FnMut(
         &mut [[Decimal; N]; N],
     ) -> Result<(), ConversionError>
     + 'a;
+
+/// Evaluate at a fresh point, checking every derivative and Jacobian
+/// entry before the numerical solver consumes it.
+pub(super) fn evaluate<const N: usize>(
+    mut local: Context,
+    time: &Decimal,
+    state: &[Decimal; N],
+    system: &mut System<'_, N>,
+    f: &mut [Decimal; N],
+    matrix: &mut [[Decimal; N]; N],
+) -> Result<(), ConversionError> {
+    system(&mut local, time, state, f, matrix)?;
+    f.iter()
+        .chain(matrix.iter().flatten())
+        .try_for_each(validate)?;
+    arithmetic(&local)
+}
 
 /// Linearize backward Euler once at (t + h, y). A missing pivot leaves
 /// the state untouched so the caller can retry at a smaller width.
@@ -87,12 +104,7 @@ fn increment<const N: usize>(
 ) -> Result<Option<[Decimal; N]>, ConversionError> {
     let mut f = [const { Decimal::NAN }; N];
     let mut matrix = [const { [const { Decimal::NAN }; N] }; N];
-    let mut local = cx;
-    system(&mut local, time, state, &mut f, &mut matrix)?;
-    f.iter()
-        .chain(matrix.iter().flatten())
-        .try_for_each(validate)?;
-    arithmetic(&local)?;
+    evaluate(cx, time, state, system, &mut f, &mut matrix)?;
 
     let neg = -step;
     for (i, (row, value)) in matrix.iter_mut().zip(&mut f).enumerate() {
@@ -157,7 +169,7 @@ fn bounded<const N: usize>(
             (&mid, &first, false),
             (&next, &second, false),
         ] {
-            evaluations += 1;
+            super::count_call(&mut evaluations)?;
             let Some(delta) = increment(base, t, &candidate, h, system)? else {
                 rejected += 1;
                 width = half.abs();

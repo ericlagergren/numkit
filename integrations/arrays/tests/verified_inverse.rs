@@ -1,10 +1,18 @@
 //! Exact adjugate witnesses for independently varying matrix entries.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a failure here should fail the test"
+)]
 #![cfg(any(feature = "ndarray", feature = "nalgebra"))]
 
 use core::ops::Index;
 
 use numkit::{Decimal as D, Interval, Rational as Q};
-use numkit_arrays::{Verification, VerifiedInverse};
+use numkit_arrays::{
+    ComponentInverseVerification as Component, Verification, VerifiedComponentInverse,
+    VerifiedInverse,
+};
 
 type Bounds = Interval<D>;
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -39,8 +47,8 @@ fn inverse([a, b, c, d, e, f, g, h, i]: [i128; 9]) -> [Q; 9] {
     adj.map(|m| Q::new(100 * m * det.signum(), det.unsigned_abs()).unwrap())
 }
 
-fn corners(
-    matrix: &impl VerifiedInverse<Output = impl Index<(usize, usize), Output = Bounds>>,
+fn corners<V: Index<(usize, usize), Output = Bounds>>(
+    matrix: &(impl VerifiedInverse<Output = V> + VerifiedComponentInverse<Output = V>),
 ) -> Test {
     let centers = inverse(MID);
     for p in [1, 9, 48] {
@@ -54,11 +62,27 @@ fn corners(
         };
         assert_eq!(defect, Q::new(29, 175)?);
         assert_eq!(radius, Q::new(743, 4088)?);
+        let Component::Certified {
+            bounds: tight,
+            columns,
+        } = matrix.verified_component_inverse(p)?
+        else {
+            panic!("expected componentwise inclusion");
+        };
+        assert_eq!(columns.len(), 3);
         let mut entries = Vec::new();
         for i in 0..3 {
             for j in 0..3 {
+                assert_eq!(columns[j].center[i], centers[3 * i + j]);
+                assert!(bounds[(i, j)].encloses(tight[(i, j)].clone()));
                 let (lo, hi) = bounds[(i, j)].as_bounds();
-                entries.push((lo.to_rational()?, hi.to_rational()?));
+                let (a, b) = tight[(i, j)].as_bounds();
+                entries.push((
+                    lo.to_rational()?,
+                    hi.to_rational()?,
+                    a.to_rational()?,
+                    b.to_rational()?,
+                ));
             }
         }
         for mask in 0..512 {
@@ -71,9 +95,12 @@ fn corners(
                     }
             });
             for (k, value) in inverse(corner).into_iter().enumerate() {
-                let (lo, hi) = &entries[k];
+                let (lo, hi, a, b) = &entries[k];
                 assert!(lo <= &value && &value <= hi, "p={p}, corner={mask}, k={k}");
                 assert!(&centers[k] - &radius <= value && value <= &centers[k] + &radius);
+                assert!(a <= &value && &value <= b);
+                let r = &columns[k % 3].radii[k / 3];
+                assert!(&centers[k] - r <= value && value <= &centers[k] + r);
             }
         }
     }
@@ -83,9 +110,14 @@ fn corners(
 #[cfg(feature = "ndarray")]
 mod nd {
     use ndarray::{Array1, Array2, arr2, s};
-    use numkit_arrays::{SolveError, VerificationError, VerifiedSolve};
+    use numkit_arrays::{
+        ComponentVerification, SolveError, VerificationError, VerifiedComponentSolve, VerifiedSolve,
+    };
 
-    use super::{Bounds, D, Q, Test, Verification, VerifiedInverse, corners, entry, point};
+    use super::{
+        Bounds, Component, D, Q, Test, Verification, VerifiedComponentInverse, VerifiedInverse,
+        corners, entry, point,
+    };
 
     #[test]
     fn reversed_transpose_and_individual_columns() -> Test {
@@ -96,6 +128,14 @@ mod nd {
             panic!("expected contraction");
         };
         assert!(bounds.t().is_standard_layout());
+        let Component::Certified {
+            bounds: tight,
+            columns,
+        } = view.verified_component_inverse(16)?
+        else {
+            panic!("expected componentwise inclusion");
+        };
+        assert!(tight.t().is_standard_layout());
         for (j, numerator) in [743, 612, 281].into_iter().enumerate() {
             let e = Array1::from_shape_fn(3, |i| point(i128::from(i == j)));
             let expected = Verification::Certified {
@@ -104,6 +144,13 @@ mod nd {
                 radius: Q::new(numerator, 4088)?,
             };
             assert_eq!(view.verified_solve(&e, 16)?, expected);
+            assert_eq!(
+                view.verified_component_solve(&e, 16)?,
+                ComponentVerification::Certified {
+                    bounds: tight.column(j).to_owned(),
+                    certificate: columns[j].clone(),
+                }
+            );
         }
         Ok(())
     }

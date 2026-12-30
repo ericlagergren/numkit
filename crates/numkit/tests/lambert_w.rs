@@ -89,8 +89,14 @@ fn exceptional_inputs_and_precision_limit() -> Test {
         );
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         for mut cx in [Context::UNLIMITED, Context::new(513)?] {
-            assert!(evaluate(&mut cx, &Decimal::new(-1, 1), lower).is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+            let y = evaluate(&mut cx, &Decimal::new(-1, 1), lower);
+            if numkit::FloatContext::is_unlimited(&cx) {
+                assert!(y.is_nan());
+                assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+            } else {
+                assert!(y.is_finite() && y.precision() == 513);
+                assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+            }
         }
     }
     Ok(())
@@ -153,18 +159,19 @@ fn monotone_branches_and_inverse() -> Test {
 }
 
 #[test]
-fn maximum_precision_and_unresolved_domain() -> Test {
+fn refine_at_the_branch_point() -> Test {
     let mut wide = Context::new(512)?;
     let omega = wide.lambert_w0(&Decimal::ONE);
     let e = wide.exp(&omega);
     let mut verify = Context::new(507)?;
     assert_eq!(verify.mul(&omega, &e), Decimal::ONE);
-    // Even the final working precision cannot decide the domain at
-    // the lower endpoint of its enclosure for exp(-1).
+    // The distance from the branch point is below 10^-2048.
+    // W₀ differs from -1 by less than 10^-1023.
     let mut down = Context::new(2048)?.with_rounding(Rounding::Floor);
-    let cut = down.exp_certified_with_limit(&(-Decimal::ONE), 4096);
+    let cut = down.exp_certified(&(-Decimal::ONE));
     assert!(cut.is_finite());
-    assert!(verify.lambert_w0(&(-cut)).is_nan());
-    assert!(verify.status().contains(Status::INSUFFICIENT_STORAGE));
+    verify.clear_status();
+    assert_eq!(verify.lambert_w0(&(-cut)), -Decimal::ONE);
+    assert_eq!(verify.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

@@ -46,6 +46,218 @@ each of 16 complex corner combinations for five rounding modes at nine
 precisions. These formulas are affine in each independent coordinate
 with the others fixed, so extrema over the input boxes occur at corners.
 
+## Square roots, norms and fused products
+
+The [ball kernels](src/ball/roots.rs) use `Context::sqrt`,
+`Context::hypot` and `Context::mul_add` for a single midpoint rounding.
+They add its local error as above. The radius calculation uses fixed-size
+integers even for an 8,192-bit midpoint. A positive radius underflow
+rounds up to 2⁻⁶⁵⁵³⁶. A radius overflow or an out-of-range final
+midpoint returns `Error::Range`. A symmetric enclosure for a
+nonnegative function may extend below zero.
+
+### Square root
+
+`x.sqrt(cx)` requires the entire input [m−r, m+r] to be nonnegative.
+If any part is negative it returns `Error::Domain`. Handle an exact
+zero radius separately. Otherwise, for a nonnegative midpoint m,
+truncate m down to a compact value M × 2^e. This is the predecessor
+of the upward conversion whenever its odd significand had more than
+30 bits. Since r is representable on the same compact lattice,
+r ≤ m exactly when r ≤ M × 2^e. This accepts contact at zero.
+
+The largest distance from √m occurs at m−r by concavity. Bound it
+without subtracting nearly equal roots, using
+
+    √m − √(m−r) = r / (√m + √(m−r)).
+
+Let L = M − ceil(r / 2^e), a nonnegative integer. Choose s = 29 or 30
+so that e−s is even. A lower bound on the denominator in units of
+2^((e−s)/2) is
+
+    floor(√(M × 2^s)) + floor(√(L × 2^s)).
+
+Both radicands fit in 60 bits. This sum is at least 2²⁹ and less than
+2³¹. Shift the 30-bit radius significand left 31 places and divide by
+the sum with ceiling. Rescale the result and round upward to a compact
+bound. This also works at L = 0.
+
+### Norm and absolute value
+
+For `x.hypot(&y, cx)` the reverse triangle inequality bounds variation
+by √(r²+s²), where r and s are the input radii. `ComplexBox::abs` uses
+the same operation on the two coordinate balls. The bound covers the
+whole rectangle, including edges and interior points closer to zero
+than any corner.
+
+For two nonzero radii, align the smaller squared significand upward
+at the larger square's exponent. Each square fits in 60 bits, and
+their sum fits in 61. Take the integer ceiling square root of that
+sum. Rounding the sum upward first preserves the answer because any
+integer candidate has an integer square. A carry moves the result
+to a coarser nested grid. Rounding upward there gives the least
+compact upper bound on the norm of the radii.
+
+### Fused multiply-add
+
+For `x.mul_add(&y, &z, cx)`, add the independent radius of z to the
+product variation. The midpoint product may exceed the binary range
+before cancellation with z. Only the fused midpoint is rounded.
+
+The [exact tests](tests/ball/roots.rs) check square-root endpoints,
+squared nearest and farthest distances on rectangles, all eight
+fused corners, wide exponent gaps and overflow for all five rounding
+modes. They also check 1,089 pairs of radii against exact squared
+predecessors or zero, and the domain decision for 128 midpoints
+strictly between adjacent compact values.
+
+## Division and reciprocal
+
+The [quotient kernel](src/ball/division.rs) supports `x.div(&y, cx)`
+and `y.recip(cx)`. Let the independent input balls have midpoints x, y
+and radii r, s. If |y| ≤ s, the divisor contains zero and the operation
+returns `Error::DivisionByZero`, even for a zero numerator.
+
+For a separated divisor use a positive lower bound g on |y|−s. Let q
+be the exact midpoint quotient x/y, z its rounded value and E the
+local error bound. Bound |q| by Q = |z| + E. For |u| ≤ r and |v| ≤ s,
+
+    |(x+u)/(y+v) − q| = |u − qv| / |y+v| ≤ r/g + Qs/g.
+
+The final radius includes E again to cover the distance from q to z.
+For example, rounding 7/4 toward zero to one bit gives z = 1. Using
+|z| alone in the variation term for the divisor 4 ± 3 would miss
+the upper endpoint 7. A reciprocal uses the exact numerator 1 ± 0.
+
+Truncate |y| to the compact grid as for square root. Subtract s with
+downward rounding on that grid. A negative result proves containment
+of zero, and a positive result gives g. If the result is zero, compare
+the aligned integers and subtract exactly to distinguish contact
+from a hidden positive gap. Truncate a positive difference to its
+leading 30 bits. This is safe even when the gap lies below the
+midpoint exponent range.
+
+The ordinary radius path uses fixed-size integers. The exact gap
+fallback may allocate. At that point the leading exponents differ
+by at most one, with |y| the larger or equal magnitude. An 8,192-bit
+midpoint and 30-bit radius then span at most 8,192 bits. Their lowest
+possible aligned bit is at exponent −40,959, above the minimum
+compact exponent −65,536. The tests include that extreme gap.
+
+Evaluate r/g and Qs/g separately. A product of two 30-bit
+significands shifted left one bit fits in 61 bits. Divide by the
+positive 30-bit denominator with ceiling, retaining at least 30 bits
+for a nonzero quotient, then rescale and round upward. This avoids
+overflow in a sum formed before division. Positive underflow of a
+radius term rounds up to the minimum bound. Overflow of a radius bound
+or an out-of-range rounded midpoint returns `Error::Range`. The
+[exact corner tests](tests/ball/division.rs) cover both denominator
+signs, all five rounding modes, zero, near contact and range failures.
+
+## Exponential and natural logarithm
+
+The [transcendental kernels](src/ball/transcendental.rs) provide
+`x.exp(cx, limit)` and `x.ln(cx, limit)`. They use the scalar grid budget
+of 1–16,448 fractional bits for each required evaluation. An invalid
+budget returns `Error::Precision`. An undecided scalar result or
+direction returns `Ok(None)`. Successful results use the requested
+rounded midpoint z and add its local error bound E to the variation
+of the exact function. An out-of-range rounded midpoint or overflow
+of a required bound returns `Error::Range`. As elsewhere, positive
+radius underflow rounds up to the minimum compact value.
+
+### Exponential
+
+Let m be the input midpoint and r the radius. By convexity the larger
+variation is exp(m+r) − exp(m). For 0 < r ≤ 1/2, use
+
+    exp(m) (exp(r) − 1) ≤ (|z| + E) r / (1−r).
+
+This follows by bounding the exponential series by the geometric
+series. Use a compact lower bound on 1−r and a single scaled product
+over this denominator. Tiny radii survive even when adding r to m
+at the midpoint precision would lose all of r.
+
+For r > 1/2 the variation is exp(m+r) (1−exp(−r)), at most
+exp(m+r) min(r, 1). Upper-bound exp(m+r) by squaring an upper bound
+on exp((m+r)/2). Round the argument upward at 64 bits and use a
+second scalar exponential, upward at 30 bits, with the same limit.
+This extra call may exhaust the budget even for m = 0. Halving
+allows the output radius to use its wider exponent range.
+
+A successful midpoint exponential requires |m| < 2¹⁵, so r ≥ 2¹⁷
+puts the upper endpoint outside even the radius range. Otherwise
+the exact alignment for m+r spans at most 40,976 bits before a
+carry. If cancellation is possible near zero, |m| > 1/4 and its
+lowest bit lies at or above exponent −8,193. Halving the nonzero
+sum therefore keeps the argument within range.
+
+### Logarithm
+
+The entire input must be strictly positive. Return `Error::Domain`
+if m−r ≤ 0, including contact at zero. Reuse the division gap test
+before midpoint refinement. For a positive lower bound g on m−r,
+concavity gives maximum variation
+
+    ln(m) − ln(m−r) = ln(1 + r/(m−r)) ≤ ln(1 + r/g).
+
+For a compact upper bound t on r/g, bound this by t. When t ≥ 1
+with leading exponent h, also use (h+2) × 45/64 and take the
+smaller bound. Indeed 1+t < 2^(h+2) and ln 2 < 7/10 < 45/64,
+since the cubic Taylor sum for exp(7/10) already exceeds two.
+The second bound limits overestimation near the open endpoint.
+This operation requires only one scalar logarithm.
+
+The [tests](tests/ball/transcendental.rs) check directed rounding,
+tiny variations, exact center cases, hidden positive gaps, both
+budget paths and range limits. With `--features system-libs`, they
+transfer the endpoints as exact dyadics and compare the result
+against MPFR rounded down at the lower endpoint and up at the upper
+endpoint. The 19 cases span four midpoint precisions and all five
+rounding modes for 380 enclosure checks.
+
+### Independent boundary checks
+
+The default tests exercise all five rounding modes without MPFR. For
+k = 29, 30, 31, 96 and 256 they check the following cases.
+
+- The [fused tests](tests/ball/roots.rs) evaluate (1+t)(1−t)−1+2^(−3k)
+  for t = 3 × 2^(−k), with independent radii 2^(−3k) on all three
+  operands. All eight rational corners must lie inside the result, which
+  must remain strictly negative. Replacing the first two radii by one
+  puts zero inside just the second interval. Squaring the output bounds
+  checks the square root on the first interval and the nearest and
+  farthest distances of the rectangle for both hypot and complex magnitude.
+- The [quotient tests](tests/ball/division.rs) use radius one and
+  absolute midpoint 1+g with g = (1+2⁻³¹) × 2^(−k). At k = 29 the
+  compact subtraction retains a positive gap. At k ≥ 30 it loses the
+  gap, whose low bit also falls outside a 30-bit significand. Exact
+  rational corners check division and reciprocals on both sides of zero.
+  For the positive interval, 2^(−k) < x < 5/2 implies
+  −7k/10 < ln(x) < 1, since the cubic exponential sums at 7/10 and 1
+  exceed 2 and 5/2. Moving the absolute midpoint to 1 or 1−g tests
+  contact and crossing.
+
+The [maximum-precision test](tests/ball/transcendental.rs) evaluates
+exp(t) and ln(1+t) on balls centered at t = n × 2⁻⁸¹⁹¹ for n = ±1, ±3
+with radius 2⁻¹⁶³⁹⁰. At each exact rational endpoint it checks |t| ≤ 1/2.
+The quadratic approximations are 1+t+t²/2 and t−t²/2. The absolute
+coefficients of both series are at most one, so either remainder is
+bounded by |t|³/(1−|t|) ≤ 2|t|³. Monotonicity then gives bounds over
+the whole input. Each returned ball must contain both outer bounds.
+
+At 8,192 output bits the 8,192-bit work grid leaves all 40 cases
+undecided. The 16,448-bit grid resolves 37. For ln at n = −1 the
+cubic term breaks a nearest-even tie. For n = 1 it moves the result
+above a grid point for upward and away-from-zero rounding. Those
+three cases still return `Ok(None)`. The maximum-precision test took
+0.18–0.20 seconds in three runs on a shared AMD EPYC 9V74 under Linux
+with Rust 1.94.0 in the unoptimized test profile, excluding compilation.
+
+```sh
+cargo test --locked --manifest-path tools/binary-float/Cargo.toml --test ball
+```
+
 ## Radius update comparison
 
 The [host example](examples/radius_cost.rs) starts at one and multiplies

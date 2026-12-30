@@ -123,7 +123,7 @@ fn signed_cut_and_narrow_final_range() -> Test {
 }
 
 #[test]
-fn validation_and_guard_limits() -> Test {
+fn validation_and_deep_exponents() -> Test {
     let zero = Z::new(-D::ZERO, -D::ZERO);
     let z = Z::new(D::ONE, D::ONE);
     let mut cx = Context::new(12)?;
@@ -147,10 +147,16 @@ fn validation_and_guard_limits() -> Test {
     assert_eq!(cx.clear_status(), Status::INEXACT);
     let base = Z::new(-D::ONE, D::ZERO);
     let deep = D::new(1, 257);
-    let huge = D::new(1, -257);
-    assert_eq!(base.powf_with(&deep, &mut cx), Err(ConversionError::Range));
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(z.powf_with(&huge, &mut cx), Err(ConversionError::Range));
+    let value = base.powf_with(&deep, &mut cx)?;
+    assert_eq!(value, Z::new(D::ONE, D::new(314_159_265_359, 268)));
+    // The radius is one and the angle is 10^1000 atan(4/3).
+    let unit = Z::new(D::new(6, 1), D::new(8, 1));
+    let value = unit.powf_with(&D::new(1, -1000), &mut cx)?;
+    assert_eq!(value.re, "-0.121521091494".parse()?);
+    assert_eq!(value.im, "0.992588849586".parse()?);
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let vast: D = "1e999999999999999".parse()?;
+    assert_eq!(unit.powf_with(&vast, &mut cx), Err(ConversionError::Range));
     assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }

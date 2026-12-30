@@ -4,6 +4,7 @@ mod basis;
 mod minimax;
 mod product;
 mod series;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod sturm;
 mod subresultant;
 
@@ -14,8 +15,10 @@ use num_integer::Integer;
 pub use sturm::{AlgebraicReal, DiskRootCount, RealRootCount, RealRootCounter};
 
 use super::{Polynomial, PolynomialCoefficient};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
 use crate::{
-    BigInt, BigUint, ConversionError, DecimalOperand, Rational,
+    ConversionError, Operand, Rational,
     operators::{check, negate, operators},
     traits::polynomial::rational_horner,
 };
@@ -25,6 +28,8 @@ impl PolynomialCoefficient for Rational {
         *self == Self::ZERO
     }
 }
+
+pub use sturm::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// An owned polynomial with exact [`Rational`] coefficients in descending
 /// order. Leading zeros are removed. The empty vector represents zero.
@@ -49,11 +54,46 @@ impl PolynomialCoefficient for Rational {
 /// assert_eq!(&b * &q + r, a);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Clone)]
 #[must_use]
-pub struct RationalPolynomial {
+pub struct RationalPolynomial<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Empty or starting with a nonzero leading coefficient.
+    #[cfg(not(has_allocator_api))]
     coefficients: Vec<Rational>,
+    /// Normalized coefficients in the selected allocator.
+    #[cfg(has_allocator_api)]
+    coefficients: Vec<Rational, A>,
+}
+
+impl Default for RationalPolynomial {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator> core::fmt::Debug
+    for allocated!(A, RationalPolynomial)
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("RationalPolynomial")
+            .field("coefficients", &self.coefficients)
+            .finish()
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator, #[cfg(has_allocator_api)] B: Allocator>
+    PartialEq<allocated!(B, RationalPolynomial)> for allocated!(A, RationalPolynomial)
+{
+    fn eq(&self, other: &allocated!(B, RationalPolynomial)) -> bool {
+        self.coefficients == other.coefficients
+    }
+}
+impl<#[cfg(has_allocator_api)] A: Allocator> Eq for allocated!(A, RationalPolynomial) {}
+impl<#[cfg(has_allocator_api)] A: Allocator> core::hash::Hash
+    for allocated!(A, RationalPolynomial)
+{
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.coefficients.hash(state);
+    }
 }
 
 /// The leading coefficient and monic square-free factors of a nonzero
@@ -67,30 +107,8 @@ pub struct SquareFreeFactorization {
     pub factors: Vec<(RationalPolynomial, usize)>,
 }
 
-/// Least common denominator. Stop early if it already exceeds the
-/// packing budget. Callers needing the exact value pass u64::MAX.
-fn common_denominator(a: &[Rational], max_bits: u64) -> BigUint {
-    let mut d = BigUint::ONE;
-    for x in a {
-        if !x.denominator_limbs().eq([1]) {
-            d = d.lcm(&x.denominator());
-            if d.bits() > max_bits {
-                break;
-            }
-        }
-    }
-    d
-}
-
-/// Scale just once per input coefficient before integer arithmetic.
-fn clear_denominators(a: &[Rational], d: &BigUint) -> Vec<BigInt> {
-    if *d == BigUint::ONE {
-        return a.iter().map(Rational::numerator).collect();
-    }
-    a.iter()
-        .map(|x| x.numerator() * BigInt::from(d / x.denominator()))
-        .collect()
-}
+mod denominator;
+use denominator::{clear_denominators, common_denominator};
 
 impl RationalPolynomial {
     /// The zero polynomial, with no degree.
@@ -100,12 +118,49 @@ impl RationalPolynomial {
 
     /// Take descending coefficients, stripping any leading zeros.
     pub fn new(coefficients: impl Into<Vec<Rational>>) -> Self {
-        let mut coefficients = coefficients.into();
+        Self::normalize(coefficients.into())
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, RationalPolynomial) {
+    /// Collect descending coefficients in the given allocator. Nested
+    /// arbitrary-precision integers retain their own allocation policy.
+    #[cfg(has_allocator_api)]
+    pub fn new_in(coefficients: impl IntoIterator<Item = Rational>, allocator: A) -> Self {
+        let it = coefficients.into_iter();
+        let mut out = vec_in!(it.size_hint().0, allocator);
+        out.extend(it);
+        Self::normalize(out)
+    }
+
+    /// Allocator used by the coefficient vector.
+    #[cfg(has_allocator_api)]
+    pub fn allocator(&self) -> &A {
+        self.coefficients.allocator()
+    }
+
+    /// Return zero in the same allocator.
+    fn zero_like(&self) -> Self {
+        Self {
+            coefficients: vec_in!(0, self.allocator().clone()),
+        }
+    }
+
+    /// Collect coefficients in the receiver's allocator and trim leading zeros.
+    fn collect_like(&self, terms: impl Iterator<Item = Rational>) -> Self {
+        let mut coefficients = vec_in!(terms.size_hint().0, self.allocator().clone());
+        coefficients.extend(terms);
+        Self::normalize(coefficients)
+    }
+
+    /// Strip leading zeros in place.
+    fn normalize(mut coefficients: allocated!(A, Vec, Rational)) -> Self {
         let leading = coefficients
             .iter()
             .take_while(|x| x.is_zero_coefficient())
             .count();
-        coefficients.drain(..leading);
+        coefficients.rotate_left(leading);
+        coefficients.truncate(coefficients.len() - leading);
         Self { coefficients }
     }
 
@@ -115,7 +170,7 @@ impl RationalPolynomial {
     }
 
     /// Return the normalized coefficients without cloning.
-    pub fn into_coefficients(self) -> Vec<Rational> {
+    pub fn into_coefficients(self) -> allocated!(A, Vec, Rational) {
         self.coefficients
     }
 
@@ -147,26 +202,24 @@ impl RationalPolynomial {
     /// Formal derivative. Constants differentiate to zero.
     pub fn derivative(&self) -> Self {
         let powers = (1..self.coefficients.len()).rev();
-        let coefficients = self
-            .coefficients
-            .iter()
-            .zip(powers)
-            .map(|(a, k)| a * Rational::from_integer(k as i128))
-            .collect();
-        Self { coefficients }
+        self.collect_like(
+            self.coefficients
+                .iter()
+                .zip(powers)
+                .map(|(a, k)| a * Rational::from_integer(k as i128)),
+        )
     }
 
     /// Formal antiderivative with the specified value at zero.
     pub fn integral(&self, constant: Rational) -> Self {
         let powers = (1..=self.coefficients.len()).rev();
-        let coefficients = self
-            .coefficients
-            .iter()
-            .zip(powers)
-            .map(|(a, k)| a / Rational::from_integer(k as i128))
-            .chain(once(constant))
-            .collect::<Vec<_>>();
-        Self::new(coefficients)
+        self.collect_like(
+            self.coefficients
+                .iter()
+                .zip(powers)
+                .map(|(a, k)| a / Rational::from_integer(k as i128))
+                .chain(once(constant)),
+        )
     }
 
     /// Align constant terms by padding the shorter polynomial on the left.
@@ -177,10 +230,9 @@ impl RationalPolynomial {
         let zero = Rational::ZERO;
         let left = repeat_n(&zero, n - a.len()).chain(a);
         let right = repeat_n(&zero, n - b.len()).chain(b);
-        Self::new(
+        self.collect_like(
             left.zip(right)
-                .map(|(x, y)| if subtract { x - y } else { x + y })
-                .collect::<Vec<_>>(),
+                .map(|(x, y)| if subtract { x - y } else { x + y }),
         )
     }
 
@@ -253,7 +305,7 @@ impl RationalPolynomial {
         }
         let n = self.coefficients.len().saturating_sub(tail.len());
         if n == 0 {
-            return Ok((Self::ZERO, self.clone()));
+            return Ok((self.zero_like(), self.clone()));
         }
         let mut coefficients = self.coefficients.clone();
         let mut rest = coefficients.as_mut_slice();
@@ -279,9 +331,10 @@ impl RationalPolynomial {
             rest = next;
         }
         let remainder = coefficients.split_off(n);
-        Ok((Self { coefficients }, Self::new(remainder)))
+        Ok((Self { coefficients }, Self::normalize(remainder)))
     }
-
+}
+impl RationalPolynomial {
     /// Divide a nonzero polynomial by its leading coefficient. Leave zero alone.
     fn monic(mut self) -> Self {
         if let Some((lead, tail)) = self.coefficients.split_first_mut()
@@ -342,7 +395,7 @@ impl From<Polynomial<'_, Rational>> for RationalPolynomial {
 /// Convert each decimal coefficient to its exact rational value, discarding
 /// quantum and zero signs. [`crate::Decimal::to_rational`] rejects nonfinite
 /// values and expansions outside the decimal limits.
-impl<T: DecimalOperand> TryFrom<Polynomial<'_, T>> for RationalPolynomial {
+impl<T: Operand> TryFrom<Polynomial<'_, T>> for RationalPolynomial {
     type Error = ConversionError;
 
     fn try_from(view: Polynomial<'_, T>) -> Result<Self, Self::Error> {
@@ -356,7 +409,7 @@ impl<T: DecimalOperand> TryFrom<Polynomial<'_, T>> for RationalPolynomial {
 }
 
 operators! {
-    [] RationalPolynomial, [];
+    [#[cfg(has_allocator_api)] A:Allocator+Clone] allocated!(A,RationalPolynomial), [];
     + |a, b| a.combine(b, false);
     - |a, b| a.combine(b, true);
     * |a, b| a.product(b);
@@ -364,6 +417,4 @@ operators! {
     % |a, b| check(a.checked_rem(b));
 }
 
-negate!([] RationalPolynomial, []; |a| RationalPolynomial {
-    coefficients: a.coefficients.iter().map(|c| -c).collect(),
-});
+negate!([#[cfg(has_allocator_api)] A:Allocator+Clone] allocated!(A,RationalPolynomial), []; |a| a.collect_like(a.coefficients.iter().map(|c| -c)));

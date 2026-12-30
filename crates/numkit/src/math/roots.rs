@@ -4,12 +4,17 @@ mod reverse;
 
 use num_integer::Integer;
 
-use super::MATH_PLACES;
-use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_EXPONENT, Small};
+use super::certified_exp::{Rational, rational_power};
+use crate::{
+    Coeff, Context, Decimal, MAX_EXPONENT, Operand, Small,
+    coeff::{fits, ten},
+};
 
-/// Bound the degree independently of the radicand size. Integer Newton
-/// iteration can take many steps at high degrees.
-const MAX_DEGREE: u32 = 1024;
+/// Highest degree for an integer root. Its Newton iteration can take many
+/// steps at high degrees. Larger ones use logarithms.
+const INTEGER_DEGREE: u32 = 1024;
+/// Longest scaled radicand for an integer root, in digits.
+const INTEGER_DIGITS: u128 = 100_000;
 
 impl Context {
     /// Correctly round the real nth root of `x` in the context's mode.
@@ -20,10 +25,8 @@ impl Context {
     /// [`crate::Status::INVALID_OPERATION`]. An exact context also rejects
     /// irrational results. NaNs propagate as usual.
     ///
-    /// For finite nonzero inputs the degree is limited to 1024. Finite
-    /// precision and integer radicands are limited to 100,000 decimal
-    /// digits, including scaling. Exceeding a limit returns a quiet NaN
-    /// with [`crate::Status::INSUFFICIENT_STORAGE`].
+    /// Exact results are recognized from the factors of the operand. The
+    /// others are irrational and refined until their rounding is certain.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -32,7 +35,7 @@ impl Context {
     /// assert_eq!(cx.nth_root(&Decimal::from(2), 4), Decimal::new(1189, 3));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn nth_root(&mut self, x: &impl DecimalOperand, n: u32) -> Decimal {
+    pub fn nth_root(&mut self, x: &impl Operand, n: u32) -> Decimal {
         self.root_power(&x.as_decimal(), 1, n, false)
     }
 
@@ -42,11 +45,8 @@ impl Context {
     /// signed zeros as in [`Self::div`]. An exact context rejects a
     /// nonterminating reciprocal.
     ///
-    /// Other domains and limits follow [`Self::nth_root`]. The 100,000
-    /// digit limit includes the power of ten used for an irrational
-    /// reciprocal. Reciprocal square roots permit a double-width
-    /// radicand (200,000 digits) and a numerator of up to 400,001
-    /// digits. Perfect powers use ordinary division by the exact root.
+    /// Other domains follow [`Self::nth_root`]. Perfect powers use
+    /// ordinary division by the exact root.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -54,7 +54,7 @@ impl Context {
     /// assert_eq!(cx.recip_nth_root(&Decimal::from(16), 4), Decimal::new(5, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn recip_nth_root(&mut self, x: &impl DecimalOperand, n: u32) -> Decimal {
+    pub fn recip_nth_root(&mut self, x: &impl Operand, n: u32) -> Decimal {
         self.root_power(&x.as_decimal(), 1, n, true)
     }
 
@@ -65,11 +65,9 @@ impl Context {
     ///
     /// Zero denominators and zero to the zeroth power are invalid.
     /// Negative exponents follow [`Self::recip_nth_root`] at zero and
-    /// infinity. Other rounding rules and limits follow [`Self::nth_root`].
-    /// The reduced numerator magnitude times the coefficient digit count
-    /// plus exponent alignment must fit 100,000 digits. Powers of ten
-    /// can bypass that product bound. The exponent −1/2 has the
-    /// same double-width allowance as [`Self::recip_nth_root`].
+    /// infinity. Other rounding rules follow [`Self::nth_root`]. An exact
+    /// context signals [`crate::Status::INSUFFICIENT_STORAGE`] if the
+    /// allocator refuses the space for an exact power.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -78,12 +76,7 @@ impl Context {
     /// assert_eq!(cx.pow_ratio(&Decimal::from(-8), -1, 3), Decimal::new(-5, 1));
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn pow_ratio(
-        &mut self,
-        x: &impl DecimalOperand,
-        numerator: i32,
-        denominator: u32,
-    ) -> Decimal {
+    pub fn pow_ratio(&mut self, x: &impl Operand, numerator: i32, denominator: u32) -> Decimal {
         self.root_power(
             &x.as_decimal(),
             numerator.unsigned_abs(),
@@ -121,42 +114,54 @@ impl Context {
                 Decimal::INFINITY.with_sign(neg)
             };
         }
-        // For reciprocal square roots a double-width significand still
-        // fits a single MATH_PLACES-wide integer square root. No higher
-        // power of the coefficient needs to be materialized in this case.
-        let budget = if reciprocal && power == 1 && n == 2 {
-            2 * MATH_PLACES
-        } else {
-            MATH_PLACES
-        };
-        if n > MAX_DEGREE || (!self.exact && self.p > MATH_PLACES) || x.precision() > budget {
-            return self.limit();
+        // These specialized integer kernels only need a guard digit and
+        // a sticky remainder, even at very large destination precisions.
+        if !reciprocal && power == 1 {
+            match n {
+                1 => return self.round(x),
+                2 => return self.sqrt_round(x, self.rounding),
+                3 => return self.cbrt(x),
+                _ => (),
+            }
         }
-        let pad = exponent.rem_euclid(i128::from(n)) as usize;
-        if power as usize <= (budget - pad) / x.precision() {
-            let m = x.coeff.pow(power as usize).scale(pad);
+        let pad = exponent.rem_euclid(i128::from(n)) as u32;
+        let digits = x.precision() as u128 * u128::from(power) + u128::from(pad);
+        // An inexact root needs a radicand of about n p digits.
+        let scaled = if self.exact {
+            digits
+        } else {
+            digits + (self.p as u128 + 1) * u128::from(n)
+        };
+        if n <= INTEGER_DEGREE && scaled <= INTEGER_DIGITS {
+            let m = x.coeff.pow(power as usize).scale(pad as usize);
             return self.integer_root(neg, m, bounded(preferred), n, reciprocal);
         }
-        if power == 1 || !x.abs().is_power_of_ten() {
-            return self.limit();
-        }
 
-        // Move all trailing zeros into the exponent before raising to
-        // a large power. Restore preferred zeros for exact positive powers.
-        let exponent = i128::from(x.adjusted()) * i128::from(power);
-        let e = exponent.div_euclid(i128::from(n));
-        let pad = exponent.rem_euclid(i128::from(n)) as usize;
-        if pad == 0 && !reciprocal {
-            let zeros = e - preferred;
-            if self.exact && zeros >= MATH_PLACES as i128 {
-                return self.limit();
+        match rational_power(self.p, x, power.into(), n.into(), reciprocal) {
+            Rational::Exact(mut z) => {
+                z.neg = neg;
+                if !reciprocal {
+                    // The preferred exponent is not above that of z. One
+                    // extra zero suffices to signal a precision cut.
+                    let zeros = u64::try_from(i128::from(z.exp) - preferred).unwrap_or(0);
+                    let keep = if self.exact {
+                        zeros
+                    } else {
+                        zeros.min((self.p + 1 - z.precision()) as u64)
+                    };
+                    if !fits(keep) {
+                        return self.limit();
+                    }
+                    z.coeff = z.coeff.scale(keep as usize);
+                    z.exp -= keep as i64;
+                }
+                return self.finish(z, false);
             }
-            // One extra zero suffices to signal a precision cut.
-            let keep = zeros.min(self.p as i128) as usize;
-            let z = Decimal::raw(neg, Small(1).scale(keep), bounded(e) - keep as i64);
-            return self.finish(z, false);
+            Rational::Long if self.exact => return self.limit(),
+            Rational::Endless if self.exact => return self.invalid(),
+            _ => {}
         }
-        self.integer_root(neg, Small(1).scale(pad), bounded(e), n, reciprocal)
+        self.inexact_root_power(x, power, n, reciprocal, neg)
     }
 
     /// Split the powered magnitude as M * 10^(n*e) with integral M.
@@ -192,22 +197,14 @@ impl Context {
             // taking the integer root preserves its floor.
             let shift = self.p + width;
             let k = shift * n as usize;
-            // For n=2 both p and width are bounded by MATH_PLACES,
-            // so k ≤ 4*MATH_PLACES even for a double-width radicand.
-            if n != 2 && k >= MATH_PLACES {
-                return self.limit();
-            }
-            let ratio = BigUint::from(10u8).pow(k as u32) / m;
+            let ratio = ten(k) / m;
             (ratio.nth_root(n), -e - shift as i64)
         } else if width > self.p {
             (root, e)
         } else {
             let shift = self.p + 1 - width;
             let k = shift * n as usize;
-            if digits + k > MATH_PLACES {
-                return self.limit();
-            }
-            let scaled = m * BigUint::from(10u8).pow(k as u32);
+            let scaled = m * ten(k);
             (scaled.nth_root(n), e - shift as i64)
         };
         self.finish(Decimal::raw(neg, q.into(), exp), true)

@@ -361,8 +361,11 @@ class Conversions(Contextual):
             round(huge, 10**30)
         with self.assertRaises(d.InvalidOperation):
             round(huge, 2)
-        with self.assertRaises(OverflowError):
-            N(1) + (1 << 40_000_000)
+        # A supplied integer can have more than ten million digits.
+        # Its low-order +1 is well below the rounding boundary here.
+        with nk.localcontext(prec=16, Emax=20_000_000):
+            value = N(1) + (1 << 40_000_000)
+            self.assertEqual(value.to_decimal(), d.Decimal("6.707477859670320E+12041199"))
 
     def test_text(self):
         for a in EDGES + (d.Decimal("1.5E-7"), d.Decimal("0.000001"), d.Decimal("12E+5"),
@@ -448,9 +451,13 @@ class RationalOperators(unittest.TestCase):
                                  plain(Fraction(3) ** n))
         for a, n, want in ((1, 10**30, 1), (-1, 10**30 + 1, -1), (-1, -(10**30), 1), (0, 10**30, 0)):
             self.assertEqual(nk.Rational(Fraction(a)) ** n, want)
-        for n in (10**30, -(10**30), 2**31 - 1, -(2**31)):
+        for n in (10**30, -(10**30)):
             with self.assertRaises(OverflowError):
                 nk.Rational(Fraction(3, 2)) ** n
+        # Memory cannot hold 2**51 digits.
+        for n in (2**31 - 1, -(2**31)):
+            with self.assertRaises(OverflowError):
+                nk.Rational(Fraction(1 << 2**22, 3)) ** n
         with self.assertRaises(ZeroDivisionError):
             nk.Rational(Fraction()) ** -(10**30)
         with self.assertRaises(ValueError):
@@ -475,7 +482,7 @@ class RationalOperators(unittest.TestCase):
 
     def test_resource_limits(self):
         x = nk.Rational(Fraction(1, 3))
-        for places in (10**30, -(10**30), 2**40, -(2**40)):
+        for places in (10**30, -(10**30), 2**60, -(2**60)):
             with self.assertRaises(OverflowError):
                 round(x, places)
         with self.assertRaises(OverflowError):

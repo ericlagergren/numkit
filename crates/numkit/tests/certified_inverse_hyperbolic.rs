@@ -1,4 +1,4 @@
-//! Directed MPFR witnesses, singularities and limits of the decimal grid.
+//! Directed MPFR witnesses, singularities and ends of the decimal grid.
 #![cfg(feature = "alloc")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, MAX_PRECISION, Rounding, Status};
@@ -67,54 +67,48 @@ fn directed_mpfr() -> Test {
 #[test]
 fn exact_and_special() -> Test {
     let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
-    for op in [
-        Context::asinh_certified_with_limit,
-        Context::atanh_certified_with_limit,
-    ] {
+    for op in [Context::asinh_certified, Context::atanh_certified] {
         for (arg, exp, flags) in [
             ("-0.000", -3, Status::EMPTY),
             ("-0e-1234", -4, Status::CLAMPED),
             ("0e1234", -2, Status::CLAMPED),
         ] {
             let x: Decimal = arg.parse()?;
-            let y = op(&mut cx, &x, 0);
+            let y = op(&mut cx, &x);
             assert!(y.is_zero());
             assert_eq!(y.is_sign_negative(), x.is_sign_negative());
             assert_eq!(y.exponent(), exp);
             assert_eq!(cx.clear_status(), flags);
         }
     }
-    let zero = cx.acosh_certified_with_limit(&"1.000".parse()?, 0);
+    let zero = cx.acosh_certified(&"1.000".parse()?);
     assert!(zero.is_zero() && !zero.is_sign_negative());
     assert_eq!(zero.exponent(), -2);
     assert_eq!(cx.clear_status(), Status::CLAMPED);
     for neg in [false, true] {
         let inf = Decimal::INFINITY.with_sign(neg);
         let unit = Decimal::ONE.with_sign(neg);
-        assert_eq!(cx.asinh_certified_with_limit(&inf, 0), inf);
+        assert_eq!(cx.asinh_certified(&inf), inf);
         assert_eq!(cx.status(), Status::EMPTY);
-        assert_eq!(cx.atanh_certified_with_limit(&unit, 0), inf);
+        assert_eq!(cx.atanh_certified(&unit), inf);
         assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
-        assert!(cx.atanh_certified_with_limit(&inf, 0).is_nan());
+        assert!(cx.atanh_certified(&inf).is_nan());
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     }
-    assert_eq!(
-        cx.acosh_certified_with_limit(&Decimal::INFINITY, 0),
-        Decimal::INFINITY
-    );
+    assert_eq!(cx.acosh_certified(&Decimal::INFINITY), Decimal::INFINITY);
     assert_eq!(cx.status(), Status::EMPTY);
     for arg in ["-Infinity", "-1", "-0", "0.9"] {
-        assert!(cx.acosh_certified_with_limit(&arg.parse()?, 0).is_nan());
+        assert!(cx.acosh_certified(&arg.parse()?).is_nan());
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     }
     for op in [
-        Context::asinh_certified_with_limit,
-        Context::acosh_certified_with_limit,
-        Context::atanh_certified_with_limit,
+        Context::asinh_certified,
+        Context::acosh_certified,
+        Context::atanh_certified,
     ] {
-        assert_eq!(op(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
+        assert_eq!(op(&mut cx, &"-NaN7".parse()?).to_string(), "-NaN7");
         assert_eq!(cx.status(), Status::EMPTY);
-        assert_eq!(op(&mut cx, &"sNaN8".parse()?, 0).to_string(), "NaN8");
+        assert_eq!(op(&mut cx, &"sNaN8".parse()?).to_string(), "NaN8");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     }
     Ok(())
@@ -125,31 +119,24 @@ fn boundary_retries() -> Test {
     let mut cx = Context::new(16)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
     let above: Decimal = format!("1.{}1", "0".repeat(299)).parse()?;
     let below: Decimal = format!("0.{}", "9".repeat(300)).parse()?;
-    assert!(cx.acosh_certified_with_limit(&below, 0).is_nan());
+    assert!(cx.acosh_certified(&below).is_nan());
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-    assert!(cx.atanh_certified_with_limit(&above, 0).is_nan());
+    assert!(cx.atanh_certified(&above).is_nan());
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
     cx.raise(Status::OVERFLOW);
+    // acosh(1+ε) ~ √(2ε), atanh(1−ε) ~ ln(2/ε)/2.
     assert_eq!(
-        cx.checked(|c| c.acosh_certified_with_limit(&above, 64)),
-        Err(Status::INSUFFICIENT_STORAGE)
+        cx.acosh_certified(&above),
+        "1.414213562373095e-150".parse()?
     );
     assert_eq!(
         cx.clear_status(),
-        Status::INSUFFICIENT_STORAGE | Status::OVERFLOW
+        Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
     );
-    // acosh(1+ε) ~ √(2ε), atanh(1−ε) ~ ln(2/ε)/2.
-    assert_eq!(
-        cx.acosh_certified_with_limit(&above, 512),
-        "1.414213562373095e-150".parse()?
-    );
-    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
     for neg in [false, true] {
         let x = below.clone().with_sign(neg);
-        assert!(cx.atanh_certified_with_limit(&x, 64).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         let expected = "345.7343375393868".parse::<Decimal>()?.with_sign(neg);
-        assert_eq!(cx.atanh_certified_with_limit(&x, 512), expected);
+        assert_eq!(cx.atanh_certified(&x), expected);
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
     }
     Ok(())
@@ -205,11 +192,8 @@ fn extreme_tiny_inputs() -> Test {
                 || (mode == Rounding::Floor && neg)
                 || (mode == Rounding::Ceiling && !neg);
             let away = up || mode == Rounding::ZeroFiveUp;
-            for op in [
-                Context::asinh_certified_with_limit,
-                Context::atanh_certified_with_limit,
-            ] {
-                let z = op(&mut cx, &x, 16);
+            for op in [Context::asinh_certified, Context::atanh_certified] {
+                let z = op(&mut cx, &x);
                 assert_eq!(z.is_sign_negative(), neg);
                 assert_eq!(z.exponent(), etiny);
                 assert_eq!(z.mantissa(), Some(u128::from(away)));
@@ -221,13 +205,13 @@ fn extreme_tiny_inputs() -> Test {
             // asinh is just below one quantum, atanh just above it.
             let down =
                 !away && matches!(mode, Rounding::Down | Rounding::Floor | Rounding::Ceiling);
-            let a = cx.asinh_certified_with_limit(&unit, 16);
+            let a = cx.asinh_certified(&unit);
             assert_eq!(a.mantissa(), Some(u128::from(!down)));
             assert_eq!(
                 cx.clear_status(),
                 if down { tiny | Status::CLAMPED } else { tiny }
             );
-            let t = cx.atanh_certified_with_limit(&unit, 16);
+            let t = cx.atanh_certified(&unit);
             assert_eq!(t.mantissa(), Some(1 + u128::from(up)));
             assert_eq!(cx.clear_status(), tiny);
         }
@@ -245,32 +229,25 @@ fn long_tails_may_cross_a_midpoint() -> Test {
         let y = below.clone().with_sign(neg);
         let lower = Decimal::new(123456, 25).with_sign(neg);
         let upper = Decimal::new(123457, 25).with_sign(neg);
-        assert_eq!(cx.asinh_certified_with_limit(&x, 128), lower);
+        assert_eq!(cx.asinh_certified(&x), lower);
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
-        assert_eq!(cx.atanh_certified_with_limit(&y, 128), upper);
+        assert_eq!(cx.atanh_certified(&y), upper);
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
     }
     Ok(())
 }
 
 #[test]
-fn work_limits() -> Test {
-    type Operation = fn(&mut Context, &Decimal, usize) -> Decimal;
+fn exact_contexts_have_no_result() -> Test {
+    type Operation = fn(&mut Context, &Decimal) -> Decimal;
     for (op, x) in [
-        (
-            Context::asinh_certified_with_limit as Operation,
-            Decimal::new(1, 200),
-        ),
-        (Context::acosh_certified_with_limit, Decimal::from(2)),
-        (Context::atanh_certified_with_limit, Decimal::new(1, 200)),
+        (Context::asinh_certified as Operation, Decimal::new(1, 200)),
+        (Context::acosh_certified, Decimal::from(2)),
+        (Context::atanh_certified, Decimal::new(1, 200)),
     ] {
-        for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-            assert!(op(&mut cx, &x, usize::MAX).is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-        }
-        let mut cx = Context::new(3)?;
-        assert!(op(&mut cx, &x, 2).is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+        let mut exact = Context::UNLIMITED;
+        assert!(op(&mut exact, &x).is_nan());
+        assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
 }

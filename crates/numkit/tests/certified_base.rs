@@ -67,7 +67,7 @@ fn rational_classification_and_ties() -> Test {
                 let mut c = Context::new(p)?.with_rounding(mode);
                 let mut want = c;
                 let expected = want.div(&D::from(n), &D::from(d));
-                let actual = c.log_base_certified_with_limit(&x, &b, 0);
+                let actual = c.log_base_certified(&x, &b);
                 assert_eq!(actual, expected, "{x} {b} {mode:?}");
                 assert_eq!(c.status(), want.status(), "{x} {b} {mode:?}");
             }
@@ -106,16 +106,16 @@ fn domain_and_exhaustion() -> Test {
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     let near = format!("1.{}1", "0".repeat(149)).parse::<D>()?;
     for (x, b) in [(&near, &two), (&two, &near)] {
-        assert!(c.log_base_certified_with_limit(x, b, 100).is_nan());
-        assert_eq!(c.check(), Err(Status::INSUFFICIENT_STORAGE));
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.log_base_certified_with_limit(x, b, 200).is_finite());
+        assert!(c.log_base_certified(x, b).is_finite());
         assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
-    let too_long = format!("1.{}1", "0".repeat(4095)).parse::<D>()?;
-    assert!(c.log_base_certified(&too_long, &two).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(c.log_base_certified(&too_long, &too_long), D::ONE);
+    let long = format!("1.{}1", "0".repeat(4095)).parse::<D>()?;
+    assert_eq!(c.log_base_certified(&long, &long), D::ONE);
+    // ln(1 + 10^-4096) differs from 10^-4096 only past 4,000 digits.
+    assert_eq!(
+        c.log_base_certified(&long, &two).to_string(),
+        "1.44269504089E-4096"
+    );
     Ok(())
 }
 
@@ -170,7 +170,7 @@ fn classify_tenths_by_exact_power_identities() -> Test {
             let x = D::new(a, 1);
             let base = D::new(b, 1);
             let mut cx = Context::new(7)?;
-            let z = cx.log_base_certified_with_limit(&x, &base, 0);
+            let z = cx.log_base_certified(&x, &base);
             let ratio = (1..=4).find_map(|d| {
                 (0..=4).find_map(|n| {
                     if a.pow(d) * 10_i128.pow(n) == b.pow(n) * 10_i128.pow(d) {
@@ -187,10 +187,26 @@ fn classify_tenths_by_exact_power_identities() -> Test {
                 assert_eq!(z, expected.div(&n, &d), "{x} {base}");
                 assert_eq!(cx.status(), expected.status(), "{x} {base}");
             } else {
-                assert!(z.is_nan(), "{x} {base} → {z}");
-                assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE, "{x} {base}");
+                assert!(z.is_finite(), "{x} {base} → {z}");
+                assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED, "{x} {base}");
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn arbitrary_base_respects_the_destination() -> Test {
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Ceiling);
+    assert_eq!(cx.log_base(&D::from(2), &D::from(10)), D::new(302, 3));
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    // GDA log10 itself rounds to nearest even.
+    assert_eq!(cx.log10(&D::from(2)), D::new(301, 3));
+
+    let mut clamp = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
+    assert_eq!(clamp.log_base(&D::from(2), &D::from(2)).to_string(), "1.00");
+    assert_eq!(clamp.clear_status(), Status::CLAMPED);
+    assert_eq!(clamp.log_base(&D::ONE, &D::new(5, 1)).to_string(), "-0.00");
+    assert_eq!(clamp.status(), Status::CLAMPED);
     Ok(())
 }

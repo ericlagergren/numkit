@@ -11,7 +11,7 @@ use std::{
 };
 
 use feeds::Date;
-use numkit::{DecimalConvert, Fixed64, Rounding, Scaled128};
+use numkit::{Convert, Fixed64, Rounding, Scaled128};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type Cents = Fixed64<2>;

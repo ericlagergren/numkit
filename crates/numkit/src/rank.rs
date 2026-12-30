@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use crate::{
-    ConversionError, DecimalClassify, QuadraticSurd, Rational, Rational32, Rational64, Rational128,
+    Classify, ConversionError, QuadraticSurd, Rational, Rational32, Rational64, Rational128,
     Rational256,
 };
 
@@ -38,7 +38,7 @@ pub trait Observation: PartialOrd {
     }
 }
 
-impl<T: DecimalClassify> Observation for T {
+impl<T: Classify> Observation for T {
     fn is_finite_observation(&self) -> bool {
         self.is_finite()
     }

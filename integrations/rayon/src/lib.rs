@@ -1,25 +1,28 @@
 #![doc = include_str!("../README.md")]
 
+mod batch;
 use core::fmt;
 
+pub use batch::ParallelBatch;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decimal, DecimalDot,
-    DecimalMoments, DecimalSum, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExactCovariance, ExactDot, ExactHigherMoments, ExactRegression, ExactSum, ExactVariance,
-    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision, Rational, Rational32,
-    Rational64, Rational128, Rational256, RationalDot, RationalSum, Scaled96, Scaled128, Scaled256,
-    SparseDot, SparseSum,
+    DecimalSum, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExactCovariance, ExactDot,
+    ExactHigherMoments, ExactRegression, ExactSum, ExactVariance, Fixed32, Fixed64, Fixed96,
+    Fixed128, Fixed256, Moments, Numeric, NumericPrecision, Rational, Rational32, Rational64,
+    Rational128, Rational256, RationalDot, RationalSum, Scaled96, Scaled128, Scaled256, SparseDot,
+    SparseSum,
 };
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 
-/// A shape, partition or accumulator failure. No partial result is returned.
+/// A shape, partition or row failure. Reductions return no partial state.
+/// Checked batches preserve the successful prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Paired operations require operands of equal length.
+    /// Operands and destinations must have equal lengths.
     Length {
         /// Number of left elements.
         left: usize,
-        /// Number of right elements.
+        /// Number of elements in the first mismatched operand or destination.
         right: usize,
     },
     /// A chunk must hold at least one element.
@@ -28,7 +31,7 @@ pub enum Error {
     Element {
         /// Zero-based element or pair index.
         index: usize,
-        /// Nonfinite input or exceeded accumulator limit.
+        /// Arithmetic error, nonfinite input or exceeded accumulator limit.
         source: ConversionError,
     },
 }
@@ -51,6 +54,9 @@ impl core::error::Error for Error {
         }
     }
 }
+
+mod fft;
+pub use fft::{FftError, ParallelFft};
 
 /// Parallel exact reductions over slices, using the current Rayon pool.
 ///
@@ -90,7 +96,7 @@ pub trait ParallelReduce {
 /// empty states. Each method uses the current Rayon pool.
 pub trait ParallelMoments {
     /// Bounded decimal input format.
-    type Item: DecimalMoments + Copy;
+    type Item: Moments + Copy;
 
     /// Accumulate unrounded sums for variance and standard deviation.
     ///

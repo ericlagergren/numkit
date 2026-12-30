@@ -208,7 +208,7 @@ fn tiny_spread_on_a_huge_center() -> Test {
 #[test]
 fn exact_context_rejects_storage_limit_in_center_or_radius() -> Test {
     let mut cx = Context::UNLIMITED;
-    let huge = Decimal::new(1, -20_000_000);
+    let huge: Decimal = "1e999999999999999".parse()?;
     let x = point(huge.clone())?;
     assert_eq!(
         x.add_direct(&point(Decimal::ONE)?, &mut cx),

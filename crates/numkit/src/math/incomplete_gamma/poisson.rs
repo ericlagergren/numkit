@@ -1,158 +1,65 @@
 //! Poisson probabilities and integer quantiles for a decimal mean.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
-/// Upper limit on the number of terms visited in a single sweep.
-const TERMS: u32 = 16_384;
-/// Maximum decimal precision for the mass recurrence.
-const MASS_WORK: usize = 1024;
-/// Precision cap for distinguishing a quantile threshold from a jump.
-const SEARCH_WORK: usize = 320;
-
-/// Bound positive finite rates and counts before starting a recurrence.
-fn supported(rate: &Decimal) -> bool {
-    rate.adjusted() >= -4096 && rate <= &Decimal::from(4096)
-}
-
-/// One directed bound for a mass and an accumulated probability.
-struct Side {
-    /// Context isolated from the output status.
-    c: Context,
-    /// Positive bound on the mean for forward multiplication.
-    rate: Decimal,
-    /// Current probability mass.
-    mass: Decimal,
-    /// Running bound on the requested tail.
-    sum: Decimal,
-}
-
-impl Side {
-    /// Initialize from exp(−λ). Tiny-mass evaluations may separate
-    /// this factor and apply its negative correction after the sweep.
-    fn new(rate: &Decimal, p: usize, mode: Rounding, separate: bool) -> Option<Self> {
-        let mut c = Context {
-            p,
-            ..Context::DEFAULT
-        }
-        .with_rounding(mode);
-        let mass = if separate {
-            Decimal::ONE
-        } else if rate.adjusted() < -(p as i64 + 8) {
-            // 1−λ < exp(−λ) < 1.
-            c.sub(&Decimal::ONE, rate)
-        } else {
-            c.exp_certified_with_limit(&(-rate), 2048)
-        };
-        if !mass.is_finite() || mass.is_zero() {
+/// Test a quantile jump without ever rounding a probability in the
+/// destination format. Each nontrivial CDF is a positive rational
+/// multiple of exp(−rate), hence transcendental. Neither it nor its
+/// complement can equal the finite decimal threshold.
+fn reached(rate: &Decimal, prob: &Decimal, upper: bool, k: i64) -> Option<bool> {
+    let mut p = 40;
+    loop {
+        let c = Context::new(p).ok()?;
+        let bound = |mode| c.with_rounding(mode).poisson_tail(k, rate, upper);
+        let lo = bound(Rounding::Floor);
+        if !lo.is_finite() {
             return None;
         }
-        Some(Self {
-            rate: c.round(rate),
-            mass,
-            sum: Decimal::ZERO,
-            c,
-        })
-    }
-
-    /// p(k) = p(k−1) λ/k.
-    fn forward(&mut self, k: u32) {
-        self.mass = self.c.mul_div(&self.mass, &self.rate, &Decimal::from(k));
-    }
-
-    /// p(k−1) = p(k) k/λ. Division needs the opposite rate bound.
-    fn backward(&mut self, k: u32, opposite: &Decimal) {
-        self.mass = self.c.mul_div(&self.mass, &Decimal::from(k), opposite);
-    }
-
-    /// Accumulate this mass in the current direction.
-    fn include(&mut self) {
-        self.sum = self.c.add(&self.sum, &self.mass);
+        if lo >= *prob {
+            return Some(!upper);
+        }
+        let hi = bound(Rounding::Ceiling);
+        if !hi.is_finite() {
+            return None;
+        }
+        if hi <= *prob {
+            return Some(upper);
+        }
+        p = super::super::finer(p)?;
     }
 }
 
-/// A count is accepted only when the threshold is separated at both
-/// adjacent jumps. A precision retry is distinct from running out of terms.
-enum Search {
-    /// Smallest count that satisfies the requested inequality.
-    Found(u32),
-    /// A jump interval overlaps the input probability.
-    Ambiguous,
-    /// The series or exponential work budget ran out.
-    Limit,
-}
-
-/// Search the smaller probability directly, including when the input
-/// probability has many leading nines.
-fn search(rate: &Decimal, prob: &Decimal, upper: bool, p: usize) -> Search {
-    let Some(mut lo) = Side::new(rate, p, Rounding::Floor, false) else {
-        return Search::Limit;
-    };
-    let Some(mut hi) = Side::new(rate, p, Rounding::Ceiling, false) else {
-        return Search::Limit;
-    };
-    let complement = prob > &Decimal::new(5, 1);
-    let (l, h) = if complement {
-        (lo.c.sub(&Decimal::ONE, prob), hi.c.sub(&Decimal::ONE, prob))
-    } else {
-        (prob.clone(), prob.clone())
-    };
-    if upper == complement {
-        for k in 0..TERMS {
-            if k != 0 {
-                lo.forward(k);
-                hi.forward(k);
-            }
-            lo.include();
-            hi.include();
-            if lo.sum >= h {
-                return Search::Found(k);
-            }
-            if hi.sum >= l {
-                return Search::Ambiguous;
-            }
-        }
-        return Search::Limit;
+/// Exponentially bracket the answer, then bisect. The upper probe
+/// saturates at the largest count accepted by the forward methods.
+fn search(rate: &Decimal, prob: &Decimal, upper: bool) -> Option<i64> {
+    // For λ ≥ 10^20, Markov on 2^(−X) bounds every supported
+    // CDF by 2^k exp(−λ/2) < 10^(−10^19), smaller than any positive
+    // decimal probability or the complement of any decimal below one.
+    if rate.adjusted() >= 20 {
+        return None;
     }
-
-    // Find a starting point for the direct survival sum. After k ≥ 2λ,
-    // each successive mass is at most half the previous one.
-    let twice = hi.c.mul(&hi.rate, &Decimal::from(2));
-    for k in 1..=TERMS {
-        lo.forward(k);
-        hi.forward(k);
-        if Decimal::from(k) < twice || (k < TERMS && hi.mass.adjusted() >= l.adjusted() - p as i64)
-        {
-            continue;
-        }
-        // Enclose P(X ≥ k), then descend until P(X ≥ j) exceeds q.
-        // The previous bound established P(X > j) ≤ q.
-        lo.sum = lo.mass.clone();
-        hi.sum = hi.c.mul(&hi.mass, &Decimal::from(2));
-        if hi.sum > l {
-            return Search::Limit;
-        }
-        for index in (1..=k).rev() {
-            lo.backward(index, &hi.rate);
-            hi.backward(index, &lo.rate);
-            lo.include();
-            hi.include();
-            if lo.sum > h {
-                return Search::Found(index - 1);
-            }
-            if hi.sum > l {
-                return Search::Ambiguous;
-            }
-        }
-        break;
+    let mut lo = 0i64;
+    let mut hi = 0i64;
+    while !reached(rate, prob, upper, hi)? {
+        lo = hi.checked_add(1)?;
+        hi = hi.saturating_mul(2).saturating_add(1);
     }
-    Search::Limit
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if reached(rate, prob, upper, mid)? {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    Some(lo)
 }
 
 /// Poisson probabilities use a nonnegative finite mean λ. A zero mean
-/// puts all probability at zero. For nontrivial calculations λ must lie
-/// in [10⁻⁴⁰⁹⁶, 4096] and counts are limited to 0 through 16,383.
-/// Probabilities support up to 512 requested digits. Unresolved results
-/// or exhausted budgets return NaN with [`Status::INSUFFICIENT_STORAGE`].
+/// puts all probability at zero. Positive counts use the gamma density
+/// and incomplete gamma tails. Quantile searches use the same signed
+/// count range as the forward methods. Unrepresentable results return
+/// NaN with [`Status::INSUFFICIENT_STORAGE`].
 /// Invalid rates and probabilities signal [`Status::INVALID_OPERATION`].
 ///
 /// Quantiles return the exact integer count when representable, raising
@@ -171,7 +78,7 @@ fn search(rate: &Decimal, prob: &Decimal, upper: bool, p: usize) -> Search {
 /// ```
 impl Context {
     /// Probability P(X = k). Negative counts have zero probability.
-    pub fn poisson_pmf(&mut self, k: i64, rate: &impl DecimalOperand) -> Decimal {
+    pub fn poisson_pmf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         let rate = rate.as_decimal();
         if let Some(n) = self.nan(&[&rate]) {
             return n;
@@ -182,49 +89,52 @@ impl Context {
         if k < 0 || rate.is_zero() {
             return self.round(&if k == 0 { Decimal::ONE } else { Decimal::ZERO });
         }
-        if self.exact || self.p > 512 || k >= i64::from(TERMS) || !supported(&rate) {
+        if k == 0 {
+            return self.exp_certified(&(-&*rate));
+        }
+        if !self.refinable() {
             return self.limit();
         }
-        let mut p = self.p + 24;
-        loop {
-            let separate = rate.adjusted() < -(p as i64 + 8);
-            let evaluate = |mode| {
-                let mut side = Side::new(&rate, p, mode, separate)?;
-                for j in 1..=k as u32 {
-                    side.forward(j);
-                }
-                let mut out = *self;
-                out.clear_status();
-                let z = if separate {
-                    out.near(&side.mass, true)
-                } else {
-                    out.round(&side.mass)
-                };
-                Some((z, out.status()))
-            };
-            if let Some((a, flags)) = evaluate(Rounding::Floor)
-                && let Some((b, other)) = evaluate(Rounding::Ceiling)
-                && flags.contains(Status::INEXACT)
-                && flags == other
-                && a.total_cmp(&b).is_eq()
+        let count = Decimal::from(k);
+        // For an exact leading term L = λ^k/k!, L(1−λ) < p_k < L.
+        // Compare both ends. The left limit at L alone cannot certify
+        // a result when the correction crosses a rounding boundary.
+        if rate.adjusted() < -(self.p as i64 + 8)
+            && let Some(lead) = if k == 1 {
+                Some((*rate).clone())
+            } else {
+                self.gamma_leading_term(&count, &rate)
+            }
+            && let Ok(c) = Self::new(self.p + 8)
+        {
+            let lower = c
+                .with_rounding(Rounding::Floor)
+                .fma(&(-&*rate), &lead, &lead);
+            let mut left = *self;
+            left.clear_status();
+            let mut right = left;
+            let z = left.round(&lower);
+            let h = right.near(&lead, true);
+            if z.total_cmp(&h).is_eq()
+                && left.status() == right.status()
+                && left.status().contains(Status::INEXACT)
             {
-                self.raise(flags);
-                return a;
+                self.raise(left.status());
+                return z;
             }
-            if p == MASS_WORK {
-                return self.limit();
-            }
-            p = (2 * p).min(MASS_WORK);
         }
+        // The unit-scale gamma density at shape k+1 is exactly
+        // exp(−λ) λ^k/k!. Form the shape without signed overflow.
+        self.gamma_pdf(&*rate, &Decimal::from(k as u64 + 1), &Decimal::ONE)
     }
 
     /// Cumulative probability P(X ≤ k), using [`Self::gamma_q`].
-    pub fn poisson_cdf(&mut self, k: i64, rate: &impl DecimalOperand) -> Decimal {
+    pub fn poisson_cdf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         self.poisson_tail(k, &rate.as_decimal(), false)
     }
 
     /// Strict survival probability P(X > k), using [`Self::gamma_p`].
-    pub fn poisson_sf(&mut self, k: i64, rate: &impl DecimalOperand) -> Decimal {
+    pub fn poisson_sf(&mut self, k: i64, rate: &impl Operand) -> Decimal {
         self.poisson_tail(k, &rate.as_decimal(), true)
     }
 
@@ -243,10 +153,7 @@ impl Context {
                 Decimal::ZERO
             });
         }
-        if k >= i64::from(TERMS) || !supported(rate) {
-            return self.limit();
-        }
-        let shape = Decimal::from(k + 1);
+        let shape = Decimal::from(k as u64 + 1);
         if upper {
             self.gamma_p(&shape, rate)
         } else {
@@ -256,13 +163,13 @@ impl Context {
 
     /// Least nonnegative k with P(X ≤ k) ≥ p. Compare directed mass
     /// sums independently of the caller's probability precision.
-    pub fn poisson_inv(&mut self, p: &impl DecimalOperand, rate: &impl DecimalOperand) -> Decimal {
+    pub fn poisson_inv(&mut self, p: &impl Operand, rate: &impl Operand) -> Decimal {
         self.poisson_quantile(&p.as_decimal(), &rate.as_decimal(), false)
     }
 
     /// Least nonnegative k with P(X > k) ≤ q. Pass a tiny upper probability
     /// directly to preserve its significant digits.
-    pub fn poisson_isf(&mut self, q: &impl DecimalOperand, rate: &impl DecimalOperand) -> Decimal {
+    pub fn poisson_isf(&mut self, q: &impl Operand, rate: &impl Operand) -> Decimal {
         self.poisson_quantile(&q.as_decimal(), &rate.as_decimal(), true)
     }
 
@@ -285,26 +192,17 @@ impl Context {
             }
             return self.round(&Decimal::ZERO);
         }
-        if !supported(rate) {
+        let Some(k) = search(rate, prob, upper) else {
+            return self.limit();
+        };
+        let value = Decimal::from(k);
+        let mut out = *self;
+        out.clear_status();
+        let z = out.round(&value);
+        if z != value {
             return self.limit();
         }
-        let mut p = 40;
-        loop {
-            match search(rate, prob, upper, p) {
-                Search::Found(k) => {
-                    let value = Decimal::from(k);
-                    let mut out = *self;
-                    out.clear_status();
-                    let z = out.round(&value);
-                    if z != value {
-                        return self.limit();
-                    }
-                    self.raise(out.status());
-                    return z;
-                }
-                Search::Ambiguous if p < SEARCH_WORK => p *= 2,
-                _ => return self.limit(),
-            }
-        }
+        self.raise(out.status());
+        z
     }
 }

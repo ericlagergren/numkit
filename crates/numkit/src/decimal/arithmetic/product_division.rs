@@ -2,7 +2,7 @@
 
 use core::cmp::Ordering;
 
-use crate::{Coeff, Context, Decimal, DecimalOperand, Small, Status};
+use crate::{Coeff, Context, Decimal, Operand, Small, Status};
 
 impl Context {
     /// Evaluate `x * factor / divisor`, rounding only the final quotient.
@@ -11,9 +11,9 @@ impl Context {
     /// Otherwise NaNs propagate and [`Self::div`] handles special values.
     pub fn mul_div(
         &mut self,
-        x: &impl DecimalOperand,
-        factor: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        factor: &impl Operand,
+        divisor: &impl Operand,
     ) -> Decimal {
         self.product_division(
             &x.as_decimal(),
@@ -27,14 +27,15 @@ impl Context {
     /// scales round to tens, hundreds and larger units. The requested
     /// exponent must be storable and the rounded coefficient must fit the
     /// precision, otherwise this returns quiet NaN with `INVALID_OPERATION`.
+    /// Refused storage for alignment signals `INSUFFICIENT_STORAGE`.
     ///
     /// NaNs, infinite dividends and zero divisors follow [`Self::div`].
     /// A finite value divided by infinity gives signed zero at the requested
     /// scale. As with [`Self::quantize`], this operation never signals underflow.
     pub fn div_to_scale(
         &mut self,
-        x: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        divisor: &impl Operand,
         scale: i64,
     ) -> Decimal {
         self.divide_at(&x.as_decimal(), &divisor.as_decimal(), scale)
@@ -54,9 +55,9 @@ impl Context {
     /// ```
     pub fn mul_div_to_scale(
         &mut self,
-        x: &impl DecimalOperand,
-        factor: &impl DecimalOperand,
-        divisor: &impl DecimalOperand,
+        x: &impl Operand,
+        factor: &impl Operand,
+        divisor: &impl Operand,
         scale: i64,
     ) -> Decimal {
         self.product_division(
@@ -84,14 +85,14 @@ impl Context {
         let p = self.product(x, y);
         match scale {
             Some(s) => self.divide_at(&p, d, s),
-            None => self.divide(&p, d),
+            None => self.div(&p, d),
         }
     }
 
     /// Form only as many digits as the exact output scale requires.
     fn divide_at(&mut self, x: &Decimal, d: &Decimal, scale: i64) -> Decimal {
         if !x.is_finite() || d.is_nan() || d.is_zero() {
-            return self.divide(x, d);
+            return self.div(x, d);
         }
         let Some(e) = scale.checked_neg() else {
             return self.invalid();
@@ -115,7 +116,10 @@ impl Context {
             let up = self.rounding.increment(neg, 0, Ordering::Less);
             (Small(u128::from(up)), true)
         } else {
-            self.round_ratio(&x.coeff, &d.coeff, shift, neg)
+            let Some(result) = self.round_ratio(&x.coeff, &d.coeff, shift, neg) else {
+                return self.limit();
+            };
+            result
         };
         let z = Decimal::raw(neg, q, e);
         if z.precision() > self.p || z.adjusted() > self.emax {
@@ -131,7 +135,17 @@ impl Context {
 
     /// Round an integer quotient after bounded alignment. Both callers
     /// have excluded shifts larger than the input and output digit budgets.
-    pub(super) fn round_ratio(&self, a: &Coeff, b: &Coeff, shift: i64, neg: bool) -> (Coeff, bool) {
+    pub(super) fn round_ratio(
+        &self,
+        a: &Coeff,
+        b: &Coeff,
+        shift: i64,
+        neg: bool,
+    ) -> Option<(Coeff, bool)> {
+        // A wide precision budget can still exceed available storage.
+        if shift > 0 && !crate::coeff::fits(a.digits() as u64 + shift as u64) {
+            return None;
+        }
         let scaled;
         let divisor = if shift < 0 {
             scaled = b.scale((-shift) as usize);
@@ -148,6 +162,6 @@ impl Context {
         {
             count.increment();
         }
-        (count, changed)
+        Some((count, changed))
     }
 }

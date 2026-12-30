@@ -48,16 +48,20 @@ class Interchange(unittest.TestCase):
         for x in ("-0", "1.20", "-1.234E+129", "7.000E-203"):
             value = d.Decimal(x)
             self.assertEqual(nk.Decimal(value).to_rational().to_fraction(), Fraction(value))
-        for invalid in ("Infinity", "NaN", "sNaN", "1E+10000001"):
+        for invalid in ("Infinity", "NaN", "sNaN", "1E+999999999999999"):
             with self.assertRaises(ValueError):
                 nk.Decimal(d.Decimal(invalid)).to_rational()
+        wide = nk.Decimal(d.Decimal("1E+10000001")).to_rational()
+        self.assertTrue(wide == nk.Decimal(d.Decimal("1E+10000001")))
 
     def test_type_and_resource_limits(self):
         for constructor, value in ((nk.Decimal, 0.1), (nk.Rational, 7), (nk.Context, None)):
             with self.assertRaises(TypeError):
                 constructor(value)
-        with self.assertRaises(ValueError):
-            nk.Context(d.Context(prec=10_000_001))
+        wide = nk.Context(d.Context(prec=10_000_001))
+        self.assertEqual(wide.precision, 10_000_001)
+        self.assertEqual(wide.to_decimal_context().prec, wide.precision)
+        self.assertEqual(wide.add(1, 1).to_decimal(), d.Decimal(2))
 
 
 class Arithmetic(unittest.TestCase):

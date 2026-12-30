@@ -1,9 +1,15 @@
-//! Directed radian sine and cosine. See docs/math/certified-trig.md.
+//! Directed radian sine, cosine and tangent. See docs/math/certified-trig.md.
 
+mod turn;
+
+use num_integer::Integer;
 use num_traits::Signed;
 
-use super::super::{MATH_PLACES, constants::circle, phase};
-use crate::{Bid256, BigUint, Context, Decimal, Small, Status, coeff::ten};
+use super::super::{constants::circle, finer, phase};
+use crate::{
+    BigUint, Context, Decimal, Small, Status,
+    coeff::{fits, ten},
+};
 
 /// One reduction shared by both series, in units of 1/B for B = 10^w.
 struct Angle {
@@ -19,8 +25,17 @@ struct Angle {
     error: BigUint,
 }
 
+/// Return the parity of the reduced series and the final sign.
+const fn orientation(quadrant: u8, below: bool, neg: bool, cosine: bool) -> (bool, bool) {
+    let swap = quadrant & 1 != 0;
+    let even = cosine ^ swap;
+    let negative = (quadrant >= 2) ^ (cosine && swap) ^ (!even && below) ^ (!cosine && neg);
+    (even, negative)
+}
+
 impl Angle {
-    /// The caller limits w and the adjusted exponent before any expansion.
+    /// Reduce x to a quadrant and a magnitude in radians in units of 10^-w.
+    /// None means that w digits cannot decide the quadrant.
     fn reduce(x: &Decimal, w: usize) -> Option<Self> {
         let scale = ten(w);
         let shift = x.exp + w as i64;
@@ -63,23 +78,64 @@ impl Angle {
 
     /// Restore quadrant, parity and sign before destination rounding.
     fn component(&self, cx: &mut Context, w: usize, neg: bool, cosine: bool) -> Option<Decimal> {
-        let swap = self.quadrant & 1 != 0;
-        let even = cosine ^ swap;
-        let negative =
-            (self.quadrant >= 2) ^ (cosine && swap) ^ (!even && self.negative) ^ (!cosine && neg);
+        self.bounds(neg, cosine)?.project(cx, w)
+    }
+
+    /// Retain the unrounded magnitude bounds for use in quotients.
+    fn bounds(&self, neg: bool, cosine: bool) -> Option<SignedBounds> {
+        let (even, negative) = orientation(self.quadrant, self.negative, neg, cosine);
         let (mid, radius) = series(&self.magnitude, &self.scale, even);
         let radius = radius + &self.error;
-        // Nonzero rational inputs give transcendental components.
-        // Reject a sign ambiguity or an exact endpoint projection.
         if mid <= radius {
             return None;
         }
-        let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), -(w as i64));
+        Some(SignedBounds {
+            negative,
+            lo: &mid - &radius,
+            hi: mid + radius,
+        })
+    }
+
+    /// Divide outward only after both signs are determined. In
+    /// particular, a denominator enclosing zero requires refinement.
+    fn tangent(&self, cx: &mut Context, w: usize, neg: bool) -> Option<Decimal> {
+        let sine = self.bounds(neg, false)?;
+        let cosine = self.bounds(neg, true)?;
+        SignedBounds {
+            negative: sine.negative ^ cosine.negative,
+            lo: sine.lo * &self.scale / cosine.hi,
+            hi: (sine.hi * &self.scale).div_ceil(&cosine.lo),
+        }
+        .project(cx, w)
+    }
+}
+
+/// An interval on one side of zero in units of 10^-w.
+struct SignedBounds {
+    /// Sign of every nonzero magnitude.
+    negative: bool,
+    /// Lower bound on the magnitude.
+    lo: BigUint,
+    /// Upper bound on the magnitude.
+    hi: BigUint,
+}
+
+impl SignedBounds {
+    /// Project a bound in units of 10^-w after excluding rational answers.
+    fn project(self, cx: &mut Context, w: usize) -> Option<Decimal> {
+        self.project_at(cx, -(w as i64))
+    }
+
+    /// Apply a separate exponent for tiny half-turn distances and their
+    /// reciprocals. An exact endpoint projection cannot certify the result.
+    fn project_at(self, cx: &mut Context, exponent: i64) -> Option<Decimal> {
+        let Self { negative, lo, hi } = self;
+        let endpoint = |m: BigUint| Decimal::raw(negative, m.into(), exponent);
         let mut trial = *cx;
         trial.clear_status();
-        let a = trial.finish(endpoint(&mid - &radius), false);
+        let a = trial.finish(endpoint(lo), false);
         let flags = trial.clear_status();
-        let b = trial.finish(endpoint(mid + radius), false);
+        let b = trial.finish(endpoint(hi), false);
         if flags.contains(Status::INEXACT)
             && !flags.intersects(Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION)
             && flags == trial.status()
@@ -119,10 +175,10 @@ fn series(a: &BigUint, scale: &BigUint, even: bool) -> (BigUint, BigUint) {
     ((sum * scale) >> bits, BigUint::from(3 * j + 5))
 }
 
-/// Round a magnitude just below |x|. Its inward displacement is less
-/// than 10^bound. Require that below both an input quantum and one grid
-/// unit. A nonzero discarded tail then exceeds the displacement.
-fn inward(cx: &mut Context, x: &Decimal, bound: i128) -> Option<Decimal> {
+/// Round a magnitude displaced from |x| by less than 10^bound.
+/// Require this below both an input quantum and one grid unit. An
+/// off-grid anchor is then farther from either edge than the correction.
+fn corrected(cx: &mut Context, x: &Decimal, bound: i128, inward: bool) -> Option<Decimal> {
     let e = x.adjusted() - cx.p as i64 - 1;
     if bound > i128::from(x.exp.min(e)) {
         return None;
@@ -133,14 +189,14 @@ fn inward(cx: &mut Context, x: &Decimal, bound: i128) -> Option<Decimal> {
         let (q, lost, _) = x.coeff.discard(e - x.exp, false);
         (q, lost)
     };
-    let m = if lost { q } else { q.sub(&Small(1)) };
+    let m = if inward && !lost { q.sub(&Small(1)) } else { q };
     Some(cx.finish(Decimal::raw(x.neg, m, e), true))
 }
 
 impl Context {
     /// Correctly round the sine of a Decimal argument in radians.
     /// Only sine must pass the rounding test. See
-    /// [`Self::sin_cos_certified_with_limit`] for work and range limits.
+    /// [`Self::sin_cos_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -149,18 +205,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sin_certified(&mut self, x: &Decimal) -> Decimal {
-        self.sin_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::sin_certified`], with the working decimal place budget
-    /// described by [`Self::sin_cos_certified_with_limit`].
-    pub fn sin_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certify_trig::<true, false>(x, max_precision).0
+        self.certify_trig::<true, false>(x).0
     }
 
     /// Correctly round the cosine of a Decimal argument in radians.
     /// Only cosine must pass the rounding test. See
-    /// [`Self::sin_cos_certified_with_limit`] for work and range limits.
+    /// [`Self::sin_cos_certified`] for the work and exact contexts.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -169,18 +219,19 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn cos_certified(&mut self, x: &Decimal) -> Decimal {
-        self.cos_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::cos_certified`], with the working decimal place budget
-    /// described by [`Self::sin_cos_certified_with_limit`].
-    pub fn cos_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certify_trig::<false, true>(x, max_precision).1
+        self.certify_trig::<false, true>(x).1
     }
 
     /// Correctly round sine and cosine in radians, sharing phase
-    /// reduction. Both components must pass the rounding test. See
-    /// [`Self::sin_cos_certified_with_limit`] for work and range limits.
+    /// reduction. Both components must pass the rounding test. NaNs
+    /// propagate, infinities are invalid, and either zero gives the signed
+    /// input and one, rounded in the destination context.
+    ///
+    /// Working places grow until directed bounds decide both results and
+    /// their conditions. Reducing an argument with many integer digits
+    /// needs about as many digits of π. If the allocator refuses that
+    /// space, and in an exact context, return two quiet NaNs and raise only
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Status};
@@ -191,27 +242,59 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn sin_cos_certified(&mut self, x: &Decimal) -> (Decimal, Decimal) {
-        self.sin_cos_certified_with_limit(x, MATH_PLACES)
+        self.certify_trig::<true, true>(x)
     }
 
-    /// As [`Self::sin_cos_certified`], limiting working decimal places to
-    /// `max_precision`, capped at 100,000. NaNs propagate, infinities are
-    /// invalid, and either zero gives the signed input and one, rounded
-    /// in the destination context. These cases bypass the budget.
+    /// Correctly round the tangent of a Decimal argument in radians.
+    /// Require a definite cosine sign and divide unrounded enclosures.
+    /// Signed zeros pass through destination rounding. See
+    /// [`Self::sin_cos_certified`] for the work and exact contexts.
     ///
-    /// Other inputs need a finite precision within the budget and an
-    /// adjusted exponent at most 1,572,864. Phase reduction can require
-    /// scratch proportional to the integer digits in addition to the
-    /// fractional place budget. Outside these limits or if the value
-    /// and conditions of either result remain undecided, return two quiet
-    /// NaNs and raise only [`Status::INSUFFICIENT_STORAGE`]. The single
-    /// operations return one NaN on failure and skip the other result.
-    pub fn sin_cos_certified_with_limit(
-        &mut self,
-        x: &Decimal,
-        max_precision: usize,
-    ) -> (Decimal, Decimal) {
-        self.certify_trig::<true, true>(x, max_precision)
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding, Status};
+    /// let mut cx = Context::new(5)?.with_rounding(Rounding::Ceiling);
+    /// assert_eq!(cx.tan_certified(&Decimal::ONE).to_string(), "1.5575");
+    /// assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn tan_certified(&mut self, x: &Decimal) -> Decimal {
+        if let Some(n) = self.nan(&[x]) {
+            return n;
+        }
+        if x.is_infinite() {
+            return self.invalid();
+        }
+        if x.is_zero() {
+            return self.round(x);
+        }
+        if !self.refinable() {
+            return self.limit();
+        }
+        // The grid test implies u = |x| < 1/2. Integrate tan²(t)
+        // from 0 to u, using |tan(t)| ≤ 8t/7, for 0 < tan(u) − u < u³.
+        let a = x.adjusted();
+        if let Some(t) = corrected(self, x, 3 * (i128::from(a) + 1), false) {
+            return t;
+        }
+        if !self.reducible(x) {
+            return self.limit();
+        }
+        let mut w = self.p + 16;
+        loop {
+            if let Some(t) = Angle::reduce(x, w).and_then(|angle| angle.tangent(self, w, x.neg)) {
+                return t;
+            }
+            let Some(next) = finer(w) else {
+                return self.limit();
+            };
+            w = next;
+        }
+    }
+
+    /// An argument with k integer digits needs k + p digits of 2/π. Check
+    /// that the allocator can supply them.
+    pub(in crate::math) fn reducible(&self, x: &Decimal) -> bool {
+        fits(x.adjusted().max(0) as u64 + self.p as u64)
     }
 
     /// Keep all speculative flags private, even when just one result
@@ -219,7 +302,6 @@ impl Context {
     fn certify_trig<const SIN: bool, const COS: bool>(
         &mut self,
         x: &Decimal,
-        limit: usize,
     ) -> (Decimal, Decimal) {
         if let Some(n) = self.nan(&[x]) {
             return (n.clone(), n);
@@ -236,8 +318,7 @@ impl Context {
             };
             return (s, c);
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit || x.adjusted() > Bid256::EMAX {
+        if !self.refinable() {
             return (self.limit(), Decimal::NAN);
         }
         let mut trial = *self;
@@ -246,21 +327,19 @@ impl Context {
         // For 0 < u < 1 we have 0 < u − sin(u) < u³ and
         // 0 < 1 − cos(u) < u². Larger inputs fail the grid tests.
         let mut sine = if SIN {
-            inward(&mut trial, x, 3 * a)
+            corrected(&mut trial, x, 3 * a, true)
         } else {
             Some(Decimal::ZERO)
         };
         let mut cosine = if COS {
-            inward(&mut trial, &Decimal::ONE, 2 * a)
+            corrected(&mut trial, &Decimal::ONE, 2 * a, true)
         } else {
             Some(Decimal::ZERO)
         };
-        // Even the finest grid would still contain zero for the
-        // sine, and the small correction test was inconclusive.
-        if sine.is_none() && x.adjusted() < -(limit as i64) {
+        if (sine.is_none() || cosine.is_none()) && !self.reducible(x) {
             return (self.limit(), Decimal::NAN);
         }
-        let mut w = (self.p + 16).min(limit);
+        let mut w = self.p + 16;
         while sine.is_none() || cosine.is_none() {
             if let Some(angle) = Angle::reduce(x, w) {
                 if sine.is_none() {
@@ -270,10 +349,10 @@ impl Context {
                     cosine = angle.component(&mut trial, w, x.neg, true);
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 break;
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
         if let (Some(s), Some(c)) = (sine, cosine) {
             self.raise(trial.status());

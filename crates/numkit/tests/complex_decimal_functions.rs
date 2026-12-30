@@ -191,7 +191,7 @@ fn extreme_decimal_exponents() -> Test {
 }
 
 #[test]
-fn input_checks_exact_context_and_work_limits() -> Test {
+fn input_checks_and_exact_context() -> Test {
     let mut cx = Context::UNLIMITED;
     for x in [Decimal::INFINITY, Decimal::NAN, Decimal::SNAN] {
         for z in [Z::new(x.clone(), Decimal::ZERO), Z::new(Decimal::ONE, x)] {
@@ -215,11 +215,10 @@ fn input_checks_exact_context_and_work_limits() -> Test {
     let z = Z::new(Decimal::ONE, Decimal::ONE);
     assert_eq!(z.sqrt_with(&mut cx), Err(ConversionError::Invalid));
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert_eq!(z.exp_with(&mut cx), Err(ConversionError::Range));
-        assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
-        assert_eq!(z.ln_with(&mut cx), Err(ConversionError::Range));
-        assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
-    }
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(z.exp_with(&mut cx), Err(ConversionError::Range));
+    assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(z.ln_with(&mut cx), Err(ConversionError::Range));
+    assert!(cx.clear_status().contains(Status::INSUFFICIENT_STORAGE));
     Ok(())
 }

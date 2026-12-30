@@ -1,4 +1,4 @@
-//! Decimal powers of two and ten, including exact cases and budget decisions.
+//! Decimal powers of two and ten, including exact cases and range decisions.
 #![cfg(feature = "alloc")]
 
 use num_bigint::BigUint;
@@ -153,75 +153,74 @@ fn exact_eighth_root_witnesses() -> Test {
 }
 
 #[test]
-fn budget_and_sticky_flags() -> Test {
+fn refinement_and_sticky_flags() -> Test {
     for (op, near) in [
         (
-            Context::exp2_certified_with_limit as fn(&mut Context, &Decimal, usize) -> Decimal,
+            Context::exp2_certified as fn(&mut Context, &Decimal) -> Decimal,
             "0.31614574229335624207272767239054752715762262478365971082551866666441645600059158812706733873",
         ),
         (
-            Context::exp10_certified_with_limit,
+            Context::exp10_certified,
             "0.095169351431755145914049360557883529433576640809217777048809007746402182709849994186359243439",
         ),
     ] {
         let x: Decimal = near.parse()?;
         let mut cx = Context::new(3)?.with_traps(Status::INSUFFICIENT_STORAGE | Status::INEXACT);
         cx.raise(Status::OVERFLOW);
-        assert_eq!(
-            cx.checked(|work| op(work, &x, 30)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+        assert_eq!(op(&mut cx, &x), Decimal::new(124, 2));
+        assert_eq!(cx.check(), Err(Status::INEXACT));
         assert_eq!(
             cx.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+            Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
         );
-        assert_eq!(op(&mut cx, &x, 140), Decimal::new(124, 2));
-        assert_eq!(cx.check(), Err(Status::INEXACT));
-        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-        assert!(op(&mut cx, &Decimal::ONE, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         let mut exact = Context::UNLIMITED;
-        assert!(op(&mut exact, &Decimal::ONE, usize::MAX).is_nan());
+        assert!(op(&mut exact, &Decimal::ONE).is_nan());
         assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
         // One working digit cannot separate the bounds at a huge
         // argument. Neither side may leak a tentative range condition.
-        let mut small = Context::new(1)?;
         for n in [-1, 1] {
-            let huge = Decimal::new(n * 1_000_000_000_000_000_005, 1);
-            assert!(op(&mut small, &huge, 1).is_nan());
-            assert_eq!(small.clear_status(), Status::INSUFFICIENT_STORAGE);
+            let mut small = Context::new(1)?;
+            let huge = Decimal::new(n * 10_000_000_000_000_000_005, 1);
+            let z = op(&mut small, &huge);
+            let range = if n < 0 {
+                Status::UNDERFLOW
+            } else {
+                Status::OVERFLOW
+            };
+            if near.starts_with("0.3") {
+                // 2^(±10^18) is within range.
+                assert!(z.is_finite() && !z.is_zero());
+                assert_eq!(small.status(), Status::INEXACT | Status::ROUNDED);
+            } else {
+                assert!(z.is_zero() || z.is_infinite());
+                assert!(small.status().contains(range));
+            }
         }
-        let mut wide = Context::new(100_001)?;
-        assert!(op(&mut wide, &x, usize::MAX).is_nan());
-        assert_eq!(wide.status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
 }
 
 #[test]
 fn exceptional_and_wide_arguments() -> Test {
-    for op in [
-        Context::exp2_certified_with_limit,
-        Context::exp10_certified_with_limit,
-    ] {
+    for op in [Context::exp2_certified, Context::exp10_certified] {
         let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
         for (arg, text) in [("-0", "1.00"), ("0", "1.00"), ("-Infinity", "0.00")] {
-            assert_eq!(op(&mut cx, &arg.parse()?, 0).to_string(), text);
+            assert_eq!(op(&mut cx, &arg.parse()?).to_string(), text);
             assert_eq!(cx.clear_status(), Status::CLAMPED);
         }
-        assert_eq!(op(&mut cx, &Decimal::INFINITY, 0), Decimal::INFINITY);
-        assert_eq!(op(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
+        assert_eq!(op(&mut cx, &Decimal::INFINITY), Decimal::INFINITY);
+        assert_eq!(op(&mut cx, &"-NaN7".parse()?).to_string(), "-NaN7");
         assert_eq!(cx.status(), Status::EMPTY);
-        assert_eq!(op(&mut cx, &"sNaN8".parse()?, 0).to_string(), "NaN8");
+        assert_eq!(op(&mut cx, &"sNaN8".parse()?).to_string(), "NaN8");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         let mut wide = Context::DEFAULT;
         let huge: Decimal = "1e999999999999999999".parse()?;
-        assert_eq!(op(&mut wide, &huge, 16), Decimal::INFINITY);
+        assert_eq!(op(&mut wide, &huge), Decimal::INFINITY);
         assert_eq!(
             wide.clear_status(),
             Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
         );
-        assert!(op(&mut wide, &-huge, 16).is_zero());
+        assert!(op(&mut wide, &-huge).is_zero());
         assert_eq!(
             wide.clear_status(),
             Status::SUBNORMAL
@@ -231,12 +230,12 @@ fn exceptional_and_wide_arguments() -> Test {
                 | Status::CLAMPED
         );
         let long = format!("0.5{}1", "0".repeat(10_000)).parse()?;
-        let got = op(&mut wide, &long, 40);
+        let got = op(&mut wide, &long);
         assert!(got.is_finite());
-        assert_eq!(got, op(&mut wide, &Decimal::new(5, 1), 40));
+        assert_eq!(got, op(&mut wide, &Decimal::new(5, 1)));
         let tiny: Decimal = "-1e-999999999999999999".parse()?;
         wide.rounding = Rounding::Floor;
-        assert_eq!(op(&mut wide, &tiny, 16).to_string(), "0.9999999999999999");
+        assert_eq!(op(&mut wide, &tiny).to_string(), "0.9999999999999999");
     }
     let mut cx = Context::DEFAULT;
     for (n, adjusted) in [(1, 301029995663981195), (-1, -301029995663981196)] {

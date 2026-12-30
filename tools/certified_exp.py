@@ -9,10 +9,11 @@ from transcendental import vector
 
 
 def cases(p, emin, emax, inputs):
-    ctx = d.Context(prec=p, Emin=emin, Emax=emax, clamp=1, traps=[])
-    for x in inputs:
-        print(emin, emax, end=" ")
-        vector(ctx, "exp", d.Decimal(x))
+    for clamp in (0, 1):
+        ctx = d.Context(prec=p, Emin=emin, Emax=emax, clamp=clamp, traps=[])
+        for x in inputs:
+            print(emin, emax, clamp, end=" ")
+            vector(ctx, "exp", d.Decimal(x))
 
 
 def straddle(boundary):
@@ -35,3 +36,6 @@ if __name__ == "__main__":
         "-14148", "14148", "-1", "1", "17.3125", "-17.3125", "1e-35", "-1e-35",
     ])
     cases(100, -999999, 999999, ["0.0625", "20", "-99999", "1234567"])
+    for precision in (16, 17, 34, 35, 70, 71):
+        # Half of the distance to the next representable value above 1.
+        cases(precision, -383, 384, [f"5e-{precision}", f"-5e-{precision + 1}"])

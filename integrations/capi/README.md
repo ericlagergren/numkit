@@ -46,12 +46,12 @@ inexact: 1
 ## Linking
 
 `cargo build --release` writes `libnumkit_capi.a` and the shared library to
-`target/release`. The file name of the shared library depends on the
+`target/release` at the repository root. The file name of the shared library depends on the
 platform. Build from this directory with Rust 1.94 or newer.
 
 ```sh
-cc -Iinclude example.c -Ltarget/release -lnumkit_capi -o example
-cc -Iinclude example.c target/release/libnumkit_capi.a -lpthread -ldl -lm -o example
+cc -Iinclude example.c -L../../target/release -lnumkit_capi -o example
+cc -Iinclude example.c ../../target/release/libnumkit_capi.a -lpthread -ldl -lm -o example
 ```
 
 `cargo rustc --release --crate-type staticlib -- --print native-static-libs`
@@ -185,8 +185,10 @@ numkit_decimal_free(two.value);
   another independently owned handle use `numkit_decimal_clone`.
 - `parse` keeps every digit. `round`, `add`, `sub`, `mul`, `div`, `fma`,
   `sqrt` and `quantize` round once to a precision from 1 to
-  `NUMKIT_MAX_PRECISION` digits. Another precision is handled like an
-  unknown rounding mode.
+  `NUMKIT_MAX_PRECISION` digits (the full unsigned 32-bit range on
+  64-bit targets). On smaller targets the native indexing range also
+  applies. Invalid precisions are handled like an unknown rounding mode.
+  Use trusted precision values as some operations allocate for every digit.
 - `rem` uses a truncated quotient. The math functions also accept
   precision and rounding mode. `exp` and `log` use the certified decimal
   kernels. For small `x`, use `expm1` and `log1p` to compute `exp(x) - 1`
@@ -204,12 +206,12 @@ numkit_decimal_free(two.value);
   `dilog` (the real part on either side of the branch cut). The integer
   order of `bessel_j` and `bessel_y` follows the argument. Each function
   has the domain and working limits of the corresponding Rust method.
-- `gamma` handles nonintegers up to 4096 requested digits. `log_gamma`
-  returns ln|Γ(x)| at the same precision limit. Its `sign` field gives
-  the sign of Γ(x), or zero for a NaN result.
-- The `zeta` series supports up to 128 requested digits. Reflection for
-  negative arguments supports up to 256 requested digits. Unsupported
-  arguments and working precision limits can return a NaN with
+- `gamma` handles nonintegers using the corresponding Rust limits.
+  `log_gamma` returns ln|Γ(x)|; its `sign` field gives the sign of Γ(x),
+  or zero for a NaN result.
+- `zeta` uses the corresponding Rust limits (reflection for negative
+  arguments supports up to 256 requested digits). Unsupported arguments
+  and working precision limits can return a NaN with
   `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
   [MPFR adapter experiment](../mpfr/README.md) for a real consumer.
 - Calculations never change their operands. A null operand reads as a quiet
@@ -252,17 +254,28 @@ RUSTC_BOOTSTRAP=1 cbindgen --output include/numkit.h
 cargo test --locked --no-default-features
 cargo test --locked
 CC=clang CXX=clang++ cargo test --locked --release
-python3 tests/bindings.py target/release/libnumkit_capi.so
-python3 tests/rational.py target/release/libnumkit_capi.so
-python3 tests/calls.py target/release
+cargo build --locked --release
+python3 tests/bindings.py ../../target/release/libnumkit_capi.so
+python3 tests/rational.py ../../target/release/libnumkit_capi.so
+python3 tests/calls.py ../../target/release
 NUMKIT_CAPI_RUNNER="valgrind -q --leak-check=full --error-exitcode=1" cargo test --locked
 python3 -m pip install mpmath==1.3.0
 python3 tests/c/vectors.py --check
 ```
 
-[The tests](tests/c.rs) build both libraries, compile [C programs](tests/c)
-as C and C++ with strict warnings and run them against each library. They
-also run the example above and compare the exported symbols with the header.
+[The tests](tests/c.rs) compile [C programs](tests/c) as C and C++ with
+strict warnings and run them against both libraries Cargo built for the
+test. This preserves the chosen target, profile and output directory. Set `CC`, `CXX`, `CFLAGS` and `NUMKIT_CAPI_RUNNER` as needed
+for the target. The separate `cargo build` step places libraries at the
+paths used by the Python scripts.
+
+On x86-64 Linux, check the [i686 layouts](tests/c/layout.h) without
+linking or running 32-bit code.
+
+```sh
+cc -m32 -ffreestanding -std=c11 -x c -Iinclude -fsyntax-only tests/c/layout.h
+c++ -m32 -ffreestanding -std=c++17 -x c++ -Iinclude -fsyntax-only tests/c/layout.h
+```
 
 [A script](tests/c/vectors.py) generates the expected words, text and
 conditions with Python's `decimal` module and its own BID encoder. They cover

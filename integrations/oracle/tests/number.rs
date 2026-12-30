@@ -1,4 +1,6 @@
 //! Exact driver input and parameter text without an Oracle installation.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{ConversionError, Decimal, Fixed64, Fixed128, Numeric};
 use numkit_oracle::OracleNumber;
 use oracle::sql_type::{FromSql, InnerValue, ToSql, ToSqlNull};

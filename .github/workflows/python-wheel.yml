@@ -7,12 +7,14 @@ on:
       - "integrations/python/**"
       - "crates/numkit/**"
       - "Cargo.toml"
+      - "Cargo.lock"
   pull_request:
     paths:
       - ".github/workflows/python-wheel.yml"
       - "integrations/python/**"
       - "crates/numkit/**"
       - "Cargo.toml"
+      - "Cargo.lock"
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,3 +46,10 @@ jobs:
           py="$RUNNER_TEMP/wheel-test/bin/python"
           "$py" -I -m pip install --no-index --no-deps dist/*.whl
           "$py" -I -m unittest discover -s tests -v
+      - name: Test optional NumPy and PyArrow consumers
+        if: matrix.python == '3.14'
+        run: |
+          py="$RUNNER_TEMP/wheel-test/bin/python"
+          "$py" -I -m pip install --only-binary=:all: numpy==2.3.5 pyarrow==27.0.0
+          "$py" -I -m unittest discover -s tests -p test_ufuncs.py -v
+          "$py" -I -m unittest discover -s tests -p test_arrow.py -v

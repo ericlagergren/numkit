@@ -1,9 +1,10 @@
 //! Directed fixed-point bounds for the exponential. The error argument
 //! and independent vector generator are in docs/math/certified-exp.md.
 mod pow;
+pub(super) use pow::{Rational, rational_power};
 
-use super::MATH_PLACES;
-use crate::{Coeff, Context, Decimal, Rounding, Small, Status};
+use super::finer;
+use crate::{Coeff, Context, Decimal, Rounding, Small, Status, coeff::fits};
 
 mod minus_one;
 
@@ -16,6 +17,8 @@ fn quotient(n: &Coeff, d: &Coeff, lost: bool, up: bool) -> Coeff {
     }
     q
 }
+
+mod gaussian;
 
 /// Enclose |x| / 2^k in units of 10^-w. Shift before division to avoid
 /// materializing an exponent gap in the divisor.
@@ -60,6 +63,8 @@ fn series(t: (Coeff, Coeff), w: usize) -> Option<(Coeff, Coeff)> {
     None
 }
 
+mod logaddexp;
+
 /// Square positive endpoints independently. A separate exponent keeps
 /// working precision independent of the final exponent range.
 fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
@@ -78,14 +83,14 @@ fn square(x: Decimal, w: usize, up: bool) -> Option<Decimal> {
 }
 
 /// Bound exp(x) at w working places.
-fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
+pub(super) fn bounds(x: &Decimal, w: usize) -> Option<(Decimal, Decimal)> {
     signed_bounds(x, w, x.neg)
 }
 
 /// Apply the given sign to the input magnitude without copying it.
 /// Four halvings per integer digit suffice since 16 > 10. Extra
 /// halvings shorten the Taylor series.
-fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
+pub(super) fn signed_bounds(x: &Decimal, w: usize, negative: bool) -> Option<(Decimal, Decimal)> {
     let digits = (x.adjusted() + 1).max(0) as usize;
     let extra = if x.adjusted() < -(w.isqrt() as i64) {
         0
@@ -114,9 +119,14 @@ mod hyperbolic;
 
 impl Context {
     /// Correctly round the natural exponential in the context's rounding
-    /// mode. Unlike [`Self::exp`], this operation checks directed bounds
-    /// and can report [`Status::INSUFFICIENT_STORAGE`] with a quiet NaN.
-    /// See [`Self::exp_certified_with_limit`] for the working budget.
+    /// mode. Like [`Self::exp`], this operation checks directed bounds
+    /// and adds working places until they decide the result and its
+    /// conditions. Exact products can use twice the working places plus
+    /// carry space.
+    ///
+    /// Infinities and zeros are exact. Other results are transcendental,
+    /// so an exact context gives a quiet NaN and raises only
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -126,18 +136,13 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp_certified_with_limit(x, MATH_PLACES)
+        self.exp_certified_with_limit(x, Self::MAX_PRECISION)
     }
 
-    /// As [`Self::exp_certified`], with a limit on working decimal places.
-    /// The ceiling is 100,000 places. Exact products can use twice this
-    /// many digits plus carry space. NaNs, infinities and zeros are handled
-    /// before checking the budget. Other inputs require a finite-precision
-    /// context and a budget at least as large as the target precision.
-    ///
-    /// If the bounds cannot determine the result and its conditions, return
-    /// a quiet NaN and raise only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn exp_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+    /// As [`Self::exp_certified`] for kernels that bound their own work.
+    /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` working places
+    /// cannot decide the result.
+    pub(crate) fn exp_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -151,8 +156,8 @@ impl Context {
         if x.is_zero() {
             return self.round(&Decimal::ONE);
         }
-        let limit = max_precision.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        let limit = limit.min(Self::MAX_PRECISION);
+        if !self.refinable() || self.p > limit {
             return self.limit();
         }
         if x.adjusted() > 18 {
@@ -203,24 +208,50 @@ impl Context {
                     return a;
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w).filter(|_| w < limit) else {
+                return self.limit();
+            };
+            w = next.min(limit);
+        }
+    }
+
+    /// One outward bound for 2^x at a finite interval endpoint.
+    pub(crate) fn exp2_bound(&mut self, x: &Decimal) -> Decimal {
+        // Both 2 and 5 have one digit. For n < 0 the terminating
+        // decimal is 5^|n| times 10^n. Round the exact coefficient once.
+        if let Ok(n) = i64::try_from(x)
+            && n.unsigned_abs() <= self.p as u64 * 4
+        {
+            if !fits(n.unsigned_abs()) {
                 return self.limit();
             }
-            w = (2 * w).min(limit);
+            let base = if n < 0 { Small(5) } else { Small(2) };
+            let coefficient = base.pow(n.unsigned_abs() as usize);
+            return self.finish(Decimal::raw(false, coefficient, n.min(0)), false);
         }
+        if !self.refinable() {
+            return self.limit();
+        }
+        // 2^4 > 10. Outside these cutoffs the result either overflows
+        // or lies strictly below one tenth of the smallest positive value.
+        if *x >= Decimal::from(4 * (self.exponents().1 + 1)) {
+            return self.extreme(false, true);
+        }
+        if *x <= Decimal::from(4 * (self.etiny() - 1)) {
+            return self.extreme(false, false);
+        }
+        self.exp_from_log_bound(x, 2)
     }
 
     /// One outward bound for 10^x at a finite interval endpoint. This
     /// composition need not give the tightest possible directed rounding.
     pub(crate) fn exp10_bound(&mut self, x: &Decimal) -> Decimal {
-        let mode = self.rounding;
-        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Only use the exact integer shift of exp10. Its general
         // fractional approximation has no enclosure.
         if i64::try_from(x).is_ok() {
             return self.exp10(x);
         }
-        if self.exact || self.p > MATH_PLACES {
+        if !self.refinable() {
             return self.limit();
         }
         // Exponents outside this range have known directed results. This
@@ -231,11 +262,19 @@ impl Context {
         if *x < Decimal::from(self.etiny()) {
             return self.extreme(false, false);
         }
+        self.exp_from_log_bound(x, 10)
+    }
+
+    /// Enclose exp(x ln(base)) after exact cases and range cutoffs.
+    /// Both bases exceed one. Only the final exponential sets flags.
+    fn exp_from_log_bound(&mut self, x: &Decimal, base: u8) -> Decimal {
+        let mode = self.rounding;
+        debug_assert!(matches!(mode, Rounding::Floor | Rounding::Ceiling));
         // Use the full exponent range for the intermediate argument. The
         // extra places reduce widening when |x| has up to 19 integer digits.
         // For x < 0 the product reverses the logarithm's bounds.
         let mut work = Self {
-            p: (self.p + 20).min(MATH_PLACES),
+            p: (self.p + 20).min(Self::MAX_PRECISION),
             rounding: if !x.neg {
                 mode
             } else if mode == Rounding::Floor {
@@ -245,7 +284,7 @@ impl Context {
             },
             ..Self::DEFAULT
         };
-        let log = work.ln_certified(&Decimal::from(10));
+        let log = work.ln_certified(&Decimal::from(base));
         if !log.is_finite() {
             return self.limit();
         }
@@ -268,3 +307,56 @@ impl Context {
 }
 
 mod powers;
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Small, Status, reduce, series, square};
+
+    #[test]
+    fn outward_steps() {
+        // 0.10001 / 16 scaled by 10^4 is 62.50625. Even when the
+        // truncated dividend divides evenly, a discarded digit matters.
+        assert_eq!(
+            reduce(&Decimal::new(10001, 5), 4, 4),
+            (Small(62), Small(63))
+        );
+        assert_eq!(reduce(&Decimal::new(9601, 5), 4, 4), (Small(60), Small(61)));
+        // exp(10^-4) is strictly between 1.0001 and 1.0002.
+        // The first omitted term is one unit, so two upper units are needed.
+        assert_eq!(
+            series((Small(1), Small(1)), 4),
+            Some((Small(10000), Small(10002)))
+        );
+        let x = Decimal::new(123, 2);
+        assert_eq!(square(x.clone(), 3, false), Some(Decimal::new(151, 2)));
+        assert_eq!(square(x, 3, true), Some(Decimal::new(152, 2)));
+    }
+
+    #[test]
+    fn refine_or_signal_exhaustion() -> Result<(), Box<dyn std::error::Error>> {
+        let mut cx = Context::new(3)?;
+        // Just below ln(1.245), a half-even rounding boundary for exp.
+        let x: Decimal = "0.2191355299166709374175024293869911743991005028681846157353019851475344417831998966341852".parse()?;
+        cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
+        cx.raise(Status::OVERFLOW);
+        for _ in 0..2 {
+            assert_eq!(
+                cx.checked(|c| c.exp_certified_with_limit(&x, 30)),
+                Err(Status::INSUFFICIENT_STORAGE)
+            );
+        }
+        assert_eq!(
+            cx.clear_status(),
+            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        );
+        assert_eq!(cx.exp_certified_with_limit(&x, 140), Decimal::new(124, 2));
+        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+        assert!(cx.exp_certified_with_limit(&x, 2).is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let mut exact = Context::UNLIMITED;
+        assert!(exact.exp_certified(&Decimal::ONE).is_nan());
+        assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+        Ok(())
+    }
+}

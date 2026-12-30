@@ -7,12 +7,12 @@
 
 use core::{cmp::Ordering, fmt, ops, str::FromStr};
 
-pub(crate) use self::encoding::Decoded;
+pub(crate) use self::{encoding::Decoded, transcendental::fixed_power_bounds};
 #[cfg(feature = "alloc")]
 use crate::{Context, Decimal};
 use crate::{
-    ConversionError, DecimalEncoding, DecimalOperand, Kind, ParseError, Rounding, Status,
-    limbs::Term, literal,
+    ConversionError, DecimalEncoding, Kind, Operand, ParseError, Rounding, Status, limbs::Term,
+    literal,
 };
 
 mod wide;
@@ -20,6 +20,7 @@ pub use wide::Bits256;
 pub(crate) use wide::Fields;
 mod bits96;
 pub use bits96::Bits96;
+pub(crate) use transcendental::{ExpBase, Hyperbolic, fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Const conversions between a native word and the arithmetic scratch integer.
 macro_rules! widen {
@@ -139,19 +140,26 @@ mod gda;
 mod kernel;
 #[cfg(feature = "alloc")]
 pub(crate) use kernel::{double, quad};
+mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
+pub(crate) use transcendental::{InverseHyperbolic, fixed_log, fixed_logaddexp};
 mod neighbor;
 mod product_division;
+pub(crate) use transcendental::{fixed_inverse_angle, fixed_polar};
 #[macro_use]
 mod numeric;
 mod reciprocal;
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod reductions;
 pub use reductions::{Accumulate, BorrowedDot, BorrowedSum, ExactDot, ExactSum};
+pub(crate) use transcendental::{fixed_sinc, fixed_turn};
 mod rounding;
 mod transcendental;
 use transcendental::Math;
-pub use transcendental::{DecimalExpRound, DecimalHyperbolicRound, DecimalTrigRound};
+pub use transcendental::{
+    DecimalExpRound, DecimalGaussianRound, DecimalHyperbolicRound, DecimalTrigRound,
+};
 
 /// Only the IEEE word types may feed decoded fields directly to the
 /// format kernels. They must satisfy the coefficient and exponent bounds.
@@ -167,6 +175,9 @@ pub trait Sealed: Sized {
     /// Forward the correctly rounded cube root to generic callers.
     #[doc(hidden)]
     fn cube_root(self, mode: Rounding) -> (Self, Status);
+    /// Round a signed accumulator prefix and its sticky bit to this format.
+    #[doc(hidden)]
+    fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status);
 }
 
 impl Fields {
@@ -198,6 +209,15 @@ pair!(Bid64, Dpd64, u64, 16, 384, DECIMAL64);
 pair!(Bid96, Dpd96, Bits96, 25, 1536, DECIMAL96);
 pair!(Bid128, Dpd128, u128, 34, 6144, DECIMAL128);
 
+#[cfg(all(
+    test,
+    target_arch = "aarch64",
+    target_endian = "little",
+    target_feature = "neon"
+))]
+mod neon;
+#[cfg(all(test, target_arch = "x86_64"))]
+mod products;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]

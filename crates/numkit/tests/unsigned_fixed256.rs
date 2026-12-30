@@ -1,7 +1,7 @@
 //! Full-width unsigned magnitudes and single rounding across decimal scales.
 
 use numkit::{
-    Bid256, Conversion, ConversionError, DecimalConvert, Dpd256, Fixed256,
+    Bid256, Conversion, ConversionError, Convert, Dpd256, Fixed256,
     Rounding::{self, *},
     UFixed64, UFixed128, UFixed256 as U,
 };

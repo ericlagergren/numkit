@@ -1,14 +1,16 @@
 //! Correctly rounded powers of two and ten for decimal exponents.
 
+mod minus_one;
+
 use crate::{
     Context, Decimal, Small, Status,
-    math::{MATH_PLACES, certified_log},
+    math::{certified_log, finer},
 };
 
-/// Enclose x ln(b) and pass both endpoints through exp. Each logarithm
-/// bound is a nonnegative integer in units of 10^-w. Keep at most w+1
-/// significant digits of |x| plus evidence of an omitted fraction.
-fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
+/// Enclose x ln(b). Each logarithm bound is a nonnegative integer in
+/// units of 10^-w. Keep at most w+1 significant digits of |x| plus
+/// evidence of an omitted fraction.
+fn product(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
     let cut = i64::try_from(x.precision().saturating_sub(w + 1)).ok()?;
     let exp = x.exp.checked_add(cut)?.checked_sub(w as i64)?;
     let (head, lost, _) = x.coeff.discard(cut, false);
@@ -19,18 +21,26 @@ fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
         upper.increment();
     }
     let upper = Decimal::raw(x.neg, upper.mul(&Decimal::from(b).coeff), exp);
-    let (lo, hi) = if x.neg {
+    Some(if x.neg {
         (upper, lower)
     } else {
         (lower, upper)
-    };
+    })
+}
+
+/// Pass both directed endpoints through the monotone exponential.
+fn power_bounds(x: &Decimal, base: u8, w: usize) -> Option<(Decimal, Decimal)> {
+    let (lo, hi) = product(x, base, w)?;
     Some((super::bounds(&lo, w)?.0, super::bounds(&hi, w)?.1))
 }
 
 impl Context {
     /// Correctly round 2 raised to a decimal exponent in the context's
-    /// rounding mode. See [`Self::exp2_certified_with_limit`] for the
-    /// conditions and workspace limit.
+    /// rounding mode. Integer exponents are decided exactly. For others
+    /// the working places grow until directed bounds decide the result and
+    /// its conditions. Exact products can use twice these places plus
+    /// carry space. An exact context gives a quiet NaN and raises only
+    /// [`Status::INSUFFICIENT_STORAGE`] unless the exponent is zero.
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding, Status};
@@ -42,19 +52,7 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp2_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp2_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::exp2_certified`], limiting working decimal places to the
-    /// smaller of `max_precision` and 100,000. Exact products can use
-    /// twice this many digits plus carry space.
-    ///
-    /// Zeros, infinities and NaNs bypass the budget. All other inputs need
-    /// a finite-precision context and a budget at least as large as its
-    /// precision. A failed certification returns a quiet NaN and raises
-    /// only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn exp2_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_power(x, 2, max_precision)
+        self.certified_power(x, 2)
     }
 
     /// Correctly round 10 raised to a decimal exponent in the context's
@@ -68,18 +66,12 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn exp10_certified(&mut self, x: &Decimal) -> Decimal {
-        self.exp10_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::exp10_certified`], with the work limit and exhaustion
-    /// behavior of [`Self::exp2_certified_with_limit`].
-    pub fn exp10_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_power(x, 10, max_precision)
+        self.certified_power(x, 10)
     }
 
     /// Exclude every exactly representable result and midpoint before
     /// deciding from bounds. Both bases are greater than one.
-    fn certified_power(&mut self, x: &Decimal, base: u8, limit: usize) -> Decimal {
+    fn certified_power(&mut self, x: &Decimal, base: u8) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -93,14 +85,13 @@ impl Context {
         if x.is_zero() {
             return self.round(&Decimal::ONE);
         }
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
 
         // 2^4 > 10. At the lower cutoff the result is at most one
-        // tenth of the least positive value. With p <= 100,000 and
-        // |emin|, emax < 10^18, both cutoffs fit i64.
+        // tenth of the least positive value. With |emin|, emax < 10^18
+        // and p < 2^56, both cutoffs are below 4.4·10^18 and fit i64.
         let factor = if base == 10 { 1 } else { 4 };
         if *x >= Decimal::from(factor * (self.exponents().1 + 1)) {
             return self.extreme(false, true);
@@ -136,11 +127,21 @@ impl Context {
 
         // Every noninteger decimal exponent gives an irrational result
         // since the exponent of the prime 2 in either base is one.
-        // The cutoffs above give adjusted <= 18. Doubling is bounded
-        // by twice the working cap, including on 32-bit targets.
-        let mut w = (self.p + 16 + adjusted.max(0) as usize).min(limit);
+        self.refine_power(x, base, power_bounds)
+    }
+
+    /// Both power families commit only matching inexact projections.
+    fn refine_power(
+        &mut self,
+        x: &Decimal,
+        base: u8,
+        bounds: fn(&Decimal, u8, usize) -> Option<(Decimal, Decimal)>,
+    ) -> Decimal {
+        let adjusted = x.adjusted();
+        // Both range cutoffs give adjusted <= 18.
+        let mut w = self.p + 16 + adjusted.max(0) as usize;
         loop {
-            if let Some((lo, hi)) = power_bounds(x, base, w) {
+            if let Some((lo, hi)) = bounds(x, base, w) {
                 let mut work = *self;
                 work.clear_status();
                 let a = work.round(&lo);
@@ -155,10 +156,10 @@ impl Context {
                     return a;
                 }
             }
-            if w == limit {
+            let Some(next) = finer(w) else {
                 return self.limit();
-            }
-            w = (2 * w).min(limit);
+            };
+            w = next;
         }
     }
 }

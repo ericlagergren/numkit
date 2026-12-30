@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 
 use numkit::{
-    ClenshawCurtisStop::{Converged, DegreeLimit, EvaluationLimit, Resolution, ZeroWidth},
+    ClenshawCurtisStop::{Converged, EvaluationLimit, Resolution, ZeroWidth},
     Context, ConversionError, Decimal as D, Rational, Rounding, Status,
 };
 
@@ -96,7 +96,7 @@ fn smooth_integrals_against_arb() -> Test {
             let error = (&area - &expected).abs();
             assert!(error < tol);
             let expected_stop = if name == "rational" && p == 68 {
-                DegreeLimit
+                EvaluationLimit
             } else {
                 Converged
             };
@@ -124,7 +124,8 @@ fn nested_nodes_are_not_resampled_and_only_complete_grids_are_started() -> Test 
         (16, 9),
         (17, 17),
         (257, 257),
-        (u32::MAX, 257),
+        (512, 257),
+        (513, 513),
     ] {
         let mut seen = Vec::new();
         let report = D::clenshaw_curtis(D::from(3), D::from(-1), 26, &D::ZERO, budget, |cx, x| {
@@ -139,14 +140,7 @@ fn nested_nodes_are_not_resampled_and_only_complete_grids_are_started() -> Test 
         })?;
         assert_eq!(seen.len() as u32, count);
         assert_eq!(report.evaluations, count);
-        assert_eq!(
-            report.stop,
-            if count == 257 {
-                DegreeLimit
-            } else {
-                EvaluationLimit
-            }
-        );
+        assert_eq!(report.stop, EvaluationLimit);
         if count > 0 {
             assert!(seen.starts_with(&[D::from(-1), D::ONE, D::from(3)]));
             assert_eq!(report.estimate, Some(D::from(-4)));
@@ -157,6 +151,21 @@ fn nested_nodes_are_not_resampled_and_only_complete_grids_are_started() -> Test 
             assert_eq!(report.degree, 0);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn moment_at_degree_512() -> Test {
+    let report = D::clenshaw_curtis(D::ZERO, D::ONE, 24, &D::ZERO, 513, |cx, x| {
+        Ok(cx.powi(x, 512))
+    })?;
+    assert_eq!(report.stop, EvaluationLimit);
+    assert_eq!(report.degree, 512);
+    assert_eq!(report.evaluations, 513);
+    assert_eq!(
+        report.estimate,
+        Some(Rational::new(1, 513)?.to_decimal(&mut Context::new(24)?))
+    );
     Ok(())
 }
 
@@ -185,20 +194,15 @@ fn oscillations_can_alias_the_stopping_test() -> Test {
 
 #[test]
 fn translated_intervals_resolution_and_cancellation() -> Test {
-    let lo = D::new(1, -200);
-    let hi = &lo + &D::ONE;
-    let report = D::clenshaw_curtis(lo.clone(), hi, 24, &D::new(1, 16), 65, |cx, x| {
-        Ok(cx.sub(x, &lo))
-    })?;
-    assert_eq!(report.stop, Converged);
-    assert_eq!(report.estimate, Some(D::new(5, 1)));
     let lo = D::new(1, -600);
     let hi = &lo + &D::ONE;
-    let report = D::clenshaw_curtis(lo, hi, 8, &D::ZERO, 33, |_, _| {
-        Err(ConversionError::Invalid)
-    })?;
-    assert_eq!(report.stop, Resolution);
-    assert_eq!(report.estimate, None);
+    for (a, b, area) in [(&lo, &hi, D::new(5, 1)), (&hi, &lo, D::new(-5, 1))] {
+        let report = D::clenshaw_curtis(a.clone(), b.clone(), 24, &D::new(1, 16), 65, |cx, x| {
+            Ok(cx.sub(x, &lo))
+        })?;
+        assert_eq!(report.stop, Converged);
+        assert_eq!(report.estimate, Some(area));
+    }
     let report = D::clenshaw_curtis(-D::ONE, D::ONE, 8, &D::new(1, 15), 33, |_, x| Ok(x.clone()))?;
     assert_eq!(report.stop, Resolution);
     assert_eq!(report.estimate, Some(D::ZERO));
@@ -232,7 +236,13 @@ fn zero_width_and_failures() -> Test {
         (D::ZERO, 8, D::INFINITY, ConversionError::NonFinite),
         (D::ZERO, 8, -D::ONE, ConversionError::Invalid),
         (D::ZERO, 0, D::ZERO, ConversionError::Range),
-        (D::ZERO, 4097, D::ZERO, ConversionError::Range),
+        (
+            D::ZERO,
+            Context::MAX_PRECISION - 23,
+            D::ZERO,
+            ConversionError::Range,
+        ),
+        (D::ZERO, usize::MAX, D::ZERO, ConversionError::Range),
     ] {
         assert_eq!(
             D::clenshaw_curtis(x, D::ONE, p, &t, 9, |_, _| Ok(D::ONE)),
@@ -262,11 +272,11 @@ fn zero_width_and_failures() -> Test {
 }
 
 #[test]
-fn largest_precision_and_output_range() -> Test {
-    let report = D::clenshaw_curtis(D::ZERO, D::ONE, 4096, &D::ZERO, 5, |cx, x| Ok(cx.mul(x, x)))?;
+fn high_precision_and_output_range() -> Test {
+    let report = D::clenshaw_curtis(D::ZERO, D::ONE, 4097, &D::ZERO, 5, |cx, x| Ok(cx.mul(x, x)))?;
     assert_eq!(
         report.estimate,
-        Some(Rational::new(1, 3)?.to_decimal(&mut Context::new(4096)?))
+        Some(Rational::new(1, 3)?.to_decimal(&mut Context::new(4097)?))
     );
     let huge: D = "9e999999999999999999".parse()?;
     assert_eq!(
@@ -280,5 +290,39 @@ fn largest_precision_and_output_range() -> Test {
         ),
         Err(ConversionError::Range)
     );
+    Ok(())
+}
+
+#[test]
+fn representable_integral_over_a_span_above_the_exponent_limit() -> Test {
+    let edge: D = "6e999999999999999999".parse()?;
+    let inverse_scale: D = "1e-999999999999999999".parse()?;
+    // The width itself is out of range. Scaling the integrand leaves an area of 12.
+    let report = D::clenshaw_curtis(-&edge, edge.clone(), 24, &D::new(1, 10), 9, |_, x| {
+        assert!(x >= &-&edge && x <= &edge);
+        Ok(inverse_scale.clone())
+    })?;
+    assert_eq!(report.stop, Converged);
+    assert_eq!(report.estimate, Some(D::from(12)));
+    assert_eq!(report.evaluations, 9);
+    Ok(())
+}
+
+#[test]
+fn arithmetic_failure_at_a_new_node_stops_refinement() -> Test {
+    let mut seen = Vec::new();
+    let result = D::clenshaw_curtis(-D::ONE, D::ONE, 24, &D::ZERO, 9, |cx, x| {
+        seen.push(x.clone());
+        // The endpoint and midpoint samples succeed. The first new interior
+        // node cannot be evaluated by this integrand.
+        if !x.is_zero() && x.abs() != D::ONE {
+            let _ = cx.div(&D::ONE, &D::ZERO);
+        }
+        Ok(D::ONE)
+    });
+    assert_eq!(result, Err(ConversionError::Range));
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[..3], [-D::ONE, D::ZERO, D::ONE]);
+    assert!(seen[3] > -D::ONE && seen[3] < D::ZERO);
     Ok(())
 }

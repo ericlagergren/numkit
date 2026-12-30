@@ -13,14 +13,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = 20
-ALLOC_SUITES = {'ntt', 'scratch', 'plans', 'workloads'}
+ARITHMETIC = {'elementary', 'products', 'divisions', 'reuse'}
+ALLOC_SUITES = ARITHMETIC | {'ntt', 'scratch', 'destinations', 'workloads'}
 
 
 def run(*cmd, **kwargs):
     return sp.check_output(cmd, text=True, **kwargs).strip()
 
 
-def build(src, root, alloc, plans=False, workloads=False):
+def build(src, root, alloc, destinations=False, workloads=False, arithmetic=False):
     # The same driver also measures revisions from before the crate rename.
     if (src / 'crates/numkit/Cargo.toml').is_file():
         src = src / 'crates/numkit'
@@ -32,8 +33,10 @@ def build(src, root, alloc, plans=False, workloads=False):
            env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
     paths = {f.parent for ext in ['*.rlib', '*.so'] for f in lib.rglob(ext)}
     flags = ['--cfg', 'feature="alloc"'] if alloc else []
-    if plans:
-        flags += ['--cfg', 'plan_probe']
+    if arithmetic:
+        flags += ['--cfg', 'arithmetic_probe']
+    if destinations:
+        flags += ['--cfg', 'destination_probe']
     if not alloc and (src/'src/interchange/reductions/borrowed.rs').exists():
         flags += ['--cfg', 'bounded_storage']
     if workloads:
@@ -133,9 +136,26 @@ def compare(roots, suite, output):
         with (output/'memory.csv').open('a') as f:
             for k,(n,_,_,calls,peak) in counts.items():
                 print(suite, j, k, n, calls, peak, sep=',', file=f)
-                warm_plan = suite == 'plans' and k.startswith(('warm-', 'cold-', 'mixed-'))
-                if (suite not in ALLOC_SUITES or warm_plan) and calls:
+                # A reused coefficient only needs scratch for each large product.
+                if suite == 'destinations' and k.startswith(('warm-', 'cold-', 'mixed-')):
+                    products = n * (8 if k == 'mixed-fma' else 1)
+                    if calls > products:
+                        raise ValueError(f'{k} allocated {calls} times for {products} products')
+                warm = suite == 'reuse' or (suite == 'products' and k.startswith('warm-'))
+                if (warm or suite not in ALLOC_SUITES) and calls:
                     raise ValueError(f'{k} allocated {calls} times')
+
+
+def ball_chains(commands, output):
+    # Reuse the two alloc builds. The independent chain probe includes a
+    # counting allocator in its timings and checks every rational corner.
+    source = HERE.parent / 'noalloc/examples/ball_cost.rs'
+    for j, cmd in enumerate(commands):
+        binary = output / f'ball-cost-{j}'
+        sp.run(cmd + [source, '-o', binary], check=True)
+        with (output / f'ball-chains-{j}.csv').open('w') as f:
+            sp.run([binary, '--chains'], stdout=f, check=True)
+        binary.unlink()
 
 
 def main(base, head, *suites):
@@ -169,15 +189,28 @@ def main(base, head, *suites):
                 continue
             commands = []
             for root in roots:
-                commands.append(build(root, root, alloc, 'plans' in selected, 'workloads' in selected))
+                commands.append(build(root, root, alloc, 'destinations' in selected, 'workloads' in selected, ARITHMETIC.intersection(selected)))
                 binary = root/'probe'
                 sections = [l for l in run('size','-A',binary).splitlines()
                             if l.startswith(('.text ', '.rodata '))]
                 print(root.name, 'alloc' if alloc else 'core', run(binary,'sizes','0'),
                       'stack_KiB', stack(binary), sections)
             os.sched_setaffinity(0, {min(cpus)})
+            if 'workloads' in selected:
+                # Covers may differ between revisions, so report their stop
+                # reasons and counts separately from equal-output timings.
+                source = HERE.parent.parent / 'crates/numkit/benches/isolation.rs'
+                for j, command in enumerate(commands):
+                    binary = roots[j] / 'isolation'
+                    sp.run(command + [source, '-o', binary], check=True)
+                    report = run(binary, '--short')
+                    print(f'isolation {j}\n{report}')
+                    (output / f'isolation-{j}.csv').write_text(report + '\n')
             if 'scalar' in selected:
                 const_eval(commands, output)
+            if 'workloads' in selected and all(
+                    (r/'crates/numkit/src/ball/compact.rs').exists() for r in roots):
+                ball_chains(commands, output)
             for suite in selected:
                 compare(roots, suite, output)
             os.sched_setaffinity(0, cpus)

@@ -11,10 +11,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - 'crates/**'
-      - 'tools/audit.py'
-      - '.github/workflows/audit.yml'
 permissions:
   contents: read
 concurrency:
@@ -31,9 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         build: >-
-          ${{ fromJSON(github.event_name == 'pull_request' && '["all"]'
-          || github.event_name == 'schedule' && '["core","alloc","all","real","branches","merged"]'
-          || '["core","alloc","all","real","branches"]') }}
+          ${{ fromJSON(github.event_name == 'pull_request' && '["all","branches"]'
+          || github.event_name == 'schedule' && '["core","alloc","all","branches","merged"]'
+          || '["core","alloc","all","branches"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup component add llvm-tools-preview
@@ -43,6 +39,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-llvm-cov --version 0.9.4 --locked
       - name: Collect module coverage
+        shell: bash
         env:
           BUILD: ${{ matrix.build }}
         run: |
@@ -52,24 +49,28 @@ jobs:
             core) args=(-p numkit --no-default-features) ;;
             alloc) args=(-p numkit --features alloc) ;;
             all) args=(-p numkit --all-features); checks=(--check-floors) ;;
-            real) args=(-p numkit-real) ;;
             merged)
               cargo llvm-cov clean --workspace
               cargo llvm-cov --locked --no-report -p numkit --no-default-features
               cargo llvm-cov --locked --no-report -p numkit --features alloc
               cargo llvm-cov --locked --no-report -p numkit --all-features
-              cargo llvm-cov --locked --no-report -p numkit-real
-              args=(report -p numkit -p numkit-real) ;;
+              args=(report -p numkit) ;;
             branches)
-              rustup toolchain install nightly --profile minimal --component llvm-tools-preview
-              export RUSTUP_TOOLCHAIN=nightly
+              rustup toolchain install nightly-2026-12-28 --profile minimal --component llvm-tools-preview
+              export RUSTUP_TOOLCHAIN=nightly-2026-12-28
               checks=(--require-branches)
               args=(-p numkit --all-features --branch) ;;
           esac
           if [[ "$BUILD" != merged ]]; then args=(--locked "${args[@]}"); fi
           mkdir -p target/audit
-          cargo llvm-cov "${args[@]}" --json --summary-only --output-path target/audit/"$BUILD".json
+          { git rev-parse HEAD; rustc -vV; cargo llvm-cov --version; } > target/audit/"$BUILD".versions
+          cargo llvm-cov "${args[@]}" --json --summary-only --output-path target/audit/"$BUILD".json 2>&1 | tee target/audit/"$BUILD".log
           python3 tools/audit.py "${checks[@]}" --coverage target/audit/"$BUILD".json > target/audit/"$BUILD".csv
+          if grep -qi 'mismatched data' target/audit/"$BUILD".log; then
+            echo "::warning::LLVM reported mismatched data. Treat $BUILD coverage as provisional."
+            echo "Provisional $BUILD coverage. LLVM diagnostics follow." >> "$GITHUB_STEP_SUMMARY"
+            grep -i 'mismatched data' target/audit/"$BUILD".log >> "$GITHUB_STEP_SUMMARY"
+          fi
           grep ',TOTAL,' target/audit/"$BUILD".csv
       - uses: actions/upload-artifact@v4
         if: always()
@@ -89,6 +90,14 @@ jobs:
           if [[ "${{ inputs.require_simd }}" == true ]]; then export NUMKIT_REQUIRE_SIMD=1; fi
           cargo test --locked --all-features --lib vectors_match_lanes -- --nocapture
       - run: python3 tools/mutations.py
+  stress:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
       - run: tools/stress.sh
       - name: Rotate the bounded seed
         if: github.event_name == 'schedule'

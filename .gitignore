@@ -1,2 +1,4 @@
 /target
 /tools/noalloc/target
+
+__pycache__/

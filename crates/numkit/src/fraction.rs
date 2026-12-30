@@ -7,12 +7,12 @@
 use core::{cmp::Ordering, iter::FusedIterator};
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalDecompose,
-    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Numeric, Scaled96, Scaled128, Scaled256,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decompose, DotNetDecimal,
+    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
+    Scaled96, Scaled128, Scaled256,
 };
 #[cfg(feature = "alloc")]
-use crate::{BigInt, BigUint, Decimal};
+use crate::{BigInt, BigUint, Decimal, binary::Float};
 
 /// Integral coefficients used for all bounded inputs.
 type Int = Fixed256<0>;
@@ -48,7 +48,7 @@ pub struct Convergents<I = Fixed256<0>> {
 }
 
 /// Exact rational approximations independent of the rounding context.
-pub trait DecimalFraction: DecimalDecompose {
+pub trait Fraction: Decompose {
     /// Signed partial quotient type.
     type Integer;
     /// Fused iterator over individual partial quotients.
@@ -59,13 +59,13 @@ pub trait DecimalFraction: DecimalDecompose {
     ///
     /// # Errors
     ///
-    /// As for [`DecimalDecompose::try_to_ratio`].
+    /// As for [`Decompose::try_to_ratio`].
     fn try_continued_fraction(&self) -> Result<Self::Terms, ConversionError>;
     /// Successive reduced rational approximations.
     ///
     /// # Errors
     ///
-    /// As for [`DecimalDecompose::try_to_ratio`].
+    /// As for [`Decompose::try_to_ratio`].
     fn try_convergents(&self) -> Result<Self::Prefixes, ConversionError>;
     /// Closest rational with denominator in `1..=max`. Ties prefer the smaller
     /// denominator, then the smaller numerator.
@@ -346,7 +346,7 @@ expansion!(big, BigInt, BigUint,);
 /// Forward the same operations to generic callers.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $i:ty) => {
-        impl$(<$(const $s:i16),+>)? DecimalFraction for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Fraction for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type Integer = $i;
             type Terms = ContinuedFraction<$i>;
             type Prefixes = Convergents<$i>;
@@ -423,41 +423,52 @@ macro_rules! bounded {
 }
 crate::traits::decompose::formats!(bounded);
 
+/// Both arbitrary-precision representations have the same exact ratio type.
 #[cfg(feature = "alloc")]
-forward!(Decimal, BigInt);
-
-#[cfg(feature = "alloc")]
-impl Decimal {
-    /// Expand the exact value into signed integer partial quotients.
-    ///
-    /// # Errors
-    ///
-    /// As for [`Self::to_ratio`].
-    pub fn continued_fraction(&self) -> Result<ContinuedFraction<BigInt>, ConversionError> {
-        let (n, d) = self.to_ratio()?;
-        Ok(ContinuedFraction { n, d: d.into() })
-    }
-    /// Iterate over exact convergents, ending at [`Self::to_ratio`].
-    ///
-    /// # Errors
-    ///
-    /// As for [`Self::to_ratio`].
-    pub fn convergents(&self) -> Result<Convergents<BigInt>, ConversionError> {
-        Ok(self.continued_fraction()?.convergents())
-    }
-    /// Nearest reduced fraction with denominator in `1..=max`, preferring
-    /// smaller denominators and then smaller numerators on ties.
-    ///
-    /// # Errors
-    ///
-    /// Rejects zero bounds, nonfinite inputs and excessive expansions.
-    pub fn limit_denominator(&self, max: u64) -> Result<(BigInt, BigUint), ConversionError> {
-        if max == 0 {
-            return Err(ConversionError::Invalid);
+macro_rules! arbitrary {
+    ($ty:ident, $tiny:expr) => {
+        forward!($ty, BigInt);
+        impl $ty {
+            /// Expand the exact value into signed integer partial quotients.
+            ///
+            /// # Errors
+            ///
+            /// As for [`Self::to_ratio`].
+            pub fn continued_fraction(&self) -> Result<ContinuedFraction<BigInt>, ConversionError> {
+                let (n, d) = self.to_ratio()?;
+                Ok(ContinuedFraction { n, d: d.into() })
+            }
+            /// Iterate over exact convergents, ending at [`Self::to_ratio`].
+            ///
+            /// # Errors
+            ///
+            /// As for [`Self::to_ratio`].
+            pub fn convergents(&self) -> Result<Convergents<BigInt>, ConversionError> {
+                Ok(self.continued_fraction()?.convergents())
+            }
+            /// Nearest reduced fraction with denominator in `1..=max`, preferring
+            /// smaller denominators and then smaller numerators on ties.
+            ///
+            /// # Errors
+            ///
+            /// Rejects zero bounds, nonfinite inputs and excessive expansions.
+            pub fn limit_denominator(
+                &self,
+                max: u64,
+            ) -> Result<(BigInt, BigUint), ConversionError> {
+                if max == 0 {
+                    return Err(ConversionError::Invalid);
+                }
+                if self.is_finite() && self.adjusted() < $tiny {
+                    return Ok((BigInt::ZERO, 1u8.into()));
+                }
+                Ok(self.continued_fraction()?.closest(max))
+            }
         }
-        if self.is_finite() && self.adjusted() < -20 {
-            return Ok((BigInt::ZERO, 1u8.into()));
-        }
-        Ok(self.continued_fraction()?.closest(max))
-    }
+    };
 }
+#[cfg(feature = "alloc")]
+arbitrary!(Decimal, -20);
+// Below 2^-65 even the largest u64 denominator is closer to zero.
+#[cfg(feature = "alloc")]
+arbitrary!(Float, -65);

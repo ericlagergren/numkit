@@ -1,4 +1,4 @@
-//! Exact division of finite decimal values with an integral quotient.
+//! Exact division of finite values with an integral quotient.
 
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -18,18 +18,22 @@ pub(crate) const fn truncating(a: Value, b: Value) -> Pair<Value> {
 
 impl Value {
     /// Exact quotient or at least p+1 digits and a sticky tail. The
-    /// dividend may be a full eight-word product. The nonzero divisor has
-    /// at most four words. Append at most 19 digits per step, keeping each
-    /// scaled remainder below 2^256 * 10^19. Only append digits if the
-    /// quotient would have at most p+2 digits (p <= 84).
+    /// dividend may be a full eight-word product. The nonzero divisor
+    /// has at most 143 digits. When digits are appended the resulting
+    /// quotient has at most p+2 digits (p <= 150).
     pub(crate) const fn guarded_quotient(a: Self, b: Self, p: i64) -> Self {
         use crate::bounded::{digits, div_small, mul_digit};
         let (mut q, mut r) = divide(a.m, b.m);
-        let mut places = p + 1 + digits(b.m) - digits(a.m);
+        // The remainder is smaller than the divisor. For widths up to
+        // 135 append 19 digits at a time, through 143 append 11. Both
+        // keep the scaled remainder below 10^154 < 2^512.
+        let width = digits(b.m);
+        let block = if width > 135 { 11 } else { 19 };
+        let mut places = p + 1 + width - digits(a.m);
         let preferred = a.e - b.e;
         let mut e = preferred;
         while places > 0 && r.bit_len() != 0 {
-            let n = if places > 19 { 19 } else { places };
+            let n = if places > block { block } else { places };
             let factor = 10u64.pow(n as u32);
             let (next, rem) = divide(mul_digit(r, factor), b.m);
             q = mul_digit(q, factor).wrapping_add(next);
@@ -323,7 +327,7 @@ const fn split(a: Value, b: Value, rule: Rule) -> Pair<Value> {
 /// is always exact. When requesting just one output the other may overflow.
 ///
 /// ```
-/// use numkit::{DecimalDivRem, Fixed64};
+/// use numkit::{DivRem, Fixed64};
 /// type Cents = Fixed64<2>;
 /// let amount = Cents::from_raw(-101);
 /// let unit = Cents::from_raw(25);
@@ -331,7 +335,7 @@ const fn split(a: Value, b: Value, rule: Rule) -> Pair<Value> {
 /// assert_eq!((q.raw(), r.raw()), (-500, 24));
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalDivRem: Sized {
+pub trait DivRem: Sized {
     /// Return `(q, r)` such that `self = q × rhs + r` with `q` truncated
     /// toward zero. A nonzero remainder has the sign of `self`.
     ///
@@ -340,7 +344,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let (q, r) = dec!(-7 as d64).try_div_rem(&dec!(3 as d64))?;
     /// assert_eq!((q, r), (dec!(-2 as d64), dec!(-1 as d64)));
@@ -355,7 +359,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable outputs.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let (q, r) = dec!(-7 as d64).try_div_rem_euclid(&dec!(-3 as d64))?;
     /// assert_eq!((q, r), (dec!(3 as d64), dec!(2 as d64)));
@@ -370,7 +374,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let q = dec!(-7 as d64).try_div_int(&dec!(3 as d64))?;
     /// assert_eq!(q, dec!(-2 as d64));
@@ -385,7 +389,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let q = dec!(-7 as d64).try_div_floor(&dec!(3 as d64))?;
     /// assert_eq!(q, dec!(-3 as d64));
@@ -401,7 +405,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let boxes = dec!(13 as d64).try_div_ceil(&dec!(6 as d64))?;
     /// assert_eq!(boxes, dec!(3 as d64));
@@ -416,7 +420,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable quotients.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let x = dec!(-7 as d64);
     /// assert_eq!(x.try_div_euclid(&dec!(3 as d64))?, dec!(-3 as d64));
@@ -432,7 +436,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let hour = dec!(-1 as d64).try_rem_euclid(&dec!(24 as d64))?;
     /// assert_eq!(hour, dec!(23 as d64));
@@ -448,7 +452,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and unrepresentable remainders.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let two = dec!(2 as d64);
     /// assert_eq!(dec!(3 as d64).try_rem_near(&two)?, -d64::ONE);
@@ -464,7 +468,7 @@ pub trait DecimalDivRem: Sized {
     /// Rejects nonfinite values, zero divisors and exhausted work budgets.
     ///
     /// ```
-    /// use numkit::{DecimalDivRem, d64, dec};
+    /// use numkit::{DivRem, d64, dec};
     ///
     /// let step = dec!(0.05 as d64);
     /// assert!(dec!(1.25 as d64).try_is_multiple_of(&step)?);
@@ -569,7 +573,7 @@ macro_rules! api {
             }
         }
 
-        impl$(<$(const $s: i16),+>)? DecimalDivRem for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? DivRem for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_div_rem(&self, rhs: &Self) -> Result<(Self, Self), ConversionError> {
                 self.checked_div_rem($($deref)? rhs)
             }
@@ -985,6 +989,127 @@ mod tests {
                 assert_eq!(z.1, [q, 0]);
                 assert_eq!((r.0, r.1), (neg ^ (n < 2 * q), [7, 0]));
             }
+        }
+    }
+}
+
+/// Integral quotients and signed remainders of dyadic values.
+#[cfg(feature = "alloc")]
+mod binary {
+    use num_integer::Integer;
+
+    use super::{ConversionError, DivRem, Pair, Rule};
+    use crate::{
+        BigUint,
+        binary::{Context, Float},
+    };
+
+    api!(Float, ; [&] []);
+
+    impl Float {
+        /// Ignore the sign of zero.
+        fn integral_zero(&self) -> bool {
+            self.is_zero()
+        }
+
+        /// Return only the quotient.
+        fn integer_quotient(&self, b: &Self, rule: Rule) -> Result<Self, ConversionError> {
+            self.integer_parts(b, rule).0
+        }
+
+        /// A positive exponent gap makes the scaled numerator even and
+        /// the divisor odd. Ties are impossible, so reducing modulo the
+        /// divisor preserves every remainder rule without a dense quotient.
+        fn integer_remainder(&self, b: &Self, rule: Rule) -> Result<Self, ConversionError> {
+            if self.is_finite()
+                && b.is_finite()
+                && !b.is_zero()
+                && self.exponent() - b.exponent() > b.precision() as i64
+            {
+                let gap = BigUint::from((self.exponent() - b.exponent()) as u64);
+                let d = b.significand();
+                let power = BigUint::from(2u8).modpow(&gap, d);
+                let r = (self.significand() * power) % d;
+                let reduced = Self::from_parts(self.is_sign_negative(), r, b.exponent())?;
+                return reduced.integer_parts(b, rule).1;
+            }
+            self.integer_parts(b, rule).1
+        }
+
+        /// Compute a truncated pair and adjust by at most one divisor.
+        fn integer_parts(&self, b: &Self, rule: Rule) -> Pair<Self> {
+            let fail = |e| (Err(e), Err(e));
+            if !self.is_finite() || !b.is_finite() {
+                return fail(ConversionError::NonFinite);
+            }
+            if b.is_zero() {
+                return fail(ConversionError::DivisionByZero);
+            }
+            let neg = self.is_sign_negative() ^ b.is_sign_negative();
+            let (mut q, mut r) = if self.is_zero() || self.cmp_abs(b).is_lt() {
+                (BigUint::ZERO, self.clone())
+            } else {
+                let gap = self.exponent() - b.exponent();
+                if gap > self.precision().max(b.precision()) as i64 {
+                    // A multiple of the odd divisor still has a compact
+                    // quotient even when its low bit is very far from zero.
+                    let (q, r) = self.significand().div_rem(b.significand());
+                    if r == BigUint::ZERO {
+                        return (
+                            Self::from_parts(neg, q, gap),
+                            Ok(Self::ZERO.with_sign(self.is_sign_negative())),
+                        );
+                    }
+                    // For either adjacent quotient q the nonzero residual
+                    // N − qD is smaller in magnitude than D and has fewer
+                    // than bits(D) trailing zeros. Since N is divisible by
+                    // 2^gap and D is odd, q has the same trailing zeros.
+                    let width = self.adjusted() - b.adjusted();
+                    if width > Context::MAX_PRECISION as i64 + b.precision() as i64 {
+                        return fail(ConversionError::Range);
+                    }
+                }
+                if !Context::fits_shift(self.significand().bits(), gap.max(0))
+                    || !Context::fits_shift(b.significand().bits(), (-gap).max(0))
+                {
+                    return fail(ConversionError::Range);
+                }
+                let n = self.significand() << gap.max(0);
+                let d = b.significand() << (-gap).max(0);
+                let (q, r) = n.div_rem(&d);
+                let Ok(r) = Self::from_parts(
+                    self.is_sign_negative(),
+                    r,
+                    self.exponent().min(b.exponent()),
+                ) else {
+                    return fail(ConversionError::Range);
+                };
+                (q, r)
+            };
+            if !r.is_zero()
+                && match rule {
+                    Rule::Trunc => false,
+                    Rule::Euclid => self.is_sign_negative(),
+                    Rule::Floor => neg,
+                    Rule::Ceil => !neg,
+                    Rule::Near => {
+                        let mut cx = Context::UNLIMITED;
+                        let twice = cx.product(&r.abs(), &Self::from(2));
+                        twice > b.abs() || (twice == b.abs() && q.bit(0))
+                    }
+                }
+            {
+                q += 1u8;
+                r -= b.clone().with_sign(self.is_sign_negative());
+            }
+            (
+                Self::from_parts(neg, q, 0),
+                if r.is_finite() {
+                    Ok(r)
+                } else {
+                    Err(ConversionError::Range)
+                },
+            )
         }
     }
 }

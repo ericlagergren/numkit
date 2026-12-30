@@ -1,10 +1,10 @@
 //! Borrowed, mergeable decimal reductions with explicit resource limits.
 
-use super::{Bin, Context, ConversionError, Decimal, MAX_PRECISION, Small, Total};
+use super::{Bin, Context, ConversionError, Decimal, Small, Total};
 
 impl Total {
     /// Visit every nonzero bin once without moving its coefficient.
-    fn active(&self) -> impl Iterator<Item = (i64, &Bin)> {
+    pub(super) fn active(&self) -> impl Iterator<Item = (i64, &Bin)> {
         self.far
             .iter()
             .map(|(&key, bin)| (key, bin))
@@ -12,12 +12,7 @@ impl Total {
     }
 
     /// Check the union of occupied positions before combining coefficients.
-    fn merge(
-        &mut self,
-        other: &Self,
-        digits: usize,
-        capacity: usize,
-    ) -> Result<(), ConversionError> {
+    fn merge(&mut self, other: &Self, digits: u64, capacity: usize) -> Result<(), ConversionError> {
         if other.count == 0 {
             return Ok(());
         }
@@ -44,8 +39,12 @@ impl Total {
 
     /// A valid quantization or context rounding retains at most p digits.
     /// The leading window preserves the side of every such rounding boundary.
-    fn for_context(&self, cx: &Context) -> Decimal {
-        self.clone().leading(cx.p + 4, cx.rounding)
+    fn for_context(&self, cx: &Context) -> Result<Decimal, ConversionError> {
+        if cx.exact {
+            self.clone().dense(cx.rounding)
+        } else {
+            Ok(self.clone().leading(cx.p + 4, cx.rounding))
+        }
     }
 }
 
@@ -57,8 +56,8 @@ macro_rules! accumulator {
         pub struct $name {
             /// Partial coefficients and rounding metadata.
             total: Total,
-            /// Maximum input place span.
-            digits: usize,
+            /// Maximum input place span. Sparse positions need not fit usize.
+            digits: u64,
             /// Maximum occupied bins.
             capacity: usize,
         }
@@ -68,9 +67,10 @@ macro_rules! accumulator {
         }
 
         impl $name {
-            /// Start empty, allowing a span of [`MAX_PRECISION`] places.
+            /// Start empty without limits. See [`Self::with_limits`] for
+            /// untrusted inputs.
             pub const fn new() -> Self {
-                Self { total: Total::new(), digits: MAX_PRECISION, capacity: usize::MAX }
+                Self { total: Total::new(), digits: u64::MAX, capacity: usize::MAX }
             }
 
             /// Bound the input span and the number of nonzero bins. The span
@@ -81,12 +81,12 @@ macro_rules! accumulator {
             ///
             /// # Errors
             ///
-            /// Rejects zero limits and spans above [`MAX_PRECISION`].
+            /// Rejects zero limits.
             pub const fn with_limits(max_digits: usize, max_bins: usize) -> Result<Self, ConversionError> {
-                if max_digits == 0 || max_digits > MAX_PRECISION || max_bins == 0 {
+                if max_digits == 0 || max_bins == 0 {
                     return Err(ConversionError::Range);
                 }
-                Ok(Self { total: Total::new(), digits: max_digits, capacity: max_bins })
+                Ok(Self { total: Total::new(), digits: max_digits as u64, capacity: max_bins })
             }
 
             /// Accepted terms or pairs, including zeros.
@@ -112,13 +112,13 @@ macro_rules! accumulator {
             /// Round once and update the context's status. The empty result
             /// is positive zero. The accumulator remains available for reuse.
             pub fn finish_round(&self, cx: &mut Context) -> Decimal {
-                cx.finish(self.total.for_context(cx), false)
+                match self.total.for_context(cx) { Ok(x) => cx.finish(x, false), Err(_) => cx.limit() }
             }
 
             /// Quantize directly to a signed scale with [`Context::quantize`],
             /// including its precision checks and status flags.
             pub fn finish_to(&self, scale: i64, cx: &mut Context) -> Decimal {
-                cx.quantize(&self.total.for_context(cx), scale)
+                match self.total.for_context(cx) { Ok(x) => cx.quantize(&x, scale), Err(_) => cx.limit() }
             }
         }
     };
@@ -169,7 +169,10 @@ impl DecimalDot {
         }
         // A nonzero product has at least m+n-1 digits. Check before
         // multiplying coefficients that exceed the caller's work limit.
-        if !a.is_zero() && !b.is_zero() && a.precision() + b.precision() - 1 > self.digits {
+        if !a.is_zero()
+            && !b.is_zero()
+            && (a.precision() as u64).saturating_add((b.precision() - 1) as u64) > self.digits
+        {
             return Err(ConversionError::Range);
         }
         let term = Decimal::raw(a.neg ^ b.neg, a.coeff.mul(&b.coeff), a.exp + b.exp);

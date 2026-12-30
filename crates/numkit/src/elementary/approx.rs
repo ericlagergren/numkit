@@ -7,6 +7,13 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
+#[cfg(all(feature = "alloc", test))]
+mod gamma;
+mod gaussian;
+mod gaussian_table;
+#[cfg(feature = "alloc")]
+pub(crate) mod stirling_table;
+
 use super::{
     Trig, arith,
     kernel::{self, Real, some},
@@ -126,6 +133,8 @@ pub(crate) enum Inverse {
 /// One elementary function with its operands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Op {
+    /// Gaussian integral or its complement.
+    Gaussian(Arg, bool),
     /// Exponential family.
     Exp(Exp, Arg),
     /// Logarithm of a positive number, or of 1 + x > 0.
@@ -146,9 +155,6 @@ pub(crate) enum Op {
     Radians(Trig, Arg),
     /// Function of an angle in half turns.
     HalfTurns(Trig, Arg),
-    /// Circle constant.
-    #[cfg(feature = "alloc")]
-    Pi,
 }
 
 impl Op {
@@ -156,6 +162,7 @@ impl Op {
     #[inline(never)]
     pub(crate) const fn eval<const N: usize>(self) -> Option<Approx<N>> {
         match self {
+            Self::Gaussian(x, complement) => Approx::gaussian(x, complement),
             Self::Exp(op, x) => Approx::exp(x, op),
             Self::Log(op, x) => Approx::log(x, op),
             Self::LogBase(x, b) => Approx::log_base(x, b),
@@ -166,34 +173,12 @@ impl Op {
             Self::PolarTurns(y, x) => Some(some!(Approx::polar(y, x)).turns()),
             Self::Radians(op, x) => Approx::trig(op, some!(Turns::radians(x))),
             Self::HalfTurns(op, x) => Approx::trig(op, some!(Turns::half_turns(x))),
-            #[cfg(feature = "alloc")]
-            Self::Pi => Some(Approx::new(false, Approx::pi(), 0)),
         }
     }
 }
 
 /// Largest exponent of ten in the integer differences below.
 const MAX_PLACES: i64 = 76;
-
-#[cfg(feature = "alloc")]
-impl Arg {
-    /// Take a finite nonzero number of up to four words.
-    pub(crate) fn new(x: &crate::Decimal) -> Option<Self> {
-        if !x.is_finite() || x.is_zero() {
-            return None;
-        }
-        let c = match x.coeff {
-            crate::Small(n) => [n as u64, (n >> 64) as u64, 0, 0],
-            // The checked fold stops at the first overflowing word.
-            crate::Coeff::Large(_) => x.coeff.binary_limbs::<4>()?,
-        };
-        Some(Self {
-            neg: x.neg,
-            c,
-            exp: x.exp,
-        })
-    }
-}
 
 /// Starting values for Newton's iteration in the high-precision workspace.
 #[cfg(feature = "alloc")]
@@ -207,12 +192,6 @@ pub(crate) mod seed {
     pub(crate) fn ln(c: [u64; 4], e: i64) -> Seed {
         let (neg, z) = Real::<5>::integer(c)?.scale(e).ln(0);
         (!neg).then_some((z.m, z.e))
-    }
-
-    /// atan(c 2^e) for a positive argument.
-    pub(crate) fn atan(c: [u64; 4], e: i64) -> Seed {
-        let z = Real::<5>::integer(c)?.scale(e).atan2(Real::ONE);
-        Some((z.m, z.e))
     }
 }
 
@@ -590,18 +569,6 @@ impl<const N: usize> Turns<N> {
     }
 }
 
-/// Sine and cosine of an angle, rounded separately after one reduction.
-#[cfg(feature = "alloc")]
-#[inline(never)]
-pub(crate) fn angle<const N: usize>(
-    x: Arg,
-    p: usize,
-    mode: Rounding,
-) -> Option<(Rounded, Rounded)> {
-    let (s, c) = Turns::<N>::radians(x)?.pair();
-    Some((s.round(p, mode)?, c.round(p, mode)?))
-}
-
 /// Intervals around the sine and cosine of an angle after one reduction.
 #[inline(never)]
 pub(crate) const fn angle_intervals<const N: usize>(x: Arg) -> Option<(Ends, Ends)> {
@@ -869,6 +836,61 @@ mod tests {
         for (i, (t, u)) in counts.into_iter().enumerate() {
             assert!(u * 10 >= t * 9, "{N} words: function {i} applied {u}/{t}");
         }
+    }
+
+    /// Check the claimed error intervals themselves, including cells where
+    /// rounding at the target precision could hide an underestimated bound.
+    #[test]
+    fn special_enclosures() {
+        fn compare<const N: usize>() {
+            for c in [
+                1, 125, 1999, 3999, 4000, 4001, 7999, 8000, 15999, 16000, 32000, 64000,
+            ] {
+                for neg in [false, true] {
+                    let a = Arg {
+                        neg,
+                        c: [c, 0, 0, 0],
+                        exp: -3,
+                    };
+                    if c < 16000 {
+                        check(
+                            "erf",
+                            a,
+                            Approx::<N>::gaussian(a, false),
+                            elementary::erf(input(a)),
+                        );
+                    }
+                    let hit = check(
+                        "erfc",
+                        a,
+                        Approx::<N>::gaussian(a, true),
+                        elementary::erfc(input(a)),
+                    );
+                    if !neg && c >= 4000 {
+                        assert!(hit, "erfc({a:?}) at {N} words");
+                    }
+                }
+            }
+            #[cfg(feature = "alloc")]
+            for c in [
+                1, 999, 1001, 1999, 2001, 14999, 15001, 24999, 25001, 44999, 45001, 128125, 8192125,
+            ] {
+                let a = Arg {
+                    neg: false,
+                    c: [c, 0, 0, 0],
+                    exp: -3,
+                };
+                assert!(check(
+                    "gamma",
+                    a,
+                    Approx::<N>::gamma(a),
+                    elementary::gamma(input(a))
+                ));
+            }
+        }
+        compare::<2>();
+        compare::<3>();
+        compare::<5>();
     }
 
     #[test]

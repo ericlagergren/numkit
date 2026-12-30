@@ -1,35 +1,45 @@
 //! Regularized incomplete beta probabilities. Parameter order is x, a, b.
 
-use crate::{BigUint, Coeff, Context, Decimal, DecimalOperand, Rounding, Status};
+use super::certified_exp::{Rational, rational_power};
+use crate::{BigUint, Coeff, Context, Decimal, Operand, Status, coeff::fits};
 
 mod distributions;
 mod inverse;
 
 /// Integer shapes give a binomial tail. Keep the common denominator as a
 /// decimal exponent and sum positive terms for the requested tail.
-fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
-    if !a.is_integer() || !b.is_integer() || a.adjusted() > 1 || b.adjusted() > 1 {
+fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool, work: usize) -> Option<Decimal> {
+    if !a.is_integer() || !b.is_integer() {
         return None;
     }
-    let a = u32::try_from(a).ok()?;
-    let n = a + u32::try_from(b).ok()? - 1;
-    if n > 64 || -x.exp > 4096 / i64::from(n) {
+    let a = usize::try_from(a).ok()?;
+    let n = a.checked_add(usize::try_from(b).ok()?)?.checked_sub(1)?;
+    let x = x.trim();
+    let scale = usize::try_from(-x.exp).ok()?;
+    let places = scale.checked_mul(n)?;
+    // The sums fit in `places` digits. Reserve space for 10^scale
+    // and for multiplying a binomial term by n-j before dividing.
+    let digits = places.checked_add((n.ilog10() + 1) as usize)?;
+    if places > work || scale == 0 || !fits(digits as u64) {
         return None;
     }
-    let scale = -x.exp as u32;
     let m = x.coefficient();
-    let rest = BigUint::from(10u8).pow(scale) - &m;
+    let rest = crate::coeff::ten(scale) - &m;
     let mut sum = BigUint::ZERO;
-    let mut choose = 1u128;
+    let mut term = num_traits::pow(rest.clone(), n);
     for j in 0..=n {
         if (j < a) == upper {
-            sum += m.pow(j) * rest.pow(n - j) * choose;
+            sum += &term;
         }
-        // At most 2^64 * 64 before the exact division.
-        choose = choose * u128::from(n - j) / u128::from(j + 1);
+        if j == n || upper && j + 1 == a {
+            break;
+        }
+        term /= &rest;
+        term *= &m;
+        term *= n - j;
+        term /= j + 1;
     }
     let mut coefficient = Coeff::from(sum);
-    let places = (scale * n) as usize;
     let stripped = coefficient.strip(places);
     Some(Decimal::raw(
         false,
@@ -38,31 +48,99 @@ fn binomial(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decima
     ))
 }
 
-/// At shapes (1/2, 1) the lower probability is sqrt(x).
-/// Test the mirrored identity in a scratch exact context as well.
-fn square(x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
-    let half = Decimal::new(5, 1);
-    let flip = *a == Decimal::ONE && *b == half;
-    if x.exp < -4096 || !(flip || (*a == half && *b == Decimal::ONE)) {
+/// Recognize a compact terminating power using the exact decimal factors
+/// of the base. This does not align x with the unit at exponent zero.
+fn exact_power(x: &Decimal, a: &Decimal, work: usize) -> Option<Decimal> {
+    let (m, d) = if a.is_integer() {
+        (u64::try_from(a).ok()?, 1)
+    } else {
+        let a = a.trim();
+        // The denominator is at least 2^k after removing trailing zeros
+        // from a decimal with k fractional places.
+        if a.exp < -63 || a.adjusted() > 19 {
+            return None;
+        }
+        let (m, d) = a.to_ratio().ok()?;
+        (m.try_into().ok()?, d.try_into().ok()?)
+    };
+    match rational_power(work, x, m, d, false) {
+        Rational::Exact(power) => Some(power),
+        _ => None,
+    }
+}
+
+/// With integral b the series terminates after a change of variables:
+/// I_x(a,b) = x^a sum_{j=0}^{b-1} (a)_j (1-x)^j / j!.
+/// Test x^a for an exact rational power before using logarithms.
+/// Multiply by (b-1)! first so every intermediate division is exact.
+fn power_polynomial(
+    x: &Decimal,
+    a: &Decimal,
+    b: &Decimal,
+    upper: bool,
+    work: usize,
+) -> Option<Decimal> {
+    let flip = a.is_integer();
+    let (a, b) = if flip { (b, a) } else { (a, b) };
+    if !b.is_integer() || a.is_integer() {
+        return None;
+    }
+    let n = usize::try_from(b).ok()?;
+    let shape = a.trim();
+    let x = &x.trim();
+    let scale = usize::try_from(-x.exp).ok()?;
+    let count_digits = (n.ilog10() + 1) as usize;
+    let degree = n - 1;
+    let factorial = degree.checked_mul(count_digits)?;
+    // The stored coefficient of (a+j)(1-x) uses at most one sum
+    // carry beyond the larger addend in a+j, plus both decimal scales.
+    let factor = usize::try_from(
+        (shape.adjusted() + 1)
+            .max(count_digits as i64)
+            .checked_sub(shape.exp)?,
+    )
+    .ok()?;
+    let factor = factor.checked_add(scale)?.checked_add(1)?;
+    // Include the factorial, an addition carry for the sum of n terms,
+    // and up to four places per factorial digit in a terminating quotient.
+    let polynomial = degree
+        .checked_mul(factor)?
+        .checked_add(factorial.checked_mul(5)?)?
+        .checked_add(count_digits)?;
+    let digits = polynomial.max(scale.checked_add(1)?);
+    if shape.exp < -63 || digits > work || !fits(digits as u64) {
         return None;
     }
     let mut exact = Context::UNLIMITED;
-    let reflected;
-    let t = if flip {
-        reflected = exact.sub(&Decimal::ONE, x);
-        &reflected
-    } else {
-        x
-    };
-    let root = exact.sqrt(t);
-    if !root.is_finite() {
+    let rest = exact.sub(&Decimal::ONE, x);
+    let (z, other) = if flip { (&rest, x) } else { (x, &rest) };
+    let power = exact_power(z, &shape, work)?;
+    let span = usize::try_from(power.exp.unsigned_abs())
+        .ok()?
+        .max(power.precision());
+    let digits = polynomial.checked_add(span)?.checked_add(1)?;
+    if digits > work || !fits(digits as u64) {
         return None;
     }
-    Some(if upper != flip {
-        exact.sub(&Decimal::ONE, &root)
-    } else {
-        root
-    })
+    let mut den = Decimal::ONE;
+    for j in 2..n {
+        den = exact.mul(&den, &Decimal::from(j));
+    }
+    let mut term = den.clone();
+    let mut sum = term.clone();
+    for j in 1..n {
+        let shape = exact.add(&shape, &Decimal::from(j - 1));
+        term = exact.mul(&term, &shape);
+        term = exact.mul(&term, other);
+        term = exact.div(&term, &Decimal::from(j));
+        sum = exact.add(&sum, &term);
+    }
+    let num = exact.mul(&power, &sum);
+    let mut p = exact.div(&num, &den);
+    if upper != flip {
+        p = exact.sub(&Decimal::ONE, &p);
+    }
+    (p.is_finite() && !exact.status().contains(Status::INEXACT)).then(|| p.trim())
 }
 
 /// One modified Lentz update with unit partial denominators. Reject a
@@ -110,7 +188,7 @@ fn fraction(
     let mut d = cx.div(&Decimal::ONE, &den);
     let mut f = d.clone();
     let mut previous = false;
-    for j in 1..=1024 {
+    for j in 1..=usize::MAX / 2 {
         let k = Decimal::from(j);
         let mid = cx.add(a, &Decimal::from(2 * j));
         let left = cx.sub(&mid, &Decimal::ONE);
@@ -194,59 +272,15 @@ fn direct(
     Some((log, ratio, flip))
 }
 
-/// Evaluate the favorable tail in log space. A negative logarithm close
-/// to zero needs exp_m1 for the opposite tail.
-fn estimate(p: usize, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Option<Decimal> {
-    let mut cx = Context::new(p).ok()?;
-    let sum = cx.add(a, b);
-    let (log, _, flip) = direct(&mut cx, x, a, b, &sum, None)?;
-    let result = if upper != flip {
-        -cx.exp_m1(&log)
-    } else {
-        cx.exp(&log)
-    };
-    if !result.is_finite()
-        || result <= Decimal::ZERO
-        || result > Decimal::ONE
-        || cx
-            .status()
-            .intersects(Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION | Status::OVERFLOW)
-    {
-        return None;
-    }
-    Some(result)
-}
-
-/// Whether an approximation is far enough from every rounding boundary.
-/// Near an exactly representable answer the low digits can approach zero
-/// from either side. Only a midpoint can then change nearest rounding.
-/// Directed modes need to test both grid points and midpoints.
-fn separated(cx: &Context, z: &Decimal) -> bool {
-    let nearest = matches!(
-        cx.rounding,
-        Rounding::HalfEven
-            | Rounding::HalfUp
-            | Rounding::HalfDown
-            | Rounding::HalfFloor
-            | Rounding::HalfCeiling
-    );
-    cx.decided(z, nearest)
-}
-
 impl Context {
     /// Regularized incomplete beta I_x(a,b), in argument order `(x, a, b)`.
     /// Requires finite 0 ≤ x ≤ 1 and finite positive shapes a and b.
     /// Invalid inputs signal [`Status::INVALID_OPERATION`]. NaNs propagate.
     ///
     /// Endpoints, the uniform distribution, the symmetry center, small
-    /// integer shapes and some perfect squares have exact paths. Other
-    /// cases use guarded arithmetic and signal inexact and rounded even
-    /// for unrecognized exact answers. They have no correct-rounding
-    /// guarantee. They require finite precision
-    /// up to 128 digits, inputs up to 256 digits, 10^-16 ≤ a,b < 10^7 and
-    /// x ≥ 10^-1000000. Each pass uses at most 1024 continued-fraction pairs.
-    /// Exhaustion or disagreement gives a quiet NaN and
-    /// [`Status::INSUFFICIENT_STORAGE`].
+    /// integer shapes and some rational powers have exact paths. Other
+    /// cases use a positive series with a geometric remainder bound.
+    /// Unrepresentable work signals [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -258,9 +292,9 @@ impl Context {
     /// ```
     pub fn regularized_beta(
         &mut self,
-        x: &impl DecimalOperand,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
+        x: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.beta_probability(&x.as_decimal(), &a.as_decimal(), &b.as_decimal(), false)
     }
@@ -270,14 +304,14 @@ impl Context {
     /// and limits are those of [`Self::regularized_beta`].
     pub fn regularized_beta_complement(
         &mut self,
-        x: &impl DecimalOperand,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
+        x: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.beta_probability(&x.as_decimal(), &a.as_decimal(), &b.as_decimal(), true)
     }
 
-    /// Check domains and exact cases before using guard digits.
+    /// Check domains and exact cases before refining the bounds.
     fn beta_probability(&mut self, x: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -> Decimal {
         if let Some(nan) = self.nan(&[x, a, b]) {
             return nan;
@@ -308,52 +342,37 @@ impl Context {
         if a == b && *x == Decimal::new(5, 1) {
             return self.round(&Decimal::new(5, 1));
         }
-        if [x, a, b].iter().any(|v| v.precision() > 256) {
-            return self.limit();
+        if *b == Decimal::ONE {
+            let x = x.trim();
+            if let Some(value) = exact_power(&x, a, self.p.saturating_add(24)) {
+                if upper {
+                    return self.sub(&Decimal::ONE, &value);
+                }
+                if self.exact && value.exp < self.etiny() {
+                    return self.limit();
+                }
+                return self.round(&value);
+            }
+            if !upper {
+                return if self.exact {
+                    self.limit()
+                } else {
+                    self.pow(&x, a)
+                };
+            }
         }
-        if let Some(z) = binomial(x, a, b, upper).or_else(|| square(x, a, b, upper)) {
+        let exact = |p| binomial(x, a, b, upper, p).or_else(|| power_polynomial(x, a, b, upper, p));
+        if let Some(z) = exact(self.p.saturating_add(24)) {
             return self.round(&z);
         }
-        if self.exact
-            || self.p > 128
-            || x.adjusted() < -1_000_000
-            || [a, b].iter().any(|v| !(-16..=6).contains(&v.adjusted()))
-        {
+        if self.exact {
             return self.limit();
         }
-
-        let mut previous = None;
-        for extra in [48, 72] {
-            let Some(z) = estimate(self.p + extra, x, a, b, upper) else {
-                return self.limit();
-            };
-            let mut work = *self;
-            work.clear_status();
-            // Both tails are strictly below one. Even if a scratch
-            // subtraction rounds to one, preserve this direction.
-            let mut exact = Self::UNLIMITED;
-            let near_one = z == Decimal::ONE
-                || (z.adjusted() == -1
-                    && exact.sub(&Decimal::ONE, &z).adjusted() < -(self.p as i64) - 3);
-            let value = if near_one {
-                work.near(&Decimal::ONE, true)
-            } else {
-                // Agreement can still land on the wrong side of a
-                // rounding boundary. Reject a close second approximation.
-                if previous.is_some() && !separated(&work, &z) {
-                    return self.limit();
-                }
-                work.approximate(z, false)
-            };
-            if let Some((other, flags)) = previous {
-                if !value.total_cmp(&other).is_eq() || work.status() != flags {
-                    return self.limit();
-                }
-                self.raise(flags);
-                return value;
+        self.refine_positive(true, |c| {
+            if let Some(z) = exact(c.p) {
+                return crate::Interval::singleton(z);
             }
-            previous = Some((value, work.status()));
-        }
-        self.limit()
+            super::probability::beta(c, x, a, b, upper)
+        })
     }
 }

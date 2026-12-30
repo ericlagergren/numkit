@@ -140,11 +140,9 @@ fn domains_clamp_and_exactness() -> Test {
     );
     assert!(exact.payment(&Decimal::ZERO, 3, &Decimal::ONE).is_nan());
     assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
-    assert!(
-        exact
-            .future_value(&Decimal::ONE, u32::MAX, &Decimal::ONE)
-            .is_nan()
-    );
+    // The allocator cannot hold 1 + r.
+    let tiny: Decimal = "1e-999999999999999".parse()?;
+    assert!(exact.future_value(&tiny, 3, &Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
@@ -256,7 +254,8 @@ fn immediate_first_payment_and_single_rounding() -> Test {
     assert_eq!(exact.clear_status(), Status::EMPTY);
     assert!(exact.payment_due(&rate, 2, &one).is_nan());
     assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
-    assert!(exact.present_value_due(&rate, u32::MAX, &one).is_nan());
+    let tiny: Decimal = "1e-999999999999999".parse()?;
+    assert!(exact.present_value_due(&tiny, 3, &one).is_nan());
     assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
@@ -335,5 +334,42 @@ fn due_domain_zero_sign_and_range() -> Test {
     let loss = Decimal::new(-5, 1);
     assert_eq!(cx.payment_due(&loss, u32::MAX, &one), Decimal::ZERO);
     assert!(cx.clear_status().contains(Status::UNDERFLOW));
+    Ok(())
+}
+
+#[test]
+fn padded_rates_at_exact_discount_boundaries() -> Test {
+    // At r = 1/2 the sum of 13 end-of-period discounts is
+    // 2(3^13 - 2^13)/3^13. Starting one period earlier multiplies it by 3/2.
+    let rate: Decimal = format!("0.5{}", "0".repeat(10_000)).parse()?;
+    let denominator = 3i128.pow(13);
+    let net = denominator - 2i128.pow(13);
+    let cash = Decimal::new(denominator * 5, 1);
+    let cash_due = Decimal::from(denominator / 3);
+    let principal = Decimal::from(2 * net);
+    let principal_due = Decimal::from(net);
+    let mut cx = Context::new(7)?;
+    assert_eq!(cx.present_value(&rate, 13, &cash), principal_due);
+    assert_eq!(cx.present_value_due(&rate, 13, &cash_due), principal_due);
+    assert_eq!(
+        cx.payment(&rate, 13, &principal),
+        Decimal::from(denominator)
+    );
+    assert_eq!(cx.payment_due(&rate, 13, &principal_due), cash_due);
+    assert!(!cx.status().contains(Status::INEXACT));
+
+    // Scaling the cash flow by five moves the present value to the midpoint
+    // 7,930,655 at six significant digits.
+    let cash = Decimal::new(denominator * 25, 1);
+    let mut cx = Context::new(6)?;
+    for (mode, expected) in [
+        (Rounding::HalfDown, 7_930_650),
+        (Rounding::HalfEven, 7_930_660),
+        (Rounding::HalfUp, 7_930_660),
+    ] {
+        cx.rounding = mode;
+        assert_eq!(cx.present_value(&rate, 13, &cash), Decimal::from(expected));
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
     Ok(())
 }

@@ -54,7 +54,7 @@ tangent component and ±1 can be lost in the intermediate rounding.
 ## Intermediate precision
 
 Composite formulas use nearest-even working precision over the full
-Decimal exponent range, capped at `MAX_PRECISION`. They start with
+Decimal exponent range. They start with
 24 extra significant digits. Off the axes, circular and hyperbolic
 functions add at most 128 further digits. Write d(t) for the larger of
 zero and the negated adjusted exponent of |t|.
@@ -96,9 +96,8 @@ Working conditions and both final component flags accumulate without
 changing traps or settings. Overflow, including saturation, returns
 `Range`. Final underflow can produce a subnormal or signed zero. A
 working underflow in the full exponent range returns `Range` because
-the intermediate may have lost necessary information. Scalar work
-limits, including the 100,000-place transcendental budget, return
-`Range` with `INSUFFICIENT_STORAGE`. `Context::UNLIMITED` supports
+the intermediate may have lost necessary information. Refused storage
+returns `Range` with `INSUFFICIENT_STORAGE`. `Context::UNLIMITED` supports
 exact basic arithmetic and rejects irrational square roots as `Invalid`.
 Use finite precision for nontrivial transcendental values.
 
@@ -115,7 +114,7 @@ For larger powers, invert first if n is negative. Scan the remaining
 bits of |n| after the leading one, squaring at each bit and multiplying
 by the base for each set bit. This takes at most 31 squares and 30 extra
 products. Intermediate components use nearest-even rounding with 24
-extra digits up to `MAX_PRECISION`. Both final components use the
+extra digits. Both final components use the
 caller's context, including for n = 1. Cancellation or repeated squaring
 can amplify intermediate errors. Directed rounding of the final values
 does not provide an enclosure of the mathematical power.
@@ -149,4 +148,36 @@ Regenerate with the same FLINT versions.
 
 ```sh
 python3 tools/complex_decimal_trig.py > crates/numkit/tests/complex_decimal_trig.txt
+```
+
+## GNU MPC comparisons
+
+The [cut and domain tests](../../crates/numkit/tests/complex_decimal_mpc.rs)
+check circular and hyperbolic functions, their inverses and principal
+powers. Signed zeros select both sides of the cuts. Off-axis inputs use
+a displacement of ±2⁻⁴⁰ near and beyond the branch points.
+
+The [generator](../../tools/complex_decimal_mpc.py) uses gmpy2 2.3.2
+with GNU MPC 1.4.1 and MPFR 4.2.2. All finite inputs are exact in binary.
+It evaluates each row at 512 and 768 bits and requires agreement after
+formatting to 65 significant decimal digits. The Rust test rounds those
+components to 34 digits with ties to even and checks zero signs separately.
+Agreement on these examples gives numerical evidence only.
+
+| Rows | GNU MPC | Complex decimal context |
+| ---: | --- | --- |
+| 228 | Finite results on the axes and near cuts | Compare both components and signs |
+| 8 | Infinite component at atan(±i) or atanh(±1) | `DivisionByZero` |
+| 4 | Infinity and NaN for 0 raised to −0.5 | `DivisionByZero` |
+| 8 | 1 for 0⁰ and 0 for 0 raised to 1 + i | `Invalid` |
+| 168 | Infinite or NaN inputs give 26 finite results and 142 with a nonfinite component | `NonFinite` |
+
+All three errors preserve existing status flags. Each
+[reference row](../../crates/numkit/tests/complex_decimal_mpc.txt)
+lists the operation, the base or input, the exponent for powers, and
+the MPC result. Each complex number uses real then imaginary order.
+
+```sh
+python3 tools/complex_decimal_mpc.py | diff -u crates/numkit/tests/complex_decimal_mpc.txt -
+cargo test --locked --features alloc --test complex_decimal_mpc
 ```

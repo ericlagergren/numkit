@@ -2,9 +2,9 @@
 
 use super::Rational;
 use crate::{
-    BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Rounding, Small, Status,
+    BigUint, Context, ConversionError, Decimal, Rounding, Small, Status,
     bounded::{Value, Wide},
-    coeff::fives,
+    coeff::{fits, fives},
 };
 
 impl Rational {
@@ -70,8 +70,9 @@ impl Rational {
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] if the absolute scale or the
-    /// number of digits in the rounded coefficient exceeds [`MAX_PRECISION`].
+    /// Returns [`ConversionError::Range`] for a scale beyond the decimal
+    /// exponent range, or if the allocator refuses the space for the
+    /// coefficient. A zero needs no expansion.
     ///
     /// ```
     /// use numkit::{Rational, Rounding, Status};
@@ -87,16 +88,13 @@ impl Rational {
         scale: i64,
         mode: Rounding,
     ) -> Result<(Decimal, Status), ConversionError> {
-        if scale.unsigned_abs() > MAX_PRECISION as u64 {
-            return Err(ConversionError::Range);
-        }
+        Decimal::check_exponent(scale)?;
         let (n, d) = self.operands();
         if n.is_zero() {
             return Ok((Decimal::raw(false, Small(0), -scale), Status::EMPTY));
         }
-        // The digit difference gives a lower bound on the quotient length.
-        // Reject definite overflow before expanding a large positive scale.
-        if n.precision() as i64 + scale - d.precision() as i64 > MAX_PRECISION as i64 {
+        // Only a positive scale expands the numerator.
+        if scale > 0 && !fits(scale as u64 + n.precision() as u64) {
             return Err(ConversionError::Range);
         }
         let (mut q, lost, half) = if scale < 0 {
@@ -114,9 +112,6 @@ impl Rational {
             if mode.increment(n.neg, q.last(), half) {
                 q = q.add(&Small(1));
             }
-        }
-        if q.digits() > MAX_PRECISION {
-            return Err(ConversionError::Range);
         }
         Ok((Decimal::raw(n.neg, q, -scale), flags))
     }

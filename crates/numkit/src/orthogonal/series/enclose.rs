@@ -2,12 +2,20 @@
 
 use super::ChebyshevSeries;
 use crate::{
-    Ball, Context, ConversionError, Decimal, Interval, MAX_EXPONENT, MAX_PRECISION, Rational,
-    Rounding::Ceiling, interval::directed,
+    Ball, Context, ConversionError, Decimal, Interval, MAX_EXPONENT, Rational, Rounding::Ceiling,
+    interval::directed,
 };
 
 /// Closed decimal argument or result.
 type Bounds = Interval<Decimal>;
+
+/// Bound |T″ₖ| on [−1, 1]. Since k < 2³², the product is below 2¹²⁸
+/// even before exact division by three. One of k−1, k and k+1 is a
+/// multiple of three. The constant polynomial has zero derivative.
+const fn second_derivative_bound(k: u32) -> u128 {
+    let square = (k as u128) * (k as u128);
+    square * square.saturating_sub(1) / 3
+}
 
 /// Intersect two enclosures of the same nonempty set.
 fn intersect(x: Bounds, y: Bounds) -> Result<Bounds, ConversionError> {
@@ -121,15 +129,15 @@ fn enclose<const DERIVATIVE: bool>(
         }
         // |T′ₖ| ≤ k². Write Uₖ₋₁ as the sum of T_{|k−1−2r|}
         // for 0 ≤ r < k. Then |T″ₖ| ≤ k ∑ (k−1−2r)² = k²(k²−1)/3.
-        // The division is exact and k ≤ 10,000, so both fit i128.
-        let k = (i + 1) as i128;
+        // The constructor guarantees that every degree fits u32.
+        let k = u32::try_from(i + 1).map_err(|_| ConversionError::Range)?;
         let magnitude = if c.is_sign_negative() { -c } else { c.clone() };
         let bound = directed(cx, Ceiling, |w| magnitude.to_decimal(w))?;
         first = directed(cx, Ceiling, |w| {
-            w.fma(&bound, &Decimal::from(k * k), &first)
+            w.fma(&bound, &Decimal::from(u64::from(k).pow(2)), &first)
         })?;
         if DERIVATIVE && k > 1 {
-            let factor = Decimal::from(k * k * (k * k - 1) / 3);
+            let factor = Decimal::from(second_derivative_bound(k));
             second = directed(cx, Ceiling, |w| w.fma(&bound, &factor, &second))?;
         }
     }
@@ -153,7 +161,7 @@ impl ChebyshevSeries<'_> {
         let degree = self.coefficients().len().saturating_sub(1);
         let guard = 8 + degree.div_ceil(2).min(64);
         let mut work = Context {
-            p: cx.p + guard.min(MAX_PRECISION.saturating_sub(cx.p)),
+            p: cx.p + guard.min(Context::MAX_PRECISION.saturating_sub(cx.p)),
             emin: -MAX_EXPONENT,
             emax: MAX_EXPONENT,
             clamp: false,
@@ -179,7 +187,7 @@ impl ChebyshevSeries<'_> {
     /// bounds and a mean-value estimate for short intervals reduce
     /// the effect of repeated occurrences of the input.
     ///
-    /// Uses up to 72 extra digits, capped by [`MAX_PRECISION`], and the
+    /// Uses up to 72 extra digits, capped by [`Context::MAX_PRECISION`], and the
     /// library exponent range internally. The caller's limits apply to
     /// the returned bounds. Conditions accumulate in the caller without
     /// changing its rounding mode or traps.
@@ -273,5 +281,37 @@ fn before_mean_value_intersection() -> Result<(), ConversionError> {
         slope,
         Bounds::new(Decimal::from(-4096), Decimal::from(4096))?
     );
+    Ok(())
+}
+
+/// The undivided product exceeds i128::MAX at the largest degree.
+#[cfg(test)]
+#[test]
+fn full_degree_second_derivative() {
+    assert_eq!(second_derivative_bound(0), 0);
+    assert_eq!(second_derivative_bound(1), 0);
+    assert_eq!(second_derivative_bound(2), 4);
+    assert_eq!(second_derivative_bound(3), 24);
+    assert_eq!(
+        second_derivative_bound(u32::MAX),
+        113_427_455_534_675_271_166_183_659_139_183_411_200
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn chebyshev_guards_above_the_legacy_precision() -> Result<(), ConversionError> {
+    let coefficients = [Rational::ONE, Rational::ZERO];
+    let series = ChebyshevSeries::new(&coefficients)?;
+    let p = crate::MAX_PRECISION + 1;
+    let mut cx = Context::new(p).map_err(|_| ConversionError::Invalid)?;
+    let (value, _) = series.evaluate_bounds::<false>(
+        |work| {
+            assert_eq!(work.precision(), p + 9);
+            Bounds::singleton(Decimal::ONE)
+        },
+        &mut cx,
+    )?;
+    assert_eq!(value, Bounds::singleton(Decimal::ONE)?);
     Ok(())
 }

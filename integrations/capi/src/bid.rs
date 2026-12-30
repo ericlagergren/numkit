@@ -3,7 +3,7 @@
 use core::ffi::c_char;
 
 use numkit::{
-    Bid32, Bid64, Bid128, DecimalClassify, DecimalInterchange, InterchangeContext, Rounding, Status,
+    Bid32, Bid64, Bid128, Classify, DecimalInterchange, InterchangeContext, Rounding, Status,
 };
 
 use crate::{
@@ -66,7 +66,7 @@ fn parse<T: DecimalInterchange>(text: &str, mode: Rounding) -> (T, Status) {
 }
 
 /// Compare numbers and report the conditions of the chosen predicate.
-pub(crate) fn compare<T: DecimalClassify>(x: &T, y: &T, signaling: bool) -> Flagged<Order> {
+pub(crate) fn compare<T: Classify>(x: &T, y: &T, signaling: bool) -> Flagged<Order> {
     let order = x.partial_cmp(y).map_or(Order::Unordered, Order::from);
     let invalid = if signaling {
         order == Order::Unordered
@@ -85,7 +85,7 @@ pub(crate) fn compare<T: DecimalClassify>(x: &T, y: &T, signaling: bool) -> Flag
 }
 
 /// Name the IEEE class of a value, given whether it is subnormal.
-pub(crate) fn class<T: DecimalClassify>(x: &T, subnormal: bool) -> Class {
+pub(crate) fn class<T: Classify>(x: &T, subnormal: bool) -> Class {
     let negative = x.is_sign_negative();
     let pick = |below, above| if negative { below } else { above };
     if x.is_signaling() {

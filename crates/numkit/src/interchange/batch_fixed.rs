@@ -51,7 +51,7 @@ macro_rules! columns {
                         let m = bits & Self::COEFF_MASK;
                         $fixed::from_raw(if bits < 0 { -m } else { m })
                     } else {
-                        // Same finite check and exact scale fit as DecimalConvert.
+                        // Same finite check and exact scale fit as Convert.
                         let value = x.fields();
                         let result = match value.kind {
                             Kind::Finite => $fixed::fit(value.wide(), None),
@@ -70,7 +70,7 @@ macro_rules! columns {
             }
 
             /// Convert each value exactly to the scale of `out`. This agrees
-            /// with [`DecimalConvert::try_from_exact`](crate::DecimalConvert::try_from_exact),
+            /// with [`Convert::try_from_exact`](crate::Convert::try_from_exact),
             /// including converting both signed zeros and redundant finite
             /// encodings of zero to fixed-point zero.
             ///

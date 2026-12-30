@@ -110,11 +110,6 @@ fn sparse_exponents_and_signed_zero() -> Test {
         Interval::new(-point.center(), point.center().clone())?
     );
     assert!(cx.status().is_empty());
-    assert_eq!(
-        point.hull_with(&narrow, &mut cx),
-        Err(ConversionError::Range)
-    );
-    assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
     Ok(())
 }
 

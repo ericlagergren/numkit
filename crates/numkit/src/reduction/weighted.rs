@@ -33,7 +33,7 @@ use crate::{Context, Decimal};
 /// assert_eq!(F::weighted_mean_exact(&x,&w)?.raw(),15);
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
-pub trait DecimalWeightedMean: Sized {
+pub trait WeightedMean: Sized {
     /// Weighted mean, with ties to even.
     ///
     /// # Errors
@@ -142,7 +142,7 @@ enum Sum {
 /// Generic dispatch to the concrete implementation.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
-        impl$(<$(const $s:i16),+>)? DecimalWeightedMean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? WeightedMean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_weighted_mean(xs:&[Self],w:&[Self])->Result<Self,ConversionError>{Self::weighted_mean(xs,w)}
             fn try_weighted_mean_round(xs:&[Self],w:&[Self],mode:Rounding)->Rounded<Self>{Self::weighted_mean_round(xs,w,mode)}
             fn try_weighted_mean_exact(xs:&[Self],w:&[Self])->Result<Self,ConversionError>{Self::weighted_mean_exact(xs,w)}
@@ -316,8 +316,8 @@ impl InterchangeContext {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [DecimalWeightedMean::try_weighted_mean].
-    pub fn weighted_mean<T: crate::DecimalInterchange + DecimalWeightedMean>(
+    /// Propagates errors from [WeightedMean::try_weighted_mean].
+    pub fn weighted_mean<T: crate::DecimalInterchange + WeightedMean>(
         &mut self,
         xs: &[T],
         weights: &[T],
@@ -354,15 +354,15 @@ impl Context {
             if w.is_zero() {
                 continue;
             }
-            d.push(w)?;
-            n.push(&Decimal::raw(
+            d.push_sparse(w)?;
+            n.push_sparse(&Decimal::raw(
                 x.neg ^ w.neg,
                 x.coeff.mul(&w.coeff),
                 x.exp + w.exp,
             ))?;
         }
-        let divisor = d.finish(self.rounding);
-        let sum = self.dividend(n, &divisor);
+        let divisor = d.dense(self.rounding)?;
+        let sum = self.dividend(n, &divisor)?;
         ratio(self, sum, divisor)
     }
 }

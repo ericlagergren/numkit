@@ -155,6 +155,81 @@ fn scale_changes() {
 }
 
 #[test]
+fn exact_binary_rescaling_at_the_runtime_limits() {
+    // Canonical signed exponents 2^31, 2^31+1, -2^31 and -2^31-1.
+    for (body, n, scale) in [
+        (&[5, 0, 0x80, 0, 0, 0, 1][..], 1, i32::MIN),
+        (&[5, 0, 0x80, 0, 0, 1, 1], 10, i32::MIN),
+        (&[4, 0x80, 0, 0, 0, 10], 1, i32::MAX),
+        (&[5, 0xff, 0x7f, 0xff, 0xff, 0xff, 100], 1, i32::MAX),
+    ] {
+        for negative in [false, true] {
+            let mut raw = body.to_vec();
+            let expected = if negative {
+                raw[0] |= 0x80;
+                -n
+            } else {
+                n
+            };
+            let x = read::<Scaled128>(&raw).unwrap();
+            assert_eq!((x.coefficient(), x.scale()), (expected, scale));
+            let y = read::<Scaled96>(&raw).unwrap();
+            assert_eq!((y.coefficient(), y.scale()), (expected, scale));
+            let z = read::<Scaled256>(&raw).unwrap();
+            assert_eq!(bytes(&z), bytes(&x));
+            assert!(read::<Fixed256<0>>(&raw).is_none());
+        }
+    }
+    // A signed fixed-point coefficient has only one zero. Preserve
+    // the old treatment of zero quanta at both scale boundaries.
+    for (raw, scale) in [
+        (&[0x85, 0, 0x80, 0, 0, 0][..], i32::MIN),
+        (&[0x84, 0x80, 0, 0, 0], i32::MAX),
+    ] {
+        let x = read::<Scaled128>(raw).unwrap();
+        assert_eq!((x.coefficient(), x.scale()), (0, scale));
+        assert_eq!(bytes(&x), bytes(&Scaled128::new(0, scale)));
+    }
+    for body in [
+        &[5, 0xff, 0x7f, 0xff, 0xff, 0xff, 101][..], // inexact
+        &[5, 0, 0x80, 0, 0, 77, 1],                  // 10^77 exceeds the signed range
+        &[5, 0, 0x80, 0, 0, 1],                      // zero with out-of-range exponent
+        &[0x85, 0xff, 0x7f, 0xff, 0xff, 0xff],       // negative zero below the boundary
+        &[6, 0, 0, 0x80, 0, 0, 1, 1],                // redundant exponent byte
+        &[5, 0, 0x80, 0, 0, 1, 0, 1],                // redundant coefficient byte
+    ] {
+        assert!(read::<Scaled128>(body).is_none());
+        assert!(read::<Scaled256>(body).is_none());
+    }
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn decimal_wire_and_exact_conversion_agree_near_both_scale_limits() {
+    use numkit::{Convert, Decimal};
+
+    fn check<T: Convert + Serialize + DeserializeOwned>(x: &Decimal) {
+        // Compare stored fields without formatting billions of zeros.
+        let expected = T::try_from_exact(x).ok().as_ref().map(bytes);
+        let got = read::<T>(&bytes(x)).as_ref().map(bytes);
+        assert_eq!(got, expected);
+    }
+    for offset in [-2, -1, 0, 1, 2, 28, 29, 38, 39, 76, 77, 78] {
+        for sign in [-1, 1] {
+            for n in [1u128, 10, 100, 101, 10_u128.pow(38)] {
+                let exp = sign * ((1_i64 << 31) + offset);
+                for negative in [false, true] {
+                    let x = Decimal::from_parts(negative, n.into(), exp).unwrap();
+                    check::<Scaled96>(&x);
+                    check::<Scaled128>(&x);
+                    check::<Scaled256>(&x);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn malformed() {
     for raw in [
         [].as_slice(),
@@ -284,19 +359,22 @@ fn arbitrary_precision() {
 
 #[cfg(feature = "alloc")]
 #[test]
-fn decimal_binary_coefficient_limit() {
+fn decimal_binary_long_coefficients() {
     use numkit::Decimal;
 
     // Postcard encodes a byte slice as its length followed by the bytes.
-    // The coefficient alone exceeds ceil(10_000_000 * log2(10) / 8) by one.
-    let mut body = vec![1u8; 1 + 4_152_412];
-    for header in [0x00, 0x20, 0xb0] {
+    // A coefficient of 3,000 bytes has 7,223 decimal digits.
+    let mut body = vec![1u8; 1 + 3_000];
+    for (header, prefix) in [(0x00, ""), (0x20, "NaN"), (0xb0, "-sNaN")] {
         body[0] = header;
         let raw = postcard::to_allocvec(body.as_slice()).unwrap();
-        assert!(postcard::from_bytes::<Decimal>(&raw).is_err());
+        let x: Decimal = postcard::from_bytes(&raw).unwrap();
+        assert!(x.to_string().starts_with(prefix));
+        assert_eq!(x.precision(), 7_223);
+        assert_eq!(postcard::to_allocvec(&x).unwrap(), raw);
     }
 
-    // Decimal still accepts coefficients much larger than the fixed types.
+    // Decimal accepts coefficients much larger than the fixed types.
     let x: Decimal = format!("-{}00e-120", "9".repeat(512)).parse().unwrap();
     let raw = postcard::to_allocvec(&x).unwrap();
     let y: Decimal = postcard::from_bytes(&raw).unwrap();
@@ -305,22 +383,14 @@ fn decimal_binary_coefficient_limit() {
 
 #[cfg(feature = "alloc")]
 #[test]
-#[ignore = "converts ten million digits between decimal and binary, run in release mode"]
-fn decimal_binary_last_byte() {
-    use numkit::{Decimal, MAX_PRECISION};
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn decimal_binary_above_ten_million_digits() {
+    use numkit::Decimal;
 
-    let mut digits = "9".repeat(MAX_PRECISION);
-    let x: Decimal = digits.parse().unwrap();
-    let mut raw = postcard::to_allocvec(&x).unwrap();
+    let x: Decimal = "9".repeat(10_000_001).parse().unwrap();
+    let raw = postcard::to_allocvec(&x).unwrap();
     let y: Decimal = postcard::from_bytes(&raw).unwrap();
     assert!(y.total_cmp(&x).is_eq());
-
-    // The same byte count also admits coefficients above 10^MAX_PRECISION.
-    let start = raw.len() - 4_152_411;
-    raw[start..].fill(0xff);
-    assert!(postcard::from_bytes::<Decimal>(&raw).is_err());
-    digits.push('0');
-    assert!(postcard::to_allocvec(&digits.parse::<Decimal>().unwrap()).is_err());
 }
 
 #[cfg(feature = "alloc")]
@@ -343,4 +413,35 @@ fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
         round_trip(&text.parse::<Decimal>()?);
     }
     Ok(())
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+fn binary_payload_in_text_formats() {
+    use numkit::Decimal;
+
+    struct Binary(Decimal);
+    impl Serialize for Binary {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize_binary(s)
+        }
+    }
+    impl<'de> Deserialize<'de> for Binary {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            Decimal::deserialize_binary(d).map(Self)
+        }
+    }
+    let x = Decimal::new(-1000, 4);
+    let json = serde_json::to_string(&Binary(x.clone())).unwrap();
+    assert_eq!(serde_json::from_str::<Binary>(&json).unwrap().0, x);
+    assert!(serde_json::from_str::<Binary>("[64]").is_err());
+    let raw = postcard::to_allocvec(&Binary(x.clone())).unwrap();
+    assert_eq!(raw, postcard::to_allocvec(&x).unwrap());
+    assert!(
+        postcard::from_bytes::<Binary>(&raw)
+            .unwrap()
+            .0
+            .total_cmp(&x)
+            .is_eq()
+    );
 }

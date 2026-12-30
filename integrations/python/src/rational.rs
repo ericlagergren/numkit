@@ -29,9 +29,7 @@ pub(crate) struct PyRational(pub(crate) Rational);
 fn failure(e: ConversionError) -> PyErr {
     match e {
         ConversionError::DivisionByZero => PyZeroDivisionError::new_err("division by zero"),
-        ConversionError::Range => {
-            PyOverflowError::new_err("the result can exceed 10,000,000 digits")
-        }
+        ConversionError::Range => PyOverflowError::new_err("the result exceeds available memory"),
         e => PyValueError::new_err(e.to_string()),
     }
 }

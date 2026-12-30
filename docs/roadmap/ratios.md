@@ -6,8 +6,7 @@
 
 **Available with `alloc`.** [`Rational::to_decimal_scale`](../../crates/numkit/src/rational/scale.rs)
 returns the value and flags. A negative input can round to negative zero.
-Negative scales select units larger than one. Absolute scale and output
-precision are limited to `MAX_PRECISION`. `decimal_places` and
+Negative scales select units larger than one. `decimal_places` and
 `is_terminating` inspect the denominator without expanding the fraction.
 
 The [scale tests](../../crates/numkit/tests/rational_scale.rs) include

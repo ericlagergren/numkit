@@ -512,7 +512,8 @@ fn context_precision_bounds() {
 
     assert!(Context::new(0).is_err());
     assert_eq!(Context::new(1).unwrap().precision(), 1);
-    assert!(Context::new(MAX_PRECISION + 1).is_err());
+    assert!(Context::new(MAX_PRECISION + 1).is_ok());
+    assert!(Context::new(Context::MAX_PRECISION + 1).is_err());
     assert!(Context::new(usize::MAX).is_err());
     let mut c = Context::new(MAX_PRECISION).unwrap();
     assert_eq!(c.precision(), MAX_PRECISION);
@@ -755,6 +756,57 @@ fn power_wide_exponent() {
     let z = c.pow(&Decimal::from(4), &d("0.5"));
     assert_eq!(z, Decimal::from(2));
     assert_eq!(z.exponent(), -2);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn exponent_boundary_storage_failures() {
+    let mut cx = Context::UNLIMITED;
+    if Vec::<u64>::new()
+        .try_reserve_exact(cx.precision() / 19)
+        .is_ok()
+    {
+        return;
+    }
+    assert!(cx.next_minus(&Decimal::INFINITY).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut clamp = cx.with_clamp(true);
+    assert!(clamp.round(&d("1e999999999999999999")).is_nan());
+    assert_eq!(clamp.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut down = cx.with_rounding(Rounding::Down);
+    assert!(down.parse("1e1000000000000000000").is_nan());
+    assert!(
+        down.status()
+            .contains(Status::INSUFFICIENT_STORAGE | Status::OVERFLOW)
+    );
+}
+
+#[test]
+fn logical_exact_window() {
+    let mut cx = Context::UNLIMITED;
+    let width = Decimal::from(Context::MAX_PRECISION as u64);
+    // The wrapped digit is zero. Neither rotation needs any padding.
+    assert_eq!(cx.rotate(&d("10"), &d("-1")), Decimal::ONE);
+    assert_eq!(cx.rotate(&d("-0.00"), &d("-1")).to_string(), "-0.00");
+    assert_eq!(cx.shift(&Decimal::ONE, &width), Decimal::ZERO);
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn logical_storage_failure() {
+    let mut cx = Context::UNLIMITED;
+    if Vec::<u64>::new()
+        .try_reserve_exact(cx.precision() / 19)
+        .is_ok()
+    {
+        return;
+    }
+    assert!(cx.invert(&Decimal::ZERO).is_nan());
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // A malformed input takes precedence over storage for the result.
+    assert!(cx.invert(&d("2")).is_nan());
+    assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
 }
 
 #[test]

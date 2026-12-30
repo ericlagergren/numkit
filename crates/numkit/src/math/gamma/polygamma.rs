@@ -1,16 +1,20 @@
 //! Higher logarithmic derivatives on the positive real axis.
 
 use super::factorial;
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status, discrete};
+use crate::{Context, Decimal, Operand, Rounding, Status, discrete};
 
 /// Bound the rising factorials and the number of multiplications per term.
 const ORDER: u32 = 32;
 /// Maximum requested digits for orders one and higher.
-const PRECISION: usize = 128;
+const PRECISION: usize = WORK - 64;
 /// Maximum digits in the directed Euler-Maclaurin sum.
-const WORK: usize = 320;
+const WORK: usize = if Context::MAX_PRECISION < (u32::MAX / 3) as usize {
+    Context::MAX_PRECISION
+} else {
+    (u32::MAX / 3) as usize
+};
 /// Maximum number of Bernoulli terms in one attempt.
-const TERMS: u32 = 160;
+const TERMS: u32 = (u32::MAX - ORDER) / 2;
 
 /// Raise a positive argument to a small integer power. All products
 /// preserve the direction of the supplied bound.
@@ -96,7 +100,7 @@ fn bounds(n: u32, x: &Decimal, p: usize) -> Option<(Decimal, Decimal)> {
         a = down.mul(&a, &square_lo);
         b = up.mul(&b, &square_hi);
         let scale = Decimal::from(factorial(2 * r + 1, 2 * r + n));
-        let bernoulli = discrete::bernoulli(2 * r).ok()?;
+        let bernoulli = discrete::bernoulli_even(2 * r).ok()?;
         let subtract = r % 2 == 0;
         let magnitude = if subtract { -bernoulli } else { bernoulli };
         let h = magnitude.to_decimal(&mut up);
@@ -137,7 +141,7 @@ impl Context {
     /// assert_eq!(c.polygamma(2, &Decimal::ONE).to_string(), "-2.404113806");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn trigamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    pub fn trigamma(&mut self, x: &impl Operand) -> Decimal {
         self.polygamma(1, x)
     }
 
@@ -149,10 +153,10 @@ impl Context {
     /// [`Status::INVALID_OPERATION`]. Positive infinity maps to signed zero.
     /// The sign is positive for odd n and negative for even n.
     ///
-    /// Positive finite arguments allow orders 1 through 32 and at most
-    /// 128 requested digits. Unsupported precision, excessive order and
+    /// Positive finite arguments allow orders 1 through 32.
+    /// Insufficient storage, excessive order and
     /// unresolved rounding give NaN with [`Status::INSUFFICIENT_STORAGE`].
-    pub fn polygamma(&mut self, n: u32, x: &impl DecimalOperand) -> Decimal {
+    pub fn polygamma(&mut self, n: u32, x: &impl Operand) -> Decimal {
         if n == 0 {
             return self.digamma(x);
         }

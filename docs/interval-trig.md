@@ -121,6 +121,62 @@ MPFR_VECTORS=/tmp/numkit-angles.txt cargo test --locked -p numkit \
     --features alloc --test interval_decimal_trig mpfr -- --ignored
 ```
 
+## Decimal tangent and unbounded arcs
+
+For `ExtendedInterval<Decimal>`, an unbounded input spans every phase.
+The sine and cosine images are both [−1, 1] with the input decoration.
+Tangent gives the entire real line with `Trv`. Empty and NaI inputs
+propagate unchanged for all three operations.
+
+### Proving poles
+
+The [tangent methods](../crates/numkit/src/interval/trig/decimal/tangent.rs)
+use a downward width probe. A lower bound of four proves at least one
+full period. An overflowing positive width in the default exponent range
+has the same implication. Otherwise the width is below four, since four
+is exactly representable. Three poles would require a span of 2π.
+
+At each endpoint enclose cosine by the paired series. A finite decimal
+cannot be a pole. An interval containing zero leaves the sign unresolved
+and returns `Range` with `INSUFFICIENT_STORAGE`. Opposite certified signs
+prove exactly one pole. Equal signs allow zero or two poles.
+
+If an upward width bound is at most 3.14, two poles cannot fit.
+Otherwise choose a single representable split point near the left
+endpoint plus two. Verify both actual subarc widths have upward bounds
+at most 3.14. With equal signs at the original endpoints, a change
+at the split proves two poles. No change proves none. Failed split or
+sign checks leave the decision unresolved.
+
+### Images and gaps
+
+On a pole-free branch tangent increases, so the left endpoint gives
+the lower bound and the right endpoint gives the upper. For t in [0, 1]
+also use tan(t) ≥ t, which follows from the derivative 1 + tan²(t).
+Reflect this bound for negative arguments. Work and argument reduction
+follow the paired series above. The exact zero result and the full-period
+shortcut need no series.
+
+Finite intervals and balls reject proved poles with `Invalid`. For a
+ball, form both input endpoints exactly before testing them. This avoids
+introducing a pole by rounding the input to the caller's precision.
+Exceeding the library's endpoint limits gives `Range`.
+
+The decorated `tan_with` returns the entire hull with `Trv` at a pole.
+For one pole, `tan_split_with` retains the two outward rays
+
+```text
+(−∞, ceil(tan(hi))] and [floor(tan(lo)), +∞).
+```
+
+Both carry `Trv`. Merge them when the bounds overlap or meet, including
+after rounding. Two poles already cover the entire line. Selected
+finite boundaries must fit the caller's exponent range.
+
+The [tests](../crates/numkit/tests/interval_decimal_tangent.rs) cover
+rays separated at two digits but merged at one, two nearby endpoints on
+opposite sides of π/2, and a point where more precision resolves the sign.
+
 ## Verification
 
 [The tests](../crates/numkit/tests/interval_trig.rs) locate the axes on a
@@ -163,4 +219,47 @@ last place leaves a gap.
 ```sh
 cargo test --locked -p numkit --no-default-features --test extended_trig
 cargo test --locked -p numkit --features alloc --test extended_trig
+```
+
+## Binary64 examples in decimal arithmetic
+
+The [decimal checks](../crates/numkit/tests/interval_decimal_conformance.rs)
+use selected ITF1788 examples published with inari 2.0.2. Its
+[conformance notes](https://docs.rs/crate/inari/2.0.2/source/src/_docs/conformance.md)
+describe a subset of IEEE 1788-2015. These comparisons cover individual
+operations shared with IEEE 1788.1. They do not certify conformance.
+
+| Published examples | Additional decimal checks |
+| --- | --- |
+| [Sine near π/2][isin] and [cosine near π][icos] | At 50 digits, the adjacent binary64 points individually miss the extremum. Their interval reaches it exactly. |
+| [Decorated tangent][itan] | Compare both finite singleton bounds, the entire hull at a pole and the two finite boundaries of a split. |
+| [Inverse sine and cosine][iinverse] | Check the nearest binary64 neighbors inside and outside ±1, including clipping to a nonempty image with `Trv`. |
+| [Oliver Heimlich’s polar examples][ipolar] | Check the branch cut at the smallest normal binary64 magnitude and the decoration change when the rectangle includes the origin. |
+
+[isin]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L7990-L8001
+[icos]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8185-L8196
+[itan]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8437-L8520
+[iinverse]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/libieeep1788_elem.rs#L8582-L8698
+[ipolar]: https://github.com/unageek/inari/blob/a31e78a0779ad6ebcd1878b0d19359d76edc04ab/tests/itf1788_tests/atan2.rs#L47-L72
+
+Splitting is a numkit extension. Let b be the first binary64 number
+above π. Then 2⁻⁵² < b − π < 2⁻⁵¹. Both [2⁻⁵², b] and [2⁻⁵¹, b] cross
+one tangent pole and have the entire hull with `Trv`. Only the first
+covers a complete period. The second leaves a gap between the rays.
+
+For the [polar cut](interval-inverse.md), use +0 for an unsigned zero
+ordinate in the IEEE examples. For t = 2⁻¹⁰²² and x = −t, the interval
+[−t, +0] reaches both sides and gives [−π, π] with `Def`. In numkit,
+[−t, −0] stays on the lower side and gives [−π, −3π/4] with `Dac`.
+
+The [generator](../tools/interval_decimal_conformance.py) starts from
+exact binary64 inputs and evaluates scalar endpoints in both directions
+with 1024-bit MPFR. For the polar endpoints the common positive scale t
+cancels. The tests require the decimal bounds to enclose the outward
+80-digit references. They also compare the projected binary64 bounds
+bit for bit. Regeneration requires Python 3.9 or newer and libmpfr6.
+
+```sh
+python3 -B tools/interval_decimal_conformance.py | diff - crates/numkit/tests/interval_decimal_conformance.txt
+cargo test --locked --features alloc --test interval_decimal_conformance
 ```

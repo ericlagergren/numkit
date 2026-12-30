@@ -135,7 +135,7 @@ fn ieee_domain_and_zero_signs() -> Test {
 }
 
 #[test]
-fn exact_and_limited_contexts() -> Test {
+fn exact_and_wide_contexts() -> Test {
     let mut exact = Context::UNLIMITED;
     let x = Decimal::new(5, 3);
     assert_eq!(exact.compound_m1(&x, 6), "0.030377509393765625".parse()?);
@@ -144,11 +144,16 @@ fn exact_and_limited_contexts() -> Test {
     assert_eq!(exact.status(), Status::EMPTY);
     assert!(exact.compound(&Decimal::from(2), -1).is_nan());
     assert_eq!(exact.clear_status(), Status::INVALID_OPERATION);
-    assert!(exact.compound(&x, i32::MAX).is_nan());
+    // The allocator cannot hold 1 + x.
+    let tiny: Decimal = "1e-999999999999999".parse()?;
+    assert!(exact.compound(&tiny, 2).is_nan());
     assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
-    let mut too_large = Context::new(100_001)?;
-    assert!(too_large.compound_m1(&x, 123).is_nan());
-    assert_eq!(too_large.status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(100_001)?;
+    assert_eq!(wide.compound_m1(&x, 123), exact.compound_m1(&x, 123));
+    assert_eq!(wide.status(), Status::EMPTY);
+    // The unrounded power has 150,000 digits.
+    let power = exact.compound(&x, 50_000);
+    assert_eq!(wide.compound(&x, 50_000), wide.round(&power));
     Ok(())
 }
 
@@ -175,5 +180,23 @@ fn extreme_rates_and_periods() -> Test {
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     assert_eq!(cx.compound(&huge, i32::MIN).exponent(), cx.etiny());
     assert!(cx.clear_status().contains(Status::UNDERFLOW));
+    Ok(())
+}
+
+#[test]
+fn padded_rate_with_exact_powers() -> Test {
+    let rate: Decimal = format!("1.{}", "0".repeat(15_000)).parse()?;
+    let mut cx = Context::new(8)?;
+    // The coefficient of (1 + rate)^7 carries over 100,000 trailing zeros,
+    // but 2^7, its reciprocal and their increments all fit exactly.
+    for (periods, value, increment) in [
+        (7, Decimal::from(128), Decimal::from(127)),
+        (-7, Decimal::new(78125, 7), Decimal::new(-9921875, 7)),
+    ] {
+        assert_eq!(cx.compound(&rate, periods), value);
+        assert!(!cx.clear_status().contains(Status::INEXACT));
+        assert_eq!(cx.compound_m1(&rate, periods), increment);
+        assert!(!cx.clear_status().contains(Status::INEXACT));
+    }
     Ok(())
 }

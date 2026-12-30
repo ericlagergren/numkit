@@ -1,41 +1,7 @@
 /* Layouts, published numbers, known encodings and pointer rules. */
 #include "check.h"
 
-#ifndef __cplusplus
-#include <stdalign.h>
-#endif
-
-static void layouts(void) {
-    CHECK(sizeof(numkit_bid32) == 4 && alignof(numkit_bid32) == alignof(uint32_t));
-    CHECK(sizeof(numkit_bid64) == 8 && alignof(numkit_bid64) == alignof(uint64_t));
-    CHECK(sizeof(numkit_bid128) == 16 && alignof(numkit_bid128) == alignof(uint64_t));
-    CHECK(offsetof(numkit_bid128, lo) == 0 && offsetof(numkit_bid128, hi) == 8);
-    CHECK(offsetof(numkit_bid32_result, flags) == 4);
-    CHECK(offsetof(numkit_bid64_result, flags) == 8);
-    CHECK(offsetof(numkit_bid128_result, flags) == 16);
-    CHECK(offsetof(numkit_bid32_checked, error) == 4);
-    CHECK(offsetof(numkit_bid64_checked, error) == 8);
-    CHECK(offsetof(numkit_bid128_checked, error) == 16);
-    CHECK(offsetof(numkit_comparison, flags) == 4 && sizeof(numkit_comparison) == 8);
-    CHECK(offsetof(numkit_scaled128_result, error) == 24);
-    CHECK(offsetof(numkit_decimal_result, flags) == sizeof(void *));
-    CHECK(offsetof(numkit_decimal_log_gamma_result, sign) == sizeof(void *));
-    CHECK(offsetof(numkit_decimal_log_gamma_result, flags) == sizeof(void *) + 4);
-    if (alignof(uint64_t) == 8) {
-        CHECK(sizeof(numkit_bid32_result) == 8);
-        CHECK(sizeof(numkit_bid64_result) == 16);
-        CHECK(sizeof(numkit_bid128_result) == 24);
-        CHECK(sizeof(numkit_scaled128_result) == 32);
-        CHECK(sizeof(numkit_bid32_sincos_result) == 12);
-        CHECK(sizeof(numkit_bid64_sincos_result) == 24);
-        CHECK(sizeof(numkit_bid128_sincos_result) == 40);
-    }
-    CHECK(sizeof(numkit_order) == 4 && sizeof(numkit_class) == 4);
-    CHECK(sizeof(numkit_rounding) == 4 && sizeof(numkit_error) == 4);
-    CHECK(sizeof(numkit_scaled128) == 24 && alignof(numkit_scaled128) == alignof(uint64_t));
-    CHECK(offsetof(numkit_scaled128, lo) == 0 && offsetof(numkit_scaled128, hi) == 8);
-    CHECK(offsetof(numkit_scaled128, scale) == 16 && offsetof(numkit_scaled128, reserved) == 20);
-}
+#include "layout.h"
 
 /* These numbers must never change. */
 static void constants(void) {
@@ -186,7 +152,6 @@ static void scaled(void) {
 #include "rules.h"
 
 int main(void) {
-    layouts();
     constants();
     encodings();
     scaled();

@@ -15,6 +15,8 @@ mod stirling;
 pub(crate) use compact::{try_sin_cos, try_trig};
 pub(crate) use gamma::gamma;
 pub(crate) use gaussian::{const_erf, const_erfc, erf, erfc};
+/// Magnitudes of the Stirling coefficients shared by the directed kernels.
+pub(crate) const STIRLING: &[(u128, u64)] = &stirling::COEFFICIENTS;
 
 /// Function evaluation with an error bound and a rounding test.
 pub(crate) mod approx;
@@ -126,9 +128,6 @@ impl Input {
     /// their native representation until the large integer multiply.
     #[cfg(feature = "alloc")]
     pub(crate) fn large(self, precision: usize) -> Option<crate::math::Reduced> {
-        if self.wide().adjusted() > crate::Bid256::EMAX {
-            return None;
-        }
         let m = crate::BigUint::from_bytes_le(&self.coeff.to_le_bytes::<64>());
         crate::math::Reduced::new(self.neg, &m, self.exp, precision)
     }

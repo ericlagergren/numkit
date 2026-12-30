@@ -147,26 +147,25 @@ fn signs_domains_and_diagnostics() -> Test {
 }
 
 #[test]
-fn budgets_and_traps() -> Test {
-    let mut cx = Context::new(100)?;
-    cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
+fn large_degrees_and_traps() -> Test {
+    let mut cx = Context::new(20)?;
+    cx.traps = Status::INEXACT;
     cx.raise(Status::OVERFLOW);
     let two = Decimal::from(2);
-    for n in [u32::MAX, 1025, 1024] {
-        assert_eq!(
-            cx.checked(|c| c.nth_root(&two, n)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-        assert_eq!(
-            cx.checked(|c| c.recip_nth_root(&two, n)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+    for (n, root, recip) in [
+        (u32::MAX, "1.0000000001613859042", "0.99999999983861409578"),
+        (1025, "1.0006764698543632684", "0.99932398744774950023"),
+        (1024, "1.0006771306930663567", "0.99932332750265075236"),
+    ] {
+        assert_eq!(cx.nth_root(&two, n).to_string(), root);
+        assert_eq!(cx.recip_nth_root(&two, n).to_string(), recip);
     }
-    // The perfect-power test does not need 1024 guard-digit blocks.
-    assert_eq!(cx.nth_root(&Decimal::ONE, 1024), Decimal::ONE);
+    for n in [1024, u32::MAX] {
+        assert_eq!(cx.nth_root(&Decimal::ONE, n), Decimal::ONE);
+    }
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
     for _ in 0..2 {
         assert_eq!(
@@ -176,8 +175,7 @@ fn budgets_and_traps() -> Test {
     }
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     let mut large = Context::new(100_001)?;
-    assert!(large.nth_root(&two, 2).is_nan());
-    assert_eq!(large.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(large.nth_root(&two, 2), large.sqrt(&two));
     Ok(())
 }
 
@@ -203,17 +201,27 @@ fn perfect_cubes_before_padding() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn reciprocal_square_root_double_width() -> Test {
-    // An arbitrarily small positive increment makes the reciprocal
-    // square root strictly less than 1, even at low output precision.
-    let x: Decimal = format!("1.{}1", "0".repeat(100_001)).parse()?;
-    let mut c = Context::new(4)?.with_rounding(Rounding::Floor);
-    assert_eq!(c.recip_nth_root(&x, 2), Decimal::new(9999, 4));
-    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-    c.rounding = Rounding::Ceiling;
-    assert_eq!(c.recip_nth_root(&x, 2), Decimal::ONE);
-    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-    assert!(c.recip_nth_root(&x, 3).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+fn cube_root_distinguishes_long_neighbors_of_a_tie() -> Test {
+    // 15.625 = 2.5^3. Vary a digit well beyond the rounding precision.
+    let below: Decimal = "15.62499999999999999999999999999999999999".parse()?;
+    let tie = Decimal::new(15625, 3);
+    let above: Decimal = "15.62500000000000000000000000000000000001".parse()?;
+    let mut cx = Context::new(1)?;
+    for (mode, ties) in [
+        (Rounding::HalfEven, [2, -2]),
+        (Rounding::HalfUp, [3, -3]),
+        (Rounding::HalfCeiling, [3, -2]),
+        (Rounding::HalfFloor, [2, -3]),
+    ] {
+        cx.rounding = mode;
+        for (x, expected) in [(&below, 2), (&tie, ties[0]), (&above, 3)] {
+            assert_eq!(cx.cbrt(x), Decimal::from(expected));
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+        for (x, expected) in [(-&below, -2), (-&tie, ties[1]), (-&above, -3)] {
+            assert_eq!(cx.cbrt(&x), Decimal::from(expected));
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+    }
     Ok(())
 }

@@ -2,16 +2,16 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalArithmetic, DecimalConvert,
-    DecimalExpRound, DecimalMean, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
-    ExtendedInterval as E, Fixed64, Interval, IntervalEndpoint, Rounding,
+    Arithmetic, Ball, Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Convert,
+    DecimalExpRound, Decoration, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExtendedInterval as E,
+    Fixed64, Interval, IntervalEndpoint, Mean, Rounding,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 // A positive input 2^k gives k or −k. Include zero, a negative point and
 // both missing bounds to distinguish unbounded images from clipped ones.
-fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
+fn grid<T: Arithmetic + Convert + Debug>(
     mut evaluate: impl FnMut(E<T>, T) -> Result<E<T>, ConversionError>,
 ) -> Test {
     let number = |raw| T::try_from_rounded(&Fixed64::<2>::from_raw(raw), Rounding::HalfEven);
@@ -52,7 +52,7 @@ fn grid<T: DecimalArithmetic + DecimalConvert + Debug>(
     Ok(())
 }
 
-fn word<T: DecimalExpRound + DecimalMean + IntervalEndpoint + Debug>() -> Test {
+fn word<T: DecimalExpRound + Mean + IntervalEndpoint + Debug>() -> Test {
     grid(E::<T>::try_log_base)?;
     let one = Interval::singleton(T::ONE)?;
     let zero = Interval::singleton(T::ZERO)?;
@@ -218,7 +218,7 @@ mod decimal {
     }
 
     #[test]
-    fn precision_and_domain_errors() -> Test {
+    fn long_operands_and_domain_errors() -> Test {
         let mut cx = Context::UNLIMITED;
         let x = Interval::singleton(D::from(3))?;
         for b in [D::ZERO, D::ONE, -D::ONE] {
@@ -241,10 +241,10 @@ mod decimal {
         let long = Interval::singleton(format!("1.{}1", "0".repeat(4096)).parse::<D>()?)?;
         let mut cx = Context::new(5)?;
         assert_eq!(
-            long.log_base_with(&D::from(3), &mut cx),
-            Err(ConversionError::Range)
+            long.log_base_with(&D::from(3), &mut cx)?,
+            Interval::new(D::new(91023, 4102), D::new(91024, 4102))?
         );
-        assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
         let mut cx = Context::new(3)?.with_exponents(-1, 1)?;
         let ray = E::new(None, Some("1E+150".parse::<D>()?));
         assert_eq!(ray.log10_with(&mut cx), Err(ConversionError::Range));

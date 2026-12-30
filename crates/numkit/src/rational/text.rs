@@ -5,28 +5,18 @@ use super::{Parts, Rational32, Rational64, Rational128, Rational256, Wide};
 use crate::ConversionError;
 
 /// Validate digits consistently across primitive and arbitrary precision parsers.
-fn split(s: &str, max_digits: usize) -> Result<(bool, &str, &str), ConversionError> {
-    // Only the leading sign and slash can be present in addition to digits.
-    if s.len() > max_digits.saturating_add(2) {
-        return Err(ConversionError::Range);
-    }
+fn split(s: &str) -> Result<(bool, &str, &str), ConversionError> {
     let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
-    let (a, d, digits) = match unsigned.split_once('/') {
-        Some((a, d)) => (a, d, a.len() + d.len()),
-        None => (unsigned, "1", unsigned.len()),
-    };
+    let (a, d) = unsigned.split_once('/').unwrap_or((unsigned, "1"));
     if a.is_empty() || d.is_empty() || !a.bytes().chain(d.bytes()).all(|c| c.is_ascii_digit()) {
         return Err(ConversionError::Invalid);
-    }
-    if digits > max_digits {
-        return Err(ConversionError::Range);
     }
     Ok((s.starts_with('-'), a, d))
 }
 
 /// Parse up to 512 bits before reduction and destination checks.
-fn read(s: &str, max_digits: usize) -> Result<Parts, ConversionError> {
-    let (neg, a, b) = split(s, max_digits)?;
+fn read(s: &str) -> Result<Parts, ConversionError> {
+    let (neg, a, b) = split(s)?;
     let n = Wide::from_str_radix(a, 10).map_err(|_| ConversionError::Range)?;
     let d = Wide::from_str_radix(b, 10).map_err(|_| ConversionError::Range)?;
     if d.bit_len() == 0 {
@@ -39,55 +29,29 @@ fn read(s: &str, max_digits: usize) -> Result<Parts, ConversionError> {
 macro_rules! text {
     ($name:ident) => {
         impl $name {
-            /// Parse a signed integer or a fraction such as `-3/5` without allocation.
-            /// The denominator must be unsigned. Count all written digits,
-            /// including leading zeros in either component, against `max_digits`
-            /// before reduction. For integers the implicit denominator is free.
+            /// Parse an exact decimal. An optional sign, point, repeating
+            /// block after the point and signed exponent are accepted. For
+            /// example, `-0.1(6)` represents −1/6.
             ///
-            /// # Errors
-            ///
-            /// Returns [`ConversionError::Range`] for too many digits, a component
-            /// magnitude exceeding 512 bits before reduction or a reduced value
-            /// outside the destination range. A length check can reject input
-            /// before validation. Otherwise malformed syntax gives
-            /// [`ConversionError::Invalid`] and a zero denominator gives
-            /// [`ConversionError::DivisionByZero`].
-            pub fn parse_ratio_with_limit(
-                s: &str,
-                max_digits: usize,
-            ) -> Result<Self, ConversionError> {
-                Self::fit(read(s, max_digits)?)
-            }
-
-            /// Parse an exact decimal without allocation. An optional sign,
-            /// point, repeating block after the point and signed exponent
-            /// are accepted. For example, `-0.1(6)` represents −1/6.
+            /// The fixed workspace holds 154 digits. It limits both the count
+            /// of all written digits and the mantissa digits plus the absolute
+            /// exponent. With `alloc`, longer inputs are reduced exactly
+            /// before narrowing.
             ///
             /// # Errors
             ///
             /// Returns [`ConversionError::Invalid`] for malformed input and
             /// [`ConversionError::Range`] for values outside the reduced
-            /// component range or the 154-digit work budget described by
-            /// [`Self::parse_decimal_with_limit`].
+            /// component range or, without `alloc`, the workspace. The length
+            /// check can precede the validation of the syntax.
             pub fn parse_decimal(s: &str) -> Result<Self, ConversionError> {
-                Self::parse_decimal_with_limit(s, parse::LIMIT)
-            }
-
-            /// Parse a decimal with a work limit capped at 154 digits.
-            /// Both the total count of digits (including leading zeros,
-            /// repeating block and exponent digits) and the mantissa
-            /// digit count plus the absolute exponent must fit the limit.
-            /// Reduction uses 512-bit intermediates before narrowing.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::parse_decimal`]. A length check can reject
-            /// oversized input before validating its syntax.
-            pub fn parse_decimal_with_limit(
-                s: &str,
-                max_digits: usize,
-            ) -> Result<Self, ConversionError> {
-                Self::fit(parse::bounded(s, max_digits)?)
+                match parse::bounded(s) {
+                    #[cfg(feature = "alloc")]
+                    Err(ConversionError::Range) => {
+                        Self::try_from(super::Rational::parse_narrow(s)?)
+                    }
+                    result => Self::fit(result?),
+                }
             }
         }
         impl fmt::Display for $name {
@@ -105,8 +69,22 @@ macro_rules! text {
         }
         impl FromStr for $name {
             type Err = ConversionError;
+            /// Parse a signed integer or a fraction such as `-3/5`. The
+            /// denominator must be unsigned.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for a component magnitude
+            /// exceeding 512 bits without `alloc`, or a reduced value outside
+            /// the destination range. Malformed syntax gives
+            /// [`ConversionError::Invalid`] and a zero denominator gives
+            /// [`ConversionError::DivisionByZero`].
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                Self::parse_ratio_with_limit(s, usize::MAX)
+                match read(s) {
+                    #[cfg(feature = "alloc")]
+                    Err(ConversionError::Range) => Self::try_from(s.parse::<super::Rational>()?),
+                    result => Self::fit(result?),
+                }
             }
         }
     };
@@ -140,37 +118,21 @@ fn integer(digits: &str) -> Result<crate::BigUint, ConversionError> {
 #[cfg(feature = "alloc")]
 impl FromStr for super::Rational {
     type Err = ConversionError;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_ratio_with_limit(s, usize::MAX)
-    }
-}
-
-#[cfg(feature = "alloc")]
-impl super::Rational {
     /// Parse a signed integer or a fraction with an unsigned denominator.
-    /// Count all written digits against `max_digits`, including leading zeros
-    /// in either component. The sign, slash and an integer's implicit
-    /// denominator do not count. Check the budget before allocating
-    /// coefficient storage or reducing the ratio.
     ///
     /// # Errors
     ///
-    /// Returns [`ConversionError::Range`] for too many digits,
-    /// [`ConversionError::Invalid`] for malformed syntax and
+    /// Returns [`ConversionError::Invalid`] for malformed syntax and
     /// [`ConversionError::DivisionByZero`] for a zero denominator.
-    /// A length check can reject input before validation.
     ///
     /// ```
-    /// use numkit::{ConversionError, Rational};
+    /// use numkit::Rational;
     ///
-    /// let x = Rational::parse_ratio_with_limit("-006/012", 6)?;
-    /// assert_eq!(x, Rational::new(-1, 2)?);
-    /// assert_eq!(Rational::parse_ratio_with_limit("-006/012", 5), Err(ConversionError::Range));
-    /// assert_eq!(Rational::parse_ratio_with_limit("+1", 1)?, Rational::ONE);
-    /// # Ok::<(), ConversionError>(())
+    /// assert_eq!("-006/012".parse::<Rational>()?, Rational::new(-1, 2)?);
+    /// # Ok::<(), numkit::ConversionError>(())
     /// ```
-    pub fn parse_ratio_with_limit(s: &str, max_digits: usize) -> Result<Self, ConversionError> {
-        let (neg, a, b) = split(s, max_digits)?;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (neg, a, b) = split(s)?;
         let n = crate::BigInt::from(integer(a)?);
         let d = integer(b)?;
         Self::from_ratio(if neg { -n } else { n }, d)

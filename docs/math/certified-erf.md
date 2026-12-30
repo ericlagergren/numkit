@@ -1,0 +1,126 @@
+# Certified Decimal error functions
+
+The [Gaussian methods](../../crates/numkit/src/math/certified_exp/gaussian.rs)
+require `alloc`. For a finite-precision context they use its rounding mode,
+precision, exponent range and clamp setting. A successful result certifies
+both the representation and the conditions.
+
+| Method | Function | −∞ | ±0 | +∞ |
+| --- | --- | --- | --- | --- |
+| `Context::erf_certified` | erf(x) | −1 | input zero | 1 |
+| `Context::erfc_certified` | 1 − erf(x) | 2 | 1 | 0 |
+
+Exact special values undergo the usual context rounding and clamping.
+Signaling NaNs raise invalid operation. The ordinary decimal methods use these same kernels.
+
+## Budget and rounding
+
+`erf_certified_with_limit` and `erfc_certified_with_limit` accept a
+maximum number of working decimal places. The default is `Context::MAX_PRECISION`. NaNs, infinities and signed zeros bypass the budget.
+Other inputs require a finite destination precision p within budget.
+Start at w = min(p+24, budget) and double w up to the budget. A result
+at a caller-selected ceiling can still be unresolved.
+
+Round both endpoints of the final enclosure in private copies of the
+destination context. Require identical representations, including the
+exponent and sign of zero, and identical conditions including inexact.
+Monotonicity fixes the rounded value everywhere between the endpoints.
+The exact answer must also lie strictly on one side of that rounded value.
+For example, a tight interval around 0.125 can round uniformly to 0.125
+at three digits and still fail this last check. The bounds must exclude
+0.125 before reporting inexact. This check avoids any irrationality
+assumption. For a signed interval, pre-rounding tininess changes at
+a single normal threshold, so equal endpoint conditions determine that
+flag too. If refinement cannot decide the result and flags, return a
+quiet NaN and add only `INSUFFICIENT_STORAGE` to the caller's status.
+
+## Directed factors
+
+Write u = |x|, z = u², B = 10^w and s = min(0, adjusted(u)). Retain
+floor and ceiling of B u 10^(−s) and square with outward rescaling to
+bound B z. The separate exponent s keeps the relative precision of tiny
+erf values. The [integer bounds for π](constants.md) give bounds on B√π
+by multiplying by B and taking directed integer square roots. Apply the
+[exponential bounds](certified-exp.md) to both endpoints of −z in order
+and multiply the resulting coefficients and scales exactly by the
+corresponding lower and upper factors.
+
+### Central series
+
+Start from the defining integral of erf and set t = u v. Then
+
+    erf(u) = 2u exp(−z) / √π · ∫₀¹ exp(z(1−v²)) dv
+           = 2u exp(−z) / √π · Σ tₙ
+    t₀ = 1,    tₙ = tₙ₋₁ · 2z/(2n+1).
+
+The integral of (1−v²)ⁿ on [0,1] is 2n/(2n+1) times the previous
+integral by integration by parts. This gives the recurrence after
+expanding the exponential and integrating the nonnegative terms.
+Multiply and divide with integer floors and ceilings. Once the upper
+bound on tₙ is at most one unit on the grid and 4z ≤ 2n+3 is proved,
+the omitted sum from n onward lies between zero and twice that upper
+bound. Stop after at most 6w+16 terms. If the tail test has not passed,
+retry with a larger grid or signal exhaustion.
+
+### Direct complementary tail
+
+When the lower integer bound on z reaches ceil(w/2), use
+
+    Iₙ = ∫₀^∞ tⁿ exp(−t²−2ut) dt,
+    erfc(u) = 2 exp(−z) I₀ / √π.
+
+Integrating the derivative of tⁿ exp(−t²−2ut) gives
+1 = 2u I₀ + 2I₁ and n Iₙ₋₁ = 2u Iₙ + 2Iₙ₊₁ for n ≥ 1. Thus
+
+    Rₙ = Iₙ / Iₙ₋₁ = n / (2(u + Rₙ₊₁)),
+    erfc(u) = exp(−z) / (√π (u + R₁)).
+
+Every ratio is positive. At depth d, start with 0 ≤ R_d ≤ d/(2u).
+Working backwards, divide by the upper denominator for the lower bound
+and by the lower denominator for the upper bound. Both divisions share
+the exact scaled numerator k·10^(2w)/2 at level k. The
+[existing depth estimate](../../crates/numkit/src/math/gaussian.rs)
+is capped at 8w+8. Every such depth yields an enclosure. The estimate
+affects efficiency only. The direct expression preserves the tail even
+when rounding erf would give exactly one.
+
+In either regime recover the requested value using odd symmetry of
+erf and erfc(−u) = 2 − erfc(u). Direct each addition and subtraction
+outwards. Keep the sign through final rounding.
+
+## Open intervals and costs
+
+For u > 0, the integral gives 0 < erf(u) < 2u. If adjusted(u) < −p−2,
+erfc(x) lies strictly inside half the neighboring spacing on its
+known side of one. The positive ratio R₁ also proves
+
+    0 < erfc(u) < exp(−z) / (u√π).
+
+When z ≥ 3(p+2), the omitted tail in ±erf(u) or erfc(−u) is strictly
+between zero and 10^(−p−2), since exp(3) > 10. Project a small nonzero
+displacement on the same side of the limiting integer. It shares the
+rounded result, pre-rounding tininess and inexactness in all ten modes.
+For u ≥ 2·10⁹ the same inequality puts the direct positive tail strictly
+inside the first half-step above zero even at the smallest possible
+Etiny, since 4·10¹⁸ / 3 exceeds 10¹⁸ + `Context::MAX_PRECISION`. No giant power of ten
+is constructed.
+
+Each working grid uses O(w) series terms or continued fraction levels.
+Exact integer intermediates can use three times the working width plus
+guards. A long input can require scanning its discarded digits on every
+retry. The ceiling limits the grid and recurrence lengths, without a
+fixed bound on input length or elapsed time.
+
+## Independent checks
+
+[The reference generator](../../tools/certified_erf.py) uses directed
+GNU MPFR evaluations on both endpoints of each input enclosure and
+libmpdec for final decimal rounding. [The tests](../../crates/numkit/tests/certified_erf.rs)
+cover all rounding modes near normal and subnormal boundaries, inputs
+on either side of the series switch, long coefficients, ambiguous
+inexact flags and extreme exponential ranges.
+
+```sh
+python3 -B tools/certified_erf.py | cmp - crates/numkit/tests/certified_erf.txt
+cargo test --locked -p numkit --features alloc --test certified_erf
+```

@@ -1,6 +1,6 @@
 //! Circular functions in units of a caller-specified full turn.
 
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// One half, used for the exact angles with denominator 12.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -19,17 +19,17 @@ enum Circular {
 impl Context {
     /// Sine of 2πx/u, where u is the number of units in a turn.
     /// Zero units or an infinite angle signal invalid operation.
-    pub fn sin_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn sin_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.circular_units(&x.as_decimal(), u, Circular::Sin)
     }
 
     /// Cosine of 2πx/u. Domain and units follow [`Self::sin_u`].
-    pub fn cos_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn cos_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.circular_units(&x.as_decimal(), u, Circular::Cos)
     }
 
     /// Tangent of 2πx/u. Odd quarter turns signal division by zero.
-    pub fn tan_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn tan_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.circular_units(&x.as_decimal(), u, Circular::Tan)
     }
 
@@ -93,22 +93,22 @@ impl Context {
 
     /// Inverse sine in units of u per turn. A zero scale gives signed
     /// zero for inputs in the domain.
-    pub fn asin_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn asin_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.inverse_units(&x.as_decimal(), &Decimal::ONE, u, Circular::Sin)
     }
 
     /// Inverse cosine in units of u per turn, between zero and u/2.
-    pub fn acos_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn acos_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.inverse_units(&x.as_decimal(), &Decimal::ONE, u, Circular::Cos)
     }
 
     /// Inverse tangent in units of u per turn, between −u/4 and u/4.
-    pub fn atan_u(&mut self, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn atan_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
         self.atan2_u(x, &Decimal::ONE, u)
     }
 
     /// Polar angle in units of u per turn, between −u/2 and u/2.
-    pub fn atan2_u(&mut self, y: &impl DecimalOperand, x: &impl DecimalOperand, u: u64) -> Decimal {
+    pub fn atan2_u(&mut self, y: &impl Operand, x: &impl Operand, u: u64) -> Decimal {
         self.inverse_units(&y.as_decimal(), &x.as_decimal(), u, Circular::Tan)
     }
 

@@ -9,8 +9,8 @@ inputs. [SUPPORT.md](../../SUPPORT.md) defines the public promises,
 family. Each row names the test binary and test, oracle, expected observations,
 benchmark and scope. A partial row has working checks with remaining gaps.
 [Verification](../../VERIFICATION.md#test-audit) records measured results
-and reproduction commands. See the [initial per-file coverage](coverage.csv) for the
-all-features and real measurements. The sections below give the
+and reproduction commands. The [per-file snapshot](coverage.csv) includes
+nightly branch counters for the all-features build. The sections below give the
 original risks and acceptance criteria for further work.
 
 ## P0. Make the test and benchmark results trustworthy
@@ -77,7 +77,7 @@ boundary cases alongside generated data, and save seeds and minimized inputs.
 Extend [the rustdoc inventory](../../tools/kernels/inventory.py) beyond
 inherent methods in core and alloc. Include traits and implementations,
 operators, macros, free functions, feature-specific exports and
-[numkit-real](../../crates/real/README.md). Reconcile with [crate exports](../../crates/numkit/src/lib.rs),
+[real enclosures](../real/README.md). Reconcile with [crate exports](../../crates/numkit/src/lib.rs),
 Cargo targets and the test names listed by each build. Inventory internal
 dispatch and fallback paths separately. An exported method can reach several
 kernels and many methods can share one.
@@ -85,7 +85,7 @@ kernels and many methods can share one.
 Track each contract in a checked-in table. Include the type family, operation,
 feature/target, rule and source version, test name, independent reference,
 required outcomes, benchmark or reason it needs none, and status. Use
-`missing`, `partial`, `verified` or a scoped exception with rationale,
+`missing`, `partial`, `tested` or a scoped exception with rationale,
 reviewer and revisit condition. Allow grouped rows only when the harness
 reports every represented type. For example, `Bid96/Dpd96 × exp_round`
 has local [limit tests](../../crates/numkit/tests/elementary_limits.rs) and a
@@ -93,8 +93,8 @@ has local [limit tests](../../crates/numkit/tests/elementary_limits.rs) and a
 Both encodings run in all ten rounding modes.
 
 Collect per-module line and region coverage with `cargo llvm-cov`, keeping
-core, alloc, all features and real reports separate as well as merged.
-Add branch coverage on a compatible nightly. Report production code
+core, alloc and all features reports separate as well as merged.
+Collect branch coverage with the pinned nightly. Report production code
 separately from fixtures, proofs and generated tables. Review uncovered
 branches for rounding, sign, special values, error returns, capacity and
 dispatch first. Require a test or explained exception for every changed
@@ -117,8 +117,7 @@ cannot distinguish those cases.
 - Cross p = 16/17, 34/35 and 70/71 with the precision where the deciding
   term stops fitting. For `exp(5 × 10^-p)`, the second term is
   `1.25 × 10^(1-2p)`. At p = 50,001 it lies beyond 100,000 places but
-  still moves the result above halfway. At p = 99,968 the initial 32
-  guard places just fit. At 99,969 check the failure signal separately.
+  still moves the result above halfway.
 - Include inputs where the nonlinear term crosses a boundary, so always
   setting a sticky bit also fails. Verify the quantum, flags, traps and
   restoration of rounding mode. For an enclosure require containment or
@@ -281,8 +280,8 @@ unit tests.
 
 - **On pull requests** retain [current CI](../../.github/workflows/ci.yml),
   including the Rust 1.94 subset, representative lints, external conformance,
-  bounded fuzzing, wasm no-allocator link, allocation counts and, with the
-  `full-ci` label, [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
+  bounded fuzzing, wasm no-allocator link, allocation counts and automatic
+  [proof checks](../../.github/workflows/proofs.yml). Add fixture validation,
   workload correctness and coverage review for changed contracts. Check
   that expected tests actually ran under their feature gates.
 - **On main and manual runs** retain stable/MSRV feature combinations,
@@ -297,12 +296,15 @@ unit tests.
   benchmarks on x86-64 and AArch64. Exercise the scalar path under Miri
   where supported. Track the native masked load on actual hardware.
   [Kernel CI](../../.github/workflows/kernels.yml) runs on driver, source,
-  example and benchmark changes in pull requests labeled `full-ci`. [Audit CI](../../.github/workflows/audit.yml)
+  example and benchmark changes in pull requests labeled `full-ci`. It also
+  runs weekly on both architectures against the first-parent revision from
+  a week earlier (the previous commit for younger repositories). The x86-64
+  run archives the core, alloc and all-feature API inventory. [Audit CI](../../.github/workflows/audit.yml)
   collects feature coverage and runs mutations and live consumers.
 
 To close the audit, require a passing test for each inventory row and
 either a benchmark or a documented reason to omit one. List approved
-exceptions separately and leave them out of verified totals. Resolve all
+exceptions separately and leave them out of tested totals. Resolve all
 unexplained skips, untriaged discrepancies and surviving non-equivalent
 targeted mutations. Archive per-feature coverage, corpus counts, seeds,
 raw timings and proof scope with the revision. Update the verification
@@ -312,7 +314,7 @@ guide from those artifacts and narrow any unsupported claims.
 
 Run from the repository root. The last two commands need the external
 dependencies and pinned archives in [the verification guide](../../VERIFICATION.md#reproduce-the-external-checks).
-The default workspace selection omits `numkit-real` and `numkit-comparison`.
+The default workspace selection omits `numkit-comparison` and the [integrations](../../integrations/README.md).
 [The comparison client tests](../../crates/comparison/tests/cli.rs) verify exact
 sums, products and quotients for five backends and reject malformed jobs.
 The bench build checks compilation only. Use the [paired driver](../../tools/kernels/README.md) for measurements.
@@ -328,7 +330,6 @@ cargo test --locked
 cargo test --locked --features alloc --test gda_spec --test gda_model --test gda_native
 cargo test --locked --features proptest,arbitrary --test generators
 cargo test --locked --all-features
-cargo test --locked -p numkit-real
 cargo test --locked -p numkit-comparison --test cli
 cargo test --locked --release --lib interchange
 cargo run --locked --release --manifest-path tools/noalloc/Cargo.toml --features count

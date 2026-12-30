@@ -315,22 +315,21 @@ fn guarded_underflow_is_not_a_pole() -> Test {
 }
 
 #[test]
-fn root_work_and_exactness_limits() -> Test {
+fn large_degrees_and_exact_contexts() -> Test {
     let mut cx = Context::new(10)?;
     let x = I::singleton(D::ONE)?;
     for n in [1025, u32::MAX] {
-        assert_eq!(x.nth_root_with(n, &mut cx), Err(ConversionError::Range));
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert_eq!(
-            x.recip_nth_root_with(n, &mut cx),
-            Err(ConversionError::Range)
-        );
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(x.nth_root_with(n, &mut cx)?, x);
+        assert_eq!(x.recip_nth_root_with(n, &mut cx)?, x);
     }
-    let mut cx = Context::new(100)?;
     let x = I::singleton(D::from(2))?;
-    assert_eq!(x.nth_root_with(1024, &mut cx), Err(ConversionError::Range));
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for (n, lo, hi) in [
+        (1024, "1.000677130", "1.000677131"),
+        (u32::MAX, "1.000000000", "1.000000001"),
+    ] {
+        let want = I::new(lo.parse()?, hi.parse()?)?;
+        assert_eq!(x.nth_root_with(n, &mut cx)?, want);
+    }
     let mut exact = Context::UNLIMITED;
     let x = I::singleton(D::from(27))?;
     assert_eq!(

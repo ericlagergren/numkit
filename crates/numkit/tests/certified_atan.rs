@@ -3,6 +3,11 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_atan/arcs.rs"]
+mod arcs;
+#[path = "certified_atan/polar.rs"]
+mod polar;
+
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,
@@ -20,14 +25,23 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn directed_mpfr() -> Test {
-    let mut count = 0;
-    for line in include_str!("certified_atan.txt").lines() {
+    let mut counts = [0; 4];
+    for line in include_str!("certified_atan.txt")
+        .lines()
+        .chain(include_str!("certified_atan2.txt").lines())
+        .chain(include_str!("certified_arcs.txt").lines())
+    {
         let mut fields = line.split_whitespace();
         let emin = fields.next().unwrap().parse()?;
         let emax = fields.next().unwrap().parse()?;
         let p = fields.next().unwrap().parse()?;
-        assert_eq!(fields.next(), Some("atan"));
-        let x: Decimal = fields.next().unwrap().parse()?;
+        let op = fields.next().unwrap();
+        let x = op
+            .strip_prefix("atan2/")
+            .map(str::parse)
+            .transpose()?
+            .unwrap_or(Decimal::ONE);
+        let y: Decimal = fields.next().unwrap().parse()?;
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
             .with_clamp(true);
@@ -48,15 +62,32 @@ fn directed_mpfr() -> Test {
                     expected |= flag;
                 }
             }
-            let got = cx.atan_certified(&x);
-            let flags = cx.clear_status();
-            assert_eq!(got.to_string(), number, "{x} {mode:?} {flags:?}");
-            assert_eq!(flags, expected, "{x} {mode:?}");
-            count += 1;
+            if matches!(op, "asin" | "acos") {
+                let got = if op == "asin" {
+                    counts[2] += 1;
+                    cx.asin_certified(&y)
+                } else {
+                    counts[3] += 1;
+                    cx.acos_certified(&y)
+                };
+                assert_eq!(got.to_string(), number, "{op}({y}) {mode:?}");
+                assert_eq!(cx.clear_status(), expected, "{op}({y}) {mode:?}");
+                continue;
+            }
+            if op == "atan" {
+                let got = cx.atan_certified(&y);
+                assert_eq!(got.to_string(), number, "atan({y}) {mode:?}");
+                assert_eq!(cx.clear_status(), expected, "atan({y}) {mode:?}");
+                counts[0] += 1;
+            }
+            let got = cx.atan2_certified(&y, &x);
+            assert_eq!(got.to_string(), number, "atan2({y},{x}) {mode:?}");
+            assert_eq!(cx.clear_status(), expected, "atan2({y},{x}) {mode:?}");
+            counts[1] += 1;
         }
         assert!(fields.next().is_none());
     }
-    assert_eq!(count, 840);
+    assert_eq!(counts, [840, 1760, 680, 680]);
     Ok(())
 }
 
@@ -95,17 +126,13 @@ fn exact_zero_clamping_and_nans() -> Test {
         ("0e1234", -2, Status::CLAMPED),
     ] {
         let x: Decimal = x.parse()?;
-        let y = cx.atan_certified_with_limit(&x, 0);
+        let y = cx.atan_certified(&x);
         assert!(y.is_zero());
         assert_eq!(y.is_sign_negative(), x.is_sign_negative());
         assert_eq!(y.exponent(), exponent);
         assert_eq!(cx.clear_status(), flags);
     }
-    assert_eq!(
-        cx.atan_certified_with_limit(&"-NaN7".parse()?, 0)
-            .to_string(),
-        "-NaN7"
-    );
+    assert_eq!(cx.atan_certified(&"-NaN7".parse()?).to_string(), "-NaN7");
     assert_eq!(cx.status(), Status::EMPTY);
     assert_eq!(cx.atan_certified(&"sNaN8".parse()?).to_string(), "NaN8");
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
@@ -131,7 +158,7 @@ fn tiny_corridor_and_tininess_before_rounding() -> Test {
                     let flags = cx.clear_status();
                     assert!(want.total_cmp(&cx.round(&hi)).is_eq());
                     assert_eq!(cx.clear_status(), flags);
-                    let got = cx.atan_certified_with_limit(x, p);
+                    let got = cx.atan_certified(x);
                     assert!(got.total_cmp(&want).is_eq());
                     assert_eq!(cx.clear_status(), flags);
                 }
@@ -142,7 +169,7 @@ fn tiny_corridor_and_tininess_before_rounding() -> Test {
     // Just below the smallest normal, even if the result rounds back up.
     let x: Decimal = "1e-999999999999999999".parse()?;
     let mut cx = Context::DEFAULT;
-    assert_eq!(cx.atan_certified_with_limit(&x, 16), x);
+    assert_eq!(cx.atan_certified(&x), x);
     let tiny = Status::INEXACT | Status::ROUNDED | Status::SUBNORMAL | Status::UNDERFLOW;
     assert_eq!(cx.clear_status(), tiny);
     cx.rounding = Rounding::Floor;
@@ -182,7 +209,7 @@ fn long_reciprocal_inputs() -> Test {
         let upper = cx.atan_certified(&b);
         assert!(lower.total_cmp(&upper).is_eq());
         cx.clear_status();
-        let value = cx.atan_certified_with_limit(&x, 64);
+        let value = cx.atan_certified(&x);
         assert!(value.total_cmp(&lower).is_eq());
         assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     }
@@ -190,37 +217,54 @@ fn long_reciprocal_inputs() -> Test {
 }
 
 #[test]
-fn quotas_and_retry() -> Test {
+fn refinement_near_midpoints() -> Test {
     let x =
         "0.12514727383391626895463596884156227872650572034309177987149533689445143191999428880129"
             .parse()?;
     let mut cx = Context::new(3)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
     cx.raise(Status::OVERFLOW);
-    assert_eq!(
-        cx.checked(|c| c.atan_certified_with_limit(&x, 25)),
-        Err(Status::INSUFFICIENT_STORAGE)
-    );
+    assert_eq!(cx.atan_certified(&x), Decimal::new(124, 3));
+    assert_eq!(cx.check(), Err(Status::INEXACT));
     assert_eq!(
         cx.clear_status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
-    assert_eq!(cx.atan_certified_with_limit(&x, 150), Decimal::new(124, 3));
-    assert_eq!(cx.check(), Err(Status::INEXACT));
-    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-    for arg in [Decimal::ONE, Decimal::INFINITY, Decimal::new(1, 250)] {
-        assert!(cx.atan_certified_with_limit(&arg, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        assert!(cx.atan_certified_with_limit(&x, usize::MAX).is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    }
-    // Overlapping angle bounds near a reduction threshold cannot
-    // justify a decision with a single place of working precision.
-    for arg in ["0.5", "0.8", "1", "1.5", "2", "3", "Infinity"] {
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.atan_certified(&x).is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
+    // Bounds near a reduction threshold must not justify an early decision.
+    for (arg, want) in [
+        ("0.5", "0.5"),
+        ("0.8", "0.7"),
+        ("1", "0.8"),
+        ("1.5", "1"),
+        ("2", "1"),
+        ("3", "1"),
+        ("Infinity", "2"),
+    ] {
         let mut cx = Context::new(1)?;
-        assert!(cx.atan_certified_with_limit(&arg.parse()?, 1).is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(cx.atan_certified(&arg.parse()?), want.parse()?);
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn wide_reciprocal_angle_reductions() -> Test {
+    // Independent rational oracle: the alternating sums with 1800 and
+    // 1801 terms have the same floor after multiplication by 10^1300.
+    // 3/10 subtracts a residual, 4/11 adds one, and 31/151 needs
+    // several reductions even after the original ratio is projected.
+    for (n, d, suffix) in [
+        (3, 10, "04959394270978525362359213363067795"),
+        (4, 11, "03378454380008910025157453794027819"),
+        (31, 151, "07198971576879564795398283921538137"),
+    ] {
+        let mut cx = Context::new(1300)?.with_rounding(Rounding::Floor);
+        let y = cx.atan2_certified(&Decimal::from(n), &Decimal::from(d));
+        assert_eq!(y.precision(), 1300);
+        assert!(y.to_string().ends_with(suffix));
+        assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }

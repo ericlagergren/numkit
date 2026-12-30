@@ -3,79 +3,94 @@
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use crate::{Context, Decimal, Small, Status};
+use crate::{
+    Context, Decimal, Small, Status,
+    binary::{Context as Binary, Float},
+    coeff::fits,
+};
+
+/// Shared NaN propagation, signed zero ordering and extremum selection.
+macro_rules! comparisons {
+    ($cx:ident, $value:ident, $magnitude:ident) => {
+        impl $cx {
+            /// Compares operands, propagating NaNs.
+            pub fn compare(&mut self, x: &$value, y: &$value) -> $value {
+                if let Some(n) = self.nan(&[x, y]) {
+                    return n;
+                }
+                $value::from(x.partial_cmp(y).unwrap_or(Ordering::Equal) as i8)
+            }
+
+            /// As compare, but signals invalid operation for every NaN.
+            pub fn compare_signal(&mut self, x: &$value, y: &$value) -> $value {
+                if x.is_nan() || y.is_nan() {
+                    self.raise(Status::INVALID_OPERATION);
+                }
+                self.compare(x, y)
+            }
+
+            /// Smaller number, ignoring a single quiet NaN.
+            pub fn min(&mut self, x: &$value, y: &$value) -> $value {
+                self.select(x, y, false, false)
+            }
+
+            /// Larger number, ignoring a single quiet NaN.
+            pub fn max(&mut self, x: &$value, y: &$value) -> $value {
+                self.select(x, y, true, false)
+            }
+
+            /// Smaller magnitude, using numerical order to break ties.
+            pub fn min_mag(&mut self, x: &$value, y: &$value) -> $value {
+                self.select(x, y, false, true)
+            }
+
+            /// Larger magnitude, using numerical order to break ties.
+            pub fn max_mag(&mut self, x: &$value, y: &$value) -> $value {
+                self.select(x, y, true, true)
+            }
+
+            /// Choose an extremum by value or magnitude, breaking ties by total
+            /// order.
+            fn select(&mut self, x: &$value, y: &$value, max: bool, mag: bool) -> $value {
+                if x.is_signaling() || y.is_signaling() || (x.is_nan() && y.is_nan()) {
+                    return self.nan(&[x, y]).unwrap_or($value::NAN);
+                }
+                if x.is_nan() {
+                    return self.round(y);
+                }
+                if y.is_nan() {
+                    return self.round(x);
+                }
+                let c = if mag {
+                    x.$magnitude(y).then_with(|| x.total_cmp(y))
+                } else {
+                    x.total_cmp(y)
+                };
+                self.round(if c.is_gt() == max { x } else { y })
+            }
+
+            /// Adjusted exponent in the native radix.
+            pub fn logb(&mut self, x: &$value) -> $value {
+                if let Some(n) = self.nan(&[x]) {
+                    return n;
+                }
+                if x.is_infinite() {
+                    return $value::INFINITY;
+                }
+                if x.is_zero() {
+                    self.raise(Status::DIVISION_BY_ZERO);
+                    return -$value::INFINITY;
+                }
+                self.round(&x.adjusted().into())
+            }
+        }
+    };
+}
+
+comparisons!(Context, Decimal, cmp_mag);
+comparisons!(Binary, Float, cmp_abs);
+
 impl Context {
-    /// Compares operands, propagating NaNs.
-    pub fn compare(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        if let Some(n) = self.nan(&[x, y]) {
-            return n;
-        }
-        Decimal::from(x.partial_cmp(y).unwrap_or(Ordering::Equal) as i8)
-    }
-
-    /// As compare, but signals invalid operation for every NaN.
-    pub fn compare_signal(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        if x.is_nan() || y.is_nan() {
-            self.flags |= Status::INVALID_OPERATION;
-        }
-        self.compare(x, y)
-    }
-
-    /// Smaller number, ignoring a single quiet NaN.
-    pub fn min(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.select(x, y, false, false)
-    }
-
-    /// Larger number, ignoring a single quiet NaN.
-    pub fn max(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.select(x, y, true, false)
-    }
-
-    /// Smaller magnitude, using numerical order to break ties.
-    pub fn min_mag(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.select(x, y, false, true)
-    }
-
-    /// Larger magnitude, using numerical order to break ties.
-    pub fn max_mag(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
-        self.select(x, y, true, true)
-    }
-
-    /// Choose an extremum by value or magnitude, breaking ties by total
-    /// order.
-    fn select(&mut self, x: &Decimal, y: &Decimal, max: bool, mag: bool) -> Decimal {
-        if x.is_signaling() || y.is_signaling() || (x.is_nan() && y.is_nan()) {
-            return self.nan(&[x, y]).unwrap_or(Decimal::NAN);
-        }
-        if x.is_nan() {
-            return self.round(y);
-        }
-        if y.is_nan() {
-            return self.round(x);
-        }
-        let c = if mag {
-            x.cmp_mag(y).then_with(|| x.total_cmp(y))
-        } else {
-            x.total_cmp(y)
-        };
-        self.round(if c.is_gt() == max { x } else { y })
-    }
-
-    /// Adjusted exponent as a decimal.
-    pub fn logb(&mut self, x: &Decimal) -> Decimal {
-        if let Some(n) = self.nan(&[x]) {
-            return n;
-        }
-        if x.is_infinite() {
-            return Decimal::INFINITY;
-        }
-        if x.is_zero() {
-            self.flags |= Status::DIVISION_BY_ZERO;
-            return -Decimal::INFINITY;
-        }
-        self.round(&x.adjusted().into())
-    }
-
     /// Multiplies by ten raised to the integer second operand.
     pub fn scaleb(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if let Some(n) = self.nan(&[x, y]) {
@@ -131,7 +146,13 @@ impl Context {
             } as usize;
             if k > 0 {
                 let cut = self.p - k;
-                let shifted = z.coeff.low(cut).scale(k);
+                let low = z.coeff.low(cut);
+                // Only the retained low digits are shifted left. A zero
+                // block needs no storage, even for a full-width shift.
+                if low != Small(0) && !fits((low.digits() + k) as u64) {
+                    return self.limit();
+                }
+                let shifted = low.scale(k);
                 z.coeff = if rotate {
                     shifted.add(&z.coeff.discard(cut as i64, false).0)
                 } else {
@@ -211,7 +232,18 @@ impl Context {
             self.p.min(x.precision().max(y.precision()))
         };
         let count = width.div_ceil(19);
-        let mut words = Vec::with_capacity(if width <= 39 { 0 } else { count });
+        let mut words = Vec::new();
+        if width > 39 && words.try_reserve_exact(count).is_err() {
+            // Invalid logical operands take precedence over a failure
+            // to allocate the precision-wide result of invert.
+            if x.iter_digits()
+                .chain(y.iter_digits())
+                .any(|digit| digit > 1)
+            {
+                return self.invalid();
+            }
+            return self.limit();
+        }
         let mut inline = 0u128;
         for i in 0..count.max(a.len()).max(b.len()) {
             let mut u = a.get(i).copied().unwrap_or(0);

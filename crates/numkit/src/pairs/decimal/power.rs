@@ -3,7 +3,7 @@
 use core::cmp::Ordering;
 
 use super::components;
-use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Status};
+use crate::{Complex, Context, ConversionError, Decimal, Status};
 
 /// Raise a finite, nonzero base to a nonzero integer power. The leading
 /// one bit initializes the accumulator. Each remaining bit contributes
@@ -42,7 +42,7 @@ impl Complex<Decimal> {
     /// from rounding the exact power once, even in directed modes.
     ///
     /// Working and final flags accumulate without changing settings or traps.
-    /// An exact context stays exact, subject to [`MAX_PRECISION`].
+    /// An exact context stays exact, subject to memory.
     ///
     /// ```
     /// use numkit::{Complex, Context, Decimal};
@@ -77,7 +77,7 @@ impl Complex<Decimal> {
                 2 => return self.mul_with(self, cx),
                 _ => {
                     let mut work = Context {
-                        p: (cx.precision() + 24).min(MAX_PRECISION),
+                        p: cx.precision() + 24,
                         exact: cx.exact,
                         ..Context::DEFAULT
                     };

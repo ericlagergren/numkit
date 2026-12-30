@@ -33,7 +33,7 @@ use alloc::borrow::Cow;
 #[cfg(feature = "alloc")]
 use crate::Decimal;
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, DecimalOperand,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Operand,
     operators::{accumulate, negate, operators},
 };
 
@@ -160,7 +160,7 @@ macro_rules! dpd {
 
         impl crate::traits::number::SealedOperand for Dpd<$t> {}
 
-        impl DecimalOperand for Dpd<$t> {
+        impl Operand for Dpd<$t> {
             fn bounded(&self) -> Option<crate::interchange::Decoded> {
                 self.numeric().bounded()
             }

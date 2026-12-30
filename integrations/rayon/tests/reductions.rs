@@ -1,8 +1,8 @@
 //! Serial equivalence and failure order across chunk boundaries and thread pools.
 use numkit::{
     Bid64, Context, ConversionError, Decimal, DecimalDot, DecimalSum, Dpd128, ExactCovariance,
-    ExactDot, ExactHigherMoments, ExactRegression, ExactSum, ExactVariance, Fixed32, MAX_PRECISION,
-    Population, Rational, Rational32, Rounding, Scaled128, Status,
+    ExactDot, ExactHigherMoments, ExactRegression, ExactSum, ExactVariance, Fixed32, Population,
+    Rational, Rational32, Rounding, Scaled128, Status,
 };
 use numkit_rayon::{Error, ParallelMoments, ParallelReduce};
 use rayon::ThreadPoolBuilder;
@@ -164,24 +164,19 @@ fn failures_follow_logical_order_across_chunks() -> Test {
         index,
         source: ConversionError::NonFinite,
     };
-    // For chunk size two the second chunk sees a local NaN. Its first
-    // element already exceeds the allowed span relative to the first chunk.
+    // No span between decimal terms is too long, so only the NaN fails.
     let values = [
         Decimal::ONE,
         Decimal::ONE,
-        Decimal::new(1, MAX_PRECISION as i32),
+        Decimal::new(1, i32::MAX),
         Decimal::NAN,
     ];
     let ones = [const { Decimal::ONE }; 4];
-    let span = Error::Element {
-        index: 2,
-        source: ConversionError::Range,
-    };
     partitioned(|chunk| {
         assert_eq!(x.par_exact_sum(chunk).unwrap_err(), bad(73));
         assert_eq!(x.par_exact_dot(&y, chunk).unwrap_err(), bad(54));
-        assert_eq!(values.par_exact_sum(chunk).unwrap_err(), span);
-        assert_eq!(ones.par_exact_dot(&values, chunk).unwrap_err(), span);
+        assert_eq!(values.par_exact_sum(chunk).unwrap_err(), bad(3));
+        assert_eq!(ones.par_exact_dot(&values, chunk).unwrap_err(), bad(3));
         Ok(())
     })
 }

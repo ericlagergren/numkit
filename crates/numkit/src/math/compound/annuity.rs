@@ -1,7 +1,7 @@
 //! Level payments in arrears or in advance. See docs/math/annuities.md.
 
-use super::{MATH_PLACES, exact_power, factor, power, workspace};
-use crate::{Context, Decimal, DecimalOperand, Rounding, Status};
+use super::{exact_power, factor, finer, power, span, workspace};
+use crate::{Context, Decimal, Operand, Rounding, Status};
 
 /// Which variable to solve for in a level annuity.
 #[derive(Clone, Copy, PartialEq)]
@@ -72,9 +72,9 @@ impl Context {
     /// signal [`Status::INVALID_OPERATION`].
     ///
     /// The payment is rounded once, without intermediate postings.
-    /// The finite precision and combined operand digit count are each
-    /// limited to 100,000. Unresolved results return a quiet NaN and
-    /// signal [`Status::INSUFFICIENT_STORAGE`].
+    /// Working precision grows until the rounding is decided. If the
+    /// allocator refuses the space, the result is a quiet NaN with
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -85,9 +85,9 @@ impl Context {
     /// ```
     pub fn payment(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -99,12 +99,12 @@ impl Context {
     }
 
     /// Present value of equal end-of-period payments. Zero periods give
-    /// positive zero. Other domain and limit rules follow [`Self::payment`].
+    /// positive zero. Other domain and storage rules follow [`Self::payment`].
     pub fn present_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -116,12 +116,12 @@ impl Context {
     }
 
     /// Value immediately after the last end-of-period payment. Zero periods
-    /// give positive zero. Other domain and limit rules follow [`Self::payment`].
+    /// give positive zero. Other domain and storage rules follow [`Self::payment`].
     pub fn future_value(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -148,9 +148,9 @@ impl Context {
     /// ```
     pub fn payment_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        principal: &impl DecimalOperand,
+        principal: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -163,12 +163,12 @@ impl Context {
 
     /// Value at time zero of equal payments starting immediately.
     /// Zero periods give positive zero. Other domain, rounding and
-    /// limit rules follow [`Self::payment_due`].
+    /// storage rules follow [`Self::payment_due`].
     pub fn present_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -181,12 +181,12 @@ impl Context {
 
     /// Value one period after the last start-of-period payment.
     /// Zero periods give positive zero. Other domain, rounding and
-    /// limit rules follow [`Self::payment_due`].
+    /// storage rules follow [`Self::payment_due`].
     pub fn future_value_due(
         &mut self,
-        rate: &impl DecimalOperand,
+        rate: &impl Operand,
         periods: u32,
-        payment: &impl DecimalOperand,
+        payment: &impl Operand,
     ) -> Decimal {
         self.annuity(
             &rate.as_decimal(),
@@ -221,10 +221,7 @@ impl Context {
         if amount.is_zero() {
             return self.round(amount);
         }
-        let digits = amount.precision().saturating_add(rate.precision());
-        if digits > MATH_PLACES || (!self.exact && self.p > MATH_PLACES) {
-            return self.limit();
-        }
+        let digits = amount.precision() + rate.precision();
         let periods = Decimal::from(n);
         if rate.is_zero() {
             return if payment {
@@ -243,26 +240,10 @@ impl Context {
             }
         }
 
-        // Clear the denominator before any context rounding.
-        if let Some(v) = exact_power(rate, n) {
-            let mut exact = Context::UNLIMITED;
-            let mut delta = exact.sub(&v, &Decimal::ONE);
-            if timing == Timing::Start {
-                // Move every payment one period earlier before rounding.
-                delta = product(&delta, &exact.add(&Decimal::ONE, rate));
-            }
-            let divisor = if discount {
-                product(rate, &v)
-            } else {
-                rate.clone()
-            };
-            return if payment {
-                self.div(&product(amount, &divisor), &delta)
-            } else {
-                self.div(&product(amount, &delta), &divisor)
-            };
+        if let Some(v) = exact_power(rate, n, self.direct_digits()) {
+            return self.exact_annuity(rate, amount, &v, value, timing);
         }
-        if self.exact {
+        if !self.refinable() {
             return self.limit();
         }
 
@@ -306,17 +287,59 @@ impl Context {
             }
         }
 
-        let mut p = (self.p + 18).min(MATH_PLACES);
+        // An accumulated value is a finite sum of exact powers, so its
+        // bounds become equal. A discounted one can be a boundary without a
+        // terminating multiplier. The growth factor is then short, which
+        // docs/math/annuities.md proves. Test for that after a first attempt.
+        let mut short = discount;
+        let mut p = self.p + 18;
         loop {
             let lo = sum(rate, n, discount, timing, p, Rounding::Floor);
             let hi = sum(rate, n, discount, timing, p, Rounding::Ceiling);
             if let Some(z) = self.round_annuity(amount, payment, &lo, &hi, p) {
                 return z;
             }
-            if p == MATH_PLACES {
-                return self.limit();
+            if short {
+                short = false;
+                let mut rate = rate.clone();
+                rate.exp += rate.coeff.strip(rate.precision()) as i64;
+                let limit = 16 * ((self.p + digits + 32) as u64 + span(&rate));
+                if let Some(v) = exact_power(&rate, n, limit) {
+                    return self.exact_annuity(&rate, amount, &v, value, timing);
+                }
             }
-            p = (p * 2).min(MATH_PLACES);
+            let Some(next) = finer(p) else {
+                return self.limit();
+            };
+            p = next;
+        }
+    }
+
+    /// Evaluate from the exact growth factor v = (1+r)^n. Clear the
+    /// denominator before any context rounding.
+    fn exact_annuity(
+        &mut self,
+        rate: &Decimal,
+        amount: &Decimal,
+        v: &Decimal,
+        value: Value,
+        timing: Timing,
+    ) -> Decimal {
+        let mut exact = Self::UNLIMITED;
+        let mut delta = exact.sub(v, &Decimal::ONE);
+        if timing == Timing::Start {
+            // Move every payment one period earlier before rounding.
+            delta = product(&delta, &exact.add(&Decimal::ONE, rate));
+        }
+        let divisor = if value == Value::Future {
+            rate.clone()
+        } else {
+            product(rate, v)
+        };
+        if value == Value::Payment {
+            self.div(&product(amount, &divisor), &delta)
+        } else {
+            self.div(&product(amount, &delta), &divisor)
         }
     }
 

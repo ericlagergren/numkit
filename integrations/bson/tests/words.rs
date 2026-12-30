@@ -2,7 +2,7 @@
 
 use bson::{Decimal128, doc};
 use numkit::{
-    Bid128, ConversionError, DecimalConvert, Dpd128, Fixed64, Fixed256, Rounding, Scaled256, dec,
+    Bid128, ConversionError, Convert, Dpd128, Fixed64, Fixed256, Rounding, Scaled256, dec,
 };
 use numkit_bson::BsonDecimal;
 

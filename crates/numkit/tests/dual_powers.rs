@@ -202,7 +202,10 @@ fn decimal_and_exact_rational() -> Result {
     assert_eq!(z.checked_powi(1)?, z);
     assert_eq!(z.checked_powi(2)?, Dual::constant(Rational::ZERO));
     assert_eq!(z.checked_powi(-1), Err(ConversionError::DivisionByZero));
-    assert_eq!(x.checked_powi(i32::MAX), Err(ConversionError::Range));
+    // The allocator cannot hold 2^(10^6 i32::MAX).
+    let long = Rational::from_integer(2).checked_powi(1_000_000)?;
+    let long = Dual::variable(long);
+    assert_eq!(long.checked_powi(i32::MAX), Err(ConversionError::Range));
     Ok(())
 }
 

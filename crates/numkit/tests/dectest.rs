@@ -4,8 +4,8 @@
 use std::{borrow::Cow, collections::BTreeMap, env, fmt, fs, ops::Neg};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalDivRem,
-    DecimalExpRound, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalExpRound,
+    DecimalInterchange, DivRem, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
     MAX_PRECISION, Rounding, Status,
 };
 
@@ -429,7 +429,13 @@ fn archive_precision_preserves_power_limits() {
         clamp: false,
         extended: false,
     };
-    assert!(case.context(false).is_err());
+    // The declared precision exceeds the smaller limit of 32-bit targets.
+    let direct = case.context(false).map(|cx| cx.inner.precision());
+    if case.precision <= Context::MAX_PRECISION {
+        assert_eq!(direct.ok(), Some(case.precision));
+    } else {
+        assert!(direct.is_err());
+    }
     // Both contexts have the same working precision. Only the declared
     // precision determines whether the three extra power digits fit.
     for (want, flags) in [("4096", Status::EMPTY), ("NaN", Status::OVERFLOW)] {
@@ -836,7 +842,7 @@ no_word!(Bits96, Bits256);
 /// Everything the vectors need from an interchange type. Two methods are
 /// inherent, so that generic code has to name them.
 trait Format:
-    DecimalInterchange + DecimalDivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
+    DecimalInterchange + DivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
 {
     fn power(self, y: Self, mode: Rounding) -> (Self, Status);
     fn engineer(self) -> String;
@@ -1636,4 +1642,43 @@ fn native_words() {
         );
     }
     assert!(counts.is_empty(), "unexpected native groups: {counts:?}");
+}
+
+/// Replay the adjudicated results without the C oracle, network or MPFR.
+#[test]
+fn reviewed_stress_cases() {
+    let mut count = 0;
+    for row in include_str!("support/stress.tsv").lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [
+            id,
+            op,
+            p,
+            max,
+            min,
+            mode,
+            clamp,
+            inputs,
+            answer,
+            _,
+            _,
+            _,
+            _,
+            _,
+        ] = fields[..]
+        else {
+            panic!("malformed stress row {row}");
+        };
+        let vector = format!(
+            "precision: {p}\nmaxexponent: {max}\nminexponent: {min}\nrounding: {mode}\nclamp: {clamp}\n{id} {op} {inputs} -> {answer}"
+        );
+        parse(&vector, |case| {
+            let mut cx = case.context(false).unwrap();
+            let got = run(&mut cx, &case.op, case.args, case.want, case.extended);
+            assert_eq!(got.as_deref(), Some(case.want), "{id}");
+            assert_eq!(cx.inner.status(), case.flags, "{id}");
+            count += 1;
+        });
+    }
+    assert_eq!(count, 751);
 }

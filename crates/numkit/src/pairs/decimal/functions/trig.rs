@@ -50,7 +50,7 @@ fn product(
     }
     // Near a circular extremum both cosh(y) and sinh(y)/y can
     // differ from one only at relative order y². Preserve those
-    // corrections for directed products within a bounded budget.
+    // corrections for directed products within a bounded number of places.
     // At |x| = |y| near zero the quadratic terms of cos(x) cosh(y)
     // and sin(x) sinh(y) / (x y) cancel. Retain the fourth-order term
     // when the two magnitudes occupy the same or adjacent decades.
@@ -126,7 +126,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite inputs, overflow and exhausted scalar work limits.
+    /// Rejects nonfinite inputs, overflow and insufficient storage.
     pub fn sin_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         product(&self.re, &self.im, Product::Sin, cx)
@@ -150,7 +150,7 @@ impl Complex<Decimal> {
     /// # Errors
     ///
     /// Rejects nonfinite inputs, overflow, intermediate underflow
-    /// outside the full decimal range and exhausted scalar work limits.
+    /// outside the full decimal range and insufficient storage.
     pub fn tan_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         tangent(&self.re, &self.im, cx)

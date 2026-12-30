@@ -1,19 +1,18 @@
 //! Real gamma at caller-selected precision.
 use alloc::vec::Vec;
 
-use num_traits::Signed;
+use directed::Function;
 
-use super::Work;
-use crate::{
-    BigInt, BigUint, Coeff, Context, Decimal, DecimalOperand, MAX_PRECISION, Small, Status,
+use super::{
+    Work,
+    constants::{Bounds, circle},
 };
+use crate::{BigInt, BigUint, Coeff, Context, Decimal, Operand, Small, Status, coeff::fits};
 
 mod digamma;
+mod directed;
 mod log_gamma;
 mod polygamma;
-
-/// Noninteger gamma and log-gamma use a quadratic coefficient workspace.
-const GAMMA_PRECISION: usize = 4096;
 
 /// Balanced integer product of [lo, hi).
 pub(crate) fn factorial(lo: u32, hi: u32) -> BigUint {
@@ -83,7 +82,7 @@ impl Work {
 
     /// Raise the argument by integer steps. Normalize the accumulated
     /// recurrence factor so its allocation remains proportional to precision.
-    pub(super) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
+    pub(crate) fn log_gamma_one_plus(&self, a: BigInt, pi: &BigInt, ln10: &BigInt) -> BigInt {
         let unit = self.one();
         let mut z = a + &unit;
         let mut product = unit.clone();
@@ -108,10 +107,11 @@ impl Work {
 
 impl Context {
     /// Real gamma function. Signed zero signals division by zero. Negative
-    /// integers and negative infinity signal invalid operation. The noninteger
-    /// path uses guard digits and at most 4096 requested digits because its
-    /// coefficient workspace grows quadratically with precision.
-    pub fn gamma(&mut self, x: &impl DecimalOperand) -> Decimal {
+    /// integers and negative infinity signal invalid operation. At one half,
+    /// round an enclosure of √π. Other inputs use directed Stirling bounds,
+    /// recurrence and reflection. Very close boundaries may require
+    /// arbitrarily many digits.
+    pub fn gamma(&mut self, x: &impl Operand) -> Decimal {
         let x = x.as_decimal();
         if let Some(n) = self.nan(&[&x]) {
             return n;
@@ -134,19 +134,25 @@ impl Context {
             if let Ok(n) = u32::try_from(x.as_ref())
                 && n as usize <= self.p.saturating_add(128)
             {
-                // The largest half alone can exceed the expansion budget.
-                let half = n / 2;
-                if half > 0 && u64::from(half) * u64::from(half.ilog10()) > MAX_PRECISION as u64 {
+                // Every factor of (n−1)! has at most as many digits as n.
+                if !fits(u64::from(n - 1) * u64::from(n.ilog10() + 1)) {
                     return self.limit();
                 }
-                let value = Decimal::from(factorial(1, n));
-                if value.precision() > MAX_PRECISION {
-                    return self.limit();
-                }
-                return self.round(&value);
+                return self.round(&Decimal::from(factorial(1, n)));
             }
         }
-        if self.exact || self.p > GAMMA_PRECISION {
+        if *x == Decimal::new(5, 1) {
+            // Bound π in units of 10^(-2p) so integer square roots
+            // enclose Γ(1/2) in units of 10^(-p).
+            return self.constant(|p| {
+                let pi = circle(2 * p, 1, 1);
+                Bounds {
+                    lo: pi.lo.sqrt(),
+                    hi: pi.hi.sqrt() + 1u8,
+                }
+            });
+        }
+        if !self.refinable() {
             return self.limit();
         }
         if x.adjusted() >= 18 {
@@ -161,19 +167,7 @@ impl Context {
         {
             return z;
         }
-        let Some(value) = self.gamma_value(&x, 16) else {
-            return self.limit();
-        };
-        if self.certain(&value) {
-            return self.approximate(value, false);
-        }
-        // The time grows faster than the cube of the number of places. Stop
-        // well before the digits of a long operand and accept the last
-        // approximation, which can then round in the wrong direction.
-        let more = self.retry(16, &[&x]).min(2 * self.p + 608);
-        let value = self.gamma_value(&x, more).unwrap_or(value);
-        let value = self.settle(value);
-        self.approximate(value, false)
+        self.directed_gamma(&x, Function::Gamma).0
     }
 
     /// Round the leading term of the series at the nearest integer if all
@@ -186,7 +180,7 @@ impl Context {
     /// - gamma(-k + e) = (-1)^k / (k! e) (1 + psi(k+1) e) for k >= 0
     ///
     /// psi(1) = -0.577 is negative and all later values are positive. They
-    /// stay below ten in the range used here.
+    /// are less than 1 + ln(2^32) by the harmonic sum bound.
     fn gamma_near_integer(&mut self, x: &Decimal) -> Option<Decimal> {
         let (whole, _, half) = x.coeff.discard(-x.exp, false);
         let Small(k) = whole else {
@@ -213,7 +207,7 @@ impl Context {
         let outward = below == (k == 0 || (k == 1 && !x.neg));
 
         let pole = x.neg || k == 0;
-        let factor = Coeff::from(factorial(1, k + u32::from(pole)));
+        let factor = Coeff::from(factorial(1, k.checked_add(u32::from(pole))?));
         let lead = if pole {
             // For a boundary b of p+1 digits, b k! e is one or differs from
             // it by at least a unit of the product of the coefficients.
@@ -232,36 +226,6 @@ impl Context {
             Decimal::raw(false, factor, 0)
         };
         Some(self.near(&lead, lead.neg == outward))
-    }
-
-    /// Evaluate a noninteger argument with a number of extra places.
-    fn gamma_value(&mut self, x: &Decimal, extra: usize) -> Option<Decimal> {
-        let w = self.math_work(extra)?;
-        let (log, neg) = w.gamma_log(x)?;
-        Some(w.exp(&log).with_sign(neg))
-    }
-}
-
-impl Work {
-    /// Recurrence for positive arguments and reflection for negative ones.
-    /// The logarithm and the sign of gamma are computed separately.
-    fn gamma_log(&self, x: &Decimal) -> Option<(BigInt, bool)> {
-        let pi = self.pi();
-        let ln10 = self.ln10();
-        let g = self.log_gamma_one_plus(self.fixed(x).abs(), &pi, &ln10);
-        if x.neg {
-            let mut guard = Context {
-                p: self.places,
-                ..Context::DEFAULT
-            };
-            let sine = guard.sin_pi(x);
-            if !sine.is_finite() || sine.is_zero() {
-                return None;
-            }
-            Some((self.ln_mantissa(&pi) - self.ln(&sine) - g, sine.neg))
-        } else {
-            Some((g - self.ln(x), false))
-        }
     }
 }
 

@@ -16,7 +16,7 @@ use numkit::DotNetDecimal;
 #[cfg(feature = "num-rational")]
 use numkit::Rational;
 #[cfg(feature = "bigdecimal")]
-use numkit::{BigUint, Decimal, MAX_EXPONENT, MAX_PRECISION};
+use numkit::{BigUint, Context, Decimal, MAX_EXPONENT};
 
 /// Copy a rust_decimal value, including the sign of zero and trailing zeros.
 ///
@@ -60,17 +60,15 @@ pub fn to_rust_decimal(value: DotNetDecimal) -> rust_decimal::Decimal {
 /// range, even for zero. The scale is checked before copying the coefficient.
 #[cfg(feature = "bigdecimal")]
 pub fn from_bigdecimal(value: &bigdecimal::BigDecimal) -> Result<Decimal, ConversionError> {
+    use bigdecimal::num_bigint::Sign;
+
     let (digits, scale) = value.as_bigint_and_scale();
-    if scale.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+    if scale.unsigned_abs() > (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64 {
         return Err(ConversionError::Range);
     }
     // bigdecimal and numkit use different versions of num-bigint.
     let (sign, bytes) = digits.to_bytes_le();
-    Decimal::from_parts(
-        sign == bigdecimal::num_bigint::Sign::Minus,
-        BigUint::from_bytes_le(&bytes),
-        -scale,
-    )
+    Decimal::from_parts(sign == Sign::Minus, BigUint::from_bytes_le(&bytes), -scale)
 }
 
 /// Export a finite decimal without changing its scale.

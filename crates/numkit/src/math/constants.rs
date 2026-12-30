@@ -2,7 +2,7 @@
 
 use num_integer::Integer;
 
-use super::{MATH_PLACES, certified_log};
+use super::{certified_log, finer, work::pi_bounds};
 use crate::{BigUint, Context, Decimal, coeff::ten};
 
 /// Both endpoints are integers in units of 10^-places.
@@ -11,6 +11,32 @@ pub(super) struct Bounds {
     pub(super) lo: BigUint,
     /// Upper bound, rounded up.
     pub(super) hi: BigUint,
+}
+
+/// Binary split of the factorial series. Return P = (a+1)...b and
+/// P times the sum of a!/k! for a < k <= b.
+pub(crate) fn exp_sum(a: usize, b: usize) -> (BigUint, BigUint) {
+    if b - a == 1 {
+        return (BigUint::from(b), BigUint::ONE);
+    }
+    let mid = a + (b - a) / 2;
+    let (p, x) = exp_sum(a, mid);
+    let (q, y) = exp_sum(mid, b);
+    (p * &q, x * q + y)
+}
+
+/// For n >= 2 the omitted tail of e is below 1/n! by geometric
+/// comparison. The last half of the factors alone exceed the scale.
+pub(super) fn natural_base(places: usize) -> Bounds {
+    let mut n = 4usize;
+    while n / 2 * ((n / 2).ilog10() as usize) <= places {
+        n *= 2;
+    }
+    let (factorial, sum) = exp_sum(0, n);
+    let scale = ten(places);
+    let lo = &scale * sum / factorial + scale;
+    let hi = &lo + 2u8;
+    Bounds { lo, hi }
 }
 
 impl Bounds {
@@ -85,7 +111,7 @@ fn catalan(places: usize) -> Bounds {
 
 /// Alternating sum with exact term ratios less than one. Stop when
 /// the lower bound of the first omitted magnitude reaches zero.
-fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
+fn alternating(mut term: Bounds, step: impl Fn(&Bounds, u64) -> Bounds) -> Bounds {
     let mut sum = Bounds::point(BigUint::ZERO);
     let mut k = 0u64;
     while term.lo != BigUint::ZERO {
@@ -95,8 +121,7 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
             sum.lo -= &term.hi;
             sum.hi -= &term.lo;
         }
-        let (n, d) = ratio(k);
-        term = term.scaled(n, d);
+        term = step(&term, k);
         k += 1;
     }
     if k.is_multiple_of(2) {
@@ -109,21 +134,28 @@ fn alternating(mut term: Bounds, ratio: impl Fn(u64) -> (u64, u64)) -> Bounds {
 
 /// Apéry's alternating series, starting at 5/4 for k = 1.
 fn apery(places: usize) -> Bounds {
-    alternating(Bounds::point(ten(places) * 5u8 / 4u8), |i| {
+    alternating(Bounds::point(ten(places) * 5u8 / 4u8), |term, i| {
         let k = i + 1;
-        (k.pow(3), 2 * (k + 1).pow(2) * (2 * k + 1))
+        if k < 1_000_000 {
+            return term.scaled(k.pow(3), 2 * (k + 1).pow(2) * (2 * k + 1));
+        }
+        let n = BigUint::from(k).pow(3);
+        let d = BigUint::from(k + 1).pow(2) * (2 * k + 1) * 2u8;
+        Bounds {
+            lo: &term.lo * &n / &d,
+            hi: (&term.hi * n).div_ceil(&d),
+        }
     })
 }
 
-/// Machin's identity, with the requested factor inside the enclosure.
+/// Enclose pi times a fraction in units of 10^-places.
 pub(super) fn circle(places: usize, numerator: u64, denominator: u64) -> Bounds {
-    let scale = Bounds::point(ten(places));
-    let atan = |q| alternating(scale.scaled(1, q), |k| (2 * k + 1, (2 * k + 3) * q * q));
-    let a = atan(5);
-    let b = atan(239);
+    let scale = ten(places);
+    let bits = scale.bits() as usize;
+    let (lo, hi) = pi_bounds(bits);
     Bounds {
-        lo: a.lo * 16u8 - b.hi * 4u8,
-        hi: a.hi * 16u8 - b.lo * 4u8,
+        lo: (lo * &scale) >> bits,
+        hi: ((hi * scale) >> bits) + 1u8,
     }
     .scaled(numerator, denominator)
 }
@@ -171,9 +203,12 @@ impl Context {
 
     /// Euler–Mascheroni constant γ, the limit of Hₙ − ln n.
     ///
-    /// The result is certified in the context's rounding mode. If
-    /// 100,000 working places cannot decide rounding and inexactness,
-    /// this returns NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
+    /// The result is certified in the context's rounding mode. Working
+    /// places grow until they decide the rounding and prove inexactness.
+    /// Nobody has proved that γ is irrational. If it were a rounding
+    /// boundary of the context, this would not end before memory runs out.
+    /// No such value is known. An exact context gives a quiet NaN with
+    /// [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Rounding};
@@ -186,23 +221,27 @@ impl Context {
     }
 
     /// Catalan's constant G, the alternating sum of inverse odd squares.
-    /// Uses the same rounding and limit policy as [`Self::euler_gamma`].
+    /// Rounding and refinement follow [`Self::euler_gamma`]. The
+    /// irrationality of G is unproved as well.
     pub fn catalan(&mut self) -> Decimal {
         self.constant(catalan)
     }
 
     /// Apéry's constant ζ(3), the sum of reciprocal cubes.
-    /// Uses the same rounding and limit policy as [`Self::euler_gamma`].
+    /// Rounding follows [`Self::euler_gamma`]. Apéry proved that ζ(3) is
+    /// irrational, so the refinement always ends.
     pub fn apery(&mut self) -> Decimal {
         self.constant(apery)
     }
 
     /// Refine until the final representation and flags are determined.
-    fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
-        if self.exact || self.p > MATH_PLACES {
+    pub(super) fn constant(&mut self, enclose: impl Fn(usize) -> Bounds) -> Decimal {
+        if !self.refinable() {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(MATH_PLACES);
+        // Apéry's 5/4 seed needs two places. At one place the lower
+        // bound for Euler's constant can also cross zero before subtraction.
+        let mut places = self.p + 16;
         loop {
             let bounds = enclose(places);
             let endpoint = |n: BigUint| Decimal::raw(false, n.into(), -(places as i64));
@@ -220,10 +259,10 @@ impl Context {
                 self.raise(left.status());
                 return a;
             }
-            if places == MATH_PLACES {
+            let Some(next) = finer(places) else {
                 return self.limit();
-            }
-            places = (2 * places).min(MATH_PLACES);
+            };
+            places = next;
         }
     }
 }

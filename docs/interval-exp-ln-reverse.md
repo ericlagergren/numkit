@@ -47,17 +47,17 @@ point is strictly below the logarithm. The upward bound gives the
 opposite strict test.
 
 Scratch contexts start at 16 significant digits and double through
-4,096. Each call to `ln_certified_with_limit` permits 8,192 fractional
-working places. Failure to certify a bound or to separate the operands
-within these limits returns `Range` and raises `INSUFFICIENT_STORAGE`.
+4,096. Each logarithm uses at most 8,192 fractional working places.
+Failure to certify a bound or to separate the operands within these limits
+returns `Range` and raises `INSUFFICIENT_STORAGE`.
 Scratch rounding flags never enter the caller's status.
 
 Only after all order decisions succeed are the selected endpoints
 rounded outward. A retained domain endpoint uses `Context::round`.
-An inverse endpoint uses `ln_certified` or `exp_certified`, with the
-usual 100,000 working place limit. Exact contexts accept exact endpoints
-and reject nontrivial logarithms and exponentials. Overflow of a
-selected finite boundary gives `Range`. Missing endpoints denote limits.
+An inverse endpoint uses `ln_certified` or `exp_certified`. Exact contexts
+accept exact endpoints and reject nontrivial logarithms and exponentials.
+Overflow of a selected finite boundary gives `Range`. Missing endpoints denote
+limits.
 
 The [tests](../crates/numkit/tests/extended_reverse_exp_ln.rs) cover
 strict comparisons, signed zero, open domains, near-one inputs, clipped

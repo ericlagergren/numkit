@@ -83,8 +83,9 @@
 // terminator.
 #define NUMKIT_SCALED128_TEXT_SIZE 54
 
-// Largest precision of a `numkit_decimal` operation.
-#define NUMKIT_MAX_PRECISION 10000000
+// Largest precision expressible in the C API. Targets with smaller
+// address spaces may reject precisions beyond the native indexing range.
+#define NUMKIT_MAX_PRECISION UINT32_MAX
 
 // Error from a checked calculation.
 enum numkit_error
@@ -1482,8 +1483,7 @@ numkit_decimal_result numkit_decimal_atanh(const numkit_decimal *x,
                                            uint32_t precision,
                                            int32_t mode);
 
-// Compute the real gamma function at `x`. The noninteger path
-// supports up to 4096 requested digits.
+// Compute the real gamma function at `x`.
 //
 // Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
@@ -1497,9 +1497,9 @@ numkit_decimal_result numkit_decimal_gamma(const numkit_decimal *x,
                                            uint32_t precision,
                                            int32_t mode);
 
-// Compute the real Riemann zeta function at `x`. The series supports
-// up to 128 requested digits and reflection for negative inputs up
-// to 256. Unsupported inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+// Compute the real Riemann zeta function at `x`. Reflection for
+// negative inputs supports up to 256 requested digits. Unsupported
+// inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
 //
 // Uses `precision` decimal digits, from 1 to
 // `NUMKIT_MAX_PRECISION`. The caller owns the result.
@@ -1530,7 +1530,7 @@ numkit_decimal_result numkit_decimal_quantize(const numkit_decimal *x,
                                               int32_t mode);
 
 // Compute ln|Γ(x)| and the sign of Γ(x). The caller owns the returned
-// decimal. The operation supports up to 4096 requested digits.
+// decimal.
 //
 // # Safety
 //

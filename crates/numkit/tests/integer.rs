@@ -2,14 +2,13 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalDivRem, DecimalMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Scaled96, Scaled128,
-    Scaled256,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DivRem, DotNetDecimal, Dpd32, Dpd64, Dpd128,
+    Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Math, Scaled96, Scaled128, Scaled256,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn signs<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn signs<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let a = "-10.25".parse::<T>()?;
     for (n, t, e) in [("3", "-3", "-4"), ("-3", "3", "4")] {
         let b = n.parse::<T>()?;
@@ -160,8 +159,8 @@ fn remainder_survives_quotient_overflow() -> Result {
     use numkit::{Context, Decimal, Status};
 
     // 10^6 is 1 modulo 7. The exponent is 5 modulo 6, so the
-    // residue is 5, even though the quotient is far too large.
-    let a: Decimal = "1e4294967297".parse()?;
+    // residue is 5, even though no memory can hold the quotient.
+    let a: Decimal = "1e999999999999995".parse()?;
     let b = Decimal::from(7);
     assert_eq!(a.checked_div_int(&b), Err(ConversionError::Range));
     assert_eq!(a.checked_div_rem(&b), Err(ConversionError::Range));
@@ -175,8 +174,11 @@ fn remainder_survives_quotient_overflow() -> Result {
     assert_eq!(z.exponent(), -2);
     assert!(a.checked_is_multiple_of(&Decimal::from(8))?);
 
-    // Context arithmetic still requires a representable quotient.
-    let mut cx = Context::UNLIMITED;
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.rem_near(&a, &b), Decimal::from(-2));
+    assert_eq!(exact.status(), Status::EMPTY);
+    // Finite contexts still require a representable quotient.
+    let mut cx = Context::DEFAULT;
     assert!(cx.rem_near(&a, &b).is_nan());
     assert!(cx.status().contains(Status::DIVISION_IMPOSSIBLE));
     Ok(())

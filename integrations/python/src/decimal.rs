@@ -1,7 +1,7 @@
 //! Arbitrary-precision decimals with the operators of decimal.Decimal.
 use std::borrow::Cow;
 
-use numkit::{Context, Decimal, DecimalUint, MAX_PRECISION, Rounding};
+use numkit::{Context, Decimal, DecimalUint, Rounding};
 use pyo3::{
     Bound, IntoPyObject, IntoPyObjectExt, Py, PyAny, PyResult, Python,
     basic::CompareOp,
@@ -34,7 +34,7 @@ pub(crate) fn import(value: &Bound<'_, PyAny>) -> PyResult<Decimal> {
         _ => return Err(PyValueError::new_err("invalid decimal sign")),
     };
     let digits = parts.getattr("digits")?;
-    if digits.len()? > MAX_PRECISION {
+    if digits.len()? > Context::MAX_PRECISION {
         return Err(PyOverflowError::new_err("too many decimal digits"));
     }
     let digits = digits.extract::<Vec<u8>>()?;
@@ -137,7 +137,7 @@ fn integral<'py>(py: Python<'py>, x: &Decimal, mode: Rounding) -> PyResult<Bound
         .with_rounding(mode)
         .integral_value(x)
         .to_bigint()
-        .map_err(|_| PyOverflowError::new_err("integer exceeds 10,000,000 digits"))?;
+        .map_err(|_| PyOverflowError::new_err("integer exceeds available memory"))?;
     integer::export(py, &n)
 }
 
@@ -150,7 +150,7 @@ impl PyDecimal {
     }
 
     /// Return a decimal.Decimal without applying the ambient context.
-    fn to_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    pub(crate) fn to_decimal<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let decimal = DECIMAL.get(py)?;
         let sign = u8::from(self.0.is_sign_negative());
         let limbs = self.0.coefficient_limbs();
@@ -386,7 +386,7 @@ impl PyDecimal {
         Ok(self.0.to_f64().value())
     }
 
-    fn __str__(&self, py: Python<'_>) -> PyResult<String> {
+    pub(crate) fn __str__(&self, py: Python<'_>) -> PyResult<String> {
         let mut s = self.0.to_string();
         if !current::get(py)?.get().capitals() {
             s = s.replace('E', "e");

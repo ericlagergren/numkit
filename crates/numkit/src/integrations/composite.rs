@@ -11,10 +11,10 @@ use ::proptest::{
     strategy::{FilterMap, Strategy},
 };
 
-use crate::{Ball, Complex, DecimalArithmetic, DecimalConvert, Dual, Interval};
+use crate::{Arithmetic, Ball, Complex, Convert, Dual, Interval};
 
 /// A nonfinite endpoint becomes the scalar default (zero for numkit).
-fn finite<T: DecimalArithmetic + Default>(value: T) -> T {
+fn finite<T: Arithmetic + Default>(value: T) -> T {
     if value.is_finite() {
         value
     } else {
@@ -23,9 +23,7 @@ fn finite<T: DecimalArithmetic + Default>(value: T) -> T {
 }
 
 /// Keep both sampled quanta, including equal endpoints with distinct signs.
-fn interval<T: DecimalArithmetic + DecimalConvert + Default>(
-    (a, b): (T, T),
-) -> Option<Interval<T>> {
+fn interval<T: Arithmetic + Convert + Default>((a, b): (T, T)) -> Option<Interval<T>> {
     let (a, b) = (finite(a), finite(b));
     if b < a {
         Interval::new(b, a)
@@ -37,7 +35,7 @@ fn interval<T: DecimalArithmetic + DecimalConvert + Default>(
 
 /// A minimum signed fixed coefficient has no positive counterpart. Its
 /// fallback radius, like a nonfinite input, produces a singleton ball.
-fn ball<T: DecimalArithmetic + Default>((center, radius): (T, T)) -> Option<Ball<T>> {
+fn ball<T: Arithmetic + Default>((center, radius): (T, T)) -> Option<Ball<T>> {
     let radius = finite(radius).try_abs().unwrap_or_default();
     Ball::new(finite(center), radius).ok()
 }
@@ -79,5 +77,5 @@ macro_rules! components {
 
 components!(Complex; |(a, b)| Some(Complex::new(a, b)));
 components!(Dual; |(a, b)| Some(Dual::new(a, b)));
-components!(Interval, DecimalArithmetic, DecimalConvert, Default; interval);
-components!(Ball, DecimalArithmetic, Default; ball);
+components!(Interval, Arithmetic, Convert, Default; interval);
+components!(Ball, Arithmetic, Default; ball);

@@ -4,7 +4,7 @@ use core::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 #[cfg(feature = "alloc")]
-use crate::{Context, MAX_PRECISION};
+use crate::Context;
 use crate::{Rounding, Status};
 
 impl Serialize for Status {
@@ -83,36 +83,92 @@ impl<'de> Deserialize<'de> for Rounding {
 #[cfg(feature = "alloc")]
 impl Serialize for Context {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        (
-            1u8,
-            self.p as u32,
-            self.emin,
-            self.emax,
-            self.clamp,
-            self.exact,
-            self.rounding,
-            self.traps,
-            self.status(),
-        )
-            .serialize(s)
+        let precision = if self.exact { EXACT } else { self.p };
+        if precision <= NARROW {
+            (
+                1u8,
+                precision as u32,
+                self.emin,
+                self.emax,
+                self.clamp,
+                self.exact,
+                self.rounding,
+                self.traps,
+                self.status(),
+            )
+                .serialize(s)
+        } else {
+            (
+                3u8,
+                precision,
+                self.emin,
+                self.emax,
+                self.clamp,
+                self.exact,
+                self.rounding,
+                self.traps,
+                self.status(),
+            )
+                .serialize(s)
+        }
     }
 }
+
+/// Largest precision written in version one, as a 32-bit integer.
 #[cfg(feature = "alloc")]
-impl<'de> Deserialize<'de> for Context {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let (version, p, min, max, clamp, exact, rounding, traps, flags) =
-            <(u8, u32, i64, i64, bool, bool, Rounding, Status, Status)>::deserialize(d)?;
-        if version != 1 {
-            return Err(de::Error::custom("unsupported decimal context version"));
+const NARROW: usize = 10_000_000;
+/// Precision field of an exact context. It has no meaning beyond that.
+#[cfg(feature = "alloc")]
+const EXACT: usize = 10_000_000;
+
+/// All versions share the layout of version one apart from the second field.
+/// Version two paired the precision with an optional work limit, which no
+/// longer exists. Version three has only the precision, as a 64-bit integer.
+#[cfg(feature = "alloc")]
+struct Settings;
+
+#[cfg(feature = "alloc")]
+impl<'de> de::Visitor<'de> for Settings {
+    type Value = Context;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a versioned decimal context")
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Context, A::Error> {
+        fn next<'de, T: Deserialize<'de>, A: de::SeqAccess<'de>>(
+            seq: &mut A,
+        ) -> Result<T, A::Error> {
+            seq.next_element()?
+                .ok_or_else(|| de::Error::custom("missing context field"))
         }
-        let precision = usize::try_from(p).map_err(de::Error::custom)?;
+        let version: u8 = next(&mut seq)?;
+        let precision = match version {
+            1 => {
+                let p: u32 = next(&mut seq)?;
+                if p as usize > NARROW {
+                    return Err(de::Error::custom("invalid version 1 precision"));
+                }
+                p as usize
+            }
+            2 => next::<(usize, Option<u64>), _>(&mut seq)?.0,
+            3 => next(&mut seq)?,
+            _ => return Err(de::Error::custom("unsupported decimal context version")),
+        };
+        let min = next(&mut seq)?;
+        let max = next(&mut seq)?;
+        let clamp = next(&mut seq)?;
+        let exact = next(&mut seq)?;
+        let rounding = next(&mut seq)?;
+        let traps = next(&mut seq)?;
+        let flags = next(&mut seq)?;
         let base = if exact {
-            if precision != MAX_PRECISION {
+            if precision != EXACT {
                 return Err(de::Error::custom("invalid exact context precision"));
             }
-            Self::UNLIMITED
+            Context::UNLIMITED
         } else {
-            Self::new(precision).map_err(de::Error::custom)?
+            Context::new(precision).map_err(de::Error::custom)?
         };
         let mut cx = base
             .with_exponents(min, max)
@@ -122,5 +178,12 @@ impl<'de> Deserialize<'de> for Context {
             .with_traps(traps);
         cx.raise(flags);
         Ok(cx)
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<'de> Deserialize<'de> for Context {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_tuple(9, Settings)
     }
 }

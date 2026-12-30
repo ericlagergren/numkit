@@ -30,24 +30,23 @@ For other inputs the products and their sum or difference round once
 per coordinate of the logarithmic product.
 
 A fresh nearest-even context uses the full exponent range and up to
-24 + 2d extra digits, capped at `MAX_PRECISION`. The budget d estimates
+24 + 2d extra digits. The number d estimates
 the digits needed for phase reduction and cancellation.
 
 - The span of a nonzero exponent component is the larger absolute
   value of its stored and adjusted decimal exponents. A zero has span 0.
 - For a base of ±1 or ±i, d is the span of q plus the number of stored
-  fractional places of p, counting none for an integer. The coefficient
-  of p is limited to 99,898 digits to leave room for half-turn reduction.
+  fractional places of p, counting none for an integer.
 - Otherwise, d sums both exponent spans and both base precisions,
   adding the absolute difference of the base's adjusted exponents when
   both coordinates are nonzero.
 
-If d exceeds 256 or a work budget is exhausted, the call returns
-`Range` with `INSUFFICIENT_STORAGE`. The scalar transcendental limits
-still apply. Use finite precision for nontrivial transcendentals.
-Overflow or full-range working underflow returns `Range`. The final
-component products use the caller's mode and exponent range. Both
-working and final flags accumulate. Very close cancellations can still
+There is no limit on d. A call with an enormous exponent takes the time
+and memory of as many working digits, and returns `Range` with
+`INSUFFICIENT_STORAGE` if the allocator refuses them. Use finite precision for
+nontrivial transcendentals. Overflow or full-range working underflow returns
+`Range`. The final component products use the caller's mode and exponent range.
+Both working and final flags accumulate. Very close cancellations can still
 lose accuracy and directed results do not enclose the exact power.
 
 ## Reproduction

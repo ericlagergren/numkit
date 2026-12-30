@@ -89,14 +89,14 @@ impl Sturm {
 }
 
 /// (x − 1)(x − 2)⋯(x − 20)
-fn wilkinson() -> RationalPolynomial {
+pub(crate) fn wilkinson() -> RationalPolynomial {
     (1..=20).fold(RationalPolynomial::new([Rational::ONE]), |p, root| {
         &p * &RationalPolynomial::new([Rational::ONE, Rational::from_integer(-root)])
     })
 }
 
 /// Subtract 2⁻²³ from the coefficient of x¹⁹, which is −210.
-fn perturbed() -> Result<RationalPolynomial> {
+pub(crate) fn perturbed() -> Result<RationalPolynomial> {
     let mut coefficients = wilkinson().into_coefficients();
     coefficients[1] -= Rational::new(1, 1 << 23)?;
     Ok(RationalPolynomial::new(coefficients))
@@ -122,7 +122,71 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use numkit::{Decimal, Interval, IsolationStop, Polynomial};
+
     use super::{Context, Rational, RationalPolynomial, Result, Sturm, perturbed, wilkinson};
+
+    #[test]
+    fn decimal_isolation_agrees_with_sturm() -> Result<()> {
+        let domain = Interval::new(Decimal::ZERO, 21.into())?;
+        for (p, count) in [(wilkinson(), 20), (perturbed()?, 10)] {
+            let sturm = Sturm::new(&p)?;
+            let mut cx = Context::UNLIMITED;
+            let c: Vec<_> = p
+                .coefficients()
+                .iter()
+                .map(|a| a.to_decimal(&mut cx))
+                .collect();
+            let poly = Polynomial::new(&c);
+            let cover = poly.isolate_roots(domain.clone(), 64)?;
+            assert_eq!(RationalPolynomial::try_from(poly)?, p);
+            assert_eq!(cover.stop, IsolationStop::Complete);
+            assert!(cover.unresolved.is_empty());
+            assert_eq!(cover.simple.len(), count);
+            let mut ranks = Vec::new();
+            for bracket in cover.simple {
+                let (lo, hi) = bracket.as_bounds();
+                let lo = lo.to_rational()?;
+                let hi = hi.to_rational()?;
+                let first =
+                    sturm.count_through(&lo) + usize::from(p.evaluate(&lo) != Rational::ZERO);
+                assert_eq!(first, sturm.count_through(&hi));
+                ranks.push(first);
+            }
+            ranks.sort_unstable();
+            assert_eq!(ranks, (1..=count).collect::<Vec<_>>());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn squared_wilkinson_has_no_simple_roots() -> Result<()> {
+        let p = wilkinson();
+        let square = &p * &p;
+        let mut cx = Context::UNLIMITED;
+        let c: Vec<_> = square
+            .coefficients()
+            .iter()
+            .map(|a| a.to_decimal(&mut cx))
+            .collect();
+        let domain = Interval::new(Decimal::ZERO, 21.into())?;
+        let cover = Polynomial::new(&c).isolate_roots(domain, 128)?;
+        assert_eq!(cover.stop, IsolationStop::Limit);
+        assert_eq!(cover.splits, 128);
+        assert!(cover.simple.is_empty());
+        assert_eq!(cover.unresolved.len(), 20);
+        for k in 1..=20 {
+            assert_eq!(
+                cover
+                    .unresolved
+                    .iter()
+                    .filter(|x| x.contains(k.into()))
+                    .count(),
+                1
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn every_original_root_is_real() -> Result<()> {

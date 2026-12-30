@@ -3,6 +3,13 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
+#[path = "certified_trig/sinc.rs"]
+mod sinc;
+#[path = "certified_trig/tangent.rs"]
+mod tangent;
+#[path = "certified_trig/turn.rs"]
+mod turn;
+
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,
@@ -78,16 +85,16 @@ fn exact_and_special() -> Test {
         ("0e1234", -2, Status::CLAMPED),
     ] {
         let x: Decimal = value.parse()?;
-        let s = cx.sin_certified_with_limit(&x, 0);
+        let s = cx.sin_certified(&x);
         assert!(s.is_zero());
         assert_eq!(s.is_sign_negative(), x.is_sign_negative());
         assert_eq!(s.exponent(), exponent);
         assert_eq!(cx.clear_status(), flags);
-        let c = cx.cos_certified_with_limit(&x, 0);
+        let c = cx.cos_certified(&x);
         assert_eq!(c, Decimal::ONE);
         assert_eq!(c.exponent(), -2);
         assert_eq!(cx.clear_status(), Status::CLAMPED);
-        let (a, b) = cx.sin_cos_certified_with_limit(&x, 0);
+        let (a, b) = cx.sin_cos_certified(&x);
         assert!(a.total_cmp(&s).is_eq());
         assert!(b.total_cmp(&c).is_eq());
         assert_eq!(cx.clear_status(), flags | Status::CLAMPED);
@@ -98,7 +105,7 @@ fn exact_and_special() -> Test {
         ("Infinity", "NaN", Status::INVALID_OPERATION),
         ("-Infinity", "NaN", Status::INVALID_OPERATION),
     ] {
-        let (s, c) = cx.sin_cos_certified_with_limit(&input.parse()?, 0);
+        let (s, c) = cx.sin_cos_certified(&input.parse()?);
         assert_eq!(s.to_string(), want);
         assert_eq!(c.to_string(), want);
         assert_eq!(cx.clear_status(), flags);
@@ -109,66 +116,35 @@ fn exact_and_special() -> Test {
 #[test]
 fn separate_and_joint_decisions() -> Test {
     // The nearest sinusoid extremum rounds readily to ±1. The distance
-    // from the other component's zero is unresolved at 32 places.
+    // from the other component's zero needs more than 64 places.
     let half = "1.570796326794896619231321691639751442098584699687552910487472296153";
     let pi = "3.141592653589793238462643383279502884197169399375105820974944592307";
     let mut cx = Context::new(6)?.with_traps(Status::INEXACT | Status::INSUFFICIENT_STORAGE);
-    type Operation = fn(&mut Context, &Decimal, usize) -> Decimal;
-    for (arg, want, easy, hard) in [
-        (
-            half,
-            Decimal::ONE,
-            Context::sin_certified_with_limit as Operation,
-            Context::cos_certified_with_limit as Operation,
-        ),
-        (
-            pi,
-            -Decimal::ONE,
-            Context::cos_certified_with_limit,
-            Context::sin_certified_with_limit,
-        ),
+    type Operation = fn(&mut Context, &Decimal) -> Decimal;
+    for (arg, want, easy) in [
+        (half, Decimal::ONE, Context::sin_certified as Operation),
+        (pi, -Decimal::ONE, Context::cos_certified),
     ] {
         let x = arg.parse()?;
-        assert_eq!(easy(&mut cx, &x, 32), want);
+        assert_eq!(easy(&mut cx, &x), want);
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
-        assert!(hard(&mut cx, &x, 32).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
         cx.raise(Status::OVERFLOW);
-        let (a, b) = cx.sin_cos_certified_with_limit(&x, 32);
-        assert!(a.is_nan() && b.is_nan());
-        assert_eq!(cx.check(), Err(Status::INSUFFICIENT_STORAGE));
+        let (a, b) = cx.sin_cos_certified(&x);
+        assert!(a.is_finite() && b.is_finite());
         assert_eq!(
             cx.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+            Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
         );
-        let (a, b) = cx.sin_cos_certified_with_limit(&x, 128);
-        assert!(a.is_finite() && b.is_finite());
-        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
     Ok(())
 }
 
 #[test]
-fn limits() -> Test {
-    let mut cx = Context::new(3)?;
-    for arg in ["1e1572865", "-10e1572864", "1e999999999999999999"] {
-        let x = arg.parse()?;
-        let (s, c) = cx.sin_cos_certified_with_limit(&x, usize::MAX);
-        assert!(s.is_nan() && c.is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for value in ["1", "1e-3000"] {
-        let x = value.parse()?;
-        assert!(cx.sin_certified_with_limit(&x, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(cx.cos_certified_with_limit(&x, 2).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut cx in [Context::UNLIMITED, Context::new(100_001)?] {
-        let (s, c) = cx.sin_cos_certified_with_limit(&Decimal::ONE, usize::MAX);
-        assert!(s.is_nan() && c.is_nan());
-        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    }
+fn exact_contexts_have_no_result() -> Test {
+    let mut exact = Context::UNLIMITED;
+    let (s, c) = exact.sin_cos_certified(&Decimal::ONE);
+    assert!(s.is_nan() && c.is_nan());
+    assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 
@@ -182,24 +158,20 @@ fn long_tails_and_tiny_cells() -> Test {
     for (x, expected) in [(&near, "1.23456e-20"), (&far, "1.23457e-20")] {
         let want: Decimal = expected.parse()?;
         for (argument, sine) in [(x.clone(), want.clone()), (-x, -want)] {
-            let (s, c) = cx.sin_cos_certified_with_limit(&argument, 128);
+            let (s, c) = cx.sin_cos_certified(&argument);
             assert_eq!(s, sine);
             assert_eq!(c, Decimal::ONE);
             assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
         }
     }
-    // A failed sine must not leak the successful cosine's conditions.
-    let (s, c) = cx.sin_cos_certified_with_limit(&near, 6);
-    assert!(s.is_nan() && c.is_nan());
-    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert_eq!(cx.cos_certified_with_limit(&near, 6), Decimal::ONE);
+    assert_eq!(cx.cos_certified(&near), Decimal::ONE);
     assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
 
     let tiny: Decimal = "1e-999999999999999999".parse()?;
     for sign in [false, true] {
         let x = tiny.clone().with_sign(sign);
         cx.rounding = Rounding::Down;
-        let (s, c) = cx.sin_cos_certified_with_limit(&x, 6);
+        let (s, c) = cx.sin_cos_certified(&x);
         assert_eq!(s.is_sign_negative(), sign);
         assert!(s.abs() < tiny && !s.is_zero());
         assert_eq!(c, Decimal::new(999_999, 6));
@@ -218,7 +190,7 @@ fn equivalent_long_input_prefixes() -> Test {
     let x = format!("1.{}1", "0".repeat(100_000)).parse()?;
     for mode in MODES {
         let mut cx = Context::new(16)?.with_rounding(mode);
-        let (s, c) = cx.sin_cos_certified_with_limit(&x, 32);
+        let (s, c) = cx.sin_cos_certified(&x);
         assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
         let (a, b) = cx.sin_cos_certified(&Decimal::ONE);
         assert!(s.total_cmp(&a).is_eq());

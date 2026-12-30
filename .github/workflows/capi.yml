@@ -8,6 +8,7 @@ on:
       - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
+      - "Cargo.lock"
   pull_request:
     paths:
       - ".github/workflows/capi.yml"
@@ -15,6 +16,7 @@ on:
       - "tools/noalloc/src/counter.rs"
       - "crates/numkit/**"
       - "Cargo.toml"
+      - "Cargo.lock"
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,13 +36,27 @@ jobs:
       - run: rustup default 1.94.0
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: integrations/capi
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked --no-default-features
+      - name: Check i686 layouts without a target runtime
+        run: |
+          cc -m32 -ffreestanding -std=c11 -x c -Iinclude -fsyntax-only tests/c/layout.h
+          c++ -m32 -ffreestanding -std=c++17 -x c++ -Iinclude -fsyntax-only tests/c/layout.h
+      - name: Exercise explicit target and output paths
+        run: >-
+          cargo test --locked --no-default-features
+          --target "$(rustc --print host-tuple)" --target-dir "$RUNNER_TEMP/C API,target"
       - run: cargo test --locked
+      - name: Find the libraries with current Cargo and no rustc cache
+        env:
+          CARGO_CACHE_RUSTC_INFO: "0"
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable test --locked --test c --target-dir "$RUNNER_TEMP/stable C API,target"
       - run: rustup component add clippy
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: python3 tests/bindings.py target/debug/libnumkit_capi.so
+      # numkit shares the workspace. tools/lint.sh lints it with its own toolchain.
+      - run: cargo clippy --locked --all-targets --no-deps -- -D warnings
+      - run: cargo build --locked
+      - run: python3 tests/bindings.py ../../target/debug/libnumkit_capi.so
       - run: cargo test --locked --release
         env:
           CC: clang
@@ -67,11 +83,11 @@ jobs:
       - run: rustup default 1.94.0
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: integrations/capi
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --no-default-features
       - run: cargo test --locked --release
-      - run: python3 tests/bindings.py target/release/libnumkit_capi.so
+      - run: cargo build --locked --release
+      - run: python3 tests/bindings.py ../../target/release/libnumkit_capi.so
       - run: cargo install cbindgen --version 0.29.4 --locked
       - name: Compare the header with the source
         run: |

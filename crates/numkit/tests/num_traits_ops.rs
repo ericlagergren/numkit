@@ -1,6 +1,11 @@
 //! Generic arithmetic agrees with the operators of the same type.
 #![cfg(test)]
 
+#[path = "num_traits_ops/constants.rs"]
+mod constants;
+#[path = "num_traits_ops/order.rs"]
+mod order;
+
 use core::{
     fmt::Debug,
     ops::{Div, Neg, Rem},
@@ -404,8 +409,8 @@ fn euclid_rounds_only_outside_the_precision() {
 fn euclid_rounds_across_a_wide_decimal_gap() {
     use numkit::Decimal;
 
-    // The exact positive remainder needs more than MAX_PRECISION digits.
-    let x = parse::<Decimal>("-1e-10000010");
+    // No allocator holds the digits of the exact positive remainder.
+    let x = parse::<Decimal>("-1e-999999999999999");
     for y in [Decimal::from(3), Decimal::from(-3)] {
         assert_eq!(CheckedEuclid::checked_rem_euclid(&x, &y), None);
         assert_eq!(x.rem_euclid(&y), Decimal::from(3));

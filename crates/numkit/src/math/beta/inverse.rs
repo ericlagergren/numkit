@@ -1,10 +1,10 @@
 //! Invert a small beta tail in the logarithm of the distance to the
-//! nearer endpoint. The sign bracket is numerical, not a proof.
+//! nearer endpoint. Check proposals against independent forward bounds.
 
 use core::mem;
 
-use super::{binomial, direct, normalization, separated};
-use crate::{Context, Decimal, DecimalOperand, Status};
+use super::{binomial, direct, normalization};
+use crate::{Context, Decimal, Operand};
 
 /// The interval on which the endpoint distance is searched ends at 1/2.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -38,7 +38,7 @@ impl Trial {
     /// step, then reflect only if the original answer lies above 1/2.
     fn finish(self, cx: &mut Context, x: &Decimal, reflect: bool) -> Option<Decimal> {
         let distance = cx.fma(&-self.step?, x, x);
-        if distance.adjusted() < -1_000_000 {
+        if !distance.is_finite() || distance.neg {
             return None;
         }
         Some(if reflect {
@@ -117,31 +117,29 @@ fn solve(cx: &mut Context, p: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -
         search.upper = !search.upper;
     }
     let mut hi = cx.ln(&HALF);
-    let mut lo = hi.clone();
-    // Doubling the magnitude of the log coordinate reaches 10^-1000000
-    // within 22 probes. Retain the last two points of opposite sign.
-    let mut bracketed = false;
-    for _ in 0..22 {
+    let mut lo;
+    // Each doubling moves toward zero until a bracket or the
+    // representable endpoint is reached.
+    loop {
         lo = cx.add(&hi, &hi);
         let x = cx.exp(&lo);
+        if x.is_zero() || !x.is_finite() {
+            return None;
+        }
         let trial = search.trial(cx, &x)?;
         if trial.close(cx) {
             return trial.finish(cx, &x, reflect);
         }
         if trial.below {
-            bracketed = true;
             break;
         }
         hi = lo.clone();
-    }
-    if !bracketed {
-        return None;
     }
 
     let midpoint =
         |cx: &mut Context, lo: &Decimal, hi: &Decimal| cx.mul_add_mul(lo, &HALF, hi, &HALF);
     let mut z = midpoint(cx, &lo, &hi);
-    for _ in 0..80 {
+    for _ in 0..cx.p * 4 + i64::BITS as usize {
         let x = cx.exp(&z);
         let trial = search.trial(cx, &x)?;
         if trial.close(cx) {
@@ -164,15 +162,12 @@ fn solve(cx: &mut Context, p: &Decimal, a: &Decimal, b: &Decimal, upper: bool) -
 impl Context {
     /// Quantile x satisfying `I_x(a,b) = p`, in argument order `(p, a, b)`.
     /// Requires finite positive shapes and a finite probability in `[0, 1]`.
-    /// Invalid inputs signal [`Status::INVALID_OPERATION`]. NaNs propagate.
+    /// Invalid inputs signal [`crate::Status::INVALID_OPERATION`]. NaNs propagate.
     /// Zero and one map to the corresponding endpoints.
     ///
-    /// Guarded results use two bracketed Newton searches and signal
-    /// inexact and rounded. Correct rounding is not guaranteed. The
-    /// searches require precision at most 128 digits, inputs of at most
-    /// 256 digits, shapes in `[1e-16, 1e7)` and a smaller probability and
-    /// endpoint distance of at least `1e-1000000`. Failed convergence or
-    /// disagreement gives NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// A bracketed Newton search proposes a candidate. Directed
+    /// forward enclosures verify both sides. Failed convergence or
+    /// disagreement gives NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -183,9 +178,9 @@ impl Context {
     /// ```
     pub fn regularized_beta_inv(
         &mut self,
-        p: &impl DecimalOperand,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
+        p: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.inverse_beta(&p.as_decimal(), &a.as_decimal(), &b.as_decimal(), false)
     }
@@ -196,9 +191,9 @@ impl Context {
     /// follow [`Self::regularized_beta_inv`].
     pub fn regularized_beta_complement_inv(
         &mut self,
-        q: &impl DecimalOperand,
-        a: &impl DecimalOperand,
-        b: &impl DecimalOperand,
+        q: &impl Operand,
+        a: &impl Operand,
+        b: &impl Operand,
     ) -> Decimal {
         self.inverse_beta(&q.as_decimal(), &a.as_decimal(), &b.as_decimal(), true)
     }
@@ -240,34 +235,54 @@ impl Context {
         if a == b && *p == HALF {
             return self.round(&HALF);
         }
-        if [p, a, b].iter().any(|v| v.precision() > 256) {
-            return self.limit();
-        }
         // Invert the square-root identities without an iterative solve.
-        if p.exp >= -4096
-            && ((*a == HALF && *b == Decimal::ONE) || (*a == Decimal::ONE && *b == HALF))
-        {
-            let reflected = *b == HALF;
-            let mut exact = Self::UNLIMITED;
-            let q = if upper != reflected {
-                exact.sub(&Decimal::ONE, p)
-            } else {
-                p.clone()
-            };
-            let square = exact.mul(&q, &q);
-            return if reflected {
-                self.sub(&Decimal::ONE, &square)
-            } else {
-                self.round(&square)
+        if (*a == HALF && *b == Decimal::ONE) || (*a == Decimal::ONE && *b == HALF) {
+            return match (*b == HALF, upper) {
+                (false, false) => self.mul(p, p),
+                (true, true) => self.fma(&-p.clone(), p, &Decimal::ONE),
+                (true, false) => {
+                    let twice = { Self::UNLIMITED }.add(p, p);
+                    self.fma(&-p.clone(), p, &twice)
+                }
+                (false, true) => {
+                    // 0 < 1 - (1-p)² < 2p. Avoid aligning a remote
+                    // exponent when the open side of one suffices.
+                    if !self.exact && p.adjusted() < -(self.p as i64 + 4) {
+                        return self.near(&Decimal::ONE, true);
+                    }
+                    let gap = { Self::UNLIMITED }.sub(&Decimal::ONE, p);
+                    if !gap.is_finite() {
+                        return self.limit();
+                    }
+                    self.mul(&gap, &gap)
+                }
             };
         }
-        if self.exact
-            || self.p > 128
-            || p.adjusted() < -1_000_000
-            || [a, b].iter().any(|v| !(-16..=6).contains(&v.adjusted()))
-        {
+        if !upper && *b == Decimal::ONE {
+            let mut exact = Self::UNLIMITED;
+            let y = exact.div(&Decimal::ONE, a);
+            if y.is_finite() {
+                return self.pow(p, &y);
+            }
+        }
+        if !self.refinable() {
             return self.limit();
         }
+        let target = self.p;
+        self.refine_positive(true, |c| c.beta_bracket(p, a, b, upper, target))
+    }
+
+    /// One verified pass shared with distributions that transform the
+    /// root. Avoid deciding a rounded intermediate on the way to odds.
+    pub(super) fn beta_bracket(
+        &mut self,
+        p: &Decimal,
+        a: &Decimal,
+        b: &Decimal,
+        upper: bool,
+        target: usize,
+    ) -> Result<crate::Interval<Decimal>, crate::ConversionError> {
+        let c = self;
         let other;
         let (small, tail) = if *p > HALF {
             other = { Self::UNLIMITED }.sub(&Decimal::ONE, p);
@@ -275,61 +290,26 @@ impl Context {
         } else {
             (p, upper)
         };
-        let mut previous = None;
-        for extra in [56, 80] {
-            let mut cx = Self {
-                p: self.p + extra,
-                ..Self::DEFAULT
-            };
-            let Some(x) = solve(&mut cx, small, a, b, tail) else {
-                return self.limit();
-            };
-            if cx.status().intersects(
-                Status::INSUFFICIENT_STORAGE | Status::INVALID_OPERATION | Status::OVERFLOW,
-            ) || !x.is_finite()
-                || x <= Decimal::ZERO
-                || x > Decimal::ONE
-            {
-                return self.limit();
-            }
-            // An exact binomial evaluation can recognize a grid point
-            // or tie without relying on the side of a rounded iterate.
-            let candidate = Self {
-                p: self.p + 1,
-                ..Self::DEFAULT
-            }
-            .round(&x)
-            .trim();
-            if candidate < Decimal::ONE && binomial(&candidate, a, b, upper).as_ref() == Some(p) {
-                return self.round(&candidate);
-            }
-            let mut work = *self;
-            work.clear_status();
-            let near_one = x == Decimal::ONE
-                || (x.adjusted() == -1
-                    && cx.sub(&Decimal::ONE, &x).adjusted() < -(self.p as i64) - 3);
-            let gap = cx.sub(&HALF, &x);
-            let result = if near_one {
-                work.near(&Decimal::ONE, true)
-            } else if a == b && (gap.is_zero() || gap.adjusted() < -(self.p as i64) - 3) {
-                // Symmetry determines the side even if p rounded to 1/2
-                // in both logarithm evaluations.
-                work.near(&HALF, !tail)
-            } else {
-                if previous.is_some() && (x == HALF || !separated(&work, &x)) {
-                    return self.limit();
-                }
-                work.approximate(x, false)
-            };
-            if let Some((other, flags)) = previous {
-                if !result.total_cmp(&other).is_eq() || work.status() != flags {
-                    return self.limit();
-                }
-                self.raise(flags);
-                return result;
-            }
-            previous = Some((result, work.status()));
+        use crate::ConversionError;
+        let mut cx = Self::new(c.p + 48).map_err(|_| ConversionError::Range)?;
+        let x = solve(&mut cx, small, a, b, tail).ok_or(ConversionError::Range)?;
+        let candidate = Self {
+            p: target + 1,
+            ..Self::DEFAULT
         }
-        self.limit()
+        .round(&x)
+        .trim();
+        if candidate < Decimal::ONE
+            && !candidate.is_zero()
+            && binomial(&candidate, a, b, upper, c.p)
+                .or_else(|| super::power_polynomial(&candidate, a, b, upper, c.p))
+                .as_ref()
+                == Some(p)
+        {
+            return crate::Interval::singleton(candidate);
+        }
+        super::super::probability::verify(c, &x, small, tail, true, |c, z| {
+            super::super::probability::beta(c, z, a, b, tail)
+        })
     }
 }

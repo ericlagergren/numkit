@@ -23,11 +23,10 @@ has its own entry points so the fraction syntax remains stable.
 `parse_decimal("1.25e-3")` gives 1/800 and `parse_decimal("-0.1(6)")` gives
 −1/6. The bounded types reduce a 512-bit fraction before narrowing.
 
-`parse_decimal_with_limit` bounds both total input digits and mantissa
-digits plus the absolute exponent. Leading zeros and the entire repeating
-block count. For example, `1.2(3)e-03` requires a budget of six. Both
-parsers cap work at 154 digits on bounded widths and `MAX_PRECISION`
-on `Rational`, even for zero.
+`Rational` has no digit limit. With `alloc` the bounded widths parse any
+length and reject values that do not fit after reduction. Without it they
+accept 154 digits, counting leading zeros, the repeating block and the
+absolute exponent.
 
 `decimal_digits` streams the fractional part of the absolute value.
 Limit recurring expansions with `take`. With `alloc`,
@@ -46,10 +45,8 @@ cannot round it again.
 
 Bounded display allows up to 154 fractional places and 154 coefficient
 digits before a rounding carry. Scientific notation reserves one leading
-digit. On `Rational`, `MAX_PRECISION` bounds both the rounded coefficient
-length and the required scale or precision. The latter is `places` for
-fixed, `places + 2` for percent and `places + 1` for scientific.
-Exceeding a limit returns `ConversionError::Range`.
+digit. Exceeding a limit returns `ConversionError::Range`. `Rational` has
+no such limit.
 
 Run `cargo test --locked --test rational_digits --test rational_display`
 for the allocation-free paths. Repeat with `--features alloc` to compare
@@ -122,7 +119,7 @@ null handling, grouping and invalid results. Polars also supports
 the width of its decimal columns.
 
 **Available in [numkit-avro](../../integrations/avro/README.md).**
-`AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
+`AvroDecimal` handles `bytes` and `fixed` decimals of any precision and
 validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
 compare it with fastavro.
 
@@ -177,10 +174,11 @@ report `ROUNDED` and `INEXACT` for products, quotients and rescaling.
 [Tests](../../crates/numkit/tests/runtime_status.rs) distinguish
 discarded trailing zeros from numerical changes across scale limits.
 
-**Proposed.** Add a Python fixed-point type. Feed successful operations'
-conditions to the [context](../../integrations/python/src/context.rs) so
-both sticky flags are recorded before checking the current operation's
-traps. Map range and zero-divisor failures separately.
+**Available in Python.** [Scaled128](../../integrations/python/README.md#scaled128)
+uses signed integer parts and rounds with the explicit or current numkit
+context. [Wheel tests](../../integrations/python/tests/test_scaled.py) compare
+all eight Python rounding modes, sticky flags, trap priority and failed
+operations without a finite result.
 
 ## E8 · Trait coverage
 

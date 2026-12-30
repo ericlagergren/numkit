@@ -3,7 +3,7 @@
 mod trig;
 
 use super::{components, directed};
-use crate::{Complex, Context, ConversionError, Decimal, MAX_PRECISION, Rounding, Status};
+use crate::{Complex, Context, ConversionError, Decimal, Rounding, Status};
 
 /// Use the full decimal exponent range for intermediates. Keep an exact
 /// caller exact. Never use an overflow or underflow of the workspace as
@@ -19,7 +19,7 @@ fn guarded_extra<T>(
     f: impl FnOnce(&mut Context) -> T,
 ) -> Result<T, ConversionError> {
     let mut work = Context {
-        p: (cx.precision() + 24 + extra).min(MAX_PRECISION),
+        p: cx.precision() + 24 + extra,
         exact: cx.exact,
         ..Context::DEFAULT
     };
@@ -130,7 +130,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components and exhausted scalar work limits.
+    /// Rejects nonfinite components and insufficient storage.
     pub fn arg_with(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         self.require_finite()?;
         directed(cx, cx.rounding, |c| c.atan2(&self.im, &self.re))
@@ -143,7 +143,7 @@ impl Complex<Decimal> {
     /// # Errors
     ///
     /// Rejects nonfinite components, overflow, intermediate underflow
-    /// outside the full decimal range and exhausted scalar work limits.
+    /// outside the full decimal range and insufficient storage.
     pub fn exp_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
         if self.im.is_zero() {
@@ -191,7 +191,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components, overflow and work limits. An
+    /// Rejects nonfinite components, overflow and insufficient storage. An
     /// irrational root in [`Context::UNLIMITED`] is invalid.
     pub fn sqrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         self.require_finite()?;
@@ -235,7 +235,7 @@ impl Complex<Decimal> {
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite components, overflow and exhausted work limits.
+    /// Rejects nonfinite components, overflow and insufficient storage.
     /// An irrational magnitude in [`Context::UNLIMITED`] is invalid.
     pub fn to_polar_with(&self, cx: &mut Context) -> Result<(Decimal, Decimal), ConversionError> {
         self.require_finite()?;
@@ -251,8 +251,8 @@ impl Complex<Decimal> {
     ///
     /// The unit vector uses nearest-even rounding with 24 guard digits
     /// plus twice the number of fractional places, up to 512 additional
-    /// digits and subject to [`MAX_PRECISION`]. The final products use
-    /// the caller's mode and exponent range. Rounding occurs in stages.
+    /// digits. The final products use the caller's mode and exponent
+    /// range. Rounding occurs in stages.
     ///
     /// ```
     /// use numkit::{Complex, Context, Decimal};
@@ -269,7 +269,7 @@ impl Complex<Decimal> {
     ///
     /// Nonfinite inputs and negative nonzero radii (`Invalid`) fail
     /// before updating flags. Overflow, working underflow and exhausted
-    /// trigonometric work limits return `Range`, even for zero radius.
+    /// memory return `Range`, even for zero radius.
     pub fn from_polar_with(
         radius: &Decimal,
         angle: &Decimal,
@@ -288,7 +288,7 @@ impl Complex<Decimal> {
         let (sin, cos) = guarded(cx, |w| {
             // Near zero the relative corrections to 1 and θ are O(θ²).
             let places = (-angle.exp).clamp(0, 256) as usize;
-            w.p = (w.p + 2 * places).min(MAX_PRECISION);
+            w.p += 2 * places;
             w.sin_cos(angle)
         })?;
         if radius.is_zero() {

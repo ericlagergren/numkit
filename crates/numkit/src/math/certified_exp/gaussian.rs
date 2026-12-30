@@ -1,0 +1,323 @@
+//! Certified Gaussian functions. See docs/math/certified-erf.md.
+
+mod inverse;
+mod normal;
+
+use super::{bounds, quotient, term};
+use crate::{
+    Coeff, Context, Decimal, Rounding, Small, Status,
+    math::{constants::circle, gaussian::tail_levels},
+};
+
+/// Largest supported working precision of an endpoint.
+const PLACES: usize = Context::MAX_PRECISION;
+
+/// Ordered lower and upper magnitudes on a common decimal grid.
+type Endpoints = (Coeff, Coeff);
+
+/// In units of 10^-w enclose |x| 10^-s and x². Keeping s separate
+/// preserves relative accuracy even at the smallest input exponent.
+fn argument(x: &Decimal, w: usize, s: i64) -> (Endpoints, Endpoints) {
+    let shift = x.exp - s + w as i64;
+    let (a, b) = if shift >= 0 {
+        let m = x.coeff.scale(shift as usize);
+        (m.clone(), m)
+    } else {
+        let (lo, lost, _) = x.coeff.discard(-shift, false);
+        let hi = lo.add(&Small(u128::from(lost)));
+        (lo, hi)
+    };
+    let cut = w as i64 - 2 * s;
+    let lo = a.square().discard(cut, false).0;
+    let (mut hi, lost, _) = b.square().discard(cut, false);
+    if lost {
+        hi.increment();
+    }
+    ((a, b), (lo, hi))
+}
+
+/// Positive series for erf after factoring out 2x exp(−z)/√π.
+/// With t₀ = 1, tₙ/tₙ₋₁ = 2z/(2n+1). Once the following ratios
+/// are at most 1/2, the remainder starting at n is at most 2tₙ.
+fn series(z: &Endpoints, w: usize) -> Option<Endpoints> {
+    let (a, b) = (z.0.add(&z.0), z.1.add(&z.1));
+    let mut lo = Small(1).scale(w);
+    let mut hi = lo.clone();
+    let (mut t, mut u) = (lo.clone(), hi.clone());
+    for n in 1..=6 * w + 16 {
+        t = term(&t, &a, 2 * n + 1, w, false);
+        u = term(&u, &b, 2 * n + 1, w, true);
+        if u <= Small(1) && b.add(&b) <= Small((2 * n + 3) as u128).scale(w) {
+            return Some((lo, hi.add(&u.add(&u))));
+        }
+        lo = lo.add(&t);
+        hi = hi.add(&u);
+    }
+    None
+}
+
+/// For I_n = ∫₀^∞ tⁿ exp(−t²−2xt) dt, integration by parts gives
+/// R_n = I_n/I_(n−1) = n/[2(x+R_(n+1))] and 2I₀ = 1/(x+R₁).
+/// Since all ratios are positive, R_depth lies in [0,depth/(2x)].
+/// Every depth encloses the true denominator. The depth estimate
+/// only controls the width and work, never validity.
+fn denominator(x: &Endpoints, square: u64, w: usize) -> Endpoints {
+    let depth = tail_levels(square, 4 * w).min(8 * w as u64 + 8);
+    let (a, b) = x;
+    // Divide the exact scaled numerator k·10^(2w)/2 by each endpoint.
+    // Subtract a shared step to advance both outward divisions together.
+    let step = Small(5).scale(2 * w - 1);
+    let mut numerator = step.mul(&Small(u128::from(depth)));
+    let mut lo = a.clone();
+    let mut hi = b.add(&quotient(&numerator, a, false, true));
+    for _ in 1..depth {
+        numerator = numerator.sub(&step);
+        (lo, hi) = (
+            a.add(&quotient(&numerator, &hi, false, false)),
+            b.add(&quotient(&numerator, &lo, false, true)),
+        );
+    }
+    (lo, hi)
+}
+
+/// Directed bounds on √2 in units of 10^-w.
+fn root_two(w: usize) -> Endpoints {
+    let lo = Small(2).scale(2 * w).sqrt().0;
+    let hi = lo.add(&Small(1));
+    (lo, hi)
+}
+
+/// Bound √(nπ) in units of 10^-w for n equal to one or two.
+fn root_pi(w: usize, n: u64) -> Option<Endpoints> {
+    let pi = circle(w, n, 1);
+    let a = Coeff::from(pi.lo).scale(w).sqrt().0;
+    let (mut b, exact) = Coeff::from(pi.hi).scale(w).sqrt();
+    if !exact {
+        b.increment();
+    }
+    if a == Small(0) {
+        return None;
+    }
+    Some((a, b))
+}
+
+/// Return the factor multiplying exp(−z), in units of 10^(s−w).
+/// The direct tail uses s = 0 because its argument is at least 1.
+fn factor(x: &Endpoints, z: &Endpoints, w: usize, tail: bool, square: u64) -> Option<Endpoints> {
+    let (a, b) = root_pi(w, 1)?;
+    if tail {
+        let (u, v) = denominator(x, square, w);
+        let numerator = Small(1).scale(3 * w);
+        Some((
+            quotient(&numerator, &b.mul(&v), false, false),
+            quotient(&numerator, &a.mul(&u), false, true),
+        ))
+    } else {
+        let (u, v) = series(z, w)?;
+        Some((
+            quotient(&x.0.add(&x.0).mul(&u), &b, false, false),
+            quotient(&x.1.add(&x.1).mul(&v), &a, false, true),
+        ))
+    }
+}
+
+/// Keep the exponential's separate scale. Never round it in the
+/// destination context, even when the final probability is subnormal.
+fn scaled_exp(z: Coeff, m: Coeff, s: i64, w: usize, up: bool) -> Option<Decimal> {
+    let e = -(w as i64);
+    let y = if z == Small(0) {
+        Decimal::ONE
+    } else {
+        let (lo, hi) = bounds(&Decimal::raw(true, z, e), w)?;
+        if up { hi } else { lo }
+    };
+    Some(Decimal::raw(false, y.coeff.mul(&m), y.exp + e + s))
+}
+
+/// Convert the positive central or tail enclosure to the requested
+/// function. Only apply a sign change after outward subtraction.
+fn restore(
+    (lo, hi): (Decimal, Decimal),
+    tail: bool,
+    neg: bool,
+    complement: bool,
+    w: usize,
+) -> Option<(Decimal, Decimal)> {
+    if tail && complement && !neg {
+        return Some((lo, hi));
+    }
+    let mut down = Context::new(w).ok()?.with_rounding(Rounding::Floor);
+    let mut up = down.with_rounding(Rounding::Ceiling);
+    let (a, b) = if tail {
+        let base = Decimal::from(if complement { 2 } else { 1 });
+        (down.sub(&base, &hi), up.sub(&base, &lo))
+    } else if !complement {
+        (lo, hi)
+    } else if neg {
+        (down.add(&Decimal::ONE, &lo), up.add(&Decimal::ONE, &hi))
+    } else {
+        (down.sub(&Decimal::ONE, &hi), up.sub(&Decimal::ONE, &lo))
+    };
+    if !a.is_finite() || !b.is_finite() || a > b {
+        return None;
+    }
+    Some(if neg && !complement { (-b, -a) } else { (a, b) })
+}
+
+/// Endpoint agreement alone cannot establish inexactness if the
+/// rounded number itself is still inside the enclosure.
+fn project(cx: &mut Context, lo: Decimal, hi: Decimal) -> Option<Decimal> {
+    let mut work = *cx;
+    work.clear_status();
+    let a = work.round(&lo);
+    let flags = work.clear_status();
+    let b = work.round(&hi);
+    if flags.contains(Status::INEXACT)
+        && flags == work.status()
+        && a.total_cmp(&b).is_eq()
+        && (a < lo || a > hi)
+    {
+        cx.raise(flags);
+        Some(a)
+    } else {
+        None
+    }
+}
+
+/// The integer lower bound selects the series or continued fraction.
+fn square_floor(z: &Endpoints, w: usize) -> Option<u64> {
+    let Small(k) = z.0.discard(w as i64, false).0 else {
+        return None;
+    };
+    u64::try_from(k).ok()
+}
+
+/// Bound the positive central value or its direct complementary tail.
+fn positive(
+    m: &Endpoints,
+    z: Endpoints,
+    s: i64,
+    w: usize,
+    square: u64,
+) -> Option<((Decimal, Decimal), bool)> {
+    let tail = square >= w.div_ceil(2) as u64;
+    let (a, b) = factor(m, &z, w, tail, square)?;
+    let lo = scaled_exp(z.1, a, s, w, false)?;
+    let hi = scaled_exp(z.0, b, s, w, true)?;
+    Some(((lo, hi), tail))
+}
+
+/// Build and project one enclosure, or ask for a finer grid.
+fn attempt(cx: &mut Context, x: &Decimal, complement: bool, w: usize) -> Option<Decimal> {
+    let s = x.adjusted().min(0);
+    let (m, z) = argument(x, w, s);
+    let square = square_floor(&z, w)?;
+    if (!complement || x.neg) && square >= 3 * (cx.p as u64 + 2) {
+        // erfc(|x|) < exp(−x²) < 10^(−p−2) since exp(3) > 10.
+        return Some(saturated(cx, x.neg, complement));
+    }
+    let (values, tail) = positive(&m, z, s, w, square)?;
+    let (lo, hi) = restore(values, tail, x.neg, complement, w)?;
+    project(cx, lo, hi)
+}
+
+/// Project an open interval lying strictly inside half the smaller
+/// neighboring spacing of the limiting value.
+fn saturated(cx: &mut Context, neg: bool, complement: bool) -> Decimal {
+    if complement {
+        if neg {
+            cx.near(&Decimal::from(2), true)
+        } else {
+            cx.extreme(false, false)
+        }
+    } else {
+        cx.near(&Decimal::ONE.with_sign(neg), !neg)
+    }
+}
+
+impl Context {
+    /// Correctly round the Gaussian error function using the caller's
+    /// rounding mode. See [`Self::erf_certified_with_limit`] for limits.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Rounding};
+    /// let mut cx = Context::new(6)?.with_rounding(Rounding::Floor);
+    /// assert_eq!(cx.erf_certified(&Decimal::ONE).to_string(), "0.842700");
+    /// assert_eq!(cx.erfc_certified(&Decimal::from(10)).to_string(), "2.08848E-45");
+    /// # Ok::<(), numkit::InvalidContext>(())
+    /// ```
+    pub fn erf_certified(&mut self, x: &Decimal) -> Decimal {
+        self.erf_certified_with_limit(x, PLACES)
+    }
+
+    /// As [`Self::erf_certified`], limiting working decimal places to
+    /// `max_precision`. Exact integer scratch can take three
+    /// times this width plus guards. NaNs, infinities and zeros bypass
+    /// the limit. Other inputs need finite destination precision within
+    /// budget. If the bounds cannot decide the result and its conditions,
+    /// return a quiet NaN and add only [`Status::INSUFFICIENT_STORAGE`].
+    pub fn erf_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+        self.certified_gaussian(x, false, max_precision)
+    }
+
+    /// Correctly round the complementary error function. Use a direct
+    /// positive tail for large arguments. See [`Self::erfc_certified_with_limit`].
+    pub fn erfc_certified(&mut self, x: &Decimal) -> Decimal {
+        self.erfc_certified_with_limit(x, PLACES)
+    }
+
+    /// As [`Self::erfc_certified`] with the same caller-selected limit, scratch
+    /// requirements and exhaustion behavior as [`Self::erf_certified_with_limit`].
+    pub fn erfc_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
+        self.certified_gaussian(x, true, max_precision)
+    }
+
+    /// Deal with exact cases, then refine within the requested budget.
+    fn certified_gaussian(
+        &mut self,
+        x: &Decimal,
+        complement: bool,
+        max_precision: usize,
+    ) -> Decimal {
+        if let Some(n) = self.nan(&[x]) {
+            return n;
+        }
+        if x.is_zero() {
+            return if complement {
+                self.round(&Decimal::ONE)
+            } else {
+                self.round(x)
+            };
+        }
+        if x.is_infinite() {
+            let value = if complement {
+                Decimal::from(if x.neg { 2 } else { 0 })
+            } else {
+                Decimal::ONE.with_sign(x.neg)
+            };
+            return self.round(&value);
+        }
+        let limit = max_precision.min(PLACES);
+        if !self.refinable() || self.p > limit {
+            return self.limit();
+        }
+        if complement && x.adjusted() < -(self.p as i64) - 2 {
+            // 0 < erf(|x|) < 2|x|, strictly inside half either spacing.
+            return self.near(&Decimal::ONE, !x.neg);
+        }
+        if x.cmp_mag(&Decimal::new(2, -9)).is_ge() {
+            // 0 < erfc(|x|) < exp(−4·10¹⁸), below every possible Etiny.
+            return saturated(self, x.neg, complement);
+        }
+        let mut w = (self.p + 24).min(limit);
+        loop {
+            if let Some(answer) = attempt(self, x, complement, w) {
+                return answer;
+            }
+            if w == limit {
+                return self.limit();
+            }
+            w = (2 * w).min(limit);
+        }
+    }
+}

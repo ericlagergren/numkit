@@ -23,7 +23,7 @@ pub enum Population {
 
 impl Population {
     /// Denominator after forming the unnormalized sum of deviations.
-    const fn divisor(self, n: u64) -> Option<u64> {
+    pub(crate) const fn divisor(self, n: u64) -> Option<u64> {
         match self {
             Self::Entire if n > 0 => Some(n),
             Self::Sample if n > 1 => Some(n - 1),
@@ -206,7 +206,7 @@ macro_rules! declare {
 /// assert_eq!(T::variance_exact(&xs, Population::Sample)?.raw(), 8);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalMoments: Sized {
+pub trait Moments: Sized {
     operations!(declare);
 }
 
@@ -430,7 +430,7 @@ macro_rules! bounded {
             }
             operations!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? DecimalMoments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Moments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             operations!(forward);
         }
     };
@@ -445,7 +445,7 @@ macro_rules! ieee {
         /// # Errors
         ///
         /// Rejects nonfinite, mismatched or insufficient observations.
-        pub fn $name<T:crate::DecimalInterchange+DecimalMoments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
+        pub fn $name<T:crate::DecimalInterchange+Moments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
             Ok(self.record(T::$tr($($xs,)+p,self.rounding)?))
         }
     };
@@ -492,7 +492,7 @@ impl Decimal {
     operations!(decimal);
 }
 #[cfg(feature = "alloc")]
-impl DecimalMoments for Decimal {
+impl Moments for Decimal {
     operations!(forward);
 }
 
@@ -552,25 +552,25 @@ fn centered_decimal(
     }
     let (mut sx, mut sy, mut dot) = (Total::new(), Total::new(), Total::new());
     for (x, y) in xs.iter().zip(ys) {
-        sx.push(x)?;
-        sy.push(y)?;
-        dot.push(&Decimal::raw(
+        sx.push_sparse(x)?;
+        sy.push_sparse(y)?;
+        dot.push_sparse(&Decimal::raw(
             x.neg ^ y.neg,
             x.coeff.mul(&y.coeff),
             x.exp + y.exp,
         ))?;
     }
-    let a = sx.finish(Rounding::HalfEven);
-    let b = sy.finish(Rounding::HalfEven);
-    let c = dot.finish(Rounding::HalfEven);
+    let a = sx.dense(Rounding::HalfEven)?;
+    let b = sy.dense(Rounding::HalfEven)?;
+    let c = dot.dense(Rounding::HalfEven)?;
     let mut result = Total::new();
-    result.push(&Decimal::raw(c.neg, c.coeff.mul(&Small(n as u128)), c.exp))?;
-    result.push(&Decimal::raw(
+    result.push_sparse(&Decimal::raw(c.neg, c.coeff.mul(&Small(n as u128)), c.exp))?;
+    result.push_sparse(&Decimal::raw(
         !(a.neg ^ b.neg),
         a.coeff.mul(&b.coeff),
         a.exp + b.exp,
     ))?;
-    let mut sum = result.finish(Rounding::HalfEven);
+    let mut sum = result.dense(Rounding::HalfEven)?;
     if sum.is_zero() {
         sum.neg = false;
     }

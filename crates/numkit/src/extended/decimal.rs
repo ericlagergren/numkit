@@ -113,6 +113,16 @@ impl ExtendedInterval<Decimal> {
         self.exponential(cx, Context::exp_certified)
     }
 
+    /// Enclose two raised to each value. A missing lower endpoint
+    /// gives zero as the closed lower limit. The upper end can be unbounded.
+    ///
+    /// # Errors
+    ///
+    /// Finite endpoints have the limits of [`crate::Interval::exp2_with`].
+    pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        self.exponential(cx, Context::exp2_bound)
+    }
+
     /// Enclose ten raised to each value. A missing lower endpoint gives
     /// zero as the closed lower bound. Fractional arguments use outward
     /// estimates of x·ln(10) followed by [`Context::exp_certified`].
@@ -136,7 +146,7 @@ impl ExtendedInterval<Decimal> {
         self.exponential(cx, Context::exp10_bound)
     }
 
-    /// Both exponentials are increasing with limits zero and positive infinity.
+    /// All three exponentials increase with limits zero and positive infinity.
     fn exponential(
         &self,
         cx: &mut Context,
@@ -216,7 +226,7 @@ impl ExtendedInterval<Decimal> {
     ///
     /// # Errors
     ///
-    /// A required finite bound must fit the context and its work budget.
+    /// A required finite bound must fit the context.
     ///
     /// ```
     /// use numkit::{Context, Decimal, ExtendedInterval as I};

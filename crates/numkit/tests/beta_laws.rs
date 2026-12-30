@@ -79,6 +79,91 @@ fn outside_support_and_density_limits() -> Test {
 }
 
 #[test]
+fn exact_medians_and_support_before_probability_work() {
+    let mut c = Context::UNLIMITED;
+    let half = D::new(5, 1);
+    let degrees = D::new(15, 1);
+    assert_eq!(c.f_cdf(&D::ONE, &degrees, &degrees), half);
+    assert_eq!(c.f_sf(&D::ONE, &degrees, &degrees), half);
+    assert_eq!(c.f_inv(&half, &degrees, &degrees), D::ONE);
+    assert_eq!(c.f_isf(&half, &degrees, &degrees), D::ONE);
+    assert_eq!(c.student_t_cdf(&-D::ZERO, &degrees), half);
+    assert_eq!(c.student_t_sf(&D::ZERO, &degrees), half);
+    assert_eq!(c.student_t_inv(&half, &degrees), D::ZERO);
+    assert_eq!(c.student_t_isf(&half, &degrees), D::ZERO);
+    for (x, p, q) in [
+        (D::NEG_INFINITY, D::ZERO, D::ONE),
+        (D::INFINITY, D::ONE, D::ZERO),
+    ] {
+        assert_eq!(c.student_t_cdf(&x, &degrees), p);
+        assert_eq!(c.student_t_sf(&x, &degrees), q);
+        assert_eq!(c.beta_cdf(&x, &degrees, &degrees), p);
+        assert_eq!(c.beta_sf(&x, &degrees, &degrees), q);
+    }
+    let quarter = D::new(25, 2);
+    assert_eq!(c.beta_pdf(&quarter, &D::ONE, &D::ONE), D::ONE);
+    assert_eq!(c.beta_cdf(&quarter, &D::ONE, &D::ONE), quarter);
+    assert_eq!(c.beta_sf(&quarter, &D::ONE, &D::ONE), D::new(75, 2));
+    assert_eq!(c.status(), Status::EMPTY);
+
+    // These general values need finite working precision. An exhausted
+    // call adds the limit flag without disturbing an existing condition.
+    c.raise(Status::CLAMPED);
+    assert!(c.student_t_cdf(&D::ONE, &degrees).is_nan());
+    assert_eq!(
+        c.clear_status(),
+        Status::CLAMPED | Status::INSUFFICIENT_STORAGE
+    );
+}
+
+#[test]
+fn cancellation_in_terminating_densities() -> Test {
+    let (half, two, six) = (D::new(5, 1), D::from(2), D::from(6));
+    let (left, right) = (D::new(9, 2), D::new(91, 2));
+    for p in [3, 6] {
+        for mode in [
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::Down,
+            Rounding::Up,
+            Rounding::ZeroFiveUp,
+            Rounding::HalfEven,
+            Rounding::HalfDown,
+            Rounding::HalfUp,
+            Rounding::HalfFloor,
+            Rounding::HalfCeiling,
+        ] {
+            let mut cx = Context::new(p)?.with_rounding(mode);
+            let mut reference = cx;
+            // B(1/2,2) = 4/3. The factor sqrt(.09) = .3 cancels in the quotient.
+            let beta = reference.round(&D::new(2275, 3));
+            assert_eq!(cx.beta_pdf(&left, &half, &two), beta, "{p} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.status());
+            assert_eq!(cx.beta_pdf(&right, &two, &half), beta, "{p} {mode:?}");
+            assert_eq!(cx.clear_status(), reference.clear_status());
+            // With d=6 and x=1/2, sqrt(d+x²)=2.5 is exact.
+            let student = reference.round(&D::new(331776, 6));
+            assert_eq!(cx.student_t_pdf(&half, &six), student, "{p} {mode:?}");
+            assert_eq!(cx.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn terminating_density_with_one_large_shape() -> Test {
+    // B(n,1) = 1/n. At 0.1 the density n*x^(n-1) fits exactly even
+    // though a product with n factors would be unsuitable here.
+    let n = D::from(100_001);
+    let expected = D::new(100_001, 100_000);
+    let mut cx = Context::new(8)?.with_rounding(Rounding::Floor);
+    assert_eq!(cx.beta_pdf(&D::new(1, 1), &n, &D::ONE), expected);
+    assert_eq!(cx.beta_pdf(&D::new(9, 1), &D::ONE, &n), expected);
+    assert!(cx.status().is_empty());
+    Ok(())
+}
+
+#[test]
 fn direct_small_tails_and_near_median_inverse() -> Test {
     let mut c = Context::new(18)?;
     let t = D::from(2);
@@ -106,8 +191,15 @@ fn bad_inputs_and_work_limits() -> Test {
     assert!(c.student_t_cdf(&D::NAN, &D::ONE).is_nan());
     assert!(c.status().is_empty());
     let mut wide = Context::new(97)?;
-    assert!(wide.f_pdf(&D::ONE, &D::ONE, &D::ONE).is_nan());
-    assert_eq!(wide.status(), Status::INSUFFICIENT_STORAGE);
+    // At one the F(1,1) density is 1/(2π).
+    let mut reference = Context::new(120)?;
+    let pi = reference.pi();
+    let value = reference.div(&D::new(5, 1), &pi);
+    assert_eq!(
+        wide.f_pdf(&D::ONE, &D::ONE, &D::ONE),
+        Context::new(97)?.round(&value)
+    );
+    assert_eq!(wide.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
@@ -188,12 +280,12 @@ fn beta_integer_shape_boundary() -> Test {
     assert_eq!(exact.beta_sf(&half, &b, &a), p);
     assert!(exact.status().is_empty());
 
-    // The exact binomial path ends at a+b-1 = 64.
+    // Degree 65 gives (65+1)/2^65 on both reflected tails.
     let next = D::from(64);
-    assert!(exact.beta_cdf(&half, &next, &b).is_nan());
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(exact.beta_sf(&half, &b, &next).is_nan());
-    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let expected = exact.div(&D::from(66), &D::from(1u128 << 65));
+    assert_eq!(exact.beta_cdf(&half, &next, &b), expected);
+    assert_eq!(exact.beta_sf(&half, &b, &next), expected);
+    assert!(exact.status().is_empty());
 
     let mut cx = Context::new(16)?;
     assert_eq!(cx.beta_inv(&p, &a, &b), half);

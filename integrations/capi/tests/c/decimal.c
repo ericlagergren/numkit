@@ -128,16 +128,21 @@ static void rules(void) {
     decimal *ones[3] = {one, one, one};
     for (size_t i = 0; i < COUNT(table); i++) {
         check_decimal(call(&table[i], none, 9, 0), "NaN", invalid);
-        for (size_t j = 0; j < 4; j++) {
-            static const uint32_t precisions[] = {0, NUMKIT_MAX_PRECISION + 1, 9, 9};
-            static const int32_t modes[] = {0, 0, -1, 10};
+        static const uint32_t precisions[] = {0, 9, 9};
+        static const int32_t modes[] = {0, -1, 10};
+        for (size_t j = 0; j < COUNT(precisions); j++) {
             check_decimal(call(&table[i], ones, precisions[j], modes[j]), "NaN", context);
         }
     }
     check_log_gamma(numkit_decimal_log_gamma(one, 0, 0), "NaN", 0, context);
     check_log_gamma(numkit_decimal_log_gamma(NULL, 9, 0), "NaN", 0, invalid);
     check_decimal(numkit_decimal_add(one, NULL, 9, 0), "NaN", invalid);
+    check_decimal(numkit_decimal_add(one, one, 10000001, 0), "2", 0);
+#if SIZE_MAX > UINT32_MAX
     check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "2", 0);
+#else
+    check_decimal(numkit_decimal_add(one, one, NUMKIT_MAX_PRECISION, 0), "NaN", context);
+#endif
 
     numkit_comparison q = numkit_decimal_compare(NULL, one);
     numkit_comparison r = numkit_decimal_compare_signaling(one, NULL);
@@ -215,7 +220,12 @@ static void elementary(void) {
     numkit_decimal_free(negative);
     check_decimal(numkit_decimal_zeta(two, 5, even), "1.6449", rounded);
     check_decimal(numkit_decimal_zeta(one, 5, even), "Infinity", NUMKIT_STATUS_DIVISION_BY_ZERO);
-    check_decimal(numkit_decimal_zeta(two, 129, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);
+    decimal *neg_half = read("-1.5");
+    check_decimal(numkit_decimal_zeta(neg_half, 257, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);
+    numkit_decimal_free(neg_half);
+    numkit_decimal_result z129 = numkit_decimal_zeta(two, 129, even);
+    CHECK(z129.value != NULL && z129.flags == rounded);
+    numkit_decimal_free(z129.value);
     numkit_decimal_free(tiny);
     numkit_decimal_free(half);
     numkit_decimal_free(three);

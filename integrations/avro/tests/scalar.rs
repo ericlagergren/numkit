@@ -1,7 +1,8 @@
 //! Unscaled integers checked against fastavro and Python.
+#![allow(clippy::unwrap_used, reason = "a failure here should fail the test")]
+
 use numkit::{
-    Bid128, ConversionError, Decimal, DecimalConvert, Fixed64, MAX_PRECISION, Numeric, Rounding,
-    Scaled256,
+    Bid128, Context, ConversionError, Convert, Decimal, Fixed64, Numeric, Rounding, Scaled256,
 };
 use numkit_avro::AvroDecimal;
 
@@ -127,7 +128,7 @@ fn check_the_declaration() {
     for (precision, scale) in [
         (0, 0),
         (4, 5),
-        (MAX_PRECISION + 1, 0),
+        (Context::MAX_PRECISION + 1, 0),
         (usize::MAX, usize::MAX),
     ] {
         assert_eq!(column(0, precision, scale), Err(ConversionError::Invalid));
@@ -152,10 +153,21 @@ fn check_the_declaration() {
             Err(ConversionError::Invalid)
         );
     }
-    assert!(AvroDecimal::fixed(4_152_411, MAX_PRECISION, 0).is_ok());
-    for size in [0, usize::MAX, 4_152_412] {
-        assert!(AvroDecimal::fixed(size, 1, 0).is_err());
-    }
+    assert!(AvroDecimal::fixed(4_152_411, 10_000_000, 0).is_ok());
+    assert!(AvroDecimal::fixed(4_152_411, 10_000_002, 0).is_err());
+    assert!(AvroDecimal::fixed(0, 1, 0).is_err());
+    // Memory limits the width when writing.
+    let column = AvroDecimal::fixed(usize::MAX, 1, 0).unwrap();
+    assert_eq!(column.write(&decimal("1")), Err(ConversionError::Range));
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow without optimization")]
+fn above_ten_million_digits() {
+    let digits = "7".repeat(10_000_001);
+    let column = AvroDecimal::bytes(10_000_001, 0).unwrap();
+    let x = decimal(&digits);
+    assert_eq!(column.read(&column.write(&x).unwrap()), Ok(x));
 }
 
 #[test]

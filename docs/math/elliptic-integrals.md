@@ -36,7 +36,7 @@ Each update uses directed arithmetic. The next gap (√a − √b)²/2 is at
 most half the current gap. Thus the uncomputed correction to F is
 positive and bounded by twice the first omitted term. The geometric and
 arithmetic means enclose M. The [bounds on π/2](constants.md) come from
-Machin's formula.
+Chudnovsky's series.
 
 The implementation forms 1 − m before rounding the parameter. For
 0 < m < 1 the integrand gives 0 < E(m) − 1 ≤ √(1 − m). Similarly for

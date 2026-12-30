@@ -3,15 +3,13 @@
 use core::ffi::c_char;
 use std::panic::{UnwindSafe, catch_unwind};
 
-use numkit::{Context, Decimal, DecimalClassify, MAX_PRECISION, Status};
+use numkit::{Classify, Context, Decimal, Status};
 
 use crate::{
-    abi::{Class, Flagged, NUMKIT_MAX_PRECISION, Order, status_bits},
+    abi::{Class, Flagged, Order, status_bits},
     bid::{class, compare},
     boundary::{borrow, copy, guard},
 };
-
-const _: () = assert!(NUMKIT_MAX_PRECISION as usize == MAX_PRECISION);
 
 /// An immutable decimal of any precision, behind a pointer.
 ///
@@ -202,12 +200,11 @@ operations! {
     fn numkit_decimal_acosh(x) => |cx| cx.acosh(x);
     /// Compute the inverse hyperbolic tangent of `x`.
     fn numkit_decimal_atanh(x) => |cx| cx.atanh(x);
-    /// Compute the real gamma function at `x`. The noninteger path
-    /// supports up to 4096 requested digits.
+    /// Compute the real gamma function at `x`.
     fn numkit_decimal_gamma(x) => |cx| cx.gamma(x);
-    /// Compute the real Riemann zeta function at `x`. The series supports
-    /// up to 128 requested digits and reflection for negative inputs up
-    /// to 256. Unsupported inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
+    /// Compute the real Riemann zeta function at `x`. Reflection for
+    /// negative inputs supports up to 256 requested digits. Unsupported
+    /// inputs return a quiet NaN with `NUMKIT_STATUS_INSUFFICIENT_STORAGE`.
     fn numkit_decimal_zeta(x) => |cx| cx.zeta(x);
     /// Round `x` to the exponent of `y`. A result that needs more digits than
     /// `precision` raises `NUMKIT_STATUS_INVALID_OPERATION` and is a NaN.
@@ -227,7 +224,7 @@ pub struct LogGamma {
 }
 
 /// Compute ln|Γ(x)| and the sign of Γ(x). The caller owns the returned
-/// decimal. The operation supports up to 4096 requested digits.
+/// decimal.
 ///
 /// # Safety
 ///
@@ -408,5 +405,5 @@ pub unsafe extern "C" fn numkit_decimal_class(x: *const Handle) -> Class {
 pub unsafe extern "C" fn numkit_decimal_is_negative(x: *const Handle) -> bool {
     // SAFETY: the caller upholds the same condition on the operand, which is
     // not used after this call.
-    unsafe { operand(x) }.is_some_and(DecimalClassify::is_sign_negative)
+    unsafe { operand(x) }.is_some_and(Classify::is_sign_negative)
 }

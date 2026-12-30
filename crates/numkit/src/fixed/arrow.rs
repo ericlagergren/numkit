@@ -4,7 +4,7 @@ use ruint::aliases::U256;
 
 use super::Scaled256;
 use crate::{
-    ConversionError, DecimalConvert, DecimalOperand,
+    ConversionError, Convert, Operand,
     bounded::{Wide, ten},
 };
 
@@ -69,7 +69,7 @@ impl ArrowDecimal {
     /// # Errors
     ///
     /// Rejects a length mismatch, nonfinite value, inexact rescaling or overflow.
-    pub fn write(self, value: &impl DecimalOperand, out: &mut [u8]) -> Result<(), ConversionError> {
+    pub fn write(self, value: &impl Operand, out: &mut [u8]) -> Result<(), ConversionError> {
         if out.len() != usize::from(self.width) {
             return Err(ConversionError::Invalid);
         }
@@ -112,7 +112,7 @@ fn check(x: Scaled256, p: u8) -> Result<Scaled256, ConversionError> {
 
 /// Reject implicit rounding at the schema boundary.
 pub(super) fn coefficient(
-    value: &impl DecimalOperand,
+    value: &impl Operand,
     p: u8,
     s: i32,
 ) -> Result<Scaled256, ConversionError> {

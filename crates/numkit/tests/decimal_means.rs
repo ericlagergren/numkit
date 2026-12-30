@@ -142,10 +142,9 @@ fn domains_and_budget() -> Test {
     let mut large = Context::new(100_001)?;
     large.traps = Status::INSUFFICIENT_STORAGE;
     for _ in 0..2 {
-        assert_eq!(
-            large.checked(|c| c.harmonic_mean(&Decimal::ONE, &Decimal::ONE)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
+        // 2/(1/2 + 1) = 4/3
+        let mean = large.checked(|c| c.harmonic_mean(&Decimal::ONE, &Decimal::from(2)))?;
+        assert_eq!(mean, large.div(&Decimal::from(4), &Decimal::from(3)));
     }
     Ok(())
 }
