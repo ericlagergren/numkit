@@ -58,7 +58,7 @@ fn extrema_on_all_formats() -> Result<(), Box<dyn std::error::Error>> {
         Fixed32<0>, Fixed64<0>, Fixed96<0>, Fixed128<0>, Fixed256<0>, Numeric<8,0>,
         Scaled96, Scaled128, Scaled256, Compact64, DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>()?;
     Ok(())
 }

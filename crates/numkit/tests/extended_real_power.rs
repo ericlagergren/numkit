@@ -144,7 +144,7 @@ fn decorations_signs_and_limits() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal {
     use numkit::{Context, Decimal as D, Operand, Status};
 

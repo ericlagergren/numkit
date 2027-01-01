@@ -103,7 +103,7 @@ fn missing_seeds_and_callback_failures() {
     assert_eq!(result, Err(ConversionError::DivisionByZero));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_rational_quotient() -> Test {
     use numkit::Rational as Q;

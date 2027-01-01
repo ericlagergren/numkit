@@ -156,7 +156,7 @@ fn only_selected_bounds_must_fit() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod decimal {
     use numkit::{Context, Decimal as D, Operand, Rational, Rounding, Status};
 

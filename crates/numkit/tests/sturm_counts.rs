@@ -1,5 +1,5 @@
 //! Exact counts including repeated, clustered and boundary roots.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::ops::Bound::{Excluded, Included, Unbounded};
 

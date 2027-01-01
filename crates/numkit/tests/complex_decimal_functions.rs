@@ -1,5 +1,5 @@
 //! Principal branches, scaled formulas and independent Acb references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal, MAX_EXPONENT, Rounding, Status};
 

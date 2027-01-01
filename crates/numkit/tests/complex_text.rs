@@ -57,7 +57,7 @@ fn syntax_and_component_errors() {
     ));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_fractions() -> Test {
     use numkit::Rational;

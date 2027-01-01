@@ -240,7 +240,7 @@ fn precisions_agree() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn four_word_arguments() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigUint, Context, Decimal};

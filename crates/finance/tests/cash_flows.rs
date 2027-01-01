@@ -1,7 +1,7 @@
 //! Discounted cash flows against independently summed exact fractions.
-#![cfg(feature = "alloc")]
 
 use numkit::{Context, ConversionError, Decimal, Rational, RootStop, Rounding, Status};
+use numkit_finance::{ContextFinance, DecimalFinance};
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]

@@ -1,5 +1,5 @@
 //! Principal powers, exact dispatch and independent decimal references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal as D, Rounding, Status};
 

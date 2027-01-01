@@ -6,69 +6,90 @@
 //! follows from the context and the operands, and grows until the result is
 //! certain.
 
+#[cfg(feature = "special")]
 mod bessel;
+#[cfg(feature = "special")]
 mod beta;
+#[cfg(feature = "special")]
 mod elliptic;
 
-pub(crate) use self::{
-    certified_exp::power_fits,
-    compound::workspace,
-    gamma::factorial,
-    work::{Work, pi_bounds},
-};
+use self::work::Work;
+#[cfg(feature = "apb")]
+pub(crate) use self::{gamma::factorial, work::pi_bounds};
 use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status, coeff::fits};
 
+#[cfg(feature = "special")]
 mod hankel;
+#[cfg(feature = "special")]
 mod hypergeometric;
 mod roots;
 
+#[cfg(feature = "special")]
 mod cauchy;
 mod certified_atan;
 mod certified_exp;
+#[cfg(feature = "special")]
 pub(crate) mod clenshaw_curtis;
 mod compound;
 mod correction;
+#[cfg(feature = "special")]
 mod exp_integral;
 
 mod constants;
+#[cfg(feature = "apb")]
 pub(crate) use constants::exp_sum;
+#[cfg(feature = "special")]
 mod distributions;
 mod extended;
+#[cfg(feature = "special")]
 mod fresnel;
 pub(crate) mod gamma;
 mod gaussian;
+#[cfg(feature = "special")]
 mod jacobi;
+#[cfg(feature = "special")]
 mod lambert;
 mod long;
+#[cfg(feature = "special")]
 mod polylog;
 
 mod means;
+#[cfg(feature = "special")]
 mod neumann;
 mod phase;
+#[cfg(feature = "special")]
 pub(crate) mod tanh_sinh;
 
+#[cfg(feature = "special")]
 mod legendre;
 mod odd;
 mod trig;
+#[cfg(feature = "special")]
 mod trig_integrals;
 pub(crate) mod window;
 mod work;
+#[cfg(feature = "special")]
 mod zeros;
+#[cfg(feature = "special")]
 mod zeta;
 pub(crate) use trig::Reduced;
 
 // The Hurwitz series uses interval arithmetic throughout.
+#[cfg(feature = "special")]
 mod hurwitz;
 
 // Logarithms use rigorous integer intervals independently of Work.
 mod certified_log;
+#[cfg(feature = "apb")]
 pub(crate) use certified_log::common_power;
 
 // Entire real solutions of the Airy equation.
+#[cfg(feature = "special")]
 mod airy;
 
 /// R_mode(−y) = −R_reflected(mode)(y). The two directed tie rules
 /// also depend on the sign, including when the result is a signed zero.
+#[cfg(feature = "special")]
 const fn reflected(mode: Rounding) -> Rounding {
     match mode {
         Rounding::Ceiling => Rounding::Floor,
@@ -171,10 +192,15 @@ impl Context {
     }
 }
 
+#[cfg(feature = "special")]
 mod dirichlet;
+#[cfg(feature = "special")]
 mod incomplete_gamma;
+#[cfg(feature = "real")]
 pub(crate) use incomplete_gamma::integer as integer_gamma;
+#[cfg(feature = "special")]
 mod probability;
+#[cfg(feature = "special")]
 mod weierstrass;
 
 /// Double the working places after an undecided attempt. None means that
@@ -200,6 +226,7 @@ impl Context {
     }
 
     /// The significand of |x| in [1, 10), without its power of ten.
+    #[cfg(feature = "special")]
     fn mantissa(x: &Decimal) -> Decimal {
         Decimal::raw(false, x.coeff.clone(), 1 - x.precision() as i64)
     }

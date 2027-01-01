@@ -1,5 +1,5 @@
 //! Embedded decimal quadrature and comparisons with analytic integrals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{Context, ConversionError, Decimal as D, KronrodStop, Status};
 

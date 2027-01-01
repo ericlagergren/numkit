@@ -1,5 +1,5 @@
 //! Clenshaw evaluation, exact derivatives and uniform truncation errors.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "poly", feature = "solve"))]
 
 use numkit::{
     ConversionError, Rational as Q, RationalPolynomial,

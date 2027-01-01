@@ -3,10 +3,15 @@
 
 use core::cmp::Ordering;
 
+#[cfg(feature = "apr")]
 use num_bigint::Sign;
 use num_integer::Integer;
 
-use crate::{BigInt, BigUint, Conversion, ConversionError, Decimal, Rational, Rounding};
+#[cfg(feature = "apd")]
+use crate::Decimal;
+#[cfg(feature = "apr")]
+use crate::{BigInt, ConversionError, Rational};
+use crate::{BigUint, Conversion, Rounding};
 
 /// Most significant bit of a binary128 encoding.
 const SIGN: u128 = 1 << 127;
@@ -125,6 +130,7 @@ const fn converted(bits: u128, order: Option<Ordering>) -> Conversion<u128> {
     }
 }
 
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Decode raw IEEE binary128 bits without an intermediate binary64.
     /// Every finite value is exact. Preserve signed zeros and infinities.
@@ -203,6 +209,7 @@ impl Decimal {
     }
 }
 
+#[cfg(feature = "apr")]
 impl Rational {
     /// Represent raw IEEE binary128 bits as an exact reduced fraction.
     /// Both signs of zero give rational zero.

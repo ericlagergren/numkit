@@ -3,7 +3,7 @@
 use core::cmp::Ordering;
 
 use super::{Parts, Rational32, Rational64, Rational128, Rational256, Wide, approx, extend};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::{BigUint, Rational};
 use crate::{ConversionError, Rounding, binary};
 
@@ -174,7 +174,7 @@ macro_rules! bounded {
 }
 bounded!(Rational32, Rational64, Rational128, Rational256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Rational {
     conversions!();
 

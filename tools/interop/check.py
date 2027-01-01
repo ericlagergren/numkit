@@ -22,6 +22,13 @@ def check(driver, host):
     selected = packages & (DRIVERS | LIVE_DEPS)
     if selected != {driver}:
         raise SystemExit(f"{driver} resolved unexpected drivers or clients: {sorted(selected)}")
+    tree = subprocess.check_output([
+        "cargo", "tree", "-e", "no-dev", "--prefix", "none", "--target", host, *options,
+    ], cwd=HERE, text=True)
+    active = {line.split()[0] for line in tree.splitlines() if line}
+    unexpected = active & {"num-bigint", "num-integer"}
+    if unexpected:
+        raise SystemExit(f"{driver} unexpectedly pulled in arbitrary-precision deps: {sorted(unexpected)}")
     nodes = [n for n in graph["resolve"]["nodes"] if names[n["id"]] == "numkit"]
     expected = {"std", "alloc", driver}
     if len(nodes) != 1 or set(nodes[0]["features"]) != expected:

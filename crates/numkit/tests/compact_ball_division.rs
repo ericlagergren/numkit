@@ -1,5 +1,5 @@
 //! Exact rational witnesses for compact division and the near-pole fallback.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Ball, CompactBall as B, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rational as Q,

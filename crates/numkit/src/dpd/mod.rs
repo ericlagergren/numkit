@@ -27,10 +27,10 @@
 //! result encoding. The `large-dpd-tables` feature spends 8 KiB of additional
 //! read-only storage to accelerate decoding at 64, 96 and 128 bits.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use alloc::borrow::Cow;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Operand,
@@ -168,7 +168,7 @@ macro_rules! dpd {
                 self.numeric().wide_word()
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             fn as_decimal(&self) -> Cow<'_, Decimal> {
                 Cow::Owned(self.numeric().to_decimal())
             }

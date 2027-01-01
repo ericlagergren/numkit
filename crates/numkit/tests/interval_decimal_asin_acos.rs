@@ -1,5 +1,5 @@
 //! Principal angles from exact decimal endpoints and rounded balls.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval,

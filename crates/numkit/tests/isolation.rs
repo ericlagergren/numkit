@@ -1,5 +1,5 @@
 //! Algebraic root counts and coverage across subdivision limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{Ball, Context, ConversionError, Decimal, Interval, IsolationStop, Polynomial};
 

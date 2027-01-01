@@ -10,9 +10,9 @@ use crate::{
 mod absolute;
 mod analytic;
 mod arithmetic;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod backward;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal;
 mod pown;
 mod quotient;

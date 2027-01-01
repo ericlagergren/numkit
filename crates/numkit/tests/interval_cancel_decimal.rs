@@ -1,5 +1,5 @@
 //! Decimal cancellation with exact widths and independently rounded bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval, MAX_EXPONENT,

@@ -1,6 +1,6 @@
 //! Adversarial cases at exact boundaries, near ties and beyond former cutoffs.
 //! tools/rounding_audit.py verifies the three midpoint grids with integer fractions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "real")]
 
 use core::cmp::Ordering;
 

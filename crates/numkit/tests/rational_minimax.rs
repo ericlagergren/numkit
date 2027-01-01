@@ -1,5 +1,5 @@
 //! Exact verification of proposed uniform minimax error and alternation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{ConversionError, Rational as Q, RationalPolynomial as P};
 

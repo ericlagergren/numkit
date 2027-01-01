@@ -118,7 +118,7 @@ fn all_word_formats() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal {
     use numkit::{Context, Decimal as D, Status};
 

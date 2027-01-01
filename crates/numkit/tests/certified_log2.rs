@@ -1,5 +1,5 @@
 //! Directed Decimal base-two logarithms against independent Arb bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{BigUint, Context, Decimal, Rounding, Status};
 

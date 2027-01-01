@@ -1,5 +1,5 @@
 //! Direct Wishart references and covariance identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 type Test = Result<(), Box<dyn std::error::Error>>;

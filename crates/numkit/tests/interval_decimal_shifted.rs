@@ -1,5 +1,5 @@
 //! Shifted exponentials and logarithms on finite decimal intervals and balls.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, Rounding, Status,

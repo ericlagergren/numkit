@@ -7,7 +7,7 @@ use numkit::{
 
 fn check(x: &impl Operand) {
     assert_eq!(Fixed64::<2>::try_from_exact(x), Ok(Fixed64::from_raw(125)));
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(x.as_decimal().as_ref(), &numkit::Decimal::new(125, 2));
 }
 
@@ -41,6 +41,6 @@ fn generic_bound() {
     check(&Dpd::<u32>::from("1.25".parse::<Bid32>().unwrap()));
     check(&Dpd::<u64>::from("1.25".parse::<Bid64>().unwrap()));
     check(&Dpd::<u128>::from("1.25".parse::<Bid128>().unwrap()));
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check(&numkit::Decimal::new(125, 2));
 }

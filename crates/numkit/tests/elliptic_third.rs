@@ -1,5 +1,5 @@
 //! Complete Π against independent Acb brackets and reduction identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Independent Arb intervals for real Airy functions and cancellation checks.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 type Test = Result<(), Box<dyn std::error::Error>>;

@@ -659,7 +659,7 @@ fn mixed_encodings() {
 }
 
 /// The arbitrary precision methods are independent of the word kernels.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod context {
     use numkit::{Context, Decimal};
 

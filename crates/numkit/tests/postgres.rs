@@ -18,7 +18,7 @@ fn bytes(s: &str) -> Vec<u8> {
 
 /// The bounded types use words of four groups. [`numkit::Decimal`] has its
 /// own encoder and decoder.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn group_boundaries() {
     use numkit::Decimal;
@@ -247,7 +247,7 @@ fn ieee_limits() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;
@@ -311,13 +311,13 @@ fn special_scales() {
         assert_eq!(Fixed64::<2>::from_pg_numeric(&b), Err(expected), "{hex}");
         assert_eq!(Bid64::from_pg_numeric(&b).is_ok(), ok, "{hex}");
         assert_eq!(Dpd256::from_pg_numeric(&b).is_ok(), ok, "{hex}");
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         assert_eq!(numkit::Decimal::from_pg_numeric(&b).is_ok(), ok, "{hex}");
     }
 }
 
 /// Ten bytes can ask for 147,452 digits. Every one of them is kept.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn short_fields_with_many_zeros() {
     use numkit::Decimal;
@@ -342,7 +342,7 @@ fn short_fields_with_many_zeros() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn multiple_words_and_padding() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;

@@ -1,5 +1,5 @@
 //! Check raw sums against explicit replication and two-pass centering.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     ConversionError::{Invalid, NonFinite, Range},

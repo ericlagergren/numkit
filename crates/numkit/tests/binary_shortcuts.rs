@@ -4,7 +4,7 @@
 //! 10 rounding modes, checking representation (`total_cmp`), sticky flags, and traps
 //! on both sides of shortcut thresholds, binade transitions, subnormals,
 //! exponent clamping, and significands much longer than destination precision.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "real")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

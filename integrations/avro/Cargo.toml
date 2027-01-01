@@ -11,7 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd"] }
 apache-avro = { version = "0.23", default-features = false }
 
 [dev-dependencies]

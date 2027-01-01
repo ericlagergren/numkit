@@ -1,5 +1,5 @@
 //! Directed bounds on values and slopes throughout intervals and balls.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "poly", feature = "solve"))]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, MAX_PRECISION,

@@ -1,5 +1,5 @@
 //! Real Riemann zeta, including both sides of the pole.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

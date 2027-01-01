@@ -16,7 +16,7 @@ use vstd::prelude::verus_spec;
 /// whether at least one is set.
 ///
 /// ```
-/// # #[cfg(feature = "alloc")] {
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Context, Decimal, Status};
 ///
 /// let mut ctx = Context::new(2)?;

@@ -78,7 +78,7 @@ fn cancellation_before_narrowing() -> Result<(), numkit::ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn signed_integer_reference() -> Result<(), numkit::ConversionError> {
     use num_bigint::BigInt;

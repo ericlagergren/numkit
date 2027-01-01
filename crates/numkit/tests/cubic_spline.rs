@@ -1,5 +1,5 @@
 //! Rational splines on unequal grids and independent SciPy reference values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{ConversionError, CubicSpline as S, Rational as Q};
 

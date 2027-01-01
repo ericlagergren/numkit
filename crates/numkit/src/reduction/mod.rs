@@ -5,11 +5,11 @@
 //! Keep division and root extraction ahead of final rounding, especially for
 //! a standard deviation whose variance would round to zero.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod big;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub use big::stream::{DecimalDot, DecimalSum};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) use big::sum;
 mod bins;
 
@@ -17,7 +17,7 @@ pub(crate) use bins::stream_mean;
 use bins::{Bins, MeanWindow};
 use total::{Total, ratio};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -257,7 +257,7 @@ macro_rules! exact {
     };
 }
 formats!(bounded);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 forward!(Decimal);
 
 impl InterchangeContext {
@@ -288,29 +288,29 @@ pub use quadrature::{Integrate, Quadrature};
 mod quantile;
 pub use quantile::{Quantile, QuantileMethod, QuantileMethods, WeightedQuantile};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 mod grid;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use grid::MultilinearTable;
 
 mod interpolate;
 pub use interpolate::{Interpolate, LinearTable};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod barycentric;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use barycentric::BarycentricTable;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 mod bspline;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use bspline::{BSpline, TensorBSpline};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod pchip;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use pchip::{CubicSpline, PchipTable};
 
 mod fir;

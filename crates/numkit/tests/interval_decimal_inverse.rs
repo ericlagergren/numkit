@@ -1,5 +1,5 @@
 //! Inverse hyperbolic images on finite decimal intervals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, Rounding, Status,

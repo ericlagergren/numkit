@@ -91,7 +91,7 @@ fn receiver_limits_and_clear() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apr", feature = "apd"))]
 #[test]
 fn every_format_and_mode() -> Test {
     use numkit::{

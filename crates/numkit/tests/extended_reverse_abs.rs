@@ -143,7 +143,7 @@ fn zero_signs_and_nai() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_rounds_only_surviving_bounds() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal as D, Rounding, Status};

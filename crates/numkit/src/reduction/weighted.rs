@@ -18,7 +18,7 @@ use crate::{
         integer::{divide, extend},
     },
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Sum of value-weight products divided by the sum of the weights.
@@ -326,10 +326,10 @@ impl InterchangeContext {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 forward!(Decimal);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     /// Divide the exact dot product by the exact signed weight sum.
     ///
@@ -367,7 +367,7 @@ impl Context {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Weighted mean at the default precision.
     ///

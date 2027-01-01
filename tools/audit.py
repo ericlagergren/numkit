@@ -10,8 +10,9 @@ import tomllib
 
 
 def sources():
-    for path in sorted(Path("crates/numkit/src").rglob("*.rs")):
-        yield path, path.parts[3].split(".")[0]
+    for root in ("crates/numkit/src", "crates/finance/src"):
+        for path in sorted(Path(root).rglob("*.rs")):
+            yield path, path.parts[3].split(".")[0]
 
 
 def suites(root):
@@ -28,12 +29,12 @@ def witnesses(log, root):
     passed, ignored = set(), set()
     text = Path(log).read_text()
     for name in suites(root):
-        if not re.search(rf"Running (?:crates/numkit/)?tests/{re.escape(name)}(?:/main)?\.rs ", text):
+        if not re.search(rf"Running (?:crates/[^/]+/)?tests/{re.escape(name)}(?:/main)?\.rs ", text):
             raise ValueError(f"missing integration target {name}")
     for line in text.splitlines():
         if line.strip().startswith(("Running ", "Doc-tests ")):
             target = None
-            match = re.search(r"Running (?:unittests )?(?:crates/numkit/)?(?:tests|src)/(\w+)(?:/main)?\.rs ", line)
+            match = re.search(r"Running (?:unittests )?(?:crates/[^/]+/)?(?:tests|src)/(\w+)(?:/main)?\.rs ", line)
             if match:
                 target = match[1]
         m = re.fullmatch(r"test (\S+) \.\.\. (ok|ignored(?:, .*)?)", line)
@@ -55,6 +56,9 @@ def witnesses(log, root):
 
 def check(log):
     all_passed, ignored = witnesses(log, "crates/numkit")
+    finance_passed, finance_ignored = witnesses(log, "crates/finance")
+    all_passed |= finance_passed
+    ignored |= finance_ignored
     external = {"dectest/dectest", "dectest/native_words", "dpd/dpd", "transcendental/mpfr",
                 "interval_decimal_trig/mpfr", "native_power/mpfr", "serialization/decimal_binary_above_ten_million_digits",
                 "word_functions/mpfr_full", "real/evidence::cost_by_width",

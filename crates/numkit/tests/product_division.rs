@@ -1,11 +1,13 @@
 //! Fused product division across scales, mixed encodings and contexts.
 
+#[cfg(all(feature = "apd", feature = "apr"))]
+use numkit::Rational;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
     Dpd96, Dpd128, Dpd256, InterchangeContext, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
-#[cfg(feature = "alloc")]
-use numkit::{Context, Decimal, Rational};
+#[cfg(feature = "apd")]
+use numkit::{Context, Decimal};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -141,7 +143,7 @@ fn exceptional_products() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn fractions_at_target_scales() -> Test {
     for mode in MODES {
@@ -171,7 +173,7 @@ fn fractions_at_target_scales() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn carry_midpoint_and_limits() -> Test {
     // 1.245 + 1/(3*10^100). Rounding to 34 digits first loses the tail.
@@ -215,7 +217,7 @@ fn carry_midpoint_and_limits() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn full_width_final_rounding() -> Test {
     // Use an exact unbounded product, including cases wider than a native

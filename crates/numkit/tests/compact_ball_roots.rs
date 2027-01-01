@@ -1,5 +1,5 @@
 //! Validate compact square and square-root endpoints by rational squaring.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Ball, CompactBall as B, Context, ConversionError, Decimal as D, Rational as Q, Rounding, Status,

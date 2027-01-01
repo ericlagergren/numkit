@@ -33,7 +33,7 @@ fn decimal_point_and_exponent() -> Result<(), numkit::ParseError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn matches_decimal() {
     macro_rules! check {

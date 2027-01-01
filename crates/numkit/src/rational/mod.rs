@@ -1095,19 +1095,19 @@ impl Rational256 {
 }
 arithmetic!(Rational256, Fixed256<0>, [u64; 4]);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod big;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod cofactor;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod karatsuba;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod lehmer;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod magnitude;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod square;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 pub use big::{
     Rational, RationalDot, RationalHigherMoments, RationalProduct, RationalRegression, RationalSum,
     RationalVariance,
@@ -1121,7 +1121,7 @@ impl Rational256 {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 pub use big::RationalWeightedMoments;
 
 mod decimal;
@@ -1204,12 +1204,12 @@ impl Parts {
 }
 mod convert;
 mod float;
-#[cfg(any(feature = "alloc", feature = "serde"))]
+#[cfg(any(feature = "apr", feature = "serde"))]
 mod integrations;
 mod literal;
 mod operators;
 mod ops;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod scale;
 mod text;
 

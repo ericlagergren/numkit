@@ -1,7 +1,7 @@
 //! Ordinary annuities and annuities due checked against individual flows and MPFR.
-#![cfg(feature = "alloc")]
 
 use numkit::{Context, Decimal, Rational, Rounding, Status};
+use numkit_finance::ContextFinance;
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,

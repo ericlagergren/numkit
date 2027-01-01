@@ -1,5 +1,5 @@
 //! Standard normal and inverse Gaussian references from Arb, mpmath and libmpdec.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

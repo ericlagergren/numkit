@@ -1,5 +1,5 @@
 //! Exact centered statistics with partitions and transactional failure.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     ConversionError::{DivisionByZero, Invalid, NonFinite, Range},

@@ -1,5 +1,5 @@
 //! Real Lambert W branches near the fold, through zero and at large magnitudes.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

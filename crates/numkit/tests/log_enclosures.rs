@@ -1,5 +1,5 @@
 //! Directed bounds for natural logarithms of arbitrary-precision enclosures.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Ball, Context, ConversionError, Decimal, Interval, Rounding, Status};
 

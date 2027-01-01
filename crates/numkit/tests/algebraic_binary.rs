@@ -1,5 +1,5 @@
 //! Direct algebraic conversions against exact rationals and known irrational cuts.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::{Equal, Greater, Less};
 

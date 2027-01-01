@@ -151,10 +151,18 @@ decimal traits work with `core`. Cargo combines feature requests. Inspect
 
 | Feature | Adds |
 | --- | --- |
-| `alloc` | `Decimal`, `Context`, `Rational`, `QuadraticSurd`, [real enclosures](docs/real/README.md), adaptive accumulators and extended radian reduction in `no_std` |
-| `std` | `alloc` and standard-library support in the integer dependencies |
+| `alloc` | Heap-backed operations on fixed-width and IEEE types (`Fixed*::allocate`, `FloatExpansion`, `reverse`, adaptive FFT scratch) without arbitrary-precision dependencies |
+| `apd` | `alloc`, `Decimal`, `Context`, `BigFixed`, `DecimalUint`, `FloatContext`, `Interval<Decimal>`, `Ball<Decimal>` and core elementary `Context` math |
+| `apr` | `alloc`, `Rational`, rational reductions and moments, `QuadraticSurd`, `Biquadratic`, `Quaternion` and `Octonion` |
+| `apb` | `apd`, `apr` and arbitrary-precision [`binary::Float`](#binary-floating-point) |
+| `special` | `apd`, `apr`, higher special functions, `polygamma`, `tanh_sinh` and `clenshaw_curtis` |
+| `poly` | `apd`, `apr`, `RationalPolynomial`, `AlgebraicReal` and real/complex root isolation |
+| `solve` | `apd`, `apr`, root finding, minimization, L-BFGS, ODEs, quadrature, orthogonal polynomials and splines |
+| `stats` | `special`, `discrete` (`Binomial`), `inference`, `rank`, `kalman` and continuous sampling |
+| `real` | `apb`, `special`, `stats` and [certified real enclosures](docs/real/README.md) |
+| `std` | `alloc` and standard-library support in any enabled integer dependencies |
 | `large-dpd-tables` | Two extra decode tables totaling 8 KiB for DPD64, DPD96, DPD128 and DPD256 |
-| `serde` | [Strings and binary encodings](#serde-representation) for decimals and rationals |
+| `serde` | [Strings and binary encodings](#serde-representation) for enabled decimal and rational types |
 | `serde_json` | [JSON number adapters](#json-numbers), `serde` and `alloc` |
 | `postgres-types`, `diesel`, `sqlx` | PostgreSQL NUMERIC through the chosen driver, each enabling `std` |
 | `num-traits` | [Identities, signs, bounds, checked arithmetic, powers and primitive conversions](#integrations) for decimals and rationals, plus `FloatConst` for BID and DPD and `TotalOrder` for decimal floats |
@@ -339,7 +347,7 @@ storage.
 cancellation around 24, 80 and 160 places, deeper residuals and two
 values straddling the same rounding boundary. See the
 [proof scope](proofs/README.md#normal-scores) and run
-`cargo bench --locked --features alloc --bench sampling` for ordinary
+`cargo bench --locked --features stats --bench sampling` for ordinary
 and cancellation cases.
 
 Exponential draws round the guarded logarithm divided by the rate
@@ -1206,7 +1214,7 @@ and `lentz` and factored series with `binary_split` and
 to `Decimal` when the type parameter is omitted.
 ### Currency tags and minor units
 
-[`money::Money<C, S>`](crates/numkit/src/money.rs) pairs a caller-defined
+[`money::Money<C, S>`](crates/finance/src/money.rs) (in `numkit-finance`) pairs a caller-defined
 currency tag with `Fixed128<S>` in the core build. A minor unit is
 `10^(-S)` major units. The caller chooses the scale and tag, including
 whether a negative scale (e.g. whole hundreds at `-2`) is appropriate.
@@ -1218,13 +1226,13 @@ The module has no currency table, exchange rates or date dependency.
 
 ## Arbitrary precision and Context
 
-Enable `alloc`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
+Enable `apd`. `Decimal` keeps the input's digits. A [`Context`](crates/numkit/src/decimal/context.rs)
 selects the precision, exponent bounds, rounding, clamping and trap mask for
 each operation. Arithmetic accepts mixed `Operand` inputs and returns
 `Decimal`. Each operator inside `eval` or `eval_with` uses that context.
 
 ```rust
-# #[cfg(feature = "alloc")] {
+# #[cfg(feature = "apd")] {
 use numkit::{Context, Decimal, Rounding, Status};
 
 let mut cx = Context::new(2)?.with_rounding(Rounding::HalfUp);
@@ -1292,7 +1300,7 @@ the output unchanged.
 | [Second-kind Bessel functions](docs/math/bessel-second.md) | `bessel_y`, `bessel_k` |
 | [Integer-order Hankel functions](docs/math/hankel.md) | `hankel_1`, `hankel_2` |
 | Evaluate series | `wallis`, `lentz`, `binary_split`, `binary_split_dynamic` |
-| Discount payments | [`npv`](docs/math/cash-flows.md) for equal periods, [`xnpv`](docs/math/dated-flows.md) for dates |
+| Discount payments (`numkit-finance`) | [`npv`](docs/math/cash-flows.md) for equal periods, [`xnpv`](docs/math/dated-flows.md) for dates |
 | [Real Riemann zeta](docs/math/riemann-zeta.md) | `zeta` |
 
 Most context arithmetic methods use the corresponding trait name without
@@ -1331,7 +1339,7 @@ exhaustion from a domain error. The resulting flags remain available on the
 parent context.
 
 ```rust
-# #[cfg(feature = "alloc")] {
+# #[cfg(feature = "apd")] {
 use numkit::{Context, Status};
 let mut cx = Context::UNLIMITED.with_traps(Status::INSUFFICIENT_STORAGE);
 assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
@@ -1365,7 +1373,7 @@ the flags and the destination owns the result. Both can outlive the
 scratch buffers.
 
 ```rust
-# #[cfg(feature = "alloc")] {
+# #[cfg(feature = "apd")] {
 use numkit::{Context, Decimal, Scratch};
 
 let x = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
@@ -1571,7 +1579,7 @@ fixed-width rational. For example, adding 2⁻⁵¹² to one needs 513 bits
 for each component.
 
 ```rust
-# #[cfg(feature = "alloc")] {
+# #[cfg(feature = "apr")] {
 use numkit::{BigUint, Rational};
 
 let step = Rational::from_ratio(1.into(), BigUint::from(1u8) << 512usize)?;
@@ -1613,7 +1621,7 @@ assert!(flags.contains(Status::INEXACT));
   iterator can reject `Rational256` denominators above the signed maximum.
   For user-supplied series set an iteration limit on `Context::wallis`
   or `Context::lentz`.
-- [`DayCount::year_fraction`](docs/math/day-counts.md) gives the time between
+- [`DayCount::year_fraction`](docs/math/day-counts.md) (in `numkit-finance`) gives the time between
   two `CivilDate` values as an exact `Rational64`.
 
 ### Bounded sums of fractions and products
@@ -1661,7 +1669,7 @@ repeating blocks. Limit `decimal_digits()` with `take` for
 nonterminating expansions. Ordinary `FromStr` accepts integers and fractions.
 
 ```rust
-# #[cfg(feature = "alloc")] {
+# #[cfg(feature = "apr")] {
 use numkit::Rational;
 
 let sixth = Rational::parse_decimal("0.1(6)")?;
@@ -3382,7 +3390,7 @@ on Rust 1.94 with Serde 1.0.230, serde_json 1.0.157 and Postcard
 covers only the selected values, revisions and serializers.
 
 Run the local regression with
-`cargo test --locked -p numkit --features alloc,serde --test serde_compat`.
+`cargo test --locked -p numkit --features apd,apr,serde --test serde_compat`.
 For a comparison in both directions, run the
 [driver](tools/serde-compat.py) from the repository root with
 Python 3.12+, Rust 1.94 and both commits in your local Git history.
@@ -3412,10 +3420,12 @@ decoding. `Rounding` uses the variant name as text. Binary codes 0 through
 9 denote `HalfEven`, `HalfUp`, `HalfDown`, `Down`, `Up`, `Ceiling`, `Floor`,
 `ZeroFiveUp`, `HalfCeiling` and `HalfFloor` in that order.
 
-With `alloc`, `Context` is a tuple of version (u8), precision
+With `apd`, `Context` is a tuple of version (u8), precision
 (u32), minimum and maximum adjusted exponents (i64), clamp and exact
 booleans, rounding mode, trap mask and sticky flags. Decoding checks
-precision and exponent bounds. Exact mode requires the precision of
+precision and exponent bounds. Non-exact settings also accept the
+`Context::wide_workspace` bounds of `±2 * MAX_EXPONENT`.
+Exact mode requires the precision of
 `Context::UNLIMITED`, stored as 10,000,000. Precisions up to 10,000,000 use
 version 1. Larger ones use version 3, which stores the precision as a
 `usize`. Version 2 replaced the precision field with
@@ -3457,6 +3467,9 @@ require a stored exponent of magnitude at most 2³¹.
 untrusted input, set a message size limit in the outer format.
 `Decimal::serialize_binary` and `Decimal::deserialize_binary` use this layout
 even in text formats.
+Serde reads stored exponents up to `2 * MAX_EXPONENT + Context::MAX_PRECISION`
+in magnitude in both text and binary formats. `Decimal::from_str` and
+`Decimal::from_parts` use the standard limit of `MAX_EXPONENT + Context::MAX_PRECISION`.
 
 ### Rational serialization
 

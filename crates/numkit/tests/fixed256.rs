@@ -82,7 +82,7 @@ fn extreme_scales() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn full_precision_conversion() -> Result<(), ConversionError> {
     use numkit::Decimal;
@@ -101,7 +101,7 @@ fn full_precision_conversion() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn rational_oracle() {
     use num_traits::{Signed, Zero};
@@ -258,7 +258,7 @@ fn exact_interchange_quantum() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn wide_decimal_rounding_preserves_distant_digits() {
     use numkit::{Decimal, Numeric, Scaled256};

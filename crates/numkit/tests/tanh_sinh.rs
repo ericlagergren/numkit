@@ -1,5 +1,5 @@
 //! Nested decimal quadrature with integrable endpoint singularities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, ConversionError, Decimal, Rounding, Status, TanhSinhStop};
 

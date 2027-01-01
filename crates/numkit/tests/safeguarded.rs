@@ -1,5 +1,5 @@
 //! Trial selection and stopping contracts for the safeguarded solvers.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{BrentStop, ConversionError, Decimal as D, Interval, Rounding, Status};
 

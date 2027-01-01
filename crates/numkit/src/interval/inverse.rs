@@ -1,6 +1,6 @@
 //! Finite intervals for inverse circular and hyperbolic functions.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal;
 
 use super::{

@@ -1,10 +1,11 @@
 //! Independently discounted fixed-coupon schedules with two irregular ends.
-#![cfg(feature = "alloc")]
 
 use numkit::{
-    BigInt, BigUint, Context, ConversionError,
+    BigInt, BigUint, Context, ConversionError, Decimal as D, Interval, Rational as Q, RootStop,
+};
+use numkit_finance::{
     CouponEntitlement::{Cum, Ex},
-    Decimal as D, FirstCouponPeriod, FixedCouponBond, Interval, Rational as Q, RootStop,
+    FirstCouponPeriod, FixedCouponBond,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;

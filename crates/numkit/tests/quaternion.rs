@@ -1,5 +1,5 @@
 //! Exact Hamilton products and inverses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{Complex, ConversionError, Quaternion as H, Rational as Q};
 

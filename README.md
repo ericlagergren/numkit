@@ -32,9 +32,14 @@ before changing revisions or exchanging stored data.
 numkit = { git = "https://github.com/ericlagergren/numkit" }
 ```
 
-The default build uses only `core`. Enable `alloc` for arbitrary-precision
-`Decimal`, [`binary::Float`](SUPPORT.md#binary-floating-point) and [`Rational`](SUPPORT.md#rational-arithmetic). The `std` feature
-includes `alloc`.
+The default build uses only `core`. Enable `alloc` for heap-backed
+operations on fixed-width and IEEE types without pulling in
+arbitrary-precision dependencies. Enable `apd` for `Decimal` and `Context`,
+`apr` for [`Rational`](SUPPORT.md#rational-arithmetic) and surds, `apb` for
+[`binary::Float`](SUPPORT.md#binary-floating-point), `special`/`poly`/`solve`/`stats`
+for higher numerical routines, and `real` for certified real enclosures.
+The `std` feature includes `alloc`. Money, day counts, rates, annuities,
+cash flows and bonds live in the companion `numkit-finance` crate.
 
 ## Guides
 
@@ -51,6 +56,8 @@ includes `alloc`.
   for Serde, JSON numbers, PostgreSQL and other integrations.
 - [Enclose real expressions](docs/real/README.md) and refine bounds within a
   [working budget](docs/real/README.md#handle-an-unsuccessful-evaluation).
+- [Handle tagged money, day counts, cash flows and bonds](crates/finance/README.md)
+  with `numkit-finance`.
 - [Check planar orientation and circle membership](crates/geometry/README.md)
   exactly for binary64 points with `numkit-geometry`.
 - [Compare benchmarks](crates/comparison/README.md) by workload and type.
@@ -67,7 +74,7 @@ tests with the following commands.
 
 ```sh
 cargo doc --locked --no-deps --all-features --open
-cargo test --locked --features alloc --examples
+cargo test --locked --all-features --examples
 ```
 
 Licensed under [BSD-3-Clause](LICENSE). See also [LICENSE-Go](LICENSE-Go).

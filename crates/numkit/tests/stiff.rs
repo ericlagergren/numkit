@@ -1,5 +1,5 @@
 //! Stability, local estimates and limits for linearly implicit integration.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

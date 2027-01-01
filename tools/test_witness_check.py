@@ -17,7 +17,7 @@ PRODUCER = [
     "run",
     "--locked",
     "--features",
-    "alloc",
+    "real",
     "--example",
     "witness",
 ]

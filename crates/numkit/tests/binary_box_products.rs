@@ -1,5 +1,5 @@
 //! Compare binary Cartesian products with exact dyadic corners and endpoint bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     Ball, BigUint, Complex, ConversionError, FloatContext, Interval, Rounding, Status,

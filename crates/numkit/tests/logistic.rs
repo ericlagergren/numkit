@@ -1,5 +1,5 @@
 //! Weighted Bernoulli regression, analytic fits and high-precision witnesses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     ConversionError, Decimal as D,

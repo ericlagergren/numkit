@@ -1,5 +1,5 @@
 //! Exact rational references for direct decimal ball arithmetic.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Ball, Context, ConversionError, Decimal, MAX_PRECISION, Rational, Rounding, Status};
 

@@ -3,8 +3,6 @@
 use super::finer;
 use crate::{Context, Decimal, MAX_EXPONENT, Operand, Rounding, Small, Status, coeff::fits};
 
-mod annuity;
-
 /// Leave headroom for growth outside the destination range, including
 /// a reciprocal close to the global exponent boundary. Twice these
 /// limits still fits an i64 during multiplication.

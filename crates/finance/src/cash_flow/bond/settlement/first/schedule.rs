@@ -2,8 +2,9 @@
 
 use core::ops::RangeInclusive;
 
+use numkit::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
+
 use super::{super::coupon_pv_range, BondSettlement, FirstCouponPeriod, FixedCouponBond, bracket};
-use crate::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
 
 /// Raise a positive interval to an unsigned 32-bit power with outward rounding.
 fn pow_u32(
@@ -93,8 +94,8 @@ impl FixedCouponBond {
     /// applies once, and principal always goes to the buyer.
     ///
     /// ```
-    /// use numkit::{CouponEntitlement, Decimal as D, FirstCouponPeriod, FixedCouponBond};
-    /// use numkit::{Interval, Rational};
+    /// use numkit::{Decimal as D, Interval, Rational};
+    /// use numkit_finance::{CouponEntitlement, FirstCouponPeriod, FixedCouponBond};
     /// let bond = FixedCouponBond::new(D::from(100), D::from(6), 2)?;
     /// let first = FirstCouponPeriod::new(Rational::ONE, Rational::ZERO,
     ///                                      CouponEntitlement::Ex)?;

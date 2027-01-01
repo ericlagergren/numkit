@@ -104,7 +104,7 @@ fn constants() {
     assert_eq!(NEG, Err(ConversionError::NonFinite));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn full_width_integer_oracle() -> Result<(), ConversionError> {
     use numkit::BigUint;
@@ -172,7 +172,7 @@ fn cube_roots() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 fn cube_integer_oracle() -> Result<(), ConversionError> {
     use numkit::BigUint;
     for s in 0..255 {

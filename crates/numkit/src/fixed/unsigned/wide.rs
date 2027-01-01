@@ -8,7 +8,7 @@ use crate::{
     interchange::Fields,
     limbs, literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, bounded::Wide};
 
 /// An unsigned 256-bit coefficient multiplied by `10^(-S)`.
@@ -97,7 +97,7 @@ impl<const S: i16> UFixed256<S> {
         Ok(z)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Keep at most 78 coefficient digits plus one guard and a sticky bit.
     pub(super) fn from_decimal(
         x: &Decimal,
@@ -160,7 +160,7 @@ impl<const S: i16> fmt::Display for UFixed256<S> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<const S: i16> From<UFixed256<S>> for Decimal {
     fn from(x: UFixed256<S>) -> Self {
         Self::raw(false, crate::coeff::leaf(&x.raw()), -i64::from(S))

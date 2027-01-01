@@ -204,7 +204,13 @@ macro_rules! allocation {
             }
 
             /// Preserve a caller's currency tag without a temporary slice.
-            pub(crate) fn allocate_mapped<W: AllocationWeight, T>(
+            ///
+            /// # Errors
+            ///
+            /// Rejects negative weights, a total weight of zero and slices
+            /// of different lengths, leaving `out` unchanged.
+            #[doc(hidden)]
+            pub fn allocate_mapped<W: AllocationWeight, T>(
                 self,
                 weights: &[W],
                 out: &mut [T],

@@ -5,9 +5,13 @@ mod first;
 use core::{cmp::Ordering, ops::RangeInclusive};
 
 pub use first::FirstCouponPeriod;
+use numkit::{Context, ConversionError, Decimal, Interval, Rational, RootBracket, Rounding};
 
-use super::{Context, ConversionError, Decimal, FixedCouponBond, RootBracket, finish, growth};
-use crate::{Interval, Rational, Rounding, coeff::fits, rates::align_span, roots::bisect};
+use super::{FixedCouponBond, finish, growth};
+use crate::{
+    rates::align_span,
+    support::{bisect, fits},
+};
 
 /// Who receives the next regular cash coupon. The buyer always receives
 /// the principal at maturity and all coupons after the next one.
@@ -50,8 +54,9 @@ pub(super) fn growth_interval(
         return Interval::singleton(Decimal::ONE);
     }
     let span = align_span(rate, &Decimal::ONE);
-    if (rate.neg && rate.adjusted() == -1)
-        || (span <= (cx.p as u128).max(100_000) && u64::try_from(span).ok().is_some_and(fits))
+    if (rate.is_sign_negative() && rate.adjusted() == -1)
+        || (span <= (cx.precision() as u128).max(100_000)
+            && u64::try_from(span).ok().is_some_and(fits))
     {
         return Interval::singleton(growth(rate)?);
     }
@@ -71,7 +76,8 @@ impl FixedCouponBond {
     /// Use [`Self::settlement_bounds_with`] for ex-coupon settlement.
     ///
     /// ```
-    /// use numkit::{Decimal as D, FixedCouponBond, Rational, Rounding};
+    /// use numkit::{Decimal as D, Rational, Rounding};
+    /// use numkit_finance::FixedCouponBond;
     /// let bond = FixedCouponBond::new(D::from(100), D::from(5), 10)?;
     /// let quote = bond.settlement_bounds(&D::new(5, 2), &Rational::new(1, 2)?, 32)?;
     /// type Cents = numkit::Fixed64<2>;
@@ -103,7 +109,8 @@ impl FixedCouponBond {
     /// from the contract, independently of the elapsed fraction.
     ///
     /// ```
-    /// use numkit::{CouponEntitlement, Decimal as D, FixedCouponBond, Interval, Rational};
+    /// use numkit::{Decimal as D, Interval, Rational};
+    /// use numkit_finance::{CouponEntitlement, FixedCouponBond};
     /// let bond = FixedCouponBond::new(D::from(121), D::from(6), 1)?;
     /// let half = Rational::new(1, 2)?;
     /// let quote = bond.settlement_bounds_with(&D::new(21, 2), &half, CouponEntitlement::Ex, 20)?;
@@ -188,7 +195,7 @@ impl FixedCouponBond {
     /// the requested price establishes the sign. Only exact equality
     /// produces a singleton. When the sign is uncertain at a midpoint,
     /// both endpoints survive and the result reports
-    /// [`crate::RootStop::UncertainSign`]. Retry with higher precision.
+    /// [`numkit::RootStop::UncertainSign`]. Retry with higher precision.
     /// The budget counts midpoint evaluations only.
     ///
     /// # Errors
@@ -250,12 +257,12 @@ pub(super) fn coupon_pv_range(
 ) -> Result<Interval<Decimal>, ConversionError> {
     let mut lo_cx = cx.with_rounding(Rounding::Floor);
     lo_cx.clear_status();
-    let lo = lo_cx.present_value(rate, periods, coupon);
+    let lo = crate::present_value(&mut lo_cx, rate, periods, coupon);
     let lo = finish(&mut cx.with_rounding(Rounding::Floor), &lo_cx, lo)?;
 
     let mut hi_cx = cx.with_rounding(Rounding::Ceiling);
     hi_cx.clear_status();
-    let hi = hi_cx.present_value(rate, periods, coupon);
+    let hi = crate::present_value(&mut hi_cx, rate, periods, coupon);
     let hi = finish(&mut cx.with_rounding(Rounding::Ceiling), &hi_cx, hi)?;
 
     Interval::new(lo, hi)

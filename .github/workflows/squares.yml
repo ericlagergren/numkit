@@ -51,7 +51,8 @@ jobs:
           for dir in before after; do
             git -C "$dir" rev-parse HEAD | tee -a machine.txt
             bash after/tools/square-probe.sh "$dir"
-            (cd "$dir" && cargo build --release --locked --features alloc --example square_native)
+            if grep -q '^apd =' "$dir/crates/numkit/Cargo.toml"; then sq_feat=apd; else sq_feat=alloc; fi
+            (cd "$dir" && cargo build --release --locked --features "$sq_feat" --example square_native)
             exe="$dir/target/release/examples/square_native"
             size -A "$exe" > "$dir-size.txt"
             nm -SC "$exe" | awk '/(numkit|decimal)::coeff::/' > "$dir-symbols.txt"

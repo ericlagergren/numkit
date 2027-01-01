@@ -1,5 +1,5 @@
 //! Exact corner witnesses independent of the shared sign selection tables.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval, Rational as R,

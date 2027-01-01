@@ -16,14 +16,16 @@ use ::num_traits::{
     float::TotalOrder,
 };
 
+#[cfg(feature = "apd")]
+use crate::Decimal;
+#[cfg(feature = "apb")]
+use crate::binary::Float;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, Convert, DotNetDecimal, Dpd32, Dpd64,
     Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric,
     NumericPrecision, ParseError, Rounding, Scaled96, Scaled128, Scaled256, bounded::Value,
     interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
-use crate::{Decimal, binary::Float};
 
 /// Supply identities for generic floating-point algorithms.
 macro_rules! floating {
@@ -98,7 +100,7 @@ macro_rules! floating {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<#[cfg(has_allocator_api)] A: crate::allocator::Allocator + Clone> TotalOrder
     for allocated!(A, Decimal)
 {
@@ -147,12 +149,12 @@ ieee!(Dpd96);
 ieee!(Dpd128);
 ieee!(Dpd256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 floating!(Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 floating!(Float);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl MulAdd for Float {
     type Output = Self;
     fn mul_add(self, b: Self, c: Self) -> Self {
@@ -161,7 +163,7 @@ impl MulAdd for Float {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl ToPrimitive for Float {
     fn to_i64(&self) -> Option<i64> {
         self.to_i128()?.try_into().ok()
@@ -189,7 +191,7 @@ impl ToPrimitive for Float {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl MulAdd for Decimal {
     type Output = Self;
     fn mul_add(self, b: Self, c: Self) -> Self {
@@ -399,7 +401,7 @@ fixed_primitive!(Scaled256, |v| (Kind::Finite, v));
 fixed_primitive!(Compact64, decoded);
 fixed_primitive!(DotNetDecimal, decoded);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ToPrimitive for Decimal {
     fn to_i64(&self) -> Option<i64> {
         self.to_i128()?.try_into().ok()
@@ -428,7 +430,7 @@ impl ToPrimitive for Decimal {
 }
 
 /// Every finite input is exact.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! exact_inputs {
     ($ty:ty) => {
         impl FromPrimitive for $ty {
@@ -458,7 +460,7 @@ macro_rules! exact_inputs {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 exact_inputs!(Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 exact_inputs!(Float);

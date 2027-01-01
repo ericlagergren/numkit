@@ -1,6 +1,6 @@
 //! Independent checks of the logarithmic derivative of gamma.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

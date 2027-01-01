@@ -1,5 +1,5 @@
 //! Integer certificates and independent Arb enclosures for binary roots.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

@@ -65,14 +65,14 @@ macro_rules! cases {
             assert_eq!(small.checked_rem(large)?, small);
             assert!(large.checked_add(small).is_err());
             // Allocation makes this reduction possible, with 2^31 digits of π.
-            #[cfg(not(feature = "alloc"))]
+            #[cfg(not(feature = "apd"))]
             assert_eq!(large.try_sin(), Err(ConversionError::Range));
             assert_eq!(large.try_exp(), Err(ConversionError::Range));
             assert_eq!(large.to_string().parse(), Ok(large));
             assert_eq!(small.to_string().parse(), Ok(small));
             assert_eq!(large.checked_mul_exact(n(1, -1)?)?.raw(), 10);
             assert_eq!(small.checked_mul(n(1, 1)?, Rounding::Up)?, n(1, i32::MAX)?);
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             {
                 use numkit::Decimal;
                 assert_eq!(T::try_from(&Decimal::from(z))?, z);
@@ -154,7 +154,7 @@ fn quotient_scale_and_endpoints() -> Result<(), ConversionError> {
 
 /// Compare with a single exact rational rounding, including both sides
 /// of the direct path and the two-limb denominator boundary.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn rational_quotients() {
     use num_bigint::BigInt;

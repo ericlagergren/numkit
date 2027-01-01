@@ -4,7 +4,7 @@ use super::{
     Bins, Rounded,
     bins::{Block, Head},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 use crate::{
     ConversionError, InterchangeContext, Rounding, Status,
@@ -455,7 +455,7 @@ impl InterchangeContext {
 }
 
 /// Delegate arbitrary-precision operations to a context with explicit policy.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! decimal {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$doc:literal,$($xs:ident),+) => {
         #[doc=concat!($doc," at default precision.")]
@@ -487,16 +487,16 @@ macro_rules! decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     operations!(decimal);
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Moments for Decimal {
     operations!(forward);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     /// Variance at the current precision, rounding once after centering.
     ///
@@ -538,7 +538,7 @@ impl Context {
 
 /// Preserve the complete coefficients through subtraction. Neither a
 /// low-precision context nor an intermediate exponent limit may round a sum.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn centered_decimal(
     xs: &[Decimal],
     ys: &[Decimal],

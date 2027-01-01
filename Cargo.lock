@@ -3940,6 +3940,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "numkit-finance"
+version = "0.1.0"
+dependencies = [
+ "num-integer",
+ "numkit",
+]
+
+[[package]]
 name = "numkit-geometry"
 version = "0.1.0"
 dependencies = [

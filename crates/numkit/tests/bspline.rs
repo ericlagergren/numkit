@@ -1,5 +1,5 @@
 //! Exact B-splines against independent rational Cox–de Boor basis values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 #[path = "bspline/tensor.rs"]
 mod tensor;

@@ -1,5 +1,5 @@
 //! Scalar first- and second-kind Bessel functions beyond the old argument limit.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

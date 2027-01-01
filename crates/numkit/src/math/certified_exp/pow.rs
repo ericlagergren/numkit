@@ -1,7 +1,6 @@
 //! Certified decimal powers. See docs/math/certified-power.md.
 
 mod exact;
-pub(crate) use exact::power_fits;
 pub(in crate::math) use exact::{Rational, rational_power};
 
 use super::bounds;

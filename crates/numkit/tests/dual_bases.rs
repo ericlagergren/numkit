@@ -133,7 +133,7 @@ fn slopes_survive_extreme_intermediates() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_separated_seeds() -> Result {
     use numkit::Decimal;

@@ -8,7 +8,7 @@ use crate::{
     Fixed256, Kind, Numeric, Operand, Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::Value, interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Inspect a number without changing its precision.
@@ -1054,7 +1054,7 @@ fixed!(
 );
 
 /// Delegate inspection to each arbitrary-precision representation.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! classify {
     ($t:ty) => {
         impl Classify for $t {
@@ -1108,12 +1108,12 @@ macro_rules! classify {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 classify!(Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 classify!(crate::binary::Float);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Round for Decimal {
     fn try_scaleb(&self, power: i32, mode: Rounding) -> Result<Self, ConversionError> {
         let mut ctx = Context::UNLIMITED.with_rounding(mode);
@@ -1134,7 +1134,7 @@ impl Round for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Neighbors for Decimal {
     fn next_up(&self) -> Self {
         let mut ctx = Context::DEFAULT;

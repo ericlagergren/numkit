@@ -78,7 +78,7 @@ fn parity() -> Result {
         Compact64,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     queries::<numkit::Decimal>()?;
     Ok(())
 }
@@ -123,7 +123,7 @@ fn differential_fit() {
         }
     }
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn multiple_blocks() -> Result {
     let s = format!("123{}", "0".repeat(71));
@@ -136,7 +136,7 @@ fn multiple_blocks() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn borrowed_digits_match_owned_in_both_directions() -> Result {
     use numkit::Decimal;

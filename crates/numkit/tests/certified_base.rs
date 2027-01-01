@@ -1,5 +1,5 @@
 //! Certified arbitrary-base logarithms against exact ratios and directed MPFR vectors.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 

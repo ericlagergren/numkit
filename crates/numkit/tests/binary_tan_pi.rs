@@ -1,5 +1,5 @@
 //! Binary half-turn tangent against independent Arb enclosures.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

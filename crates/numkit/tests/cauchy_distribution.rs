@@ -1,5 +1,5 @@
 //! Direct Cauchy probabilities and inversion in the original tail.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

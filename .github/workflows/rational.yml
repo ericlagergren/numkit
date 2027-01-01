@@ -40,7 +40,7 @@ jobs:
             (cd baseline && cargo bench --locked --features alloc --bench rational)
           fi
           echo "Candidate"
-          cargo bench --locked --features alloc --bench rational
+          cargo bench --locked --features apr,apd --bench rational
       - name: Install reference libraries
         run: |
           sudo apt-get update -qq

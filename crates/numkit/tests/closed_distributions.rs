@@ -1,5 +1,5 @@
 //! Interior references, endpoints and small tails of positive distributions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

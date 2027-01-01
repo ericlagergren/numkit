@@ -1,5 +1,5 @@
 //! Rational expansion lengths and direct rounding to a signed decimal scale.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     BigUint, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, Rounding, Status,

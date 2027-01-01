@@ -93,7 +93,7 @@ fn elementary_chain_rules() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_polynomial_derivatives() -> Result<(), ConversionError> {
     use numkit::Rational;

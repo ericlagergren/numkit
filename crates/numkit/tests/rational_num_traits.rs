@@ -21,7 +21,7 @@ macro_rules! every {
         $name::<Rational64>($($($arg),*)?);
         $name::<Rational128>($($($arg),*)?);
         $name::<Rational256>($($($arg),*)?);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apr")]
         $name::<numkit::Rational>($($($arg),*)?);
     };
 }
@@ -261,7 +261,7 @@ fn powers_and_inverses() {
     overflowing_power::<Rational64>();
     overflowing_power::<Rational128>();
     overflowing_power::<Rational256>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         // No allocator holds the 2^54 bits of the second power.
         let x = parse::<numkit::Rational>("2").pow(1 << 23);
@@ -302,7 +302,7 @@ fn inherent_methods_win() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn unbounded() {
     use numkit::{BigUint, Rational};

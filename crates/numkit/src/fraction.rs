@@ -6,13 +6,17 @@
 
 use core::{cmp::Ordering, iter::FusedIterator};
 
+#[cfg(feature = "apd")]
+use crate::Decimal;
+#[cfg(feature = "apb")]
+use crate::binary::Float;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decompose, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
     Scaled96, Scaled128, Scaled256,
 };
-#[cfg(feature = "alloc")]
-use crate::{BigInt, BigUint, Decimal, binary::Float};
+#[cfg(any(feature = "apd", feature = "apr"))]
+use crate::{BigInt, BigUint};
 
 /// Integral coefficients used for all bounded inputs.
 type Int = Fixed256<0>;
@@ -165,7 +169,7 @@ mod small {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 /// Arbitrary-precision counterparts of the fixed integer primitives.
 mod big {
     use num_integer::Integer;
@@ -222,7 +226,7 @@ impl ContinuedFraction {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 impl ContinuedFraction<BigInt> {
     /// Expand an arbitrary-size ratio directly, without decimal division.
     ///
@@ -340,7 +344,7 @@ macro_rules! expansion {
     };
 }
 expansion!(small, Int, Int, const);
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 expansion!(big, BigInt, BigUint,);
 
 /// Forward the same operations to generic callers.
@@ -424,7 +428,7 @@ macro_rules! bounded {
 crate::traits::decompose::formats!(bounded);
 
 /// Both arbitrary-precision representations have the same exact ratio type.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary {
     ($ty:ident, $tiny:expr) => {
         forward!($ty, BigInt);
@@ -467,8 +471,8 @@ macro_rules! arbitrary {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary!(Decimal, -20);
 // Below 2^-65 even the largest u64 denominator is closer to zero.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary!(Float, -65);

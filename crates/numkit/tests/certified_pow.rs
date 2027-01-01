@@ -1,5 +1,5 @@
 //! Certified powers, independently bounded and exact decimal witnesses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -1,8 +1,8 @@
 //! Exact rational third and fourth moments and shape statistics.
 
-use super::{
-    ConversionError, Decimal, Population, QuadraticSurd, Rational, RationalVariance, preflight,
-};
+use super::{ConversionError, Population, QuadraticSurd, Rational, RationalVariance};
+#[cfg(feature = "apd")]
+use super::{Decimal, preflight};
 
 /// Mergeable higher moments of rational or finite decimal observations.
 ///
@@ -11,6 +11,7 @@ use super::{
 /// To query mean, variance or standard deviation use [`Self::lower`].
 ///
 /// ```
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Decimal, Population, Rational, RationalHigherMoments};
 /// let mut s=RationalHigherMoments::new();
 /// s.push_decimal(&Decimal::new(-5,1))?;
@@ -18,6 +19,7 @@ use super::{
 /// assert_eq!(s.third()?,Rational::ZERO);
 /// assert_eq!(s.fourth()?,Rational::new(1,16)?);
 /// assert_eq!(s.excess_kurtosis(Population::Entire)?,Rational::from_integer(-2));
+/// # }
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +124,7 @@ impl RationalHigherMoments {
     ///
     /// As for [`Self::push`]. Rejects nonfinite operands and decimal
     /// expansions beyond the limits of [`RationalVariance::push_decimal`].
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.lower.limit)?;
         self.push(&x.to_rational()?)

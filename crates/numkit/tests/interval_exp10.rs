@@ -1,5 +1,5 @@
 //! Decimal base-ten exponential enclosures with independent exact witnesses.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval as E, Interval,

@@ -147,7 +147,7 @@ fn range_and_signed_zero() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_uses_default_working_precision() -> core::result::Result<(), Box<dyn std::error::Error>>
 {

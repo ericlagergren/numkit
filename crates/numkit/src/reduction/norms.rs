@@ -11,7 +11,7 @@ use crate::{
     bounded::{Value, Wide, greater, product_256, root_step, scale_256},
     traits::{decompose::formats, integer::extend},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 
 /// Select the input transform, optional division, and optional square root.
@@ -331,7 +331,7 @@ impl InterchangeContext {
 }
 
 /// Context-free arbitrary-precision calls use the same default as means.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! decimal {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$op:ident,$doc:literal) => {
         #[doc=concat!($doc,", at the default precision.")]
@@ -363,17 +363,17 @@ macro_rules! decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     methods!(decimal);
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Norm for Decimal {
     methods!(forward);
 }
 
 /// Use the caller's precision, rounding and sticky flags.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! context {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$op:ident,$doc:literal) => {
         #[doc=concat!($doc,", rounding only the final value.")]
@@ -388,7 +388,7 @@ macro_rules! context {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     methods!(context);
 

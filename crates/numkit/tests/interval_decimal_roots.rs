@@ -1,5 +1,5 @@
 //! Directed scalar root vectors, domain clipping and reciprocal rays.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval,

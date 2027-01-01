@@ -1,6 +1,6 @@
 //! Signed axes, poles and directed MPFR references for half-turn functions.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Certified logarithms and independent directed MPFR references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

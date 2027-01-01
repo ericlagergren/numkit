@@ -1,5 +1,5 @@
 //! Inverse regularized beta tails, directed rounding and numerical limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

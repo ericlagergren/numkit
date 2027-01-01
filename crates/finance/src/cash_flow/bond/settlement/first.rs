@@ -4,8 +4,9 @@ mod schedule;
 
 use core::ops::RangeInclusive;
 
+use numkit::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
+
 use super::{BondSettlement, CouponEntitlement, FixedCouponBond, bracket, growth_interval};
-use crate::{Context, ConversionError, Decimal, Interval, Rational, RootBracket};
 
 /// The current first coupon period of a fixed-coupon schedule. Its
 /// single cash coupon is prorated linearly by the period length.
@@ -100,8 +101,8 @@ impl FixedCouponBond {
     /// C·L·(1−f) under ex-coupon settlement. Principal is always retained.
     ///
     /// ```
-    /// use numkit::{CouponEntitlement, Decimal as D, FirstCouponPeriod, FixedCouponBond};
-    /// use numkit::{Interval, Rational};
+    /// use numkit::{Decimal as D, Interval, Rational};
+    /// use numkit_finance::{CouponEntitlement, FirstCouponPeriod, FixedCouponBond};
     /// let bond = FixedCouponBond::new(D::from(100), D::from(6), 1)?;
     /// let period = FirstCouponPeriod::new(Rational::new(1, 2)?, Rational::ZERO,
     ///                                     CouponEntitlement::Cum)?;

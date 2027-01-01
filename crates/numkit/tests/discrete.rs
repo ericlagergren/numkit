@@ -1,5 +1,5 @@
 //! Independent combinatorial identities and exact rational references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{
     BigInt, BigUint, ConversionError, Rational,

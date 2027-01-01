@@ -1,5 +1,5 @@
 //! Complete real elliptic integrals in the parameter convention.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

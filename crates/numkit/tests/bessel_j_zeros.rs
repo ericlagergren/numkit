@@ -1,5 +1,5 @@
 //! Strictly positive zeros of integer Bessel J.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 

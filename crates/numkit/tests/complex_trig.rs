@@ -116,7 +116,7 @@ fn other_interchange_widths() -> core::result::Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 #[test]
 fn propagate_angle_reduction_limit() -> Result {
     use numkit::Bid256;
@@ -258,7 +258,7 @@ fn nonfinite_arguments() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_working_precision_and_exponent_gaps()
 -> core::result::Result<(), Box<dyn std::error::Error>> {
@@ -293,7 +293,7 @@ fn decimal_working_precision_and_exponent_gaps()
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn overflowing_third_argument() -> core::result::Result<(), Box<dyn std::error::Error>> {
     use numkit::{Decimal, MAX_EXPONENT};

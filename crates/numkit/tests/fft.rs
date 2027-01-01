@@ -62,7 +62,7 @@ fn inverse_range() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_dft_and_round_trip() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Bid96, Bid128, Bid256, Decimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};

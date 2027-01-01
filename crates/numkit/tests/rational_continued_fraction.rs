@@ -1,5 +1,5 @@
 //! Exact reconstruction of finite regular continued fractions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{
     BigInt, BigUint,

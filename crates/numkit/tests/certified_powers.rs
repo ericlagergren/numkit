@@ -1,5 +1,5 @@
 //! Decimal powers of two and ten, including exact cases and range decisions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use num_bigint::BigUint;
 use numkit::{Context, Decimal, Rounding, Status};

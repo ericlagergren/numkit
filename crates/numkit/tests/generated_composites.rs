@@ -107,7 +107,7 @@ mod properties {
             prop_assert!(b.radius() >= &Bid64::ZERO);
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         #[test]
         fn promoted(x: Interval<numkit::Decimal>, y: Ball<numkit::Decimal>) {
             let (a, b) = x.into_bounds();

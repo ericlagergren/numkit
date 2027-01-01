@@ -1,5 +1,5 @@
 //! Adaptive Simpson and Boole enclosures with exact and independent Arb witnesses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{Context, ConversionError as Error, Decimal as D, IntegralStop, Interval, Rational};
 

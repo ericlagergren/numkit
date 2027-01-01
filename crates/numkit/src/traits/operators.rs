@@ -7,12 +7,11 @@ use core::{
     ops,
 };
 
+#[cfg(feature = "apb")]
+use crate::binary::{Context as BinaryContext, Float};
 use crate::{Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Rounding};
-#[cfg(feature = "alloc")]
-use crate::{
-    Context, Decimal,
-    binary::{Context as BinaryContext, Float},
-};
+#[cfg(feature = "apd")]
+use crate::{Context, Decimal};
 
 /// Supplies mixed ownership, assignments and the remaining ownership form.
 macro_rules! op {
@@ -230,9 +229,9 @@ macro_rules! arithmetic {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arithmetic!(Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arithmetic!(Float);
 arithmetic!(Bid32, Dpd32, bid);
 arithmetic!(Bid64, Dpd64, bid);

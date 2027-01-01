@@ -1,5 +1,5 @@
 //! Dormand–Prince tableau, controller and failure modes.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

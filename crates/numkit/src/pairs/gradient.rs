@@ -3,7 +3,7 @@
 use core::{array, ops::Div};
 
 use super::{Dual, PairScalar, quotient_slope};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::Rational;
 use crate::{
     Arithmetic, ConversionError, Exp, Neighbors, Roots, Trig,
@@ -139,7 +139,7 @@ accumulate! {
     Self::constant(T::PAIR_ZERO), Self::constant(T::PAIR_ONE)
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl<const N: usize> DualN<Rational, N> {
     /// Exact division using the quotient rule in each direction.
     ///

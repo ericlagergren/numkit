@@ -36,7 +36,7 @@ if [[ "${CHECK_STRESS:-}" == 1 ]]; then
     echo "ICU decNumber 3.68 stress $seed $count"
   } > "$TRIAGE_REPORT.versions"
 fi
-if VERBOSE=1 DEC_TEST_DIR="$dir" cargo test --release --locked --features alloc --test dectest -- --ignored --nocapture --exact dectest >"$dir/log" 2>&1; then
+if VERBOSE=1 DEC_TEST_DIR="$dir" cargo test --release --locked --features apd --test dectest -- --ignored --nocapture --exact dectest >"$dir/log" 2>&1; then
   if [[ "${CHECK_STRESS:-}" == 1 ]]; then
     echo "All raw differences disappeared. Review the stress register." >&2
     exit 1

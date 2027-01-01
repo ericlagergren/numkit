@@ -1,5 +1,5 @@
 //! Exact real root selection, power resultants and work limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     AlgebraicReal as A, BigInt, BigUint, ConversionError, Rational as Q, RationalPolynomial as P,

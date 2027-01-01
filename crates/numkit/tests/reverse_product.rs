@@ -231,7 +231,7 @@ fn full_width_product_rejects_a_near_miss() -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal {
     use numkit::{Context, Decimal as D, Decoration, ExtendedInterval as E, Rounding, Status};
 

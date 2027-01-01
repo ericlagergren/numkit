@@ -1,5 +1,5 @@
 //! Exact rectangle certificates against explicit linear and quadratic factors.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     Complex, ConversionError, Rational as Q, RationalPolynomial as P,

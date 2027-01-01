@@ -17,7 +17,7 @@ harness = false
 
 [features]
 default = ["decimal"]
-decimal = ["numkit/alloc"]
+decimal = ["numkit/special"]
 
 [dependencies]
 numkit = { path = "../../crates/numkit", default-features = false }

@@ -1,5 +1,5 @@
 //! Check rational powers by exact comparisons on the destination grid.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use core::cmp::Ordering;
 

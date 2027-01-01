@@ -38,34 +38,48 @@ use crate::{
 mod endpoint;
 pub use endpoint::RealEndpoint;
 
+#[cfg(feature = "real")]
 pub mod global;
 
 mod adaptive;
 use adaptive::Limits;
 pub use adaptive::{Accuracy, Evaluator, Progress};
+#[cfg(feature = "real")]
 mod affine;
+#[cfg(feature = "real")]
 pub use affine::Affine;
+#[cfg(feature = "real")]
 mod complex_hyperbolic;
+#[cfg(feature = "real")]
 pub use complex_hyperbolic::ComplexBoxHyperbolic;
+#[cfg(feature = "real")]
 pub mod cubature;
 mod decision;
+#[cfg(feature = "real")]
 mod densities;
 mod facts;
+#[cfg(feature = "real")]
 mod hypergeometric;
 mod logarithms;
 use facts::Fact;
+#[cfg(feature = "real")]
 mod newton;
 mod operation;
 use operation::{BinaryOp, UnaryOp};
+#[cfg(feature = "real")]
 pub mod picard;
 mod separation;
 mod series;
 mod shifted;
+#[cfg(feature = "real")]
 mod taylor;
+#[cfg(feature = "real")]
 pub mod trajectory;
 mod workspace;
 
+#[cfg(feature = "real")]
 pub use newton::{NewtonOutcome, NewtonReport, NewtonStop, interval_newton};
+#[cfg(feature = "real")]
 pub use taylor::{
     TaylorIntegral, TaylorModel, TaylorStop,
     arcsine::{
@@ -85,6 +99,7 @@ pub type DecimalReal = Real<Decimal>;
 pub type BinaryReal = Real<binary::Float>;
 
 /// A measurement with decimal endpoints.
+#[cfg(feature = "real")]
 pub type DecimalSet = RealSet<Decimal>;
 
 /// A measurement with binary endpoints. Precision is in bits.
@@ -102,15 +117,22 @@ pub type DecimalSet = RealSet<Decimal>;
 /// assert!(z.exp_at(80)?.contains(&Complex::new(Float::ONE, Float::ZERO)));
 /// # Ok::<(), RealError>(())
 /// ```
+#[cfg(feature = "real")]
 pub type BinarySet = RealSet<binary::Float>;
 
+#[cfg(feature = "real")]
 mod isolation;
+#[cfg(feature = "real")]
 pub use isolation::{BallRefinementStop, BallRootIsolation, BallRootRefinement};
 
+#[cfg(feature = "real")]
 mod complex;
+#[cfg(feature = "real")]
 pub use complex::{ComplexBoxFunctions, ComplexBoxTangents};
 
+#[cfg(feature = "real")]
 mod ray;
+#[cfg(feature = "real")]
 pub use ray::{
     EndpointPower, ImproperIntegral, ImproperStop, RaySide, RayTail, integrate_endpoint,
     integrate_ray,
@@ -148,16 +170,26 @@ impl fmt::Display for RealError {
 
 impl core::error::Error for RealError {}
 
+#[cfg(feature = "real")]
 mod complex_inverse_sines;
+#[cfg(feature = "real")]
 pub use complex_inverse_sines::ComplexBoxInverseSines;
 
+#[cfg(feature = "real")]
 mod argument;
+#[cfg(feature = "real")]
 pub use argument::{ArgumentRange, ComplexBoxArgument};
+#[cfg(feature = "real")]
 mod complex_inverse_tangents;
+#[cfg(feature = "real")]
 pub use complex_inverse_tangents::ComplexBoxInverseTangents;
+#[cfg(feature = "real")]
 mod complex_log;
+#[cfg(feature = "real")]
 pub use complex_log::{ComplexBoxLog, LogRange};
+#[cfg(feature = "real")]
 mod complex_power;
+#[cfg(feature = "real")]
 pub use complex_power::{ComplexBoxPower, PowerRange};
 
 /// A real-valued source that supplies closed, outward-rounded bounds.
@@ -905,18 +937,28 @@ impl<'a, T: RealEndpoint> Product<&'a Self> for Real<T> {
     }
 }
 
+#[cfg(feature = "real")]
 mod complex_polynomial;
 mod erf;
 mod inverse_hyperbolic;
+#[cfg(feature = "real")]
 mod polynomial;
+#[cfg(feature = "real")]
 mod sets;
+#[cfg(feature = "real")]
 pub use complex_polynomial::{ComplexBallPolynomial, TruncatedComplexPolynomial};
+#[cfg(feature = "real")]
 pub use polynomial::{BallPolynomial, TruncatedPolynomial, TruncatedProduct};
+#[cfg(feature = "real")]
 pub use sets::{ComplexSetImage, PartialRange, RealSet, SetImage};
 
+#[cfg(feature = "real")]
 mod disk_cover;
+#[cfg(feature = "real")]
 pub use disk_cover::{DiskCover, RootClusters};
 
+#[cfg(feature = "real")]
 pub mod krawczyk;
 
+#[cfg(feature = "real")]
 pub use complex_polynomial::{DiskRefinement, DiskRefinementStop};

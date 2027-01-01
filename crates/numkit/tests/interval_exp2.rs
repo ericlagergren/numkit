@@ -1,5 +1,5 @@
 //! Base-two exponential interval and ball enclosures.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval as E, Interval,

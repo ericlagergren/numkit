@@ -1,5 +1,5 @@
 //! Integer-power preimages and exact rational membership witnesses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     BigUint, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, MAX_EXPONENT,

@@ -62,7 +62,7 @@ fn endpoints_and_invalid_inputs() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn beyond_default_precision() -> Result {
     use numkit::Decimal;

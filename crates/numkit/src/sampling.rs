@@ -7,7 +7,7 @@
 
 use crate::{ConversionError, Rational64};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 mod continuous;
 mod discrete;
 pub use discrete::Categorical;

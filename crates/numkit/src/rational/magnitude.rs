@@ -71,6 +71,7 @@ impl Coeff {
     }
 
     /// Convert only promoted magnitudes to decimal words.
+    #[cfg(feature = "apd")]
     pub fn decimal(&self) -> crate::Coeff {
         match self {
             Small(v) => crate::Small(*v),

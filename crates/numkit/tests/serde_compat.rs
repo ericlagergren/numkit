@@ -1,6 +1,5 @@
 //! JSON and Postcard corpus shared by the ordinary fixture test and
 //! the cross-revision driver in tools/serde-compat.py.
-#![cfg(all(feature = "alloc", feature = "serde"))]
 
 use core::{fmt::Write, str::Lines};
 

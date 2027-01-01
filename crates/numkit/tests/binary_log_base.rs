@@ -1,5 +1,5 @@
 //! Rational logarithms against integer identities and exact dyadic bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

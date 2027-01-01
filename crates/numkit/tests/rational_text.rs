@@ -1,5 +1,5 @@
 //! Exact decimal conversion, repeating cycles and explicit work limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{
     BigInt, BigUint,

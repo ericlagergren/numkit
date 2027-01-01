@@ -3,10 +3,9 @@
 use alloc::borrow::Cow;
 use core::{cell::Cell, marker::PhantomData, mem, ops};
 
-use crate::{
-    Context, Decimal, FloatContext, Operand, Status,
-    binary::{Context as Binary, Float},
-};
+#[cfg(feature = "apb")]
+use crate::binary::{Context as Binary, Float};
+use crate::{Context, Decimal, FloatContext, Operand, Status};
 
 /// An operand of [`Context::eval`]. Operations run immediately in the
 /// enclosing context. Borrowed inputs keep their original coefficients
@@ -93,6 +92,7 @@ impl Context {
     }
 }
 
+#[cfg(feature = "apb")]
 impl Binary {
     /// Evaluate operators at the selected binary precision. Inputs remain
     /// exact until used by an operator. Each operator rounds once.
@@ -182,6 +182,7 @@ impl<C: FloatContext> ops::Neg for Expression<'_, C> {
 macro_rules! binary {
     ($trait:ident, $op:ident) => {
         binary!(@ops $trait, $op, Context, Decimal);
+        #[cfg(feature = "apb")]
         binary!(@ops $trait, $op, Binary, Float);
 
         impl<T: Operand> ops::$trait<&T> for Expression<'_> {
@@ -191,6 +192,7 @@ macro_rules! binary {
                 self.apply(|cx, x| cx.$op(x, rhs))
             }
         }
+        #[cfg(feature = "apb")]
         impl ops::$trait<&Float> for Expression<'_, Binary> {
             type Output = Self;
 
@@ -324,6 +326,7 @@ where
     }
 }
 
+#[cfg(feature = "apb")]
 impl<const N: usize, F> EvalInputs<F, Binary> for [&Float; N]
 where
     F: for<'s> FnOnce([Expression<'s, Binary>; N]) -> Expression<'s, Binary>,
@@ -351,6 +354,7 @@ macro_rules! tuple_inputs {
             }
         }
 
+        #[cfg(feature = "apb")]
         impl<Callback> EvalInputs<Callback, Binary> for (&Float, $(tuple_inputs!(@float $ty),)*)
         where
             Callback: for<'s> FnOnce((Expression<'s, Binary>, $(tuple_inputs!(@binary $ty 's),)*)) -> Expression<'s, Binary>,

@@ -1,5 +1,5 @@
 //! Quartic Dirichlet L-values at integer orders.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Complex, Context, Decimal as D, Rational, Rounding, Status};
 

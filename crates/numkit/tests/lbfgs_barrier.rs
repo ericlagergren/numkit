@@ -1,5 +1,5 @@
 //! Primal barrier paths, interior checks and KKT residuals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError as Error, Decimal as D, MAX_EXPONENT, Rounding, Status,

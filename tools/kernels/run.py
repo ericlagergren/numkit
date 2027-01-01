@@ -25,9 +25,14 @@ def build(src, root, alloc, destinations=False, workloads=False, arithmetic=Fals
     # The same driver also measures revisions from before the crate rename.
     if (src / 'crates/numkit/Cargo.toml').is_file():
         src = src / 'crates/numkit'
-    package = tomllib.loads((src / 'Cargo.toml').read_text())['package']['name']
+    manifest = tomllib.loads((src / 'Cargo.toml').read_text())
+    package = manifest['package']['name']
     lib = root / 'target/release'
-    flags = ['--features', 'alloc'] if alloc else []
+    if alloc:
+        feats = 'real,poly,solve' if 'apd' in manifest.get('features', {}) else 'alloc'
+        flags = ['--features', feats]
+    else:
+        flags = []
     sp.run(['cargo', 'build', '--locked', '--no-default-features', '--release',
             '--lib', '-p', package, *flags], cwd=src, check=True,
            env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))

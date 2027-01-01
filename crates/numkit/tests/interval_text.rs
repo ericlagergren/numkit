@@ -211,7 +211,7 @@ fn extremes() {
     assert_eq!(x.to_string(), "[1.000000, 1.000002]");
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;

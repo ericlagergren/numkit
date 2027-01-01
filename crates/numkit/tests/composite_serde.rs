@@ -74,7 +74,7 @@ fn preserve_special_components() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn arbitrary_precision_and_surd_invariants() -> Test {
     use numkit::{Decimal, QuadraticSurd, Rational};

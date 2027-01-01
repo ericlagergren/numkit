@@ -26,6 +26,7 @@ mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
 pub use radix::Scratch;
+#[cfg(feature = "apd")]
 pub(crate) mod uint;
 pub(crate) mod wide;
 mod words;
@@ -65,13 +66,31 @@ pub(crate) fn fits(digits: u64) -> bool {
     digits < 1 << 21 || Vec::<u64>::new().try_reserve_exact(digits / 19 + 1).is_ok()
 }
 
+/// Compute 10^n for an exponent in the 256-bit interchange table.
+pub(crate) fn quad_ten(n: usize) -> Option<BigUint> {
+    crate::interchange::quad::TEN.get(n).map(|m| {
+        let [a0, a1, a2, a3] = m.0;
+        let [b0, b1, b2, b3] = m.1;
+        let pair = |w: u64| [w as u32, (w >> 32) as u32];
+        let ([l0, h0], [l1, h1], [l2, h2], [l3, h3]) = (pair(a0), pair(a1), pair(a2), pair(a3));
+        if crate::limbs::is_zero(&m.1) {
+            BigUint::from_slice(&[l0, h0, l1, h1, l2, h2, l3, h3])
+        } else {
+            let ([l4, h4], [l5, h5], [l6, h6], [l7, h7]) = (pair(b0), pair(b1), pair(b2), pair(b3));
+            BigUint::from_slice(&[
+                l0, h0, l1, h1, l2, h2, l3, h3, l4, h4, l5, h5, l6, h6, l7, h7,
+            ])
+        }
+    })
+}
+
 /// Compute an exact power of ten for a bounded digit count.
 pub(crate) fn ten(n: usize) -> BigUint {
     if let Some(&v) = POW10.get(n) {
         return v.into();
     }
 
-    if let Some(v) = crate::decimal::quad::ten(n) {
+    if let Some(v) = quad_ten(n) {
         return v;
     }
 
@@ -293,6 +312,7 @@ impl PartialOrd for Coeff {
 
 impl Coeff {
     /// Read decimal digits using ordinary global storage.
+    #[cfg(feature = "apr")]
     pub fn from_text(s: &[u8], count: usize) -> Option<Self> {
         Self::read_text(
             s,
@@ -565,6 +585,7 @@ impl Coeff {
         {
             return Small(z);
         }
+        #[cfg(feature = "apd")]
         if matches!(self, Small(_))
             && let Some(z) = self.scale_limbs(n)
         {
@@ -776,6 +797,7 @@ impl Coeff {
 
     /// Return the exact quotient coefficient and required decimal places.
     /// Check the coprime part before applying the precision limit.
+    #[cfg(feature = "apd")]
     pub(crate) fn exact_ratio(
         &self,
         den: &Self,
@@ -1008,6 +1030,7 @@ impl Coeff {
                 let r = x % d;
                 (Small(x / d), r != 0, r.cmp(&(d / 2)))
             }
+            #[cfg(feature = "apd")]
             (Small(_), None) if n <= 39 => self
                 .cut_limbs(n as usize, digits as usize)
                 .unwrap_or_else(|| radix::discard(self.words(&mut [0; 3]), n as usize)),
@@ -1259,4 +1282,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg(feature = "apd")]
 mod check;

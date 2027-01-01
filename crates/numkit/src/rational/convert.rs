@@ -86,7 +86,7 @@ bounded!(Rational128 =>);
 
 /// A bounded source always fits inline. Conversely, canonical storage
 /// guarantees that any heap-backed pair exceeds the widest destination.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod arbitrary {
     use super::{ConversionError, Rational32, Rational64, Rational128, Rational256};
     use crate::{Rational, rational::four};

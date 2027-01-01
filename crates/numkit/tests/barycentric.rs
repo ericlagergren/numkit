@@ -1,5 +1,5 @@
 //! Exact interpolation against independent polynomial and derivative values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     BarycentricTable, Context,

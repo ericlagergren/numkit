@@ -14,7 +14,7 @@ use super::{
     products::product,
     scaled::{candidate, clamp_scale, compare_coefficients, remainder, runtime},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     ConversionError, Rounding,
@@ -395,7 +395,7 @@ impl Scaled256 {
             (x.m * ten((x.e - e) as usize)).cmp(&(y.m * ten((y.e - e) as usize)))
         })
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Fit an arbitrary coefficient at the preferred scale, retrying from
     /// the original value at the asymmetric signed boundary.
     fn convert(x: &Decimal, mode: Option<Rounding>) -> Result<Self, ConversionError> {
@@ -423,7 +423,7 @@ impl Scaled256 {
             result => result,
         }
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Round an arbitrary decimal once to the finest fitting scale.
     ///
     /// # Errors
@@ -602,7 +602,7 @@ impl fmt::Display for Scaled256 {
         literal::finite(self.fields(), f, false)
     }
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl From<Scaled256> for Decimal {
     fn from(x: Scaled256) -> Self {
         let mut d = Self::from(x.fixed());
@@ -610,7 +610,7 @@ impl From<Scaled256> for Decimal {
         d
     }
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl TryFrom<&Decimal> for Scaled256 {
     type Error = ConversionError;
     fn try_from(x: &Decimal) -> Result<Self, Self::Error> {

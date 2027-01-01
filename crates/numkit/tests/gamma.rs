@@ -7,7 +7,7 @@ use numkit::{Dpd128, Fixed64, d64, d256};
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 /// The first 100 digits by mpmath at 400 decimal digits.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn long_values() -> Result {
     use numkit::{Context, Decimal, Rounding};
@@ -54,7 +54,7 @@ fn reference_values() -> Result {
         check!(d64);
         check!(Dpd128);
         check!(d256);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             use numkit::{Context, Decimal};
             let x = s.parse::<Decimal>()?;
@@ -90,7 +90,7 @@ fn boundaries() -> Result {
     assert_eq!(Fixed64::<0>::from_raw(10).try_gamma()?.raw(), 362_880);
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn flags() -> Result {
     use numkit::{Context, Decimal, Status};
@@ -109,7 +109,7 @@ fn flags() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn exponent_limits_in_stirling_projection() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -141,7 +141,7 @@ fn exponent_limits_in_stirling_projection() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn near_integers() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -173,7 +173,7 @@ fn near_integers() -> Result {
 }
 
 /// The distance from an integer must not decide the size of the workspace.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn distances_beyond_the_workspace() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -235,7 +235,7 @@ fn distances_beyond_the_workspace() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn positive_exponent_integer() -> Result {
     use numkit::{Context, Decimal};
@@ -251,7 +251,7 @@ fn positive_exponent_integer() -> Result {
 
 /// Truncate the positive solution above 2 of Γ(x) = 1.5 at 680 places.
 /// With mpmath at 760 digits Γ(x) − 1.5 is about −1.006 × 10⁻⁶⁸⁰.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn below_halfway_after_a_long_common_prefix() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -272,7 +272,7 @@ fn below_halfway_after_a_long_common_prefix() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn shifted_stirling_rounding() -> Result {
     use numkit::{Context, Decimal, Rounding};

@@ -1,5 +1,5 @@
 //! Partition-independent rational reductions and transactional growth limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{
     BigInt, BigUint,

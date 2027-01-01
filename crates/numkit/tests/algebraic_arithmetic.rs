@@ -1,5 +1,5 @@
 //! Exact root arithmetic against independent polynomials and rational identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::Equal;
 

@@ -185,7 +185,7 @@ fn carry_at_both_77_digit_limits_with_a_remote_sticky_bit() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn exact_decimal_totals_quantized_at_the_destination_scale() -> Test {
     use numkit::{Context, Decimal};

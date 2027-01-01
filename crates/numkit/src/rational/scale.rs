@@ -1,10 +1,12 @@
 //! Direct conversion from an exact ratio to a prescribed decimal quantum.
 
 use super::Rational;
+use crate::{BigUint, coeff::fives};
+#[cfg(feature = "apd")]
 use crate::{
-    BigUint, Context, ConversionError, Decimal, Rounding, Small, Status,
+    Context, ConversionError, Decimal, Rounding, Small, Status,
     bounded::{Value, Wide},
-    coeff::{fits, fives},
+    coeff::fits,
 };
 
 impl Rational {
@@ -59,7 +61,10 @@ impl Rational {
     pub fn is_terminating(&self) -> bool {
         self.decimal_places().1
     }
+}
 
+#[cfg(feature = "apd")]
+impl Rational {
     /// Round once to a multiple of 10 raised to `-scale`. The result keeps
     /// the requested scale and the sign of a negative input rounded to zero.
     /// A nonzero discarded fraction raises both [`Status::INEXACT`] and

@@ -1,5 +1,5 @@
 //! Independent Arb enclosures for precision-controlled constants.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

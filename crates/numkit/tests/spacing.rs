@@ -75,7 +75,7 @@ fn parity() -> Result {
         Scaled256,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     grid::<numkit::Decimal>()?;
     Ok(())
 }
@@ -167,7 +167,7 @@ fn repeated_neighbors() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn default_grid() -> Result {
     use numkit::{BigUint, Context, Decimal, Neighbors};

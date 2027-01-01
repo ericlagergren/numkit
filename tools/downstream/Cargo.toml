@@ -20,6 +20,7 @@ serde = { version = "1", default-features = false, optional = true }
 
 [features]
 alloc = ["numbers/alloc"]
+apd = ["numbers/apd"]
 default = ["numbers/default"]
 json = ["dep:json", "dep:serde", "numbers/serde_json"]
 large-dpd-tables = ["numbers/large-dpd-tables"]

@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use super::{
     Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, IntervalEndpoint, Rounding,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, interval::directed};
 use crate::{
     bounded::{Value, product_256},
@@ -273,7 +273,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Edge<&Decimal> {
     /// Compare n/d with x using the exact product from the fused kernel.
     /// Neither the rounding grid nor the context exponent bounds apply.
@@ -311,7 +311,7 @@ impl Edge<&Decimal> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Piece<&Decimal> {
     /// Round only the final, surviving bounds.
     fn enclose_with(
@@ -327,7 +327,7 @@ impl Piece<&Decimal> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Divide over the nonzero part of the divisor and enclose up to two
     /// components in increasing order. Close each branch outward, then
@@ -416,7 +416,7 @@ impl ExtendedInterval<Decimal> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Enclose the missing factor x in b·x ∈ `product` for some b in `self`.
     /// Keep both rays in increasing order even when their rounded endpoints

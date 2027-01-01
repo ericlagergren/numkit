@@ -12,7 +12,7 @@ use super::{
     kernel::{join, limbs as magnitude, ratio_limbs, rescaled, wide},
     signed,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     ConversionError, Rounding,
@@ -814,7 +814,7 @@ macro_rules! scaled {
                 Self::fit(remainder(self.fields().wide(), rhs.fields().wide())?, None)
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Convert directly from an arbitrary coefficient at the best fitting scale.
             fn convert(x: &Decimal, r: Option<Rounding>) -> Result<Self, ConversionError> {
                 if !x.is_finite() {
@@ -842,7 +842,7 @@ macro_rules! scaled {
                 }
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Round an arbitrary decimal once to the finest fitting scale.
             ///
             /// # Errors
@@ -892,14 +892,14 @@ macro_rules! scaled {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl From<$name> for Decimal {
             fn from(x: $name) -> Self {
                 Self::new(x.coefficient(), x.scale())
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl TryFrom<&Decimal> for $name {
             type Error = ConversionError;
             fn try_from(x: &Decimal) -> Result<Self, ConversionError> {

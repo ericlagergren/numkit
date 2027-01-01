@@ -1,7 +1,7 @@
 //! Exact iterator reductions and rational serialization across widths.
 #![cfg(test)]
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn reductions() -> Result<(), numkit::ConversionError> {
     use numkit::{BigInt, BigUint, Rational as R};
@@ -111,7 +111,7 @@ mod wire {
                 postcard::from_bytes::<Rational256>(&bytes).is_err(),
                 "{raw:?}"
             );
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apr")]
             assert!(
                 postcard::from_bytes::<numkit::Rational>(&bytes).is_err(),
                 "{raw:?}"
@@ -119,7 +119,7 @@ mod wire {
         }
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     #[test]
     fn arbitrary() -> Result<(), ConversionError> {
         use numkit::{BigInt, BigUint, Rational};

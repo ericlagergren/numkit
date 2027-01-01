@@ -36,6 +36,7 @@ can still change a rounding flag or the interpretation of a stored value.
 | --- | --- | --- |
 | [numkit](../SUPPORT.md) | Check enabled types, literals and traits. For exact or rounded operations compare the value, quantum, zero sign, flags and errors as applicable. For approximations use the documented accuracy and domain. | Retain the width and encoding for raw words. Follow the [Serde field contracts](../SUPPORT.md#serde-representation). |
 | [numkit::real](real/README.md) | Experimental. Check inclusion and the requested width or accuracy, domain coverage and refusal at limits. Enclosures may refine differently. | Keep the inputs, precision and work limits for replay. Treat internal expression trees as implementation details. |
+| [numkit-finance](../crates/finance/README.md) | Check currency tags, day counts, compounding, cash flows, bond pricing and rounding flags. Enable `apd` for `Decimal`-based routines. | Retain the currency tag, scale, date convention and rounding mode. |
 | [numkit-geometry](../crates/geometry/README.md) | Check orientation, incircle signs and degenerate cases for finite binary64 input. | Retain the coordinate bits and point order for replay. |
 | [numkit-comparison](../crates/comparison/README.md) | An unpublished benchmark package. Retain machine, build, workload and metric definitions to compare results. | Keep the report and revision together. |
 
@@ -79,24 +80,26 @@ rustup run stable python3 tools/downstream/check.py
 ```
 
 For each row the [driver](../tools/downstream/check.py) verifies that
-Cargo resolves one copy of numkit with precisely the listed features.
-Then it runs the [public API tests](../tools/downstream/tests/consumer.rs).
+Cargo resolves one copy of numkit with precisely the listed features,
+and that `num-bigint` and `num-integer` are absent whenever neither `apd`
+nor `apr` is active. Then it runs the [public API tests](../tools/downstream/tests/consumer.rs).
 The `real` case uses a [test fixture](../tools/downstream/bounds/Cargo.toml)
-that re-exports `numkit::real::Real`. Its dependency enables allocation
+that re-exports `numkit::real::Real`. Its dependency enables `real`
 and defaults even when the consumer disables both on its direct path.
 The consumer tests `serde`, `num-traits` and `large-dpd-tables` separately
 and together as `wire`. Every row checks redundant DPD encodings. The
-`alloc,serde` row also checks Decimal Postcard bytes for signed zero,
+`apd,serde` row also checks Decimal Postcard bytes for signed zero,
 trailing zeros and a diagnostic payload without enabling numkit's `std`.
 
 The `json` row enables [JSON numbers](../SUPPORT.md#json-numbers) through
 numkit. The consumer disables the default features of Serde and
 serde_json. The driver checks that `serde`, `serde_core` and `serde_json`
-all keep `std` disabled in this row. Tests compare quoted and unquoted decimal
-text, check fixed-scale failures and distinguish direct input from
-a buffered float. With the locked serde_json 1.0.157, reading
-`0.10000000000000000001` through `Value` can deliver the text `0.1`
-to the adapter. Use the original JSON bytes to retain every digit.
+all keep `std` disabled in this row. Tests check fixed-scale failures
+and, when `apd` or `real` is also enabled, compare quoted and unquoted
+decimal text and distinguish direct input from a buffered float. With
+the locked serde_json 1.0.157, reading `0.10000000000000000001` through
+`Value` can deliver the text `0.1` to the adapter. Use the original JSON
+bytes to retain every digit.
 
 | Consumer selection | Active numkit features |
 | --- | --- |
@@ -110,8 +113,11 @@ to the adapter. Use the original JSON bytes to retain every digit.
 | `alloc,serde` without defaults | `alloc`, `serde` |
 | Only `json` | `alloc`, `serde`, `serde_json` |
 | Only `std` | `std`, `alloc` |
-| Only `real` | `alloc` and `default` requested by the bounds fixture |
-| All consumer features | `default`, `std`, `alloc`, `serde_json` and the three wire features |
+| Only `apd` | `alloc`, `apd` |
+| `apd,serde` without defaults | `alloc`, `apd`, `serde` |
+| `apd,json` without defaults | `alloc`, `apd`, `serde`, `serde_json` |
+| Only `real` | `alloc`, `apb`, `apd`, `apr`, `default`, `real`, `special`, `stats` |
+| All consumer features | `default`, `std`, `alloc`, `apb`, `apd`, `apr`, `real`, `special`, `stats`, `serde_json` and the three wire features |
 
 The host harness uses the standard library. The separate
 [allocator-free link](../tools/noalloc/Cargo.toml) exercises embedded

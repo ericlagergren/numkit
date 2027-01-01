@@ -1,5 +1,5 @@
 //! Exact Decimal input: signs, payloads, long digit runs and exponents.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, ParseError, Status};
 

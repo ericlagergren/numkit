@@ -16,9 +16,11 @@
 //! # Ok::<(), numkit::ConversionError>(())
 //! ```
 
+#[cfg(feature = "stats")]
 mod distribution;
 use alloc::vec::Vec;
 
+#[cfg(feature = "stats")]
 pub use distribution::Binomial;
 
 use crate::{BigInt, BigUint, ConversionError, Rational, math::gamma::factorial as product};

@@ -7,7 +7,7 @@ use super::{kernel::ratio, products::product};
 use crate::{
     Conversion, ConversionError, Rounding, binary, bounded::Value, interchange::Decoded, literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 mod wide;
@@ -75,7 +75,7 @@ macro_rules! unsigned {
                 }
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Apply the same sign policy to arbitrary-precision input.
             fn from_decimal(x: &Decimal, mode: Option<Rounding>) -> Result<Self, ConversionError> {
                 if x.is_finite() && x.is_sign_negative() && !x.is_zero() {
@@ -127,7 +127,7 @@ macro_rules! unsigned {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl<const S: i16> From<$name<S>> for Decimal {
             fn from(x: $name<S>) -> Self {
                 Decimal::raw(false, Small(x.raw() as u128), -i64::from(S))
@@ -169,7 +169,7 @@ macro_rules! operations {
                 binary::signed64(false, binary::F64.bounded(v.m, v.e))
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Round an arbitrary-precision decimal once to this scale.
             ///
             /// # Errors
@@ -251,7 +251,7 @@ macro_rules! operations {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl<const S: i16> TryFrom<&Decimal> for $name<S> {
             type Error = ConversionError;
 

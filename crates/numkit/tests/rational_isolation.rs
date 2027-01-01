@@ -1,5 +1,5 @@
 //! Exact coverage, multiplicity and split limits under Sturm subdivision.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::ops::{
     Bound::{Excluded, Included},

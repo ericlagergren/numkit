@@ -8,7 +8,7 @@
 use core::{cmp::Ordering, fmt, ops, str::FromStr};
 
 pub(crate) use self::{encoding::Decoded, transcendental::fixed_power_bounds};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 use crate::{
     ConversionError, DecimalEncoding, Kind, Operand, ParseError, Rounding, Status, limbs::Term,
@@ -138,8 +138,10 @@ mod fast;
 mod finish;
 mod gda;
 mod kernel;
-#[cfg(feature = "alloc")]
-pub(crate) use kernel::{double, quad};
+#[cfg(feature = "apd")]
+pub(crate) use kernel::double;
+#[cfg(any(feature = "apd", feature = "apr"))]
+pub(crate) use kernel::quad;
 mod means;
 mod narrow;
 pub(crate) use narrow::split_group;
