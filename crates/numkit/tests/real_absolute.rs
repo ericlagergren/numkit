@@ -110,7 +110,7 @@ fn decimal_width_and_sliced_refinement() -> Test {
     check_width(
         24,
         Decimal::new(1, 24),
-        Rational::new(1, 10_i128.pow(24))?,
+        Rational::new(1, 10_u128.pow(24))?,
         Decimal::to_rational,
     )
 }

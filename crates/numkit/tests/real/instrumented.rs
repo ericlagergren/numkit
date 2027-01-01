@@ -94,32 +94,15 @@ impl<T: RealEndpoint> Goal<T> {
 }
 
 /// Exercise caller-controlled precision and independently check the requested width.
-trait Probe<F: numkit::real::RealEndpoint> {
-    fn at_width(
-        &self,
-        digits: usize,
-        p: usize,
-    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError>;
-    fn at_accuracy(
-        &self,
-        goal: Goal<F>,
-        p: usize,
-    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError>;
+trait Probe<F: RealEndpoint> {
+    fn at_width(&self, digits: usize, p: usize) -> Result<Bounds<F>, RealError>;
+    fn at_accuracy(&self, goal: Goal<F>, p: usize) -> Result<Bounds<F>, RealError>;
 }
-impl<F: numkit::real::RealEndpoint> Probe<F> for numkit::real::Real<F> {
-    fn at_width(
-        &self,
-        digits: usize,
-        p: usize,
-    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError> {
+impl<F: RealEndpoint> Probe<F> for numkit::real::Real<F> {
+    fn at_width(&self, digits: usize, p: usize) -> Result<Bounds<F>, RealError> {
         self.at_accuracy(Goal::absolute(F::unit(digits as i64)?), p)
     }
-    fn at_accuracy(
-        &self,
-        goal: Goal<F>,
-        p: usize,
-    ) -> Result<numkit::real::Bounds<F>, numkit::real::RealError> {
-        use numkit::{FloatContext, real::RealError};
+    fn at_accuracy(&self, goal: Goal<F>, p: usize) -> Result<Bounds<F>, RealError> {
         let mut cx = F::Context::new(p).map_err(|_| RealError::Limit)?;
         let mut e = self.evaluator();
         loop {
