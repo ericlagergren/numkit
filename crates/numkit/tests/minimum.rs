@@ -1,5 +1,5 @@
 //! Objective values, search intervals and evaluation budgets for Brent minimization.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{Context, ConversionError, Decimal as D, Interval, MinimumStop, Rounding, Status};
 

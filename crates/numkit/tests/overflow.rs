@@ -267,7 +267,7 @@ fn constant_expressions() {
     assert_eq!(MOVED, Fixed64::MIN);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod exact {
     use core::fmt::Debug;
 

@@ -2,7 +2,7 @@
 
 use core::{cmp::Ordering, fmt, str::FromStr};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use super::rescale;
 use super::{fit, kernel::rescaled};
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     limbs::{self, Term},
     literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 /// A decimal with the four-word layout of `System.Decimal.GetBits`.
@@ -288,7 +288,7 @@ impl DotNetDecimal {
         Err(ConversionError::Range)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Find the finest fitting scale. Without a rounding mode require exact
     /// conversion.
     fn from_decimal(x: &Decimal, r: Option<Rounding>) -> Result<Self, ConversionError> {
@@ -318,7 +318,7 @@ impl DotNetDecimal {
         Err(ConversionError::Range)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Converts with a single rounding at the finest scale that fits.
     ///
     /// # Errors
@@ -679,7 +679,7 @@ impl DotNetDecimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl From<DotNetDecimal> for Decimal {
     fn from(x: DotNetDecimal) -> Self {
         Self::raw(
@@ -690,7 +690,7 @@ impl From<DotNetDecimal> for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl TryFrom<&Decimal> for DotNetDecimal {
     type Error = ConversionError;
 

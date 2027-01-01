@@ -1,6 +1,8 @@
 //! Exact weighted moments with explicit sample conventions.
 
-use super::{ConversionError, Decimal, Rational, RationalVariance, preflight};
+use super::{ConversionError, Rational, RationalVariance};
+#[cfg(feature = "apd")]
+use super::{Decimal, preflight};
 
 /// Mergeable weighted mean and central moments through order four.
 ///
@@ -130,6 +132,7 @@ impl RationalWeightedMoments {
     ///
     /// As for [`Self::push`]. Both decimals must also meet the finiteness
     /// and expansion limits of [`RationalVariance::push_decimal`].
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal, weight: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.weights.limit)?;
         preflight(weight, self.weights.limit)?;

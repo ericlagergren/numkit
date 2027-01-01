@@ -4,15 +4,13 @@ mod settlement;
 
 use core::cmp::Ordering;
 
+use numkit::{Context, ConversionError, Decimal, RootBracket, Rounding, Status};
 pub use settlement::{BondSettlement, CouponEntitlement, FirstCouponPeriod};
 
-use super::{Context, ConversionError, Decimal, RootBracket, Status, exact, growth};
+use super::{exact, growth};
 use crate::{
-    Rounding,
-    coeff::fits,
-    math::{finer, workspace},
-    rates::{align_span, decide_bounds, direct_digits, power_within},
-    roots::bisect,
+    rates::{align_span, decide_bounds, direct_digits},
+    support::{bisect, finer, fits, power_within, wide_decimal},
 };
 
 /// A noncallable bond settled immediately after a coupon date. The next
@@ -20,7 +18,8 @@ use crate::{
 /// Accrued interest is zero, so clean and dirty prices coincide.
 ///
 /// ```
-/// use numkit::{Context, Decimal, FixedCouponBond};
+/// use numkit::{Context, Decimal};
+/// use numkit_finance::FixedCouponBond;
 /// let bond = FixedCouponBond::new(Decimal::from(100), Decimal::from(5), 10)?;
 /// let mut cx = Context::new(16)?;
 /// let y = Decimal::new(5, 2);
@@ -52,6 +51,12 @@ pub struct BondMeasures {
     pub modified_duration: Decimal,
     /// Second yield derivative of price divided by price.
     pub convexity: Decimal,
+}
+
+/// Build an unclamped wide-exponent workspace at precision `p` (`1..=Context::MAX_PRECISION`).
+fn workspace(p: usize, mode: Rounding) -> Context {
+    Context::wide_workspace(p.clamp(1, Context::MAX_PRECISION), mode)
+        .unwrap_or_else(|_| Context::DEFAULT.with_rounding(mode))
 }
 
 /// Exact common-denominator sums for `n` level unit payments at growth `q`:
@@ -473,7 +478,7 @@ fn rate_factors(
 /// Exact `1 + rate` when it fits `limit` digits, or always when `rate` is near `-1`.
 fn maybe_exact_q(rate: &Decimal, limit: u64) -> Option<Decimal> {
     let span = align_span(rate, &Decimal::ONE);
-    if (span <= u128::from(limit) || (rate.neg && rate.adjusted() == -1))
+    if (span <= u128::from(limit) || (rate.is_sign_negative() && rate.adjusted() == -1))
         && u64::try_from(span).ok().is_some_and(fits)
     {
         growth(rate).ok()
@@ -753,13 +758,13 @@ impl StrictIv {
         if self.is_zero_exact() || b.is_zero_exact() {
             return (Self::exact(Decimal::ZERO), Status::EMPTY);
         }
-        if !self.lo.neg || self.lo.is_zero() {
+        if !self.lo.is_sign_negative() || self.lo.is_zero() {
             let (lo, lo_s, lf) =
                 Self::mul_edge_pos(&self.lo, self.lo_s, &b.lo, b.lo_s, p, Rounding::Floor);
             let (hi, hi_s, hf) =
                 Self::mul_edge_pos(&self.hi, self.hi_s, &b.hi, b.hi_s, p, Rounding::Ceiling);
             (Self { lo, lo_s, hi, hi_s }, lf | hf)
-        } else if self.hi.neg || self.hi.is_zero() {
+        } else if self.hi.is_sign_negative() || self.hi.is_zero() {
             let (lo, lo_s, lf) =
                 Self::mul_edge_pos(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor);
             let (hi, hi_s, hf) =
@@ -776,9 +781,9 @@ impl StrictIv {
 
     /// General sign-aware directed product reduced to `mul_pos`.
     fn mul(&self, b: &Self, p: usize) -> (Self, Status) {
-        if !b.lo.neg || b.lo.is_zero() {
+        if !b.lo.is_sign_negative() || b.lo.is_zero() {
             self.mul_pos(b, p)
-        } else if b.hi.neg || b.hi.is_zero() {
+        } else if b.hi.is_sign_negative() || b.hi.is_zero() {
             self.negate().mul_pos(&b.negate(), p)
         } else {
             let pos = Self {
@@ -817,14 +822,14 @@ impl StrictIv {
     fn div_pos(&self, b: &Self, p: usize) -> (Self, Status) {
         let (lo, lo_s, lf) = if self.lo.is_zero() && !self.lo_s {
             (Decimal::ZERO, false, Status::EMPTY)
-        } else if !self.lo.neg || self.lo.is_zero() {
+        } else if !self.lo.is_sign_negative() || self.lo.is_zero() {
             div_directed(&self.lo, self.lo_s, &b.hi, b.hi_s, p, Rounding::Floor)
         } else {
             div_directed(&self.lo, self.lo_s, &b.lo, b.lo_s, p, Rounding::Floor)
         };
         let (hi, hi_s, hf) = if self.hi.is_zero() && !self.hi_s {
             (Decimal::ZERO, false, Status::EMPTY)
-        } else if !self.hi.neg || self.hi.is_zero() {
+        } else if !self.hi.is_sign_negative() || self.hi.is_zero() {
             div_directed(&self.hi, self.hi_s, &b.lo, b.lo_s, p, Rounding::Ceiling)
         } else {
             div_directed(&self.hi, self.hi_s, &b.hi, b.hi_s, p, Rounding::Ceiling)
@@ -905,7 +910,10 @@ fn try_resolve(
 
 /// Starting working precision for a bond evaluation.
 fn start_precision(cx: &Context) -> Option<usize> {
-    let p = cx.p.saturating_add(16).min(Context::MAX_PRECISION);
+    let p = cx
+        .precision()
+        .saturating_add(16)
+        .min(Context::MAX_PRECISION);
     fits(p as u64).then_some(p)
 }
 
@@ -976,7 +984,7 @@ impl FixedCouponBond {
             let fc_span = align_span(&self.face, &self.coupon);
             let total = if self.coupon.is_zero() || count == 0 {
                 self.face.clone()
-            } else if cx.exact
+            } else if cx.is_exact()
                 || (fc_span <= direct_digits(cx) as u128
                     && u64::try_from(fc_span).ok().is_some_and(fits))
             {
@@ -997,7 +1005,7 @@ impl FixedCouponBond {
         if let Some(res) = self.price_exact(rate, skip_first, limit, cx) {
             return res;
         }
-        if cx.exact {
+        if cx.is_exact() {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         }
@@ -1017,14 +1025,18 @@ impl FixedCouponBond {
             return None;
         }
         let q = growth(rate).ok()?;
-        if !power_within(&q.coeff, self.periods, limit) {
+        let q_coeff = q.clone().into_coefficient();
+        if !power_within(&q_coeff, self.periods, limit) {
             return None;
         }
-        let exp_digits = q.exp.unsigned_abs().checked_mul(u64::from(self.periods))?;
+        let exp_digits = q
+            .exponent()
+            .unsigned_abs()
+            .checked_mul(u64::from(self.periods))?;
         if exp_digits > limit || !fits(exp_digits) {
             return None;
         }
-        let pow_exp = q.exp.checked_mul(i64::from(self.periods))?;
+        let pow_exp = q.exponent().checked_mul(i64::from(self.periods))?;
         if !self.coupon.is_zero() {
             let fc_span = align_span(&self.face, &self.coupon);
             if fc_span > u128::from(limit) || u64::try_from(fc_span).ok().is_none_or(|d| !fits(d)) {
@@ -1033,7 +1045,7 @@ impl FixedCouponBond {
         }
         let mut work = Context::UNLIMITED;
         let (total, denominator) = if self.coupon.is_zero() || (skip_first && self.periods == 1) {
-            let den = Decimal::raw(false, q.coeff.pow(self.periods as usize), pow_exp);
+            let den = wide_decimal(false, q_coeff.pow(self.periods as usize), pow_exp)?;
             (self.face.clone(), den)
         } else {
             let count = if skip_first {
@@ -1067,7 +1079,10 @@ impl FixedCouponBond {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         };
-        let use_perp = !rate.neg && !rate.is_zero() && !self.coupon.is_zero() && self.periods >= 2;
+        let use_perp = !rate.is_sign_negative()
+            && !rate.is_zero()
+            && !self.coupon.is_zero()
+            && self.periods >= 2;
         let par = use_perp && is_par(&self.face, &self.coupon, rate);
         let mut tried_budget = 0u64;
         loop {
@@ -1185,7 +1200,7 @@ impl FixedCouponBond {
             let limit = direct_digits(&out);
             if let Some(res) = self.measures_exact(rate, limit, &mut out) {
                 res
-            } else if out.exact {
+            } else if out.is_exact() {
                 out.raise(Status::INSUFFICIENT_STORAGE);
                 Err(ConversionError::Range)
             } else {
@@ -1220,7 +1235,7 @@ impl FixedCouponBond {
         let n = u128::from(self.periods);
         let n_dec = Decimal::from(n);
         let nn1_dec = Decimal::from(n * (n + 1));
-        if !self.coupon.is_zero() && !cx.exact {
+        if !self.coupon.is_zero() && !cx.is_exact() {
             let fc_span = align_span(&self.face, &self.coupon);
             if fc_span > direct_digits(cx) as u128
                 || u64::try_from(fc_span).ok().is_none_or(|d| !fits(d))
@@ -1506,7 +1521,7 @@ impl FixedCouponBond {
                 convexity,
             });
         }
-        if cx.exact {
+        if cx.is_exact() {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         }
@@ -1597,10 +1612,14 @@ impl FixedCouponBond {
             return None;
         }
         let q = growth(rate).ok()?;
-        if !power_within(&q.coeff, self.periods, limit) {
+        let q_coeff = q.clone().into_coefficient();
+        if !power_within(&q_coeff, self.periods, limit) {
             return None;
         }
-        let exp_digits = q.exp.unsigned_abs().checked_mul(u64::from(self.periods))?;
+        let exp_digits = q
+            .exponent()
+            .unsigned_abs()
+            .checked_mul(u64::from(self.periods))?;
         if exp_digits > limit || !fits(exp_digits) {
             return None;
         }
@@ -1653,7 +1672,7 @@ impl FixedCouponBond {
             cx.raise(Status::INSUFFICIENT_STORAGE);
             return Err(ConversionError::Range);
         };
-        let use_perp = !rate.neg && !rate.is_zero();
+        let use_perp = !rate.is_sign_negative() && !rate.is_zero();
         let n_u128 = u128::from(self.periods);
         let r_iv = StrictIv::exact(rate.clone());
         let c_iv = StrictIv::exact(self.coupon.clone());
@@ -1694,7 +1713,10 @@ impl FixedCouponBond {
                             return Err(e);
                         }
                     };
-                    if pp.price.is_finite() && !pp.price.lo.neg && !pp.price.lo.is_zero() {
+                    if pp.price.is_finite()
+                        && !pp.price.lo.is_sign_negative()
+                        && !pp.price.lo.is_zero()
+                    {
                         try_resolve(
                             cx,
                             &mut out_price,
@@ -2234,7 +2256,11 @@ impl FixedCouponBond {
                 let ord = fr
                     .partial_cmp(&self.coupon)
                     .ok_or(ConversionError::NonFinite)?;
-                return Ok(if rate.neg { ord.reverse() } else { ord });
+                return Ok(if rate.is_sign_negative() {
+                    ord.reverse()
+                } else {
+                    ord
+                });
             }
         }
         let mut p = 64usize;
@@ -2242,7 +2268,7 @@ impl FixedCouponBond {
             return Err(ConversionError::Range);
         }
         let span = align_span(rate, &Decimal::ONE);
-        let use_perp = !rate.neg && !self.coupon.is_zero() && self.periods >= 2;
+        let use_perp = !rate.is_sign_negative() && !self.coupon.is_zero() && self.periods >= 2;
         let par = use_perp && is_par(&self.face, &self.coupon, rate);
         let mut exact_q = maybe_exact_q(rate, 100_000);
         loop {
@@ -2303,28 +2329,34 @@ impl FixedCouponBond {
                 exact_q = growth(rate).ok();
             }
             if let Some(q) = &exact_q
-                && power_within(&q.coeff, self.periods, budget)
-                && let Some(exp_digits) = q.exp.unsigned_abs().checked_mul(u64::from(self.periods))
+                && let Some(exp_digits) = q
+                    .exponent()
+                    .unsigned_abs()
+                    .checked_mul(u64::from(self.periods))
                 && exp_digits <= budget
                 && fits(exp_digits)
             {
-                let mut work = Context::UNLIMITED;
-                let (total, den) = if self.coupon.is_zero() {
-                    let pow_exp = q
-                        .exp
-                        .checked_mul(i64::from(self.periods))
-                        .ok_or(ConversionError::Range)?;
-                    (
-                        self.face.clone(),
-                        Decimal::raw(false, q.coeff.pow(self.periods as usize), pow_exp),
-                    )
-                } else {
-                    let blk = exact_moments::<false>(q, self.periods)?;
-                    let ca = exact_mul(&mut work, &self.coupon, &blk.a)?;
-                    (exact_add(&mut work, &ca, &self.face)?, blk.q)
-                };
-                let rhs = exact_mul(&mut work, target, &den)?;
-                return total.partial_cmp(&rhs).ok_or(ConversionError::NonFinite);
+                let q_coeff = q.clone().into_coefficient();
+                if power_within(&q_coeff, self.periods, budget) {
+                    let mut work = Context::UNLIMITED;
+                    let (total, den) = if self.coupon.is_zero() {
+                        let pow_exp = q
+                            .exponent()
+                            .checked_mul(i64::from(self.periods))
+                            .ok_or(ConversionError::Range)?;
+                        (
+                            self.face.clone(),
+                            wide_decimal(false, q_coeff.pow(self.periods as usize), pow_exp)
+                                .ok_or(ConversionError::Range)?,
+                        )
+                    } else {
+                        let blk = exact_moments::<false>(q, self.periods)?;
+                        let ca = exact_mul(&mut work, &self.coupon, &blk.a)?;
+                        (exact_add(&mut work, &ca, &self.face)?, blk.q)
+                    };
+                    let rhs = exact_mul(&mut work, target, &den)?;
+                    return total.partial_cmp(&rhs).ok_or(ConversionError::NonFinite);
+                }
             }
             if !lo.is_finite() && !hi.is_finite() {
                 return Err(ConversionError::Range);
@@ -2381,7 +2413,7 @@ fn finish(cx: &mut Context, work: &Context, value: Decimal) -> Result<Decimal, C
     if flags.intersects(Status::OVERFLOW | Status::INSUFFICIENT_STORAGE) {
         Err(ConversionError::Range)
     } else if !value.is_finite() {
-        Err(if cx.exact {
+        Err(if cx.is_exact() {
             ConversionError::Inexact
         } else {
             ConversionError::Range

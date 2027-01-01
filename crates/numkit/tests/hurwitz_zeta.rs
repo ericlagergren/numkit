@@ -1,5 +1,5 @@
 //! Real Hurwitz zeta with independent Arb enclosures.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 

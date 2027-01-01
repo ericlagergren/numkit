@@ -48,7 +48,7 @@ MUTATIONS = [
 
 
 def exercise(root, target, test, broken):
-    args = ["cargo", "test", "--locked", "--features", "alloc,proptest"]
+    args = ["cargo", "test", "--locked", "--features", "apd,proptest"]
     args += ["--lib"] if target == "lib" else ["--test", target]
     args += ["--", "--exact", test]
     env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"))
@@ -67,7 +67,7 @@ def exercise(root, target, test, broken):
 
 
 def check_workloads(root):
-    command = ["cargo", "bench", "--locked", "--features", "alloc", "--bench", "workloads"]
+    command = ["cargo", "bench", "--locked", "--features", "apd", "--bench", "workloads"]
     path = root / "crates/numkit/examples/data/bills-2025.csv"
     before = path.read_text()
     for label, data, diagnostic in [

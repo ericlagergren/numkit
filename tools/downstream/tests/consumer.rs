@@ -91,10 +91,7 @@ fn postcard_bytes() -> Test {
     Ok(())
 }
 
-#[cfg(all(
-    feature = "serde",
-    any(feature = "alloc", feature = "std", feature = "real")
-))]
+#[cfg(all(feature = "serde", any(feature = "apd", feature = "real")))]
 #[test]
 fn decimal_postcard_preserves_quantum_and_diagnostics() -> Test {
     use numbers::Decimal;
@@ -119,7 +116,18 @@ fn decimal_postcard_preserves_quantum_and_diagnostics() -> Test {
     Ok(())
 }
 
-#[cfg(any(feature = "alloc", feature = "std", feature = "real"))]
+#[cfg(any(feature = "alloc", feature = "std", feature = "apd", feature = "real"))]
+#[test]
+fn pure_alloc_splits_fixed_amount() -> Test {
+    let shares = Fixed64::<2>::from_raw(100).allocate(&[1u32, 1, 1])?;
+    assert_eq!(
+        shares.iter().map(|s| s.raw()).collect::<Vec<_>>(),
+        [34, 33, 33]
+    );
+    Ok(())
+}
+
+#[cfg(any(feature = "apd", feature = "real"))]
 #[test]
 fn rounded_value_and_deferred_trap() -> Test {
     use numbers::{Context, Decimal};
@@ -148,7 +156,7 @@ fn shared_decimal_and_refinable_bounds() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "json")]
+#[cfg(all(feature = "json", any(feature = "apd", feature = "real")))]
 #[test]
 fn json_numbers_preserve_the_original_digits() -> Test {
     use numbers::{Decimal, json_number::JsonNumber};
@@ -182,7 +190,7 @@ fn json_cents_require_an_exact_fit() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "json")]
+#[cfg(all(feature = "json", any(feature = "apd", feature = "real")))]
 #[test]
 fn json_buffering_can_hide_a_loss_of_precision() -> Test {
     use numbers::{

@@ -198,7 +198,7 @@ fn carry_retry_uses_original_input() -> Test {
     assert_eq!(parts(U::parse_round(&low, HalfUp)?), (q, -1));
     for text in [high, low] {
         assert_eq!(U::parse_exact(&text), Err(Inexact));
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             let d: numkit::Decimal = text.parse()?;
             for mode in MODES {
@@ -212,7 +212,7 @@ fn carry_retry_uses_original_input() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn unbounded_reference() {
     use num_bigint::BigUint;

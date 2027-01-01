@@ -1,5 +1,5 @@
 //! Elementary functions and shared arithmetic on binary and decimal floats.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     Ball, BigInt, BigUint, Complex, ConversionError, Convert, Decimal, DivRem, Dual, Factors,

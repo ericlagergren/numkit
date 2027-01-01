@@ -1,5 +1,5 @@
 //! Exact Cartesian witnesses and independent Acb reference intervals.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal, Rational, Rounding, Status};
 

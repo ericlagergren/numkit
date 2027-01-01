@@ -3,11 +3,9 @@
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use crate::{
-    Context, Decimal, Small, Status,
-    binary::{Context as Binary, Float},
-    coeff::fits,
-};
+#[cfg(feature = "apb")]
+use crate::binary::{Context as BinaryContext, Float as BinaryFloat};
+use crate::{Context, Decimal, Small, Status, coeff::fits};
 
 /// Shared NaN propagation, signed zero ordering and extremum selection.
 macro_rules! comparisons {
@@ -88,7 +86,8 @@ macro_rules! comparisons {
 }
 
 comparisons!(Context, Decimal, cmp_mag);
-comparisons!(Binary, Float, cmp_abs);
+#[cfg(feature = "apb")]
+comparisons!(BinaryContext, BinaryFloat, cmp_abs);
 
 impl Context {
     /// Multiplies by ten raised to the integer second operand.

@@ -1,5 +1,5 @@
 //! Exact Padé equations, singular systems and degree bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{ConversionError, Rational as Q, RationalPolynomial as P};
 

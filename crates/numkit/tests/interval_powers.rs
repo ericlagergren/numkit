@@ -80,7 +80,7 @@ fn all_float_widths() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn context_and_enclosure() -> Test {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -112,7 +112,7 @@ fn context_and_enclosure() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arb_powers() -> Test {
     use numkit::{Context, Decimal};

@@ -1,5 +1,5 @@
 //! Real Jacobi elliptic functions and independent theta-function ratios.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 

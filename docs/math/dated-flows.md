@@ -1,6 +1,6 @@
 # Cash flows on irregular dates
 
-With `alloc`, [`Context::xnpv` and `Decimal::xirr`](../../crates/numkit/src/cash_flow/dated.rs)
+With `alloc`, [`Context::xnpv` and `Decimal::xirr`](../../crates/finance/src/cash_flow/dated.rs)
 extend [`npv` and `irr`](cash-flows.md) to dated payments. Pass pairs of a
 date and an amount and a [day count](day-counts.md). There is no default
 convention. The rate r > −1 is an effective annual rate, and
@@ -83,15 +83,15 @@ at each end. Bisection adds about one digit to the growth factor per step.
 
 ## Tests
 
-[Tests](../../crates/numkit/tests/dated_flows.rs) compare every rounding
+[Tests](../../crates/finance/tests/dated_flows.rs) compare every rounding
 mode at 1, 7, 34 and 70 digits with
-[mpmath references](../../crates/numkit/tests/dated_flows.txt) computed at 400
+[mpmath references](../../crates/finance/tests/dated_flows.txt) computed at 400
 digits. They cover rates near −1, leap days, unsorted schedules, spans of
 9998 years and brackets around two returns. Whole-year schedules must match
 `npv` and `irr`, including flags. Other cases check perfect powers, midpoints
 and irrational terms that cancel.
 
 ```sh
-python3 -B tools/dated_flows.py flows | diff - crates/numkit/tests/dated_flows.txt
-cargo test --locked --features alloc --test dated_flows
+python3 -B tools/dated_flows.py flows | diff - crates/finance/tests/dated_flows.txt
+cargo test --locked -p numkit-finance --features apd --test dated_flows
 ```

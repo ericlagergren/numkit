@@ -1,14 +1,14 @@
 //! Reproducible simulation words and range mapping.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/continuous.rs"]
 mod continuous;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/dirichlet.rs"]
 mod dirichlet;
 #[path = "sampling/discrete.rs"]
 mod discrete;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/shapes.rs"]
 mod shapes;
 
@@ -208,14 +208,14 @@ fn optional_rand_words_and_decimal_distributions() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/multivariate.rs"]
 mod multivariate;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/normal.rs"]
 mod normal;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "stats")]
 #[path = "sampling/wishart.rs"]
 mod wishart;

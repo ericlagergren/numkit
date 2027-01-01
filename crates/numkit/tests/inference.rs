@@ -1,5 +1,5 @@
 //! Conditional table probabilities and exact sign inference.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{
     Bid64,

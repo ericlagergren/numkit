@@ -154,7 +154,7 @@ fn sign_reversal_and_round_trip() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_type_ii_and_type_iii_arb_sums() -> Test {
     use numkit::{Bid96, Bid256, Decimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};

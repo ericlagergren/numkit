@@ -1,5 +1,5 @@
 //! Real hypergeometric series and exact terminating polynomials.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

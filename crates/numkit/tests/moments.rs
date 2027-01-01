@@ -59,7 +59,7 @@ fn every_format() -> Test {
     check::<Dpd96>()?;
     check::<Dpd128>()?;
     check::<Dpd256>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>()?;
     Ok(())
 }
@@ -157,7 +157,7 @@ fn pair_difference_oracle() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_context() -> Test {
     use numkit::{Context, Decimal};
@@ -229,7 +229,7 @@ fn compare_with_integer_square_boundaries() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_root_avoids_double_rounding() -> Test {
     use numkit::{Context, Decimal};

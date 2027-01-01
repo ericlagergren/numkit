@@ -12,7 +12,7 @@ license = "BSD-3-Clause"
 crate-type = ["cdylib"]
 
 [dependencies]
-numkit = { path = "../../crates/numkit", features = ["alloc"] }
+numkit = { path = "../../crates/numkit", features = ["apd", "apr"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

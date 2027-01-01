@@ -22,6 +22,7 @@ name = "noalloc"
 version = "0.0.0"
 dependencies = [
  "numkit",
+ "numkit-finance",
  "serde",
 ]
 
@@ -63,6 +64,13 @@ dependencies = [
  "num-traits",
  "ruint",
  "serde",
+]
+
+[[package]]
+name = "numkit-finance"
+version = "0.1.0"
+dependencies = [
+ "numkit",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 //! Bounded complex arithmetic over exact real algebraic roots.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     AlgebraicReal as A, Complex, ConversionError, Rational as Q, RationalPolynomial as P,

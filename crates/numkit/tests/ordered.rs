@@ -78,7 +78,7 @@ fn decimal_keys() -> Result<(), ConversionError> {
     keys::<Dpd96>()?;
     keys::<Dpd128>()?;
     keys::<Dpd256>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     keys::<numkit::Decimal>()?;
     Ok(())
 }
@@ -113,7 +113,7 @@ fn finite_arithmetic() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn promoted_coefficients() -> Result<(), ConversionError> {
     type F = Finite<numkit::Decimal>;

@@ -102,7 +102,7 @@ fn checked_narrowing() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod arbitrary {
     use numkit::{BigInt, BigUint, Rational};
 
@@ -164,7 +164,7 @@ mod arbitrary {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn common_denominator_order() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

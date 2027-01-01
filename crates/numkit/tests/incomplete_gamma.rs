@@ -1,6 +1,6 @@
 //! Regularized incomplete gamma against directed MPFR and independent tails.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{BigUint, Context, Decimal, Rounding, Status};
 

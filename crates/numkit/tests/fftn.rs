@@ -48,7 +48,7 @@ fn preflight_is_atomic() {
             Complex::try_fftn_with_scratch(&mut data, shape, Forward, &mut work),
             Err(Invalid)
         );
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         assert_eq!(Complex::try_fftn(&mut data, shape, Forward), Err(Invalid));
     }
     assert_eq!(
@@ -62,7 +62,7 @@ fn preflight_is_atomic() {
         Complex::try_fftn_with_scratch(&mut data, &[3, 2], Inverse, &mut work),
         Err(NonFinite)
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         Complex::try_fftn(&mut data, &[3, 2], Inverse),
         Err(NonFinite)
@@ -138,7 +138,7 @@ fn overflow_and_inverse_extremes() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn both_directions_against_direct_acb_sums() -> Test {
     use numkit::{Bid96, Bid256, Decimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};

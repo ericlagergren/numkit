@@ -3,7 +3,9 @@
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use super::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational as Q};
+#[cfg(feature = "apd")]
+use super::{Context, Decimal, Interval};
+use super::{ConversionError, QuadraticSurd, Rational as Q};
 
 /// Exact real value `a + b√d + c√e + f√(de)` in a biquadratic field.
 ///
@@ -357,6 +359,7 @@ impl Biquadratic {
     /// # Errors
     ///
     /// Propagates failures to represent intermediate intervals in the context.
+    #[cfg(feature = "apd")]
     pub fn enclose(&self, cx: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
         let [a, b, c, f] = &self.terms;
         let [d, e] = &self.basis;

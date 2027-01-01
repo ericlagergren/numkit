@@ -44,7 +44,7 @@ pub(super) const fn ratio(n: &[u64], d: &[u64], e: i64, neg: bool, preferred: i6
     trim(v, preferred)
 }
 
-#[cfg(all(test, feature = "alloc"))]
+#[cfg(all(test, any(feature = "apd", feature = "apr")))]
 mod tests {
     use std::vec::Vec;
 

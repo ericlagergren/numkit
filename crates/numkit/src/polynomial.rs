@@ -5,15 +5,15 @@
 
 use crate::{Classify, ConversionError, PolynomialEval, PolynomialRoot, RootBracket, Rounding};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod rational;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 pub use rational::{
     AlgebraicReal, DiskRootCount, RationalPolynomial, RealRootCount, RealRootCounter,
     SquareFreeFactorization,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 pub use rational::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].

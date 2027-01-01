@@ -1,5 +1,5 @@
 //! Real higher derivatives of the digamma function.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

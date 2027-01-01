@@ -1,5 +1,5 @@
 //! Independent MPFR enclosures and decimal projection conditions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -286,7 +286,7 @@ impl<T: DecimalInterchange> Hash for Total<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Hash for Total<crate::Decimal> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.0.is_sign_negative().hash(state);

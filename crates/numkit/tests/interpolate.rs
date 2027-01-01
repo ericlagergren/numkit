@@ -55,7 +55,7 @@ fn table() -> Result {
     assert!(LinearTable::new(&[points[0]; 2]).is_err());
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context() -> Result {
     use numkit::{Context, Decimal};

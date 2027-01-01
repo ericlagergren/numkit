@@ -2,10 +2,8 @@
 
 use core::num::NonZeroUsize;
 
-use numkit::{
-    ConversionError, Fixed128, Rounding,
-    money::{Money, MoneyError},
-};
+use numkit::{ConversionError, Fixed128, Rounding};
+use numkit_finance::{Money, MoneyError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Currency {
@@ -149,10 +147,10 @@ fn invalid_splits_leave_all_outputs_unchanged() {
     assert_eq!(bill.allocate_into::<u8>(&[], &mut []), Err(ZERO_WEIGHT));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn full_width_weights_against_sorted_remainders() -> Result<(), MoneyError> {
-    use num_bigint::BigInt;
+    use numkit::BigInt;
 
     let mut state = 0xa2c85547a29e2683_6cddfc812376dedb_u128;
     let mut random = || {

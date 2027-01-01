@@ -1,6 +1,6 @@
 //! Independent checks of the signed logarithm of the real gamma function.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

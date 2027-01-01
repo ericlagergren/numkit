@@ -271,7 +271,7 @@ fn signed_zero_add_and_sub() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod reference {
     use numkit::{BigInt, BigUint, FloatExpansion, Rational};
 

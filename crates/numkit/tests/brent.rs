@@ -1,5 +1,5 @@
 //! Numerical checks for the decimal callback solver and its stopping contract.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     BrentStop, Context, ConversionError, Decimal as D, Interval, Rounding, Status, d64, dec,

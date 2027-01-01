@@ -1,6 +1,6 @@
 # Day counts
 
-[`CivilDate` and `DayCount`](../../crates/numkit/src/day_count.rs) need only
+[`CivilDate` and `DayCount`](../../crates/finance/src/day_count.rs) need only
 `core`. A date is a year, month and day in the proleptic Gregorian calendar,
 from 0001-01-01 through 9999-12-31. `days` counts from 1970-01-01, which
 is day zero. Convert from a date library with either form.
@@ -64,9 +64,9 @@ later date is the termination date.
 The ISDA rule divides by at most 365 · 366. Its numerator stays below 2³¹
 over all supported dates. An ICMA denominator is below 2³⁰.
 
-[Tests](../../crates/numkit/tests/day_count.rs) visit every supported date.
+[Tests](../../crates/finance/tests/day_count.rs) visit every supported date.
 They compare the rules in both directions with
-[references](../../crates/numkit/tests/day_counts.txt) from Python's
+[references](../../crates/finance/tests/day_counts.txt) from Python's
 `datetime` and `fractions`, including all pairs of 20 month ends, leap days
 and century years. [The generator](../../tools/dated_flows.py) counts days in
 each calendar year for the ISDA rule. Regular and short coupons check the ICMA rule.
@@ -78,6 +78,6 @@ For published descriptions of the rules and their section numbers, see
 gives the municipal bond adjustments.
 
 ```sh
-python3 -B tools/dated_flows.py days | diff - crates/numkit/tests/day_counts.txt
-cargo test --locked --test day_count
+python3 -B tools/dated_flows.py days | diff - crates/finance/tests/day_counts.txt
+cargo test --locked -p numkit-finance --test day_count
 ```

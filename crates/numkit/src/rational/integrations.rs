@@ -1,7 +1,7 @@
 //! Iterator reductions for unbounded ratios and a common Serde wire format.
 
 /// Exact reductions that consume the first term or clone it once.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod iter {
     use core::{
         iter::{Product, Sum},
@@ -40,12 +40,12 @@ mod iter {
 /// Width-independent canonical byte strings for non-text serializers.
 #[cfg(feature = "serde")]
 mod binary {
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     use alloc::vec::Vec;
 
     use serde::Serializer;
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     use crate::{BigInt, BigUint, Rational};
     use crate::{
         ConversionError, Rational32, Rational64, Rational128, Rational256,
@@ -140,7 +140,7 @@ mod binary {
     bounded!(Rational32, Rational64, Rational128, Rational256);
 
     /// Stream significant bytes in network order without temporary big integers.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     fn significant_bytes(words: impl DoubleEndedIterator<Item = u64>) -> impl Iterator<Item = u8> {
         words
             .rev()
@@ -148,7 +148,7 @@ mod binary {
             .skip_while(|&b| b == 0)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     impl Binary for Rational {
         fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
             if let Some(parts) = self.bounded() {

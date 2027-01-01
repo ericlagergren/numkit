@@ -1,5 +1,5 @@
 //! FLINT computes the operation in complex qqbar before projection.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::{Equal, Greater, Less};
 

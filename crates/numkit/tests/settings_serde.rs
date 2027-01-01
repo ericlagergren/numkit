@@ -46,7 +46,7 @@ fn modes_and_masks() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn snapshots() -> Test {
     use numkit::{Context, Decimal};
@@ -88,7 +88,7 @@ fn snapshots() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn invalid_fields() -> Test {
     use numkit::Context;
@@ -144,7 +144,7 @@ fn fixed_status_bits() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn extended_context_snapshot() -> Test {
     use numkit::{Context, MAX_PRECISION};
@@ -167,7 +167,7 @@ fn extended_context_snapshot() -> Test {
 }
 
 /// Version two stored a work limit after the precision. It is ignored.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn old_work_limits_are_ignored() -> Test {
     use numkit::Context;

@@ -6,12 +6,15 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use num_integer::Integer;
+use numkit::{
+    Context, ConversionError, Decimal, DecimalUint, Interval, MAX_EXPONENT, Operand, RootBracket,
+    Rounding, Status,
+};
 
 use super::{exact, growth, rate_from_growth};
 use crate::{
-    CivilDate, Coeff, Context, ConversionError, DayCount, Decimal, Interval, MAX_EXPONENT, Operand,
-    RootBracket, Rounding, Small, Status, coeff::fits, interval::directed, math::finer,
-    roots::bisect,
+    CivilDate, DayCount,
+    support::{bisect, directed, finer, fits, power_digits, wide_decimal, workspace},
 };
 
 /// First working precision when only the sign is needed.
@@ -23,22 +26,6 @@ const DIRECT_DIGITS: u64 = 100_000;
 fn start_precision(base: usize, guard: usize) -> Option<usize> {
     let p = base.saturating_add(guard).min(Context::MAX_PRECISION);
     (p >= base && fits(p as u64)).then_some(p)
-}
-
-/// Conservative upper bound on the decimal digits of `coeff^n`, or `None` on overflow.
-fn power_digits(coeff: &Coeff, n: u64) -> Option<u64> {
-    if n == 0 || matches!(coeff, Small(0 | 1)) {
-        return Some(1);
-    }
-    let bits = match coeff {
-        Small(v) => u128::from(128 - v.leading_zeros()),
-        Coeff::Large(w) => 64u128.checked_mul(w.len() as u128)?,
-    };
-    let digits = bits
-        .checked_mul(u128::from(n))?
-        .checked_mul(30_103)?
-        .div_ceil(100_000);
-    u64::try_from(digits).ok()
 }
 
 /// Why constructing a dated schedule failed.
@@ -109,9 +96,9 @@ fn horner(
         {
             // Guard against aligning a wide exponent gap inside a soft-budget probe.
             let prod_top = i128::from(sum.adjusted()) + i128::from(q.adjusted()) + 1;
-            let prod_low = i128::from(sum.exp) + i128::from(q.exp);
+            let prod_low = i128::from(sum.exponent()) + i128::from(q.exponent());
             let top = prod_top.max(i128::from(amount.adjusted()));
-            let low = prod_low.min(i128::from(amount.exp));
+            let low = prod_low.min(i128::from(amount.exponent()));
             let span = top.abs_diff(low).saturating_add(1);
             let span = u64::try_from(span).map_err(|_| ExactError::Limit)?;
             if !fits(span) {
@@ -139,11 +126,12 @@ fn power(base: &Decimal, n: i64, left: &mut Option<u64>) -> Result<Decimal, Exac
     }
     let n_u64 = u64::try_from(n).map_err(|_| ExactError::Limit)?;
     let n_usize = usize::try_from(n_u64).map_err(|_| ExactError::Limit)?;
-    let exp = base.exp.checked_mul(n).ok_or(ExactError::Limit)?;
+    let exp = base.exponent().checked_mul(n).ok_or(ExactError::Limit)?;
     if exp.unsigned_abs() > MAX_EXPONENT as u64 {
         return Err(ExactError::Limit);
     }
-    let digits = power_digits(&base.coeff, n_u64).ok_or(ExactError::Limit)?;
+    let base_coeff = base.clone().into_coefficient();
+    let digits = power_digits(&base_coeff, n_u64).ok_or(ExactError::Limit)?;
     if !fits(digits) {
         return Err(ExactError::Limit);
     }
@@ -153,12 +141,12 @@ fn power(base: &Decimal, n: i64, left: &mut Option<u64>) -> Result<Decimal, Exac
     if n_u64 == 1 {
         return Ok(base.clone());
     }
-    let coeff = if matches!(base.coeff, Small(1)) {
-        Small(1)
+    let coeff = if base_coeff == DecimalUint::new(1) {
+        DecimalUint::new(1)
     } else {
-        base.coeff.pow(n_usize)
+        base_coeff.pow(n_usize)
     };
-    Ok(Decimal::raw(false, coeff, exp))
+    wide_decimal(false, coeff, exp).ok_or(ExactError::Limit)
 }
 
 /// Take exact roots for as long as the degree allows. On return the base
@@ -326,12 +314,7 @@ impl<'a> Schedule<'a> {
             return Err(ConversionError::Range);
         }
         // Leave headroom outside the range of any destination context.
-        let mut cx = Context {
-            p,
-            emin: -2 * MAX_EXPONENT,
-            emax: 2 * MAX_EXPONENT,
-            ..Context::DEFAULT
-        };
+        let mut cx = workspace(p, Rounding::HalfEven)?;
         let near_one = if (q.adjusted() == 0 && *q < Decimal::from(2))
             || (q.adjusted() == -1 && *q >= Decimal::new(5, 1))
         {
@@ -491,206 +474,200 @@ impl<'a> Schedule<'a> {
     }
 }
 
-impl Context {
-    /// Net present value of dated payments at an effective annual rate.
-    /// Positive amounts are receipts.
-    ///
-    /// The first entry sets the valuation date. Correctly round, once and
-    /// in the caller's mode, the sum of each amount divided by
-    /// (1 + rate)^t. Here t is the exact year fraction from the first date
-    /// under `basis`. Entries can be in any order. A payment before the
-    /// first date has negative t and grows to the valuation date.
-    ///
-    /// NaNs, infinities, empty schedules, rates ≤ −1 and the limits on
-    /// aligning the rate follow [`Self::npv`]. When t equals the zero-based entry index,
-    /// the value also agrees with that method. A zero rate, or payments all
-    /// due at time zero, give the undiscounted sum. A date rejected by
-    /// `basis` signals invalid operation.
-    ///
-    /// An exact context rejects irrational sums and repeating quotients.
-    /// Rounded contexts refine directed enclosures up to [`Self::MAX_PRECISION`]
-    /// and allocator capacity. Exceeding a limit signals insufficient storage.
-    ///
-    /// ```
-    /// use numkit::{CivilDate, Context, DayCount, Decimal};
-    /// let flows = [
-    ///     (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
-    ///     (CivilDate::new(2024, 7, 15)?, Decimal::from(55)),
-    ///     (CivilDate::new(2025, 1, 15)?, Decimal::from(55)),
-    /// ];
-    /// let mut cx = Context::new(8)?;
-    /// let pv = cx.xnpv(&Decimal::new(8, 2), &flows, DayCount::Thirty360);
-    /// assert_eq!(pv.to_string(), "3.8497006");
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn xnpv(
-        &mut self,
-        rate: &impl Operand,
-        flows: &[(CivilDate, Decimal)],
-        basis: DayCount,
-    ) -> Decimal {
-        let rate = rate.as_decimal();
-        let operands = core::iter::once(&*rate).chain(flows.iter().map(|(_, c)| c));
-        if let Some(x) = operands
-            .clone()
-            .find(|x| x.is_signaling())
-            .or_else(|| operands.clone().find(|x| x.is_nan()))
-        {
-            return self.round(x);
-        }
-        if operands.clone().any(|x| !x.is_finite()) || *rate <= -Decimal::ONE {
-            return self.invalid();
-        }
-        let schedule = match Schedule::new(flows, basis) {
-            Ok(schedule) => schedule,
-            Err(ScheduleError::Invalid(_)) => return self.invalid(),
-            Err(ScheduleError::Storage) => return self.limit(),
-        };
-        if rate.is_zero() || schedule.immediate() {
-            return match schedule.total(self.rounding) {
-                Ok(x) => self.round(&x),
-                Err(_) => self.limit(),
-            };
-        }
-        let Ok(q) = growth(&rate) else {
-            return self.limit();
-        };
-        let initial_budget = (self.p as u64)
-            .saturating_mul(4)
-            .max(DIRECT_DIGITS)
-            .max((q.precision() as u64).saturating_mul(4));
-        let budget = (!self.exact).then_some(initial_budget);
-        let mut retry_exact = false;
-        match schedule.value(&q, self.rounding, budget) {
-            Value::Rational(n, d) => return self.div(&n, &d),
-            Value::Irrational if self.exact => return self.invalid(),
-            _ if self.exact => return self.limit(),
-            Value::Irrational | Value::Unavailable => {}
-            Value::BudgetExceeded => retry_exact = true,
-        }
-        let Some(mut p) = start_precision(self.p, 20) else {
-            return self.limit();
-        };
-        let mut tried_budget = initial_budget;
-        loop {
-            let Ok(x) = schedule.enclose(&q, p) else {
-                if retry_exact
-                    && let Value::Rational(n, d) = schedule.value(&q, self.rounding, None)
-                {
-                    return self.div(&n, &d);
-                }
-                return self.limit();
-            };
-            if let Some(x) = self.decide(&x) {
-                return x;
-            }
-            if retry_exact {
-                let next_budget = tried_budget.saturating_mul(2);
-                let probe = (next_budget > tried_budget).then_some(next_budget);
-                tried_budget = next_budget;
-                if probe.is_none() {
-                    retry_exact = false;
-                }
-                match schedule.value(&q, self.rounding, probe) {
-                    Value::Rational(n, d) => return self.div(&n, &d),
-                    Value::Irrational | Value::Unavailable => retry_exact = false,
-                    Value::BudgetExceeded => {}
-                }
-            }
-            let Some(next) = finer(p) else {
-                if retry_exact
-                    && let Value::Rational(n, d) = schedule.value(&q, self.rounding, None)
-                {
-                    return self.div(&n, &d);
-                }
-                return self.limit();
-            };
-            p = next;
-        }
+/// Net present value of dated payments at an effective annual rate.
+/// Positive amounts are receipts.
+///
+/// The first entry sets the valuation date. Correctly round, once and
+/// in the caller's mode, the sum of each amount divided by
+/// (1 + rate)^t. Here t is the exact year fraction from the first date
+/// under `basis`. Entries can be in any order. A payment before the
+/// first date has negative t and grows to the valuation date.
+///
+/// NaNs, infinities, empty schedules, rates ≤ −1 and the limits on
+/// aligning the rate follow [`crate::npv`]. When t equals the zero-based entry index,
+/// the value also agrees with that function. A zero rate, or payments all
+/// due at time zero, give the undiscounted sum. A date rejected by
+/// `basis` signals invalid operation.
+///
+/// An exact context rejects irrational sums and repeating quotients.
+/// Rounded contexts refine directed enclosures up to [`Context::MAX_PRECISION`]
+/// and allocator capacity. Exceeding a limit signals insufficient storage.
+///
+/// ```
+/// use numkit::{Context, Decimal};
+/// use numkit_finance::{CivilDate, DayCount, xnpv};
+/// let flows = [
+///     (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
+///     (CivilDate::new(2024, 7, 15)?, Decimal::from(55)),
+///     (CivilDate::new(2025, 1, 15)?, Decimal::from(55)),
+/// ];
+/// let mut cx = Context::new(8)?;
+/// let pv = xnpv(&mut cx, &Decimal::new(8, 2), &flows, DayCount::Thirty360);
+/// assert_eq!(pv.to_string(), "3.8497006");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn xnpv(
+    cx: &mut Context,
+    rate: &impl Operand,
+    flows: &[(CivilDate, Decimal)],
+    basis: DayCount,
+) -> Decimal {
+    let rate = rate.as_decimal();
+    let operands = core::iter::once(&*rate).chain(flows.iter().map(|(_, c)| c));
+    if let Some(x) = operands
+        .clone()
+        .find(|x| x.is_signaling())
+        .or_else(|| operands.clone().find(|x| x.is_nan()))
+    {
+        return cx.round(x);
     }
-
-    /// Round when both bounds give one result with the same conditions.
-    /// Rounding is monotone, so the enclosed value also rounds there. A
-    /// result outside the bounds differs from it, so it is inexact.
-    fn decide(&mut self, x: &Interval<Decimal>) -> Option<Decimal> {
-        let (lo, hi) = x.as_bounds();
-        let mut work = *self;
-        work.clear_status();
-        let a = work.round(lo);
-        let flags = work.clear_status();
-        let b = work.round(hi);
-        if flags != work.status()
-            || !flags.contains(Status::INEXACT)
-            || !a.total_cmp(&b).is_eq()
-            || (*lo <= a && a <= *hi)
-        {
-            return None;
+    if operands.clone().any(|x| !x.is_finite()) || *rate <= -Decimal::ONE {
+        return cx.signal_invalid();
+    }
+    let schedule = match Schedule::new(flows, basis) {
+        Ok(schedule) => schedule,
+        Err(ScheduleError::Invalid(_)) => return cx.signal_invalid(),
+        Err(ScheduleError::Storage) => return cx.signal_insufficient_storage(),
+    };
+    if rate.is_zero() || schedule.immediate() {
+        return match schedule.total(cx.rounding) {
+            Ok(x) => cx.round(&x),
+            Err(_) => cx.signal_insufficient_storage(),
+        };
+    }
+    let Ok(q) = growth(&rate) else {
+        return cx.signal_insufficient_storage();
+    };
+    let initial_budget = (cx.precision() as u64)
+        .saturating_mul(4)
+        .max(DIRECT_DIGITS)
+        .max((q.precision() as u64).saturating_mul(4));
+    let budget = (!cx.is_exact()).then_some(initial_budget);
+    let mut retry_exact = false;
+    match schedule.value(&q, cx.rounding, budget) {
+        Value::Rational(n, d) => return cx.div(&n, &d),
+        Value::Irrational if cx.is_exact() => return cx.signal_invalid(),
+        _ if cx.is_exact() => return cx.signal_insufficient_storage(),
+        Value::Irrational | Value::Unavailable => {}
+        Value::BudgetExceeded => retry_exact = true,
+    }
+    let Some(mut p) = start_precision(cx.precision(), 20) else {
+        return cx.signal_insufficient_storage();
+    };
+    let mut tried_budget = initial_budget;
+    loop {
+        let Ok(x) = schedule.enclose(&q, p) else {
+            if retry_exact && let Value::Rational(n, d) = schedule.value(&q, cx.rounding, None) {
+                return cx.div(&n, &d);
+            }
+            return cx.signal_insufficient_storage();
+        };
+        if let Some(x) = decide(cx, &x) {
+            return x;
         }
-        self.raise(flags);
-        Some(a)
+        if retry_exact {
+            let next_budget = tried_budget.saturating_mul(2);
+            let probe = (next_budget > tried_budget).then_some(next_budget);
+            tried_budget = next_budget;
+            if probe.is_none() {
+                retry_exact = false;
+            }
+            match schedule.value(&q, cx.rounding, probe) {
+                Value::Rational(n, d) => return cx.div(&n, &d),
+                Value::Irrational | Value::Unavailable => retry_exact = false,
+                Value::BudgetExceeded => {}
+            }
+        }
+        let Some(next) = finer(p) else {
+            if retry_exact && let Value::Rational(n, d) = schedule.value(&q, cx.rounding, None) {
+                return cx.div(&n, &d);
+            }
+            return cx.signal_insufficient_storage();
+        };
+        p = next;
     }
 }
 
-impl Decimal {
-    /// Bisect a bracket for the internal rate of return of dated payments,
-    /// as an effective annual rate. Dates, times and amounts follow
-    /// [`Context::xnpv`]. Supply two finite rates above −1 with opposite
-    /// NPV signs or an exact endpoint root.
-    ///
-    /// Each step decides the sign from an outward enclosure that excludes
-    /// zero, or from an exact calculation. [`RootStop::Exact`] therefore
-    /// certifies a return. If working precision reaches [`Context::MAX_PRECISION`]
-    /// or allocator capacity without deciding the sign, stop with
-    /// [`RootStop::UncertainSign`] and keep the last valid bracket. A schedule
-    /// with several sign changes may have multiple returns. A bracket does not
-    /// guarantee uniqueness or detect all even-multiplicity roots.
-    ///
-    /// ```
-    /// use numkit::{CivilDate, DayCount, Decimal, RootStop};
-    /// let flows = [
-    ///     (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
-    ///     (CivilDate::new(2024, 7, 15)?, Decimal::from(110)),
-    /// ];
-    /// // Growth of 10 percent in half a year is 21 percent in a year.
-    /// let (lower, upper) = (Decimal::new(1, 2), Decimal::new(41, 2));
-    /// let r = Decimal::xirr(&flows, DayCount::Thirty360, lower, upper, 10)?;
-    /// assert_eq!(r.stop, RootStop::Exact);
-    /// assert_eq!(r.lower, Decimal::new(21, 2));
-    /// # Ok::<(), numkit::ConversionError>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Rejects the schedules and brackets rejected by [`Self::irr`] and any
-    /// date rejected by [`DayCount::year_fraction`]. An undecided sign at
-    /// an endpoint returns [`ConversionError::Inexact`].
-    ///
-    /// [`RootStop::Exact`]: crate::RootStop::Exact
-    /// [`RootStop::UncertainSign`]: crate::RootStop::UncertainSign
-    pub fn xirr(
-        flows: &[(CivilDate, Self)],
-        basis: DayCount,
-        lower: Self,
-        upper: Self,
-        limit: u32,
-    ) -> Result<RootBracket<Self>, ConversionError> {
-        let amounts = flows.iter().map(|(_, c)| c);
-        if flows.len() < 2 || amounts.clone().all(Self::is_zero) {
-            return Err(ConversionError::Invalid);
-        }
-        let schedule = Schedule::new(flows, basis).map_err(ScheduleError::into_conversion)?;
-        let mut bracket = bisect(
-            amounts,
-            growth(&lower)?,
-            growth(&upper)?,
-            limit,
-            |q| schedule.sign(q),
-            Self::mean_exact,
-        )?;
-        bracket.lower = rate_from_growth(&bracket.lower)?;
-        bracket.upper = rate_from_growth(&bracket.upper)?;
-        Ok(bracket)
+/// Round when both bounds give one result with the same conditions.
+/// Rounding is monotone, so the enclosed value also rounds there. A
+/// result outside the bounds differs from it, so it is inexact.
+fn decide(cx: &mut Context, x: &Interval<Decimal>) -> Option<Decimal> {
+    let (lo, hi) = x.as_bounds();
+    let mut work = *cx;
+    work.clear_status();
+    let a = work.round(lo);
+    let flags = work.clear_status();
+    let b = work.round(hi);
+    if flags != work.status()
+        || !flags.contains(Status::INEXACT)
+        || !a.total_cmp(&b).is_eq()
+        || (*lo <= a && a <= *hi)
+    {
+        return None;
     }
+    cx.raise(flags);
+    Some(a)
+}
+
+/// Bisect a bracket for the internal rate of return of dated payments,
+/// as an effective annual rate. Dates, times and amounts follow
+/// [`xnpv`]. Supply two finite rates above −1 with opposite
+/// NPV signs or an exact endpoint root.
+///
+/// Each step decides the sign from an outward enclosure that excludes
+/// zero, or from an exact calculation. [`RootStop::Exact`] therefore
+/// certifies a return. If working precision reaches [`Context::MAX_PRECISION`]
+/// or allocator capacity without deciding the sign, stop with
+/// [`RootStop::UncertainSign`] and keep the last valid bracket. A schedule
+/// with several sign changes may have multiple returns. A bracket does not
+/// guarantee uniqueness or detect all even-multiplicity roots.
+///
+/// ```
+/// use numkit::{Decimal, RootStop};
+/// use numkit_finance::{CivilDate, DayCount, xirr};
+/// let flows = [
+///     (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
+///     (CivilDate::new(2024, 7, 15)?, Decimal::from(110)),
+/// ];
+/// // Growth of 10 percent in half a year is 21 percent in a year.
+/// let (lower, upper) = (Decimal::new(1, 2), Decimal::new(41, 2));
+/// let r = xirr(&flows, DayCount::Thirty360, lower, upper, 10)?;
+/// assert_eq!(r.stop, RootStop::Exact);
+/// assert_eq!(r.lower, Decimal::new(21, 2));
+/// # Ok::<(), numkit::ConversionError>(())
+/// ```
+///
+/// # Errors
+///
+/// Rejects the schedules and brackets rejected by [`crate::irr`] and any
+/// date rejected by [`DayCount::year_fraction`]. An undecided sign at
+/// an endpoint returns [`ConversionError::Inexact`].
+///
+/// [`RootStop::Exact`]: numkit::RootStop::Exact
+/// [`RootStop::UncertainSign`]: numkit::RootStop::UncertainSign
+pub fn xirr(
+    flows: &[(CivilDate, Decimal)],
+    basis: DayCount,
+    lower: Decimal,
+    upper: Decimal,
+    limit: u32,
+) -> Result<RootBracket<Decimal>, ConversionError> {
+    let amounts = flows.iter().map(|(_, c)| c);
+    if flows.len() < 2 || amounts.clone().all(Decimal::is_zero) {
+        return Err(ConversionError::Invalid);
+    }
+    let schedule = Schedule::new(flows, basis).map_err(ScheduleError::into_conversion)?;
+    let mut bracket = bisect(
+        amounts,
+        growth(&lower)?,
+        growth(&upper)?,
+        limit,
+        |q| schedule.sign(q),
+        Decimal::mean_exact,
+    )?;
+    bracket.lower = rate_from_growth(&bracket.lower)?;
+    bracket.upper = rate_from_growth(&bracket.upper)?;
+    Ok(bracket)
 }
 
 #[cfg(test)]
@@ -698,8 +675,8 @@ mod tests {
     use core::cmp::Ordering;
 
     use super::{
-        CivilDate, Context, ConversionError, DIRECT_DIGITS, DayCount, Decimal, ExactError,
-        MAX_EXPONENT, Rounding, Schedule, ScheduleError, Small, Value, extract, power,
+        CivilDate, Context, ConversionError, DIRECT_DIGITS, DayCount, Decimal, DecimalUint,
+        ExactError, MAX_EXPONENT, Rounding, Schedule, ScheduleError, Value, extract, power,
     };
 
     #[test]
@@ -732,7 +709,8 @@ mod tests {
 
     #[test]
     fn power_guards_exponent_overflow() {
-        let base = Decimal::raw(false, Small(1), MAX_EXPONENT);
+        let base = Decimal::from_wide_coefficient(false, DecimalUint::new(1), MAX_EXPONENT)
+            .expect("MAX_EXPONENT fits wide bounds");
         let mut budget = None;
         assert!(matches!(
             power(&base, 2, &mut budget),
@@ -746,12 +724,12 @@ mod tests {
 
     #[test]
     fn sparse_exponent_exact_root_not_overcharged() -> Result<(), ConversionError> {
-        let q = Decimal::raw(false, Small(1), -5_000_000);
+        let q = Decimal::from_wide_coefficient(false, DecimalUint::new(1), -5_000_000)?;
         let flows = [
             (CivilDate::new(1, 1, 1)?, -Decimal::ONE),
             (
                 CivilDate::new(9001, 1, 1)?,
-                Decimal::raw(false, Small(1), -45_000_000_000),
+                Decimal::from_wide_coefficient(false, DecimalUint::new(1), -45_000_000_000)?,
             ),
         ];
         let schedule =

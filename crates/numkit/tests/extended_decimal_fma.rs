@@ -1,5 +1,5 @@
 //! Directed decimal FMA over bounded and unbounded sets.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval, Rounding,

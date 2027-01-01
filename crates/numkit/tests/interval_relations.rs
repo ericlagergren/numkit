@@ -131,7 +131,7 @@ fn zeros_and_quanta() {
     assert_eq!(x.min(y), x);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;

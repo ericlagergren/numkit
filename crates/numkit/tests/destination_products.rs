@@ -150,7 +150,7 @@ fn same_format_bits_and_flags() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn exact_products_before_context_rounding() -> Test {
     use numkit::{Context, Decimal};

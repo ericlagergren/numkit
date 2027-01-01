@@ -39,7 +39,7 @@ macro_rules! vec_in {
 /// Shared references to any [`Allocator`] work automatically. Pass a reference
 /// to keep an arena outside the value. To pass a cloneable local allocator by
 /// value, implement this trait with its defaults.
-#[cfg(has_allocator_api)]
+#[cfg(all(has_allocator_api, feature = "apd"))]
 pub trait DecimalAllocator: Allocator + Clone {
     /// Access an ordinary decimal without copying its limbs.
     #[doc(hidden)]
@@ -60,7 +60,7 @@ pub trait DecimalAllocator: Allocator + Clone {
     }
 }
 
-#[cfg(has_allocator_api)]
+#[cfg(all(has_allocator_api, feature = "apd"))]
 impl DecimalAllocator for Global {
     fn global_uint(value: &crate::DecimalUint) -> Option<&crate::DecimalUint> {
         Some(value)
@@ -73,8 +73,8 @@ impl DecimalAllocator for Global {
     }
 }
 
-#[cfg(has_allocator_api)]
+#[cfg(all(has_allocator_api, feature = "apd"))]
 impl<A: Allocator + ?Sized> DecimalAllocator for &A {}
 
-#[cfg(all(has_allocator_api, feature = "std"))]
+#[cfg(all(has_allocator_api, feature = "apd", feature = "std"))]
 impl DecimalAllocator for std::alloc::System {}

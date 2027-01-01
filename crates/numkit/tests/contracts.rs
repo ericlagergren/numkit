@@ -198,7 +198,7 @@ fn component_products() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn reused_decimal_grows_and_shrinks() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal};
@@ -217,7 +217,7 @@ fn reused_decimal_grows_and_shrinks() -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn repeating_fractions_match_geometric_series() -> Test {
     use numkit::Rational;
@@ -237,7 +237,7 @@ fn repeating_fractions_match_geometric_series() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn finite_geometric_sum_is_rounded_once() {
     use numkit::{Context, Decimal, Factors};
@@ -288,7 +288,7 @@ fn factored_cubics_and_derivatives() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn products_and_division_across_decimal_limb_thresholds() -> Result<(), Box<dyn std::error::Error>>
 {

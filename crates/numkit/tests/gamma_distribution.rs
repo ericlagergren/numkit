@@ -1,5 +1,5 @@
 //! Gamma and chi-square density, both probability tails and their inverses.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

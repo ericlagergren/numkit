@@ -1,11 +1,10 @@
 //! Natural exponential minus one and natural logarithm of one plus x.
 
+#[cfg(feature = "real")]
+use crate::real::{PartialRange, RealSet, SetImage};
 use crate::{
     FloatContext,
-    real::{
-        Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter,
-        series,
-    },
+    real::{Bounds, Real, RealEndpoint, RealError, adaptive::Meter, series},
 };
 
 impl<T: RealEndpoint> Real<T> {
@@ -123,6 +122,7 @@ pub(in crate::real) async fn ln_1p_kernel<T: RealEndpoint>(
     }
     series::ln_kernel(&one.add_with(x, cx)?, cx, meter).await
 }
+#[cfg(feature = "real")]
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose exp(x) − 1 for every value in the measurement.
     /// A finite lower bound can round down to the limiting value −1.
@@ -212,6 +212,7 @@ impl<T: RealEndpoint> RealSet<T> {
 
 /// The original measurement contains −1. Rounding the upper endpoint
 /// upward preserves the strict comparison with this representable pole.
+#[cfg(feature = "real")]
 fn ray<T: RealEndpoint>(
     endpoint: Bounds<T>,
     cx: &mut T::Context,

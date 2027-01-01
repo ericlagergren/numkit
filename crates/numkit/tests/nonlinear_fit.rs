@@ -1,5 +1,5 @@
 //! Damped nonlinear least squares, including rank defects and a noisy fit.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

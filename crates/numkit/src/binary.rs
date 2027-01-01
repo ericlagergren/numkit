@@ -1,12 +1,12 @@
 //! Binary floating-point values and conversions. Enable `alloc` for arbitrary precision.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 mod float;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 pub use float::{Context, Float};
 
 mod half;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 mod search;
 use core::cmp::Ordering;
 
@@ -500,7 +500,7 @@ impl Format {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 impl Format {
     /// Half the least subnormal is 2^-150 for binary32 and 2^-1075 for
     /// binary64. Every representable value and midpoint is a multiple of it.
@@ -509,6 +509,7 @@ impl Format {
     }
 
     /// Keep the inline path out of the arbitrary-precision division frame.
+    #[cfg(feature = "apd")]
     #[inline]
     pub(crate) fn decimal(self, coeff: &crate::Coeff, exp: i64) -> Conversion<u64> {
         if let crate::Small(m) = coeff {
@@ -518,6 +519,7 @@ impl Format {
     }
 
     /// Round once, even when a long decimal has only a tiny nonzero tail.
+    #[cfg(feature = "apd")]
     pub(crate) fn decimal_cut(self, coeff: &crate::Coeff, exp: i64) -> BinaryCut {
         if let crate::Small(m) = coeff {
             return self.words_cut(limbs::unpair(*m), exp);
@@ -526,6 +528,7 @@ impl Format {
     }
 
     /// Bound the number of fractional places needed for rounding.
+    #[cfg(feature = "apd")]
     fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> BinaryCut {
         let digits = coeff.digits();
         let adjusted = exp + digits as i64 - 1;
@@ -580,6 +583,7 @@ impl Format {
 
     /// Divide only after aligning the leading bits. Large, nearly equal
     /// components can have a small quotient even when both exceed f64::MAX.
+    #[cfg(feature = "apr")]
     pub(crate) fn big_ratio(
         self,
         n: crate::BigUint,

@@ -32,7 +32,7 @@ use crate::ConversionError;
 /// An untyped literal keeps its trailing zeros. The coefficient is limited
 /// to 128 bits, or any 38 digits. Parse longer values at runtime.
 #[cfg_attr(
-    feature = "alloc",
+    feature = "apd",
     doc = r#"
 ```
 use numkit::{Decimal, dec};
@@ -125,7 +125,7 @@ macro_rules! checked {
 }
 crate::traits::decompose::formats!(checked);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     #[doc(hidden)]
     pub const fn __dec(digits: &[u8]) -> Self {

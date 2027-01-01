@@ -106,7 +106,7 @@ def validate(report, expected, failure=None):
 def verify(root, alloc, selected=(), failure=None):
     expected = inventory(alloc)
     cmd = ["cargo", "kani", "-p", "numkit", "--output-format", "terse", "-Z", "export-json"]
-    cmd += ["--features", "alloc"] if alloc else ["--no-default-features"]
+    cmd += ["--features", "apd"] if alloc else ["--no-default-features"]
     if selected:
         expected = {k: expected[k] for k in selected}
         cmd.append("--exact")

@@ -35,7 +35,7 @@ fn padding_and_syntax() -> Result<(), ConversionError> {
     check!(Rational64);
     check!(Rational128);
     check!(Rational256);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     check!(numkit::Rational);
     Ok(())
 }
@@ -54,9 +54,9 @@ fn reduction_and_component_widths() -> Result<(), ConversionError> {
     // The same length can exceed the bounded component width before reduction.
     let n = "9".repeat(155);
     let pair = format!("{n}/{n}");
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apr"))]
     assert_eq!(pair.parse::<Rational256>(), Err(Range));
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         assert_eq!(pair.parse::<Rational256>()?, Rational256::ONE);
         assert_eq!(pair.parse::<numkit::Rational>()?, numkit::Rational::ONE);
@@ -79,7 +79,7 @@ fn signed_padded_fractions_agree_with_integer_construction() -> Result<(), Conve
             check!(Rational64);
             check!(Rational128);
             check!(Rational256);
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apr")]
             check!(numkit::Rational);
         }
     }

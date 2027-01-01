@@ -13,7 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-numkit = { path = "../numkit", features = ["alloc"] }
+numkit = { path = "../numkit", features = ["apr"] }
 
 [dev-dependencies]
 num-bigint = { version = "0.5.1", default-features = false }

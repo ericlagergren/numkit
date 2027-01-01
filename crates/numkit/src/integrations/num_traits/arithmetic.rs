@@ -5,7 +5,7 @@ use ::num_traits::{
     Inv, Pow,
 };
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DivRem, DotNetDecimal, Dpd32,
@@ -202,5 +202,5 @@ macro_rules! floating {
 }
 floating!(Bid32 Bid64 Bid96 Bid128 Bid256 Dpd32 Dpd64 Dpd96 Dpd128 Dpd256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 floating!(Decimal);

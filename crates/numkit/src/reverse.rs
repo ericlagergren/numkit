@@ -6,6 +6,7 @@
 //! Variables can be cloned and reused until the tape is reset.
 //!
 //! ```
+//! # #[cfg(feature = "apr")] {
 //! use numkit::{Rational, reverse::Tape};
 //! let mut tape = Tape::new(5);
 //! let x = tape.input(Rational::from_integer(3))?;
@@ -16,6 +17,7 @@
 //! assert_eq!(tape.value(&f)?, &Rational::from_integer(42));
 //! let gradient = tape.gradient(&f, &[&x, &y])?;
 //! assert_eq!(gradient, [26, 39].map(Rational::from_integer));
+//! # }
 //! # Ok::<(), numkit::ConversionError>(())
 //! ```
 

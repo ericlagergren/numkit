@@ -6,4 +6,4 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
-numkit = { path = "../../../crates/numkit", features = ["alloc"] }
+numkit = { path = "../../../crates/numkit", features = ["real"] }

@@ -60,7 +60,7 @@ const fn append(m: Wide, word: u64, len: u32) -> Wide {
 
 /// Exponents saturate here, far outside every format and context. Leave
 /// room in an i64 to subtract the bounds of the widest context.
-const EXPONENT_LIMIT: i64 = 4_000_000_000_000_000_000;
+pub(crate) const EXPONENT_LIMIT: i64 = 4_000_000_000_000_000_000;
 
 /// Read the digits after an exponent indicator. A valid integer of any
 /// length saturates, so that rounding can overflow or underflow.
@@ -442,7 +442,7 @@ pub(crate) const fn general(s: &str, strict: bool) -> Result<(Kind, Value), Pars
 }
 
 /// Parse an untyped literal.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) const fn parse(s: &str) -> Result<(Kind, Value), ParseError> {
     match short(s) {
         Some(z) => Ok((Kind::Finite, number(z))),

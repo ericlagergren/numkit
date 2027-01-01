@@ -9,7 +9,7 @@ use ::num_traits::{
 };
 
 use super::arithmetic::powers;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::Rational;
 use crate::{
     ConversionError, Fixed256, Rational32, Rational64, Rational128, Rational256, operators::check,
@@ -232,11 +232,11 @@ bounded! {
     Rational256 Fixed256<0>;
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 ratio!(Rational []);
 
 /// The integer part of a promoted fraction can still be small.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl ToPrimitive for Rational {
     fn to_i64(&self) -> Option<i64> {
         self.to_i128()?.try_into().ok()
@@ -264,7 +264,7 @@ impl ToPrimitive for Rational {
 }
 
 /// Every finite input is exact.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl FromPrimitive for Rational {
     fn from_i64(n: i64) -> Option<Self> {
         Some(Self::from_integer(n.into()))
@@ -292,7 +292,7 @@ impl FromPrimitive for Rational {
 }
 
 /// Exact multiplication and addition of any mix of owned and borrowed operands.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod fused {
     use num_traits::MulAdd;
 

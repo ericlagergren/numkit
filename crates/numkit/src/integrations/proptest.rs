@@ -6,7 +6,7 @@ use ::proptest::{
 };
 
 use super::sample::{Sample, Seed, numeric_types};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,

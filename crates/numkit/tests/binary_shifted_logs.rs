@@ -1,5 +1,5 @@
 //! Independent enclosures and exact cases for log2(1+x) and log10(1+x).
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

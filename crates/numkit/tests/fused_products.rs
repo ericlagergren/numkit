@@ -37,7 +37,7 @@ fn shared_api() -> Result {
     parity::<Compact64>()?;
     parity::<Scaled128>()?;
     parity::<Scaled256>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     parity::<numkit::Decimal>()?;
     Ok(())
 }
@@ -127,7 +127,7 @@ fn fixed_extremes() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn rounded_against_exact_context() -> Result {
     use numkit::{Context, Decimal};

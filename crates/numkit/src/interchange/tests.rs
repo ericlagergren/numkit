@@ -98,7 +98,7 @@ fn fused_alignment() {
 /// Compare both the exact output word and the complete status set with
 /// the arbitrary-precision context. Represent a positive tail as 0.1 of
 /// one input unit, only when a guard digit will be discarded.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn round_with_real_cuts() -> Result<(), crate::ConversionError> {
     use super::{Bid64, Bid128, Dpd32, Dpd64, Dpd128, kernel::K64};

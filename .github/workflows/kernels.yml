@@ -76,7 +76,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           cargo doc -p numkit --no-deps --locked --target-dir core-doc
-          cargo doc -p numkit --no-deps --locked --features alloc --target-dir alloc-doc
+          cargo doc -p numkit --no-deps --locked --features real,poly,solve --target-dir alloc-doc
           cargo doc -p numkit --no-deps --locked --all-features --target-dir all-doc
           python3 tools/kernels/inventory.py --full core-doc/doc/numkit alloc-doc/doc/numkit all-doc/doc/numkit > kernel-results/api.csv
           python3 tools/kernels/inventory.py core-doc/doc/numkit alloc-doc/doc/numkit > kernel-results/methods.csv

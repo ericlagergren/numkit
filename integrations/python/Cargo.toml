@@ -15,5 +15,5 @@ name = "numkit_py"
 crate-type = ["cdylib"]
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd", "apr"] }
 pyo3 = "=0.30.1"

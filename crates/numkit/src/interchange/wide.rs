@@ -169,7 +169,7 @@ impl Fields {
             None => crate::literal::finite(self.wide(), f, false),
         }
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Expand exactly for the opt-in arbitrary precision API.
     pub(super) fn decimal(self) -> crate::Decimal {
         if let Some(v) = self.compact() {
@@ -182,7 +182,7 @@ impl Fields {
             self.kind,
         )
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Checked bridge for the rounded arbitrary precision result.
     pub(super) fn from_rounded(x: &crate::Decimal) -> Option<Self> {
         if let Some(v) = Decoded::from_rounded(x) {

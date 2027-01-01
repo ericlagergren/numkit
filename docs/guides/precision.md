@@ -1,11 +1,11 @@
 # Set precision at runtime
 
-To use `Decimal`, `Context` and `Rational`, enable `alloc` in your dependency
-entry. This works in `no_std` programs with an allocator. The `std` feature
-includes `alloc`.
+To use `Decimal` and `Context`, enable `apd` in your dependency entry (it
+enables `alloc` automatically). Enable `apr` for `Rational`. This works in
+`no_std` programs with an allocator.
 
 ```toml
-numkit = { git = "https://github.com/ericlagergren/numkit", features = ["alloc"] }
+numkit = { git = "https://github.com/ericlagergren/numkit", features = ["apd"] }
 ```
 
 A context controls how many significant digits to keep in each result.

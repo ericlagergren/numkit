@@ -1,5 +1,5 @@
 //! Check inverse tails against independent enclosures and the forward functions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

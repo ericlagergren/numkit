@@ -59,7 +59,7 @@ fn arithmetic_and_flags() {
     assert_eq!(dot.finish_round(HalfEven).0, D::ONE);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_with_arbitrary_precision() {
     use numkit::{Context, Rounding};

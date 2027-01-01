@@ -1,5 +1,5 @@
 //! Real integer-order Bessel functions, including cancellation at zeros of J.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -179,7 +179,7 @@ fn strict_predecessor_across_a_decade() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_values_quantum_and_status() -> Test {
     use numkit::Context;
@@ -232,7 +232,7 @@ fn decimal_values_quantum_and_status() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn wide_aligned_divisors_against_exact_fractions() -> Test {
     use numkit::Context;

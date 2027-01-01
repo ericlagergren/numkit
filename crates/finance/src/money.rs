@@ -7,7 +7,8 @@
 //! neither a currency registry nor exchange rates.
 //!
 //! ```
-//! use numkit::{Fixed128, Rounding, money::{Money, MoneyError}};
+//! use numkit::{Fixed128, Rounding};
+//! use numkit_finance::money::{Money, MoneyError};
 //!
 //! type Cents = Money<[u8; 3], 2>;
 //! let price = Fixed128::<3>::from_raw(10005);
@@ -24,7 +25,7 @@
 
 use core::{fmt, iter::FusedIterator, num::NonZeroUsize};
 
-use crate::{AllocationWeight, ConversionError, Fixed128, Rounding};
+use numkit::{AllocationWeight, ConversionError, Fixed128, Rounding};
 
 /// Reason a money operation failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,7 +68,7 @@ impl core::error::Error for MoneyError {
 /// Use a zero-sized marker for compile-time separation of currencies.
 ///
 /// ```compile_fail
-/// use numkit::money::Money;
+/// use numkit_finance::money::Money;
 /// #[derive(Clone, Copy, Eq, PartialEq)]
 /// struct Dollar;
 /// #[derive(Clone, Copy, Eq, PartialEq)]
@@ -80,7 +81,7 @@ impl core::error::Error for MoneyError {
 /// Different scales require an explicit conversion.
 ///
 /// ```compile_fail
-/// use numkit::money::Money;
+/// use numkit_finance::money::Money;
 /// let cents = Money::<_, 2>::from_minor(*b"USD", 100);
 /// let dollars = Money::<_, 0>::from_minor(*b"USD", 1);
 /// let _ = cents.checked_sub(dollars);

@@ -1,5 +1,5 @@
 //! Independent Fano table and exact identities in the rational octonions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{ConversionError, Octonion as O, Quaternion as H, Rational as Q};
 

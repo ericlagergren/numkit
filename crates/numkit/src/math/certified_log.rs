@@ -3,6 +3,7 @@
 
 mod asinh;
 mod base;
+#[cfg(feature = "apb")]
 pub(crate) use base::common_power;
 pub(super) use base::factors;
 mod plus_one;

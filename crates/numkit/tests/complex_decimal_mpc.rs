@@ -1,6 +1,6 @@
 //! Compare complex decimal cuts and domain errors with GNU MPC.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal as D, Status};
 

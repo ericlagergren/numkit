@@ -10,7 +10,7 @@ use crate::{
         integer::{divide, extend},
     },
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 
 /// Unsigned distance in representable values. A full Scaled256 traversal
@@ -354,10 +354,10 @@ macro_rules! bounded {
 }
 formats!(bounded);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 api!(Decimal, []);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Same precision and finite exponent limits as Neighbors.
     const GRID: Grid = {

@@ -6,7 +6,7 @@ use super::{
     IntervalEndpoint, Rounding,
 };
 use crate::{Bid32, interval::reciprocal};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, interval::directed};
 
 impl<T: Arithmetic + Convert> ExtendedInterval<T> {
@@ -148,7 +148,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Enclose integer powers with a directed reciprocal for negative
     /// exponents and directed rounding at every product. Excluding zero

@@ -1,5 +1,5 @@
 //! Decorated shifted exponentials and logarithms, including open domain cuts.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, MAX_EXPONENT, Rounding,

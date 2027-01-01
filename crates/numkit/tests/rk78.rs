@@ -1,5 +1,5 @@
 //! Embedded Fehlberg stages, order selection and error control.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

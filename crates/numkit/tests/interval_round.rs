@@ -177,7 +177,7 @@ fn signed_zero_extrema_are_independent_of_corner_order() -> Result<(), Conversio
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 #[test]
 fn native_binary_rounding_requires_a_unique_finite_result() -> Result<(), ConversionError> {
     use numkit::binary::{Context, Float};

@@ -3,7 +3,7 @@ use core::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Context;
 use crate::{Rounding, Status};
 
@@ -80,7 +80,7 @@ impl<'de> Deserialize<'de> for Rounding {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Serialize for Context {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let precision = if self.exact { EXACT } else { self.p };
@@ -115,19 +115,19 @@ impl Serialize for Context {
 }
 
 /// Largest precision written in version one, as a 32-bit integer.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 const NARROW: usize = 10_000_000;
 /// Precision field of an exact context. It has no meaning beyond that.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 const EXACT: usize = 10_000_000;
 
 /// All versions share the layout of version one apart from the second field.
 /// Version two paired the precision with an optional work limit, which no
 /// longer exists. Version three has only the precision, as a 64-bit integer.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 struct Settings;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<'de> de::Visitor<'de> for Settings {
     type Value = Context;
 
@@ -166,12 +166,13 @@ impl<'de> de::Visitor<'de> for Settings {
             if precision != EXACT {
                 return Err(de::Error::custom("invalid exact context precision"));
             }
-            Context::UNLIMITED
+            Context::UNLIMITED.with_exponents(min, max)
+        } else if (min, max) == (-Context::WIDE_EXPONENT, Context::WIDE_EXPONENT) {
+            Context::wide_workspace(precision, rounding)
         } else {
-            Context::new(precision).map_err(de::Error::custom)?
+            Context::new(precision).and_then(|cx| cx.with_exponents(min, max))
         };
         let mut cx = base
-            .with_exponents(min, max)
             .map_err(de::Error::custom)?
             .with_clamp(clamp)
             .with_rounding(rounding)
@@ -181,7 +182,7 @@ impl<'de> de::Visitor<'de> for Settings {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<'de> Deserialize<'de> for Context {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         d.deserialize_tuple(9, Settings)

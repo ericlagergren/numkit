@@ -1,5 +1,5 @@
 //! Reverse hyperbolic cosine over exact domains and outward Decimal grids.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Rounding, Status,

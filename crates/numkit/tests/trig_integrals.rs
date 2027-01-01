@@ -1,5 +1,5 @@
 //! Sine and cosine integrals against independent Arb bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

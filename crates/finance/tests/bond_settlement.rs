@@ -1,9 +1,9 @@
 //! Settlement at a fraction of a regular coupon period.
-#![cfg(feature = "alloc")]
+
 use numkit::{
-    Context, ConversionError, Decimal as D, Fixed64, FixedCouponBond, Interval, Rational as Q,
-    RootStop, Rounding,
+    Context, ConversionError, Decimal as D, Fixed64, Interval, Rational as Q, RootStop, Rounding,
 };
+use numkit_finance::FixedCouponBond;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

@@ -1,9 +1,11 @@
 //! Standard normal probabilities with a positive continued fraction in the tails.
 pub(in crate::real) mod inverse;
 
+#[cfg(feature = "real")]
+use crate::real::{RealSet, SetImage};
 use crate::{
     ConversionError, FloatContext,
-    real::{Bounds, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series},
+    real::{Bounds, Real, RealEndpoint, RealError, adaptive::Meter, series},
 };
 
 impl<T: RealEndpoint> Real<T> {
@@ -43,6 +45,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+#[cfg(feature = "real")]
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the standard normal CDF over an interval or ball.
     ///

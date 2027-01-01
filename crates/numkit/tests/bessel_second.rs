@@ -1,5 +1,5 @@
 //! Integer-order second-kind Bessel functions and independent Arb bounds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Binary rounding, exact conversions and native IEEE arithmetic.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Rational, Rounding, Status,

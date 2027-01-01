@@ -1,5 +1,5 @@
 //! Independent MPFR bounds, resource exhaustion and exceptional conditions.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Context, Decimal, Rational, Rounding, Status};
 

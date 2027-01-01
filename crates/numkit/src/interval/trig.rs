@@ -9,7 +9,7 @@ use crate::{
     elementary::Trig,
 };
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal;
 
 /// Each endpoint supplies both the quadrant and two outward enclosures.

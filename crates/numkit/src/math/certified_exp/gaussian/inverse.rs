@@ -199,10 +199,12 @@ fn special(cx: &mut Context, x: &Decimal, op: Inverse) -> Option<Decimal> {
 
 impl Context {
     /// Maximum seed width for a pair of directed Gaussian forward checks.
+    #[cfg(feature = "stats")]
     pub(crate) const MAX_GAUSSIAN_SEED: usize = SEED;
 
     /// One verified inverse bracket for a probability strictly below 1/2.
     /// An inconclusive seed or either failed forward test requires refinement.
+    #[cfg(feature = "stats")]
     pub(crate) fn lower_normal_bracket(p: &Decimal, digits: usize) -> Option<(Decimal, Decimal)> {
         if !(1..=SEED).contains(&digits) || !(p > &Decimal::ZERO && p < &Decimal::new(5, 1)) {
             return None;

@@ -1,0 +1,61 @@
+[package]
+name = "numkit-finance"
+version = "0.1.0"
+description = "Currency-tagged money, day-count conventions, rates, annuities, cash flows and fixed-coupon bonds"
+publish = false
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+apd = ["dep:num-integer", "numkit/apd", "numkit/apr"]
+
+[dependencies]
+num-integer = { version = "0.1.47", optional = true, default-features = false }
+numkit = { path = "../numkit", default-features = false }
+
+[[test]]
+name = "annuity"
+required-features = ["apd"]
+
+[[test]]
+name = "bond_ex_coupon"
+required-features = ["apd"]
+
+[[test]]
+name = "bond_first_coupon"
+required-features = ["apd"]
+
+[[test]]
+name = "bond_schedule"
+required-features = ["apd"]
+
+[[test]]
+name = "bond_settlement"
+required-features = ["apd"]
+
+[[test]]
+name = "bonds"
+required-features = ["apd"]
+
+[[test]]
+name = "cash_flows"
+required-features = ["apd"]
+
+[[test]]
+name = "dated_flows"
+required-features = ["apd"]
+
+[[test]]
+name = "rates"
+required-features = ["apd"]
+
+[[test]]
+name = "workspace"
+required-features = ["apd"]

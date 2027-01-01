@@ -1,5 +1,5 @@
 //! Degree-four field arithmetic and exact root isolation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering;
 

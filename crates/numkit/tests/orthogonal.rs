@@ -1,5 +1,5 @@
 //! Compare exact recurrence values with symbolic polynomials and independent identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     ConversionError, Rational as R,

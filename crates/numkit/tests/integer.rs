@@ -53,7 +53,7 @@ fn all_formats() -> Result {
     signs::<Scaled128>()?;
     signs::<Scaled256>()?;
     signs::<DotNetDecimal>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     signs::<numkit::Decimal>()?;
     Ok(())
 }
@@ -124,7 +124,7 @@ fn extreme_scales() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn wide_against_big_integers() -> Result {
     use numkit::{Context, Decimal};
@@ -153,7 +153,7 @@ fn wide_against_big_integers() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn remainder_survives_quotient_overflow() -> Result {
     use numkit::{Context, Decimal, Status};

@@ -7,11 +7,11 @@
 //! callers do not need to recognize those first. In both cases the caller
 //! continues with the wide workspace.
 
-#[cfg(all(feature = "alloc", test))]
+#[cfg(all(feature = "apd", test))]
 mod gamma;
 mod gaussian;
 mod gaussian_table;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) mod stirling_table;
 
 use super::{
@@ -181,7 +181,7 @@ impl Op {
 const MAX_PLACES: i64 = 76;
 
 /// Starting values for Newton's iteration in the high-precision workspace.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) mod seed {
     use super::Real;
 
@@ -871,7 +871,7 @@ mod tests {
                     }
                 }
             }
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             for c in [
                 1, 999, 1001, 1999, 2001, 14999, 15001, 24999, 25001, 44999, 45001, 128125, 8192125,
             ] {

@@ -1,5 +1,5 @@
 //! Independent binomial checks by direct enumeration and incomplete beta.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{
     BigInt, BigUint, Context, ConversionError, Decimal, Rational as Q,

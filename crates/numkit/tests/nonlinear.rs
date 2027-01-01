@@ -1,5 +1,5 @@
 //! Residual, budget and linearization checks for square systems.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,
     nonlinear::{Options, Stop},

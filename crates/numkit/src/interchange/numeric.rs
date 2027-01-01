@@ -312,7 +312,7 @@ macro_rules! numeric {
                 Self::unpack_word(b.to_bits(), B::DPD)
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Packs one rounded result and propagates its arithmetic conditions.
             fn pack(x: &Decimal, flags: Status) -> (Self, Status) {
                 // A correctly rounded result has at most Self::DIGITS digits. Fail closed
@@ -323,7 +323,7 @@ macro_rules! numeric {
                 }
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Converts a decimal and returns the conditions raised.
             ///
             /// A signaling NaN remains signaling. If the payload is
@@ -382,11 +382,11 @@ macro_rules! numeric {
                 if let Some(v) = crate::traits::number::extended(x) {
                     return Ok(Self::reduction_round(v, mode));
                 }
-                #[cfg(feature = "alloc")]
+                #[cfg(feature = "apd")]
                 {
                     Ok(Self::round_from(x.try_as_decimal()?.as_ref(), mode))
                 }
-                #[cfg(not(feature = "alloc"))]
+                #[cfg(not(feature = "apd"))]
                 {
                     Err(ConversionError::Range)
                 }
@@ -1325,7 +1325,7 @@ macro_rules! numeric {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl TryFrom<&Decimal> for $name {
             type Error = crate::ConversionError;
 
@@ -1341,7 +1341,7 @@ macro_rules! numeric {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl From<$name> for Decimal {
             fn from(x: $name) -> Self {
                 x.to_decimal()

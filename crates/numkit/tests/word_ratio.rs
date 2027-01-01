@@ -186,7 +186,7 @@ fn extreme_magnitude_and_power() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_integer_certificates() -> Test {
     use numkit::{Context, Decimal};

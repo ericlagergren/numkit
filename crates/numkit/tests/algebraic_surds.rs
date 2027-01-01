@@ -1,5 +1,5 @@
 //! Exact radical conversions, root selection and limited quadratic recognition.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::{Greater, Less};
 

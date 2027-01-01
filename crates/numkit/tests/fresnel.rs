@@ -1,5 +1,5 @@
 //! Normalized Fresnel integrals, checked against independent Arb intervals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

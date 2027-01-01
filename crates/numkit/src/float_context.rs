@@ -2,9 +2,11 @@
 
 use core::ops::Range;
 
-use crate::{
-    Context, ConversionError, Decimal, Factors, Math, Rational, Rounding, Status, Term, binary,
-};
+#[cfg(feature = "apr")]
+use crate::Rational;
+#[cfg(feature = "apb")]
+use crate::binary;
+use crate::{Context, ConversionError, Decimal, Factors, Math, Rounding, Status, Term};
 
 /// Declare and forward the same function signatures for both contexts.
 macro_rules! elementary {
@@ -44,7 +46,7 @@ macro_rules! forward {
 /// arithmetic in the chosen representation.
 ///
 /// ```
-/// use numkit::{binary, Context, Decimal, FloatContext};
+/// use numkit::{Context, Decimal, FloatContext};
 ///
 /// fn gamma_ratio<C: FloatContext>(cx: &mut C, x: &C::Value) -> C::Value {
 ///     let next = cx.add(x, &C::ONE);
@@ -55,8 +57,10 @@ macro_rules! forward {
 ///
 /// let x = Decimal::from(5);
 /// assert_eq!(gamma_ratio(&mut Context::default(), &x), x);
-/// let y = binary::Float::from(5);
-/// assert_eq!(gamma_ratio(&mut binary::Context::new(160)?, &y), y);
+/// # #[cfg(feature = "apb")] {
+/// let y = numkit::binary::Float::from(5);
+/// assert_eq!(gamma_ratio(&mut numkit::binary::Context::new(160)?, &y), y);
+/// # }
 /// # Ok::<(), numkit::InvalidContext>(())
 /// ```
 pub trait FloatContext: Copy {
@@ -111,6 +115,7 @@ pub trait FloatContext: Copy {
     /// Round to the working precision.
     fn round(&mut self, x: &Self::Value) -> Self::Value;
     /// Convert a rational directly.
+    #[cfg(feature = "apr")]
     fn rational(&mut self, x: &Rational) -> Self::Value;
     /// Rounded negation.
     fn minus(&mut self, x: &Self::Value) -> Self::Value;
@@ -197,6 +202,7 @@ macro_rules! context {
             fn round(&mut self, x: &Self::Value) -> Self::Value {
                 self.round(x)
             }
+            #[cfg(feature = "apr")]
             fn rational(&mut self, x: &Rational) -> Self::Value {
                 x.$convert(self)
             }
@@ -276,4 +282,5 @@ context!(
         })
     }
 );
+#[cfg(feature = "apb")]
 context!(binary::Context, binary::Float, to_binary);

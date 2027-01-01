@@ -97,7 +97,8 @@ jobs:
           for dir in before after; do
             git -C "$dir" rev-parse HEAD
             bash after/tools/copy-probe.sh "$dir" "after/tools/$driver.rs" radix_native
-            (cd "$dir" && cargo build --release --features alloc --locked --example radix_native)
+            if grep -q '^apd =' "$(bash after/tools/numkit-dir.sh "$dir")/Cargo.toml"; then rx_feat=apd; else rx_feat=alloc; fi
+            (cd "$dir" && cargo build --release --features "$rx_feat" --locked --example radix_native)
           done
           cpu=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
           taskset -c "$cpu" python3 after/tools/paired.py "$SUITE" \
@@ -105,7 +106,8 @@ jobs:
           if [[ -d original ]]; then
             git -C original rev-parse HEAD | tee main-sha.txt
             bash after/tools/copy-probe.sh original after/tools/radix-native.rs radix_native
-            (cd original && cargo build --release --features alloc --locked --example radix_native)
+            if grep -q '^apd =' "$(bash after/tools/numkit-dir.sh original)/Cargo.toml"; then orig_feat=apd; else orig_feat=alloc; fi
+            (cd original && cargo build --release --features "$orig_feat" --locked --example radix_native)
             mkdir main-results
             cd main-results
             taskset -c "$cpu" python3 ../after/tools/paired.py "$SUITE" \

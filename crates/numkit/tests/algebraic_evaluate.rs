@@ -1,5 +1,5 @@
 //! Polynomial images via a single defining polynomial.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::Equal;
 

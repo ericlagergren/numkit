@@ -104,9 +104,9 @@ fn wide_prefix_and_long_period() -> Test {
         ($ty:ty) => {{
             let v = <$ty>::from(x);
             assert_eq!(v.write_repeating_decimal(&mut copy)?, u);
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apr")]
             assert_eq!(<$ty>::parse_decimal(u)?, v);
-            #[cfg(not(feature = "alloc"))]
+            #[cfg(not(feature = "apr"))]
             assert_eq!(<$ty>::parse_decimal(u), Err(ConversionError::Range));
         }};
     }
@@ -124,7 +124,7 @@ fn wide_prefix_and_long_period() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn matches_allocating_formatter() -> Test {
     use numkit::Rational;
@@ -145,7 +145,7 @@ fn matches_allocating_formatter() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn wide_mixed_period_round_trip() -> Test {
     use numkit::Rational;

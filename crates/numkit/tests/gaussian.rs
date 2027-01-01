@@ -23,7 +23,7 @@ fn reference_values() -> Result {
         check!(d64);
         check!(Dpd128);
         check!(d256);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             use numkit::{Context, Decimal};
             let a = x.parse::<Decimal>()?;
@@ -60,7 +60,7 @@ fn tails_and_special_values() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn guarded_limits() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -83,7 +83,7 @@ fn guarded_limits() -> Result {
 
 /// Compare the bounded runtime methods with directed Decimal enclosures
 /// on both sides of the word kernel's dispatch boundaries.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn word_boundaries() -> Result {
     use numkit::Context;

@@ -6,7 +6,7 @@ use crate::{
     Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
     bounded::{Value, product_256},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Numerical integration of equally spaced function samples. The step
@@ -179,7 +179,7 @@ impl InterchangeContext {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     /// Integrate samples with exact products and a single division.
     ///
@@ -217,7 +217,7 @@ impl Context {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Integrate for Decimal {
     fn try_integrate_round(
         y: &[Self],

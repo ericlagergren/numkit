@@ -1,5 +1,5 @@
 //! Dirichlet beta, the nonprincipal L-function modulo four.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -6,9 +6,11 @@ use std::error::Error;
 use ::postgres_types::{FromSql, IsNull, ToSql, Type, to_sql_checked};
 use bytes::BytesMut;
 
+#[cfg(feature = "apd")]
+use crate::Decimal;
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Decimal, DotNetDecimal, Dpd32, Dpd64, Dpd96,
-    Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
+    Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, NumericPrecision,
     PostgresNumeric, Scaled96, Scaled128, Scaled256,
 };
 
@@ -62,6 +64,7 @@ numeric!(Scaled256);
 numeric!(Compact64);
 numeric!(DotNetDecimal);
 
+#[cfg(feature = "apd")]
 impl ToSql for Decimal {
     fn to_sql(&self, _: &Type, out: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         out.extend_from_slice(&self.to_pg_numeric()?);
@@ -75,6 +78,7 @@ impl ToSql for Decimal {
     to_sql_checked!();
 }
 
+#[cfg(feature = "apd")]
 impl<'a> FromSql<'a> for Decimal {
     fn from_sql(_: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
         Ok(Self::from_pg_numeric(raw)?)

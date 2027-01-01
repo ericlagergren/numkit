@@ -7,7 +7,7 @@
 //! qualify. Fixed-point elementary functions and `powi` round a guarded
 //! approximation and therefore have no counterpart here.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod shifted;
 
 use super::{

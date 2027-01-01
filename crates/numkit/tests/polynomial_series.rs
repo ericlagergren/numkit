@@ -1,5 +1,5 @@
 //! Exact composition and formal inverses about zero.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{ConversionError, Rational as R, RationalPolynomial as P};
 

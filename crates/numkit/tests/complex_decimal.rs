@@ -1,5 +1,5 @@
 //! Complex decimal arithmetic with explicit rounding, flags and exponent limits.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Complex, Context, ConversionError, Decimal, MAX_EXPONENT, MAX_PRECISION, Rational, Rounding,

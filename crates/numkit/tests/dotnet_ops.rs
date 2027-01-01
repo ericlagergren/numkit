@@ -158,7 +158,7 @@ fn exact_products() {
 }
 
 /// A long fraction next to the largest magnitude.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn from_wide_fractions() {
     use numkit::{Decimal, Rounding};

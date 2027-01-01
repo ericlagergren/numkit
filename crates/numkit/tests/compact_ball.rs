@@ -1,5 +1,5 @@
 //! Exact witnesses and tightness checks for fixed-size decimal radii.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Ball, CompactBall, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, Rounding, Status,

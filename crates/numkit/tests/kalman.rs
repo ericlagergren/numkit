@@ -1,5 +1,5 @@
 //! Exact Kalman filters, singular innovations and resource limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{
     ConversionError::{DivisionByZero, Invalid},

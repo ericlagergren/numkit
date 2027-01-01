@@ -140,7 +140,7 @@ fn signed_zeros_and_width_overflow() -> Test {
 }
 
 #[test]
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 fn reduction_failure_does_not_prove_a_pole() {
     let x = E::new(Some(Bid256::MAX), Some(Bid256::MAX));
     assert_eq!(x.try_tan(), Err(ConversionError::Range));

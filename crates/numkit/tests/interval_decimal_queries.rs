@@ -1,5 +1,5 @@
 //! Directed measurements and decimal subdivision at a chosen precision.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, Rounding, Status};
 

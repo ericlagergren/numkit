@@ -136,12 +136,12 @@ fn large_arguments_and_width_overflow() -> Test {
     point(-Dpd128::MAX)?;
     point(Bid256::parse_exact("1e32840")?)?;
     point(-Dpd256::parse_exact("1e32840")?)?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     {
         point(Bid256::MAX)?;
         point(-Dpd256::MAX)?;
     }
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     {
         let x = Interval::singleton(Bid256::MAX)?;
         assert_eq!(x.try_sin(), Err(ConversionError::Range));

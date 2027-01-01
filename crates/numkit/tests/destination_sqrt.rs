@@ -130,7 +130,7 @@ fn same_format_bits_and_flags() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_decimal_reference() -> Test {
     use numkit::{Context, Decimal, Fixed256, UFixed128};

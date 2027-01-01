@@ -108,7 +108,7 @@ fn all_rounding_modes_at_signed_midpoints() -> Result<(), ConversionError> {
                     let bits = (lower + u16::from(increase)) | (u16::from(negative) << 15);
                     let order = if increase == negative { Less } else { Greater };
                     assert_eq!(ratio.to_half_bits_round(format, mode), (bits, order));
-                    #[cfg(feature = "alloc")]
+                    #[cfg(all(feature = "apd", feature = "apr"))]
                     {
                         let d = numkit::Decimal::from_f64(x).into_value();
                         assert_eq!(d.to_half_bits_round(format, mode), (bits, Some(order)));
@@ -174,7 +174,7 @@ fn direct_conversion_preserves_distance_to_midpoint() -> Result<(), Box<dyn std:
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn promoted_decimal_and_rational_sticky_bits() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Decimal, Rational};

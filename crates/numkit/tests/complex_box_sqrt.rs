@@ -1,5 +1,5 @@
 //! Exact and independent Acb witnesses on and around the square-root cut.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Ball, Complex, Context, ConversionError, Decimal as D, Rounding, Status};
 

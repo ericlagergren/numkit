@@ -133,7 +133,7 @@ fn zeros_quanta_and_invalid_inputs() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_without_context() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;

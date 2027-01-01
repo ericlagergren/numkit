@@ -1,5 +1,5 @@
 //! Local optima, classical simplex trials, exhaustion and input validation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{ConversionError, Decimal as D, SimplexStop, Status};
 

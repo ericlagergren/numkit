@@ -1,5 +1,5 @@
 //! Unique rounding and containment with arbitrary-precision endpoints.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Context, ConversionError, Decimal, Fixed32, Interval, Rational, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Box-constrained optimization checked against independent dense models.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 use numkit::{
     Context, ConversionError as Error, Decimal as D, Rounding, Status,
     lbfgs::{Options, Stop},

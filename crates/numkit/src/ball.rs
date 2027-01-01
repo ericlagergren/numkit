@@ -6,22 +6,24 @@
 
 use core::fmt;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod compact;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub use compact::CompactBall;
 mod functions;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod geometry;
 
+#[cfg(feature = "apd")]
+use crate::interval::directed;
 use crate::{
     Arithmetic, ConversionError, DecimalExpRound, Interval, IntervalEndpoint, Mean,
     Rounding::{Ceiling, Floor},
     operators::{accumulate, check, negate, one, operators},
 };
-#[cfg(feature = "alloc")]
-use crate::{Context, Decimal, Rounding, interval::directed};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
+use crate::{Context, Decimal, Rounding};
+#[cfg(feature = "apd")]
 use crate::{Convert, FloatContext, Status};
 
 /// The closed interval from `center - radius` to `center + radius`.
@@ -64,7 +66,7 @@ negate!([T: Arithmetic] Ball<T>, []; |a| check(Ball::new(check(a.center.try_neg(
 accumulate!([T: IntervalEndpoint + Mean] Ball<T>, []; check(Self::new(T::ORIGIN, T::ORIGIN)), check(Self::new(one(), T::ORIGIN)));
 
 // Sums and products are exact. Quotients use the default precision.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 operators! {
     [] Ball<Decimal>, [];
     + |a, b| check(a.add_with(b, &mut { Context::UNLIMITED }));
@@ -72,7 +74,7 @@ operators! {
     * |a, b| check(a.mul_with(b, &mut { Context::UNLIMITED }));
     / |a, b| check(a.div_with(b, &mut { Context::DEFAULT }));
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 accumulate!([] Ball<Decimal>, []; check(Self::new(Decimal::ZERO, Decimal::ZERO)), check(Self::new(Decimal::ONE, Decimal::ZERO)));
 
 impl<T: Arithmetic> Ball<T> {
@@ -330,15 +332,15 @@ impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod complex;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod products;
 
 /// Preserve the outward endpoint calculation, including its range checks
 /// and flags. A binary radius much smaller than the center can disappear
 /// between adjacent endpoints at the requested precision.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn linear<C: FloatContext>(
     a: &Ball<C::Value>,
     b: &Ball<C::Value>,
@@ -397,7 +399,7 @@ fn linear<C: FloatContext>(
 /// Binary addition and subtraction also check for a narrower exact
 /// center and radius. The context retains flags from forming the
 /// outward endpoint bounds even when the final ball is exact.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<T: Arithmetic + Convert> Ball<T> {
     /// Enclose the ball at the given precision and exponent limits.
     ///
@@ -518,12 +520,12 @@ impl<T: fmt::Display> fmt::Display for Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod division;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod roots;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Ball<Decimal> {
     /// Enclose the natural logarithm of every value in the ball.
     /// The radius covers the directed [`Interval::ln_with`] bounds,

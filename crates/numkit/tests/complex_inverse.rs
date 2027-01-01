@@ -118,7 +118,7 @@ fn extremes_and_nonfinite_inputs() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_default_precision() -> Test {
     use numkit::{Context, Decimal};
@@ -140,7 +140,7 @@ fn decimal_default_precision() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn distant_decimal_components_keep_the_reciprocal() -> Test {
     use numkit::Decimal;

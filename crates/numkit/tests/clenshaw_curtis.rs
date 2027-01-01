@@ -1,5 +1,5 @@
 //! Independent moment-system weights, adaptive diagnostics and callback budgets.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{
     ClenshawCurtisStop::{Converged, EvaluationLimit, Resolution, ZeroWidth},

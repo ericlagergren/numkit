@@ -47,7 +47,7 @@ fn unsigned_denominator_limits() -> Result<(), ConversionError> {
     check(b.decimal_digits(), 18, [2, 7, 1, 0, 5]);
     check(c.decimal_digits(), 37, [1, 4, 6, 9, 3]);
     check(d.decimal_digits(), 76, [4, 3, 1, 8, 0]);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         use numkit::Rational;
 
@@ -68,7 +68,7 @@ fn unsigned_denominator_limits() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_and_promoted_streams() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

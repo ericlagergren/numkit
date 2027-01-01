@@ -28,7 +28,7 @@ fn decimal_formats() {
     formats!(Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
         Fixed32<3>, Fixed64<3>, Fixed96<3>, Fixed128<3>, Fixed256<3>, Numeric<10, 3>,
         Scaled96, Scaled128, Scaled256, Compact64, DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     formats!(numkit::Decimal);
 }
 
@@ -73,7 +73,7 @@ fn signed_boundaries() {
     assert_eq!(x.to_f64().value() as f32, 1.000_000_2);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn arbitrary_coefficients() {
     use numkit::Decimal;
@@ -150,7 +150,7 @@ fn mpfr_vectors() {
         // Longer coefficients are tested only by the arbitrary-precision path.
         let bounded = (input.split('e').next().unwrap().len() <= 70)
             .then(|| input.parse::<Bid256>().unwrap());
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         let decimal = input.parse::<numkit::Decimal>().unwrap();
         for mode in [
             Rounding::HalfEven,
@@ -172,7 +172,7 @@ fn mpfr_vectors() {
             if let Some(x) = bounded {
                 verify!(x);
             }
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             verify!(decimal);
         }
         assert!(fields.next().is_none());

@@ -1,5 +1,5 @@
 //! Exact comparisons and directed bounds on closed decimal balls.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Ball, Context, ConversionError, Decimal, Interval, Rational, Rounding, Status};
 

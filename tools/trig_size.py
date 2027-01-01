@@ -31,7 +31,7 @@ name = "trig-size"
 version = "0.0.0"
 edition = "2024"
 [dependencies]
-numkit = {{ package = '{package}', path = '{root}', features = ["alloc"] }}
+numkit = {{ package = '{package}', path = '{root}', features = ["apd"] }}
 [profile.release]
 strip = true
 """)

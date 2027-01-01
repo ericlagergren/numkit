@@ -46,7 +46,7 @@ macro_rules! text {
             /// check can precede the validation of the syntax.
             pub fn parse_decimal(s: &str) -> Result<Self, ConversionError> {
                 match parse::bounded(s) {
-                    #[cfg(feature = "alloc")]
+                    #[cfg(feature = "apr")]
                     Err(ConversionError::Range) => {
                         Self::try_from(super::Rational::parse_narrow(s)?)
                     }
@@ -81,7 +81,7 @@ macro_rules! text {
             /// [`ConversionError::DivisionByZero`].
             fn from_str(s: &str) -> Result<Self, Self::Err> {
                 match read(s) {
-                    #[cfg(feature = "alloc")]
+                    #[cfg(feature = "apr")]
                     Err(ConversionError::Range) => Self::try_from(s.parse::<super::Rational>()?),
                     result => Self::fit(result?),
                 }
@@ -94,7 +94,7 @@ text!(Rational64);
 text!(Rational128);
 text!(Rational256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl fmt::Display for super::Rational {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.numerator())?;
@@ -108,14 +108,14 @@ impl fmt::Display for super::Rational {
 /// Read decimal digits of any length. The parser of `BigUint` takes
 /// quadratic time, but grouping digits and joining the groups in halves
 /// follows the cost of multiplication.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 fn integer(digits: &str) -> Result<crate::BigUint, ConversionError> {
     crate::Coeff::from_text(digits.as_bytes(), digits.len())
         .map(|n| n.big())
         .ok_or(ConversionError::Invalid)
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl FromStr for super::Rational {
     type Err = ConversionError;
     /// Parse a signed integer or a fraction with an unsigned denominator.
@@ -139,7 +139,7 @@ impl FromStr for super::Rational {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod decimal;
 
 mod format;

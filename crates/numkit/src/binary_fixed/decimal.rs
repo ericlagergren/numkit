@@ -157,7 +157,7 @@ crate::traits::decompose::formats!(bounded);
 /// Clip the input beyond every possible rounding boundary. Every grid
 /// point and midpoint for F ≤ 64 is a multiple of 10⁻⁶⁵. Replacing a
 /// discarded nonzero tail by 10⁻⁶⁶ preserves its side of every boundary.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn prefix(x: &crate::Decimal) -> Result<Value, ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
@@ -180,21 +180,21 @@ fn prefix(x: &crate::Decimal) -> Result<Value, ConversionError> {
 }
 
 /// Read just enough of an arbitrary-precision decimal for the grid.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! decimal_value {
     ($x:expr) => {
         prefix($x)
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     to_binary!(Q64, to_q64_round, to_q64_exact, decimal_value);
     to_binary!(UQ64, to_uq64_round, to_uq64_exact, decimal_value);
 }
 
 /// Retain the exact terminating expansion of the binary input.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! to_decimal {
     ($name:ident) => {
         impl<const F: u8> From<$name<F>> for crate::Decimal
@@ -208,7 +208,7 @@ macro_rules! to_decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 to_decimal!(Q64);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 to_decimal!(UQ64);

@@ -134,7 +134,7 @@ macro_rules! interchange {
             const fn math_result(z: (Fields, Status)) -> (Self, Status) {
                 Self::result(z)
             }
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Convert to an arbitrary-precision decimal without loss.
             pub fn to_decimal(self) -> Decimal {
                 self.fields().decimal()
@@ -308,7 +308,7 @@ macro_rules! interchange {
                 Some(Self::encode(Decoded::finite(neg, m, e)))
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Lossless conversion to arbitrary precision, canonicalizing redundant encodings.
             pub const fn to_decimal(self) -> Decimal {
                 self.fields().decimal()

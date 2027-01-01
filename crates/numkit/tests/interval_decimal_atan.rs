@@ -1,5 +1,5 @@
 //! Arctangent reduction, alternating remainders and limiting angles.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval,

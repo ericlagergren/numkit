@@ -1,5 +1,5 @@
 //! Negative roots counted from the origin, including directed rounding.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Exact decimal cuts, flags and preferred exponents of real algebraic numbers.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     AlgebraicReal as A, BigUint, Context, ConversionError, Decimal, Rational as Q,

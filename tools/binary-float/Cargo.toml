@@ -20,7 +20,7 @@ name = "series_cost"
 required-features = ["compare"]
 
 [dev-dependencies]
-numkit = { path = "../../crates/numkit", features = ["alloc"] }
+numkit = { path = "../../crates/numkit", features = ["apb"] }
 
 [features]
 compare = ["dep:rug", "rug/std", "dep:dashu-float"]

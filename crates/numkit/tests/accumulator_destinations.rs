@@ -74,9 +74,9 @@ fn every_owned_interchange_source_and_destination() -> Test {
             compare!(sum, dot, "1.234565".parse::<$s>()?, "-5e-98".parse::<$s>()?);
         }};
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     destinations!(source);
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     {
         source!(Bid32, DECIMAL32);
         source!(Dpd32, DECIMAL32);
@@ -219,7 +219,7 @@ fn empty_signed_zeros_and_cancellation_keep_the_preferred_quantum() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn exact_decimal_oracle_for_all_destinations_and_modes() -> Test {
     use numkit::{Context, Decimal};

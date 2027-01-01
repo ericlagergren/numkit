@@ -15,8 +15,6 @@
 
 use core::cmp::Ordering;
 
-use num_bigint::BigUint;
-
 use crate::{
     Context, Decimal, Rounding, Status,
     bounded::compact::{POW10, compact_digits},
@@ -38,19 +36,6 @@ const EXACT: usize = 2 * LONGEST + 2;
 const _: () = assert!(TEN.len() >= EXACT + 2);
 /// Longest coefficient of the arithmetic in two limbs.
 const PAIR: usize = 38;
-
-/// Convert limbs, least significant first.
-fn integer(m: &Pair) -> BigUint {
-    let (mut words, mut i) = ([0; 16], 0);
-    for limb in m.0.iter().chain(&m.1) {
-        words[i] = *limb as u32;
-        words[i + 1] = (limb >> 32) as u32;
-        i += 2;
-    }
-    // Leave out the zeros above short values.
-    let used = if is_zero(&m.1) { 8 } else { 16 };
-    BigUint::from_slice(&words[..used])
-}
 
 /// Store a magnitude inline if it fits.
 #[inline]
@@ -82,11 +67,6 @@ fn load(words: &[u64]) -> Option<Pair> {
         m = (lo, hi);
     }
     Some(m)
-}
-
-/// Compute 10^n for an exponent in the table.
-pub(crate) fn ten(n: usize) -> Option<BigUint> {
-    TEN.get(n).map(integer)
 }
 
 /// Drop between one and 139 places, leaving at most 70 digits. Return the

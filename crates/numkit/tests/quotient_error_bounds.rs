@@ -1,5 +1,5 @@
 //! Maximum-error certificates for supplied rational approximants.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{ConversionError, Rational as Q, RationalPolynomial as P};
 

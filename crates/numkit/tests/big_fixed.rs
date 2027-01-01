@@ -1,5 +1,5 @@
 //! Large coefficients, scale conversion and fixed decimal rounding.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use core::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;

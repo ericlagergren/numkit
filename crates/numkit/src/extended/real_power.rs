@@ -4,7 +4,7 @@
 use super::{
     Arithmetic, Ceiling, ConversionError, Convert, Decoration, ExtendedInterval, Floor, Rounding,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, interval::directed};
 use crate::{
     DecimalInterchange,
@@ -122,7 +122,7 @@ impl<T: DecimalInterchange> ExtendedInterval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Enclose x^y on positive bases and extend by zero at x = 0 for
     /// strictly positive y. Discarding any pair weakens the decoration

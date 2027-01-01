@@ -1,5 +1,5 @@
 //! Exact reference fractions and exponent boundaries for binary means.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

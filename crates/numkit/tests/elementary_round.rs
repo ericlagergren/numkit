@@ -153,7 +153,7 @@ fn binary_powers() -> Result<(), ConversionError> {
 }
 
 /// Runtime scales beyond the short table still use the extended reduction.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn extended_reduction() -> Result<(), ConversionError> {
     let x = Scaled128::new(7, -40_000);
@@ -204,7 +204,7 @@ fn pair_matches_components() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// A context rounds the pair like separate calls, with the same conditions.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_pair_matches_components() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal};

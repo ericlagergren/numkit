@@ -198,8 +198,11 @@ fn unavailable_alignment_signals_storage_failure() -> Result<(), Box<dyn std::er
             assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
             assert!(cx.sub(&half, &shape).is_nan());
             assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-            assert!(cx.hurwitz_zeta(&Decimal::ZERO, &shape).is_nan());
-            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+            #[cfg(feature = "special")]
+            {
+                assert!(cx.hurwitz_zeta(&Decimal::ZERO, &shape).is_nan());
+                assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+            }
         }
     }
     Ok(())

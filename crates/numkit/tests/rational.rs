@@ -12,7 +12,7 @@ fn default_is_zero() {
     zero::<Rational128>();
     zero::<Rational256>();
     assert_eq!(Rational256::default(), Rational256::ZERO);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         zero::<numkit::Rational>();
         assert_eq!(numkit::Rational::default(), numkit::Rational::ZERO);
@@ -111,7 +111,7 @@ fn all_words() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promotion() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational as R};
@@ -168,7 +168,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn repeating() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal, ExactDivisionError, Rational, Status};
@@ -215,7 +215,7 @@ fn closed_intervals() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn recover_third() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -270,7 +270,7 @@ fn bounded_oracle() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn big_bounds() -> Result<(), ConversionError> {
     use numkit::{
@@ -314,7 +314,7 @@ fn powers_and_rounding() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn large_roots() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -325,7 +325,7 @@ fn large_roots() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn large_powers() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -372,7 +372,7 @@ fn text_roundtrip() -> Result<(), ConversionError> {
     for bad in ["", "/", "-", "-/3", "1/", "1/0", "2/-4", "3/4/5", " 2"] {
         assert!(bad.parse::<Rational64>().is_err());
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     assert_eq!("-42/7".parse::<numkit::Rational>()?.to_string(), "-6");
     Ok(())
 }
@@ -406,7 +406,7 @@ fn bounded_context() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn full_context() -> Result<(), ConversionError> {
     use numkit::{
@@ -435,7 +435,7 @@ fn full_context() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn wide_gcd_oracle() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -540,7 +540,7 @@ fn native_products_match_wide() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_assignment() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -587,7 +587,7 @@ fn decimal_denominators() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn decimal_ratio_oracle() -> Result<(), ConversionError> {
     use numkit::{Decimal, Rational};
@@ -606,7 +606,7 @@ fn decimal_ratio_oracle() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_exact_cofactors() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -624,7 +624,7 @@ fn promoted_exact_cofactors() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn shared_components_after_reciprocal() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -645,7 +645,7 @@ fn shared_components_after_reciprocal() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn matched_crosses() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -675,7 +675,7 @@ fn matched_crosses() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_shared_products() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -698,7 +698,7 @@ fn inline_shared_products() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_common_denominator_products() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -717,7 +717,7 @@ fn promoted_common_denominator_products() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_product_edges() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -736,7 +736,7 @@ fn promoted_product_edges() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn paired_product_and_general_constructor_agree() -> Result<(), ConversionError> {
     use std::collections::HashSet;
@@ -765,7 +765,7 @@ fn paired_product_and_general_constructor_agree() -> Result<(), ConversionError>
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_pair_boundaries() -> Result<(), ConversionError> {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -803,7 +803,7 @@ fn inline_pair_boundaries() -> Result<(), ConversionError> {
 
 /// Exercise both directions of the binary/decimal boundary, including
 /// internally zero words, a promoted denominator and inline cancellation.
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn promoted_decimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigUint, Decimal, Rational};
@@ -823,7 +823,7 @@ fn promoted_decimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn identity_exponents() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

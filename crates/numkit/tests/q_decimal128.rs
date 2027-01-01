@@ -122,7 +122,7 @@ where
                 Dpd64::from_rational_round(rx, mode)?.0
             );
         }
-        #[cfg(feature = "alloc")]
+        #[cfg(all(feature = "apd", feature = "apr"))]
         {
             use numkit::{Decimal, Rational};
             let dx = Decimal::from(x);
@@ -148,7 +148,7 @@ fn rational_conversion_checks() -> Test {
     compare::<128>()
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn promoted_ties_and_rounding_carries() -> Test {
     use numkit::{Context, Decimal as D, MAX_EXPONENT};
@@ -202,7 +202,7 @@ fn promoted_ties_and_rounding_carries() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn prefix_lengths_against_full_big_integers() -> Test {
     use num_bigint::BigUint;

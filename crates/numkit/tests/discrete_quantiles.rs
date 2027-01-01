@@ -1,5 +1,5 @@
 //! Adjacent jumps at independent reference counts for both discrete laws.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{Context, Decimal, Status, discrete::Binomial};
 

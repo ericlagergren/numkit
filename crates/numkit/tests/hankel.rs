@@ -1,5 +1,5 @@
 //! Integer-order Hankel functions with independent complex K references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Complex, Context, Decimal as D, Rounding, Status};
 

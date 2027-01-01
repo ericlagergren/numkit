@@ -1,6 +1,6 @@
 //! Recover one interval operand from a sum or a difference.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal;
 
 use super::{Ceiling, ConversionError, Floor, Interval, IntervalEndpoint, Mean, Rounding};

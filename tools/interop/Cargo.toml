@@ -12,7 +12,7 @@ diesel = ["dep:diesel", "numkit/diesel"]
 postgres-types = ["dep:bytes", "dep:postgres-types", "numkit/postgres-types"]
 sqlx = ["dep:sqlx", "numkit/sqlx"]
 live = [
-	"numkit/default",
+	"numkit/apd",
 	"diesel",
 	"diesel/postgres",
 	"postgres-types",

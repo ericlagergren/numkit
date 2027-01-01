@@ -158,7 +158,7 @@ fn merge_up_to_term_limit() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_oracle() {
     use numkit::{Context, Decimal};
@@ -233,7 +233,7 @@ fn exact_window_edges() -> Result<(), ConversionError> {
     macro_rules! check {
         ($t:ty) => {{
             type T = $t;
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             {
                 assert!(size_of::<ExactSum<T>>() <= 264);
                 assert!(size_of::<ExactDot<T>>() <= 264);

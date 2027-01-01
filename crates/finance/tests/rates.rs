@@ -1,7 +1,7 @@
 //! Verify both conversion directions by raising exact rational factors.
-#![cfg(feature = "alloc")]
 
 use numkit::{Context, ConversionError, Decimal, Rational, Rounding, Status};
+use numkit_finance::ContextFinance;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 const MODES: [Rounding; 10] = [

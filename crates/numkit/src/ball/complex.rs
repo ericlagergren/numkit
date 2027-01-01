@@ -1,5 +1,6 @@
 //! Outward arithmetic for closed Cartesian products of two real balls.
 
+#[cfg(feature = "apb")]
 mod binary;
 mod sqrt;
 

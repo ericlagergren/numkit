@@ -54,7 +54,7 @@ fn parity() -> Result {
         Compact64,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>()?;
     Ok(())
 }
@@ -114,7 +114,7 @@ fn exact_limits() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn differential() -> Result {
     use numkit::Decimal;

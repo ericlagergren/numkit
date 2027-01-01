@@ -1,5 +1,5 @@
 //! Reverse scalar gradients, repeated sweeps and tape isolation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{Bid64, ConversionError, Dual, Rational, dec, reverse::Tape};
 

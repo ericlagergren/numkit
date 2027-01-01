@@ -90,7 +90,7 @@ fn every_format() -> Test {
     check::<Dpd96>()?;
     check::<Dpd128>()?;
     check::<Dpd256>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>()?;
     Ok(())
 }
@@ -348,7 +348,7 @@ fn subnormal_half_plus_one_over_twice_the_denominator() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_at_and_between_ranks() -> Test {
     use numkit::{Context, Decimal};
@@ -570,7 +570,7 @@ fn frequencies_keep_signed_zeros_and_cohorts() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_frequency_context() -> Test {
     use numkit::{Context, Decimal};

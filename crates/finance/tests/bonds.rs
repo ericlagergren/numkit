@@ -1,9 +1,7 @@
 //! Periodic coupon prices and normalized derivatives.
-#![cfg(feature = "alloc")]
 
-use numkit::{
-    Context, ConversionError, Decimal, FixedCouponBond, Rational, RootStop, Rounding, Status,
-};
+use numkit::{Context, ConversionError, Decimal, Rational, RootStop, Rounding, Status};
+use numkit_finance::FixedCouponBond;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -344,7 +342,7 @@ fn regression_review_fixes() -> Test {
     let ex = perp_above.settlement_bounds_with(
         &Decimal::new(5, 2),
         &Rational::ZERO,
-        numkit::CouponEntitlement::Ex,
+        numkit_finance::CouponEntitlement::Ex,
         20,
     )?;
     assert!(ex.dirty.width_with(&mut Context::new(30)?)? < Decimal::new(1, 15));

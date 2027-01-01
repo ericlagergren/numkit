@@ -1,5 +1,5 @@
 //! Weighted counts with exposures, log-rate offsets and exact oracles.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     ConversionError, Decimal as D,
