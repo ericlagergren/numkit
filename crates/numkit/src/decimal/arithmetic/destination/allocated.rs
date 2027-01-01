@@ -599,7 +599,9 @@ impl Context {
             return self.finish_in(out, neg, exp - shift, true);
         }
         // An integer quotient in a wide context needs no scale expansion.
-        if self.p >= 128 && y.small.is_none() && a.len() >= b.len() {
+        // A negative shift leaves at least p + 1 quotient digits, so a
+        // rounded context can use the guarded quotient directly.
+        if self.p >= 128 && (shift >= 0 || self.exact) && y.small.is_none() && a.len() >= b.len() {
             let (q, sticky, _) = scratch.write_quotient(&mut words, a, b, 0);
             if !sticky {
                 out.coeff = q;

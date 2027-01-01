@@ -361,6 +361,80 @@ fn three_word_alignment() {
     }
 }
 
+#[test]
+fn rounds_long_dividends_with_discarded_words() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    for (p, divisor) in [(16, 1_234_567_890_123_456u64.into()), (128, ten(40) + 7u8)] {
+        let y = Decimal::from_parts(false, divisor.clone(), -2).unwrap();
+        let even = ten(p as i64 + 1) * 2u8;
+        for places in [1, 18, 19, 20, 76, 4096] {
+            let scale = ten(places);
+            let midpoint = (&even + 50u8) * &divisor * &scale;
+            // A nonzero low digit can move an apparent tie above the midpoint.
+            for n in [
+                &even * &divisor * &scale,
+                &midpoint - 1u8,
+                midpoint.clone(),
+                &midpoint + 1u8,
+                &midpoint + &scale,
+            ] {
+                for neg in [false, true] {
+                    let x = Decimal::from_parts(neg, n.clone(), -5).unwrap();
+                    for mode in MODES {
+                        let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                        let (want, flags) = rounded((neg, n.clone(), -3), &divisor, p, mode);
+                        assert_eq!(
+                            cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch)
+                                .total_cmp(&want),
+                            Ordering::Equal,
+                            "p={p}, places={places}, {mode:?}, {out} vs {want}"
+                        );
+                        assert_eq!(cx.status(), flags);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rounds_long_integer_quotients_at_exponent_limits() {
+    let p = 128;
+    let divisor = ten(40) + 7u8;
+    let y = Decimal::from_parts(false, divisor.clone(), 0).unwrap();
+    let even = ten(p as i64 + 1) * 2u8;
+    let midpoint = (&even + 50u8) * ten(40);
+    for n in [&even * ten(40), midpoint.clone(), midpoint + 1u8] {
+        for adjusted in [-179, -178, -177, -51, -50, 50, 51] {
+            let exponent = adjusted - (p as i64 + 41);
+            let exact = Decimal::from_parts(false, n.clone(), exponent).unwrap();
+            let x = Decimal::from_parts(false, &n * &divisor, exponent).unwrap();
+            for mode in MODES {
+                let mut cx = Context::new(p)
+                    .unwrap()
+                    .with_exponents(-50, 50)
+                    .unwrap()
+                    .with_clamp(true)
+                    .with_rounding(mode);
+                let mut reference = cx;
+                assert_eq!(
+                    cx.div(&x, &y).total_cmp(&reference.round(&exact)),
+                    Ordering::Equal
+                );
+                assert_eq!(cx.status(), reference.status());
+            }
+            for mut cx in [
+                Context::new(Context::MAX_PRECISION).unwrap(),
+                Context::UNLIMITED,
+            ] {
+                assert_eq!(cx.div(&x, &y).total_cmp(&exact), Ordering::Equal);
+                assert_eq!(cx.status(), Status::EMPTY);
+            }
+        }
+    }
+}
+
 /// Each pair of lengths picks its own scale, and an edge of either length
 /// moves the last place. The long dividends scale the divisor instead.
 #[test]

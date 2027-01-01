@@ -132,9 +132,12 @@ fn truncate<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     places: usize,
 ) -> bool {
     let count = places / 19;
-    let mut lost = a[..count].iter().any(|&v| v != 0);
-    a.copy_within(count.., 0);
-    a.truncate(a.len() - count);
+    let mut lost = false;
+    if count != 0 {
+        lost = a[..count].iter().any(|&v| v != 0);
+        a.copy_within(count.., 0);
+        a.truncate(a.len() - count);
+    }
     if !places.is_multiple_of(19) {
         let shift = SHIFTS[places % 19];
         let mut q = shift.quotient(a[0]);
@@ -708,13 +711,16 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         shift: i64,
     ) -> (allocated!(D, Coeff), bool, usize) {
         self.temp.clear();
-        self.temp.extend_from_slice(a);
-        let mut sticky = false;
-        if shift < 0 {
-            sticky = truncate(&mut self.temp, (-shift) as usize);
+        let (mut sticky, discarded) = if shift < 0 {
+            let places = (-shift) as usize;
+            let (discarded, retained) = a.split_at(places / 19);
+            self.temp.extend_from_slice(retained);
+            (truncate(&mut self.temp, places % 19), discarded)
         } else {
+            self.temp.extend_from_slice(a);
             scale(&mut self.temp, shift as usize);
-        }
+            (false, &[][..])
+        };
         let k = self.temp.len() - d.len();
         let mut small = [0; 3];
         let words = if k < small.len() {
@@ -749,8 +755,11 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             } else {
                 super::divide_many(&mut self.temp, d, words, self.scratch.words(space));
             }
-            sticky |= len(&self.temp[..d.len()]) != 0;
+            sticky = sticky || len(&self.temp[..d.len()]) != 0;
         }
+        // The remainder of a / (d × 10^places) is the truncated
+        // dividend's remainder × 10^places plus the discarded digits.
+        sticky = sticky || discarded.iter().any(|&word| word != 0);
         if k < small.len() {
             if let Some(mut q) = inline_words(&small) {
                 let mut removed = 0;
@@ -886,4 +895,26 @@ fn plan_retention() {
     let mut once = Scratch::new().transient();
     assert!(!once.plan(1024, 3072));
     assert!(once.roots.is_empty());
+}
+
+#[test]
+fn guarded_quotient_keeps_only_the_retained_dividend_words() {
+    let mut dividend = alloc::vec![0; 257];
+    let mut scratch = Scratch::new();
+    let mut out = Vec::new();
+    let shift = -(19 * 256 + 1);
+    // The three nonzero remainders occur in a discarded word, a partial
+    // word, and the retained dividend's division, respectively.
+    for (head, tail, sticky) in [
+        (200, 0, false),
+        (200, 1, true),
+        (201, 0, true),
+        (210, 0, true),
+    ] {
+        dividend[256] = head;
+        dividend[0] = tail;
+        let result = scratch.write_quotient(&mut out, &dividend, &[2], shift);
+        assert_eq!(result, (Coeff::Small(10), sticky, 0));
+        assert!(scratch.temp.capacity() < dividend.len());
+    }
 }
