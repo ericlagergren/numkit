@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/limits-turns.yml
       - crates/numkit/benches/trig_units.rs
+      - crates/numkit/src/math/trig/units.rs
 permissions:
   contents: read
 concurrency:
@@ -26,6 +27,7 @@ jobs:
       - run: uname -sm && lscpu && rustc -Vv
       - name: Benchmark proposed kernels
         run: cargo bench --locked -p numkit --features apd --bench trig_units
+      - run: cargo test --release --locked -p numkit --features apd --test trig_units --test half_turn
       - name: Benchmark base kernels with the same harness
         if: github.event_name == 'pull_request'
         env:

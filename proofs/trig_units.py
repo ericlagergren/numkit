@@ -6,11 +6,10 @@ from odd_rational import prove
 
 
 p, digits = z.Reals("p digits")
-extra = z.If(digits > p, digits - p, 0)
-work = p + extra + 32
+work = p + digits + 32
 prove("turn conversion keeps residue and destination digits",
       [p >= 1, digits >= 1],
-      z.And(work == z.If(digits > p, digits, p) + 32,
+      z.And(work - digits >= p + 32,
             work >= digits + 32, work >= p + 32))
 
 # The numerator is twice the residue. The division scales it by w+1

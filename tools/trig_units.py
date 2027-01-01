@@ -33,8 +33,8 @@ if __name__ == "__main__":
     for op in ("cos", "tan"):
         lo, hi = (endpoint(op == "tan", mode) for mode in (DOWN, UP))
         values = []
-        for mode in (d.ROUND_FLOOR, d.ROUND_CEILING):
-            cx = d.Context(prec=24, rounding=mode)
+        for prec, mode in ((24, d.ROUND_FLOOR), (24, d.ROUND_CEILING), (50, d.ROUND_HALF_EVEN)):
+            cx = d.Context(prec=prec, rounding=mode)
             a, b = (cx.create_decimal(x) for x in (lo, hi))
             if a != b or not cx.flags[d.Inexact]:
                 raise ArithmeticError(f"ambiguous {op} result for {mode}")

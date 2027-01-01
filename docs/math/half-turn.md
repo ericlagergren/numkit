@@ -194,8 +194,9 @@ gives 60.
   inputs in the domain.
 
 These functions use 32 guard digits and approximate rounding. The forward
-conversion starts at the larger of the destination precision and the
-number of significant digits in the exact residue. The inverse conversion
+conversion adds the significant digits of the exact residue to the
+destination precision before adding the guard digits. This leaves a
+full result after cancellation near a zero or pole. The inverse conversion
 starts at the destination precision. Working contexts must fit
 [`Context::MAX_PRECISION`](../../crates/numkit/src/decimal/context.rs) and
 coefficient storage. If the guarded precision or workspace cannot be

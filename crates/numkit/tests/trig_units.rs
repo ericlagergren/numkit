@@ -305,6 +305,21 @@ fn directed_rounding_with_a_long_residue() -> Test {
 }
 
 #[test]
+fn pole_cancellation_preserves_destination_digits() -> Test {
+    // Independently rounded by tools/trig_units.py. Merely keeping the
+    // longer of the input and result widths loses the last 18 digits.
+    let mut c = Context::new(50)?;
+    let x = Decimal::from(90) + Decimal::new(1, 100_000);
+    let cos: Decimal = "-1.7453292519943295769236907684886127134428718885417e-100002".parse()?;
+    let tan: Decimal = "-5.7295779513082320876798154814105170332405472466564e100001".parse()?;
+    assert_eq!(c.cos_u(&x, 360), cos);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(c.tan_u(&x, 360), tan);
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
 fn directed_rounding_with_a_wide_destination() -> Test {
     let mut c = Context::new(100_000)?;
     let tiny = Decimal::new(1, 100_100);
@@ -367,5 +382,20 @@ fn guard_digits_must_fit_the_context() -> Test {
     assert_eq!(c.sin_u(&Decimal::from(30), 360), Decimal::new(5, 1));
     assert_eq!(c.asin_u(&Decimal::new(5, 1), 360), Decimal::from(30));
     assert_eq!(c.clear_status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn units_below_guarded_grid_keep_direction_and_flags() -> Test {
+    let x: Decimal = "1e-1000000000000000800".parse()?;
+    for mode in [Rounding::Ceiling, Rounding::Floor] {
+        let mut c = Context::new(16)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.signal_underflow(false);
+        assert_eq!(c.atan_u(&x, 360), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+        assert_eq!(c.tan_u(&x, 360), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+    }
     Ok(())
 }

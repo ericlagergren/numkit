@@ -85,18 +85,26 @@ impl Context {
                 }
             }
         }
-        // Retain all significant input digits near zeros and poles.
-        let Some(p) = self.unit_places(digits.saturating_sub(self.p)) else {
+        // Subtracting an axis or pole can consume the entire residue width.
+        // Keep a full destination precision beyond that cancellation.
+        let Some(p) = self.unit_places(digits) else {
             return self.limit();
         };
         let mut guard = Self { p, ..Self::DEFAULT };
         let twice = exact.add(&r, &r);
         let angle = guard.div(&twice, &units);
-        if !angle.is_finite()
-            || guard.status().contains(Status::INSUFFICIENT_STORAGE)
-            || (angle.is_zero() && !r.is_zero())
-        {
+        if !angle.is_finite() || guard.status().contains(Status::INSUFFICIENT_STORAGE) {
             return self.limit();
+        }
+        if angle.is_zero() && !r.is_zero() {
+            // Losing a nonzero angle below the guarded grid leaves
+            // sin and tan far below half a destination unit even
+            // after multiplication by π. Cosine is just below one.
+            return if op == Circular::Cos {
+                self.near(&Decimal::ONE, true)
+            } else {
+                self.signal_underflow(r.neg)
+            };
         }
         match op {
             Circular::Sin => self.sin_pi(&angle),
@@ -176,6 +184,10 @@ impl Context {
         };
         if !angle.is_finite() || w.status().contains(Status::INSUFFICIENT_STORAGE) {
             return self.limit();
+        }
+        if angle.is_zero() && w.status().contains(Status::INEXACT) {
+            // Scaling by u/2 recovers at most 19 of 32 guard digits.
+            return self.signal_underflow(angle.neg);
         }
         let scale = w.mul(&units, &HALF);
         self.mul(&angle, &scale)
