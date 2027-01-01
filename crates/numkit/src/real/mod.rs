@@ -43,7 +43,9 @@ pub mod global;
 
 mod adaptive;
 use adaptive::Limits;
-pub use adaptive::{Accuracy, Evaluator, Progress};
+#[cfg(all(test, feature = "solve"))]
+pub(crate) use adaptive::Progress;
+pub use adaptive::{Accuracy, Evaluator};
 #[cfg(feature = "real")]
 mod affine;
 #[cfg(feature = "real")]

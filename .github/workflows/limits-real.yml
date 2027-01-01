@@ -1,0 +1,50 @@
+name: Native real benchmarks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/limits-real.yml
+      - crates/numkit/tests/measured_complex_precision.rs
+      - crates/numkit/src/real/**
+permissions:
+  contents: read
+concurrency:
+  group: limits-real-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: uname -sm && lscpu && rustc -Vv
+      - name: Benchmark proposed kernels
+        run: cargo test --locked -p numkit --no-default-features --features real --release --test measured_complex_precision -- --ignored --nocapture
+      - name: Compare public enclosures to independent references
+        run: cargo test --locked -p numkit --features real --release --test measured_complex_precision --test real_absolute
+      - name: Benchmark base kernels with the same harness
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CARGO_TARGET_DIR: target-base
+        run: |
+          git restore --source="$BASE" -- crates/numkit/src
+          cargo test --locked -p numkit --no-default-features --features real --release --test measured_complex_precision -- --ignored --nocapture
+
+  evaluator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p numkit --features real,solve --lib instrumented::
+      - run: cargo test --locked -p numkit --features real,solve --test real -- complex_ argument:: evidence:: evaluation::
+      - run: cargo check --locked --manifest-path tools/noalloc/Cargo.toml --features count --examples --bin noalloc

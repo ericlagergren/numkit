@@ -1,7 +1,7 @@
 //! Both standard normal tails, including inputs where a rounded CDF is one.
 use numkit::{
     Ball, Context, Decimal as D,
-    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
 
 use super::Probe;
@@ -39,7 +39,7 @@ fn arb_relative_accuracy_and_outward_grids() -> Result {
     for (t, cdf, sf) in references()? {
         let point = Real::try_from(t.clone())?;
         for (f, target) in [(point.clone().normal_cdf(), &cdf), (point.normal_sf(), &sf)] {
-            let result = f.at_accuracy(Accuracy::relative(D::new(1, 48)), 160);
+            let result = f.at_accuracy(super::Goal::relative(D::new(1, 48)), 160);
             let y = result?;
             assert!(y.encloses(target.clone()), "lazy at {t}, got {y}");
             let (a, b) = y.into_bounds();
@@ -143,7 +143,7 @@ fn exact_center_empty_sets_and_limits() -> Result {
 #[test]
 fn limited_lazy_work_and_precision() -> Result {
     let tail = Real::from(40).normal_sf();
-    let goal = Accuracy::relative(D::new(1, 36));
+    let goal = super::Goal::relative(D::new(1, 36));
     let mut eval = tail.evaluator();
     eval.step()?;
     let mut cx = Context::new(128)?;

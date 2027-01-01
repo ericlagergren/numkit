@@ -187,7 +187,7 @@ fn refinement_limits_even_when_no_trial_is_needed() -> Test {
     for budget in [65, usize::MAX] {
         assert_eq!(f.refine_root_disk_at(&c, &D::ONE, budget, 8), limit);
     }
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(f.refine_root_disk_at(&c, &D::ONE, 0, p), limit);
     }
     let invalid = Err(RealError::Domain);
@@ -214,7 +214,7 @@ fn invalid_inputs_checked_even_for_zero() -> Test {
     for r in [D::ZERO, -D::ONE] {
         assert_eq!(f.count_roots_in_disk_at(&c, &r, 16), bad);
     }
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         let answer = f.count_roots_in_disk_at(&c, &D::ONE, p);
         assert_eq!(answer, Err(RealError::Limit));
     }
@@ -319,7 +319,7 @@ fn cover_limits_and_empty_inputs() -> Test {
     let limit = Err(RealError::Limit);
     assert_eq!(constant.certify_root_cover_at(&disks, 16), limit);
     assert_eq!(constant.certify_root_cover_at(&[], 0), limit);
-    assert_eq!(constant.certify_root_cover_at(&[], 4097), limit);
+    assert!(constant.certify_root_cover_at(&[], 4097)?.complete);
     let invalid = [disk(0, 0, 1), disk(2, 0, 0)];
     let domain = Err(RealError::Domain);
     assert_eq!(constant.certify_root_cover_at(&invalid, 16), domain);
@@ -409,7 +409,7 @@ fn constant_families_limits_and_vanishing_separation() -> Test {
     let limit = Err(RealError::Limit);
     let too_many = vec![center(0, 0); 65];
     assert_eq!(empty.certify_simple_roots_at(&too_many, 0, 16), limit);
-    for (budget, p) in [(9, 1), (usize::MAX, 1), (0, 0), (0, 4097)] {
+    for (budget, p) in [(9, 1), (usize::MAX, 1), (0, 0), (0, usize::MAX)] {
         assert_eq!(empty.certify_simple_roots_at(&[], budget, p), limit);
     }
     for x in [D::INFINITY, -D::INFINITY, D::NAN] {
@@ -520,7 +520,7 @@ fn validate_newton_limits_before_accepting_or_skipping_iterations() -> Test {
     let limit = Err(RealError::Limit);
     let excessive = one.correct_simple_roots_at(&[], usize::MAX, 8, 1);
     assert_eq!(excessive, limit);
-    for (steps, budget, p) in [(9, 0, 1), (0, 9, 1), (0, 0, 0), (8, 8, 4097)] {
+    for (steps, budget, p) in [(9, 0, 1), (0, 9, 1), (0, 0, 0), (8, 8, usize::MAX)] {
         assert_eq!(one.correct_simple_roots_at(&[], steps, budget, p), limit);
     }
     let too_many = vec![center(0, 0); 65];

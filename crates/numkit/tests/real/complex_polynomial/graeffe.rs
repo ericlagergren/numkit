@@ -122,7 +122,7 @@ fn zero_budget_and_invalid_inputs() -> Test {
     let f = P::new(&[point(1, 0)?])?;
     let zero = f.count_roots_with_graeffe_at(&c, &D::ONE, 0, 8)?;
     assert_eq!(zero, Some(0));
-    for (steps, p) in [(9, 8), (usize::MAX, 8), (0, 0), (1, 4097)] {
+    for (steps, p) in [(9, 8), (usize::MAX, 8), (0, 0), (1, usize::MAX)] {
         let answer = f.count_roots_with_graeffe_at(&c, &D::ONE, steps, p);
         assert_eq!(answer, Err(RealError::Limit));
     }

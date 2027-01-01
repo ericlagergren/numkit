@@ -11,7 +11,7 @@ fn main() -> Result<(), RealError> {
     for p in [3, 128] {
         let cx = numkit::Context::new(p).map_err(|_| RealError::Limit)?;
         eval.refine_with(&cx)?;
-        println!("{:?}", eval.progress());
+        println!("Precision {p}");
         if let Some(bounds) = eval.bounds() {
             println!("{bounds}");
         }

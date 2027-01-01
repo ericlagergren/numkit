@@ -75,16 +75,15 @@ fn check_real_arithmetic<T: numkit::real::RealEndpoint>(endpoint_scratch: usize)
     let mut reference = black_box(&expr).evaluator();
     reference.step().unwrap();
     let unrestricted_allocations = counter::calls() - before;
-    let work = resumption::charged(reference.progress());
+    let initial = counter::LIVE.load(Relaxed);
+    let before = counter::calls();
+    let mut sliced = black_box(&expr).evaluator();
+    let (paused, work) = resumption::one_unit("sqrt(2) - 1", &reference, &mut sliced, initial).unwrap();
     assert!(work <= 4);
     // Basic directed arithmetic needs storage for the cache, traversal
     // and proofs, plus at most one endpoint arithmetic allocation.
     assert!(unrestricted_allocations <= work + 3 + endpoint_scratch);
 
-    let initial = counter::LIVE.load(Relaxed);
-    let before = counter::calls();
-    let mut sliced = black_box(&expr).evaluator();
-    let paused = resumption::one_unit("sqrt(2) - 1", &reference, &mut sliced, initial).unwrap();
     let sliced_allocations = counter::calls() - before;
     let completed = counter::LIVE.load(Relaxed) - initial;
     assert_eq!(completed, initial - expression_bytes);

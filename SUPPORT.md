@@ -2129,7 +2129,7 @@ coefficients. A jet alone provides no bound on the discarded remainder.
 | Higher derivatives | [`Jet<T, N>`](crates/numkit/src/jet.rs) stores the first N Taylor coefficients in ascending order. Use `derivative(k)` to recover the derivative of order k. |
 | A single exact radical | [`QuadraticSurd`](crates/numkit/src/surd.rs) represents `a + b√d` with rational inputs and nonnegative `d`. Independent radicals can produce `Inexact`. Use `enclose` for bounds. Requires `alloc`. |
 | Two independent real radicals | [`Biquadratic`](crates/numkit/src/surd/biquadratic.rs) handles a field of degree four, including √2 + √3. Use `minimal_polynomial` and `isolates` for an exact root certificate. The rational components have no fixed bit limit. Limit sizes for untrusted inputs. Requires `alloc`. |
-| A lazy expression with an absolute error budget | [`real::Real`](docs/real/README.md) refines its bounds on request. Requires `alloc`. |
+| A lazy expression with an absolute width target | [`real::Real`](docs/real/README.md) refines to the requested width with `enclose`. Use `Accuracy::absolute` to check existing bounds or `Evaluator::step_with_budget` to advance a pass in slices. Requires `real`. |
 
 For BID, DPD and allocating `Decimal` components, `Complex` provides
 `try_tan`, `try_sinh`, `try_cosh` and `try_tanh`. The tangents scale the

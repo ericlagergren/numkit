@@ -1,3 +1,10 @@
+[absolute_width.py]
+absolute width certified by outward subtraction
+absolute width zero forces singleton
+absolute width accepted outward grid
+absolute width suspended pass preserves visible bounds
+absolute width publication preserves containment and narrows bounds
+absolute width certification survives resumption
 [atan_burst.py]
 atan burst nested prefix monotonicity
 atan burst scaled difference argument
@@ -118,6 +125,12 @@ log residual correction interval
 log residual quadratic error identity
 log near-one direct series exponent
 log near-one downward power step
+[measured_complex.py]
+measured complex guarded context preserves requested precision
+measured complex guarded context rejects a sum outside capacity
+measured complex tiny threshold square has a wide signed exponent
+measured complex cancellation guard follows the input scale
+measured complex tiny inverse tangent derivative bound
 [normal_scores.py]
 word complement equals arithmetic reflection
 reflected midpoints are complementary

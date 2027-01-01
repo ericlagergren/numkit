@@ -1,7 +1,7 @@
 //! Gaussian error functions on lazy points and uncertain inputs.
 use numkit::{
     Ball, Bid64, Context, Decimal, Rounding,
-    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
 
 use super::Probe;
@@ -105,7 +105,7 @@ fn signed_zero_tiny_argument_and_empty() -> Result {
     let t = Decimal::new(-1, 200_000);
     let report = Real::try_from(t.clone())?
         .erf()
-        .at_accuracy(Accuracy::relative(Decimal::new(1, 12)), 32);
+        .at_accuracy(super::Goal::relative(Decimal::new(1, 12)), 32);
     let y = report?;
     let (lo, hi) = y.into_bounds();
     assert!(lo > &t + &t && hi < t);
@@ -117,7 +117,7 @@ fn signed_zero_tiny_argument_and_empty() -> Result {
 #[test]
 fn limits_and_cancellation() -> Result {
     let tail = Real::from(8).erfc();
-    let goal = Accuracy::relative(Decimal::new(1, 20));
+    let goal = super::Goal::relative(Decimal::new(1, 20));
     let mut eval = tail.evaluator();
     eval.step()?;
     let mut cx = Context::new(128)?;

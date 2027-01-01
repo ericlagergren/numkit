@@ -131,7 +131,7 @@ fn constants_and_shortcuts_still_check_domains_and_limits() -> Test {
     assert_eq!(bad.truncated_ln_on(0, &zero, 16), uncertain);
     assert_eq!(touch.truncated_ln_on(0, &zero, 16), uncertain);
     assert_eq!(touch.truncated_recip_on(0, &zero, 16), uncertain);
-    for (n, p) in [(65, 1), (usize::MAX, 2), (0, 0), (0, 4097)] {
+    for (n, p) in [(65, 1), (usize::MAX, 2), (0, 0), (0, usize::MAX)] {
         let limit = Err(RealError::Limit);
         assert_eq!(c.truncated_ln_on(n, &zero, p), limit);
         assert_eq!(c.truncated_recip_on(n, &zero, p), limit);

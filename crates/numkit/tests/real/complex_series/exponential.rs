@@ -79,7 +79,7 @@ fn shortcuts_preserve_resource_checks() -> Test {
     let linear = P::new(&[point(0, 1)?, point(1, 0)?])?;
     assert_eq!(constant.truncated_exp_on(0, &input, 16)?.1, D::ZERO);
     assert_eq!(linear.truncated_exp_on(2, &zero, 16)?.1, D::ZERO);
-    for (order, p) in [(65, 1), (usize::MAX, 1), (0, 0), (0, 4097)] {
+    for (order, p) in [(65, 1), (usize::MAX, 1), (0, 0), (0, usize::MAX)] {
         for f in [&constant, &linear] {
             assert_eq!(f.truncated_exp_on(order, &zero, p), Err(RealError::Limit));
         }

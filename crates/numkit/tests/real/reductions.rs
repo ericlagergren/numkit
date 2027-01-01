@@ -1,13 +1,13 @@
 //! Caller-controlled reduction, work accounting and independent Arb bounds.
 use numkit::{
     Decimal as D, MAX_EXPONENT,
-    real::{Accuracy, Bounds, DecimalReal as Real},
+    real::{Bounds, DecimalReal as Real},
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn tolerance() -> Accuracy {
-    Accuracy::relative(D::new(1, 35))
+fn tolerance() -> super::Goal {
+    super::Goal::relative(D::new(1, 35))
 }
 
 #[test]

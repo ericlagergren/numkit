@@ -223,7 +223,7 @@ fn non_progress_and_validation_before_shortcuts() -> Test {
                 Err(RealError::Domain)
             );
         }
-        for (splits, digits) in [(0, 0), (0, 4097), (1025, 8), (usize::MAX, usize::MAX)] {
+        for (splits, digits) in [(0, 0), (0, usize::MAX), (1025, 8), (usize::MAX, usize::MAX)] {
             assert_eq!(
                 constant.count_roots_in_rectangle_at(&narrow, &narrow, splits, digits),
                 Err(RealError::Limit)

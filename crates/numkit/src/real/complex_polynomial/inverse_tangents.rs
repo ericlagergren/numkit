@@ -6,7 +6,7 @@ use super::{
     Coefficient, ComplexBallPolynomial, RealError, context, formal::off_cut, is_zero, real,
 };
 use crate::{
-    Ball, Context, Decimal,
+    Ball, Context, Decimal, Small,
     real::{
         Bounds, ComplexBoxLog, LogRange,
         complex_hyperbolic::{clockwise, counterclockwise},
@@ -32,8 +32,8 @@ impl ComplexBallPolynomial {
     ///
     /// Returns [`RealError::Domain`] when a shifted box lies entirely
     /// on the logarithm cut, [`RealError::Unresolved`] for partial
-    /// contact, and [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4096. Propagates logarithm and arithmetic limits.
+    /// contact, and [`RealError::Limit`] for orders above 64 or unsupported precision.
+    /// Propagates logarithm and arithmetic limits.
     pub fn atan_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         Ok(self
             .inverse_tangent(Function::Circular, order, None, precision)?
@@ -112,8 +112,8 @@ impl ComplexBallPolynomial {
         precision: usize,
     ) -> Result<(Self, Decimal), RealError> {
         let mut out = context(precision, order)?;
-        let digits = (precision + 24).min(4096);
-        let cx = &mut context(digits, order)?;
+        let cx = &mut super::guarded_context::<Context>(precision, 24)?;
+        let digits = cx.precision();
         // atan(P) = −i atanh(iP). All input terms matter for the tail.
         let rotated;
         let w = match function {
@@ -188,8 +188,12 @@ fn start(
     precision: usize,
     cx: &mut Context,
 ) -> Result<(Coefficient, Coefficient, Coefficient), RealError> {
-    let scale = (precision + 2).div_ceil(2) as i32;
-    let threshold = Decimal::new(1, scale);
+    let scale = precision
+        .checked_add(2)
+        .ok_or(RealError::Limit)?
+        .div_ceil(2);
+    let scale = i64::try_from(scale).map_err(|_| RealError::Limit)?;
+    let threshold = Decimal::raw(false, Small(1), -scale);
     let parts = [c.re.center(), c.re.radius(), c.im.center(), c.im.radius()];
     let tiny = parts.iter().all(|v| v.abs() <= threshold);
     let extra = if tiny {
@@ -202,10 +206,10 @@ fn start(
             .map(Decimal::adjusted)
             .max()
             .unwrap_or(0);
-        (-adjusted).clamp(0, 4096) as usize
+        usize::try_from(adjusted.min(0).unsigned_abs()).map_err(|_| RealError::Limit)?
     };
-    let digits = (cx.precision() + extra).min(4096);
-    let mut work = context(digits, 0)?;
+    let mut work = super::guarded_context::<Context>(cx.precision(), extra)?;
+    let digits = work.precision();
     let one = real(Decimal::ONE)?;
     let plus = one.add_with(c, &mut work)?;
     let minus = one.sub_with(c, &mut work)?;
@@ -216,7 +220,8 @@ fn start(
         // Integrate horizontally from the imaginary axis for Re, and
         // vertically from the real axis for Im. Both components keep
         // their own scale despite the cancellation in log(1±w).
-        let factor = Ball::new(Decimal::ONE, Decimal::new(16, 2 * scale))?;
+        let twice = scale.checked_mul(2).ok_or(RealError::Limit)?;
+        let factor = Ball::new(Decimal::ONE, Decimal::raw(false, Small(16), -twice))?;
         Coefficient::new(c.re.mul_with(&factor, cx)?, c.im.mul_with(&factor, cx)?)
     } else {
         let (LogRange::Single(a), LogRange::Single(b)) =

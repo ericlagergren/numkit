@@ -222,7 +222,7 @@ fn constant_order_limits_and_geometric_series() -> Test {
     }
     assert_eq!(f.recip_series_at(0, 24)?.coefficients(), &[point(1, 0)?]);
     assert!(f.ln_series_at(0, 24)?.coefficients().is_empty());
-    for (order, p) in [(65, 1), (usize::MAX, 2), (1, 0), (1, 4097)] {
+    for (order, p) in [(65, 1), (usize::MAX, 2), (1, 0), (1, usize::MAX)] {
         assert_eq!(f.recip_series_at(order, p), Err(RealError::Limit));
         assert_eq!(f.exp_series_at(order, p), Err(RealError::Limit));
         assert_eq!(f.ln_series_at(order, p), Err(RealError::Limit));

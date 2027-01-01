@@ -49,7 +49,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Limit`] for more than 64 centers, more than
-    /// eight halvings or precision outside 1 through 4096 digits.
+    /// eight halvings or unsupported precision.
     /// Nonfinite coordinates give [`RealError::Domain`]. Arithmetic
     /// limits, including intermediate distance calculations, propagate.
     pub fn certify_simple_roots_at(
