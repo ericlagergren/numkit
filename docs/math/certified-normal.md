@@ -1,7 +1,7 @@
 # Certified Decimal standard normal probabilities
 
 These [Context methods](../../crates/numkit/src/math/certified_exp/gaussian/normal.rs)
-use `alloc`. Each successful call certifies the representation and flags
+require `apd` and work without `std`. Each successful call certifies the representation and flags
 for the caller's precision, rounding mode, exponent range and clamp setting.
 
 | Operation | Formula | −∞ | ±0 | +∞ |
@@ -10,9 +10,9 @@ for the caller's precision, rounding mode, exponent range and clamp setting.
 | `normal_sf_certified` | P(Z > x) = Φ(−x) | 1 | 0.5 | 0 |
 | `normal_pdf_certified` | φ(x) = exp(−x²/2) / √(2π) | 0 | 1/√(2π) | 0 |
 
-The corresponding `_with_limit` methods accept a maximum number of
-working decimal places. The default is `Context::MAX_PRECISION`.
 The [ordinary decimal functions](normal.md) use the same kernels.
+The context selects the destination precision. Private working places
+increase when a first enclosure leaves the rounded result undecided.
 
 ## Directed reduction
 
@@ -41,11 +41,10 @@ stored exponent.
 
 ## Exact values, open intervals and limits
 
-NaNs and infinities bypass the budget. Signaling NaNs raise invalid
-operation. Either sign of zero gives the exact probability 0.5 before
-context rounding, also independent of the budget. The density at zero
-requires refinement. All other finite cases require a finite destination
-precision p within budget.
+Handle NaNs, infinities, and the exact probability 0.5 at signed zeros
+before refinement. Signaling NaNs raise invalid operation. The density
+at zero requires refinement and, like the other nontrivial finite cases,
+requires finite destination precision.
 
 For nonzero x, integrating the density gives 0 < |Φ(x)−0.5| < |x|.
 If adjusted(|x|) < −p−2, the result lies strictly within the first
@@ -81,5 +80,5 @@ across the subnormal threshold.
 
 ```sh
 python3 -B tools/certified_normal.py | cmp - crates/numkit/tests/certified_normal.txt
-cargo test --locked -p numkit --features alloc --test certified_normal --test certified_erf
+cargo test --locked -p numkit --no-default-features --features apd --test certified_normal --test certified_erf
 ```

@@ -103,6 +103,13 @@ erf tail fits one working unit
 erf term monotonicity in square
 erf split staged floor
 erf split floor and upper tail allowance
+[gaussian_refinement.py]
+Gaussian initial working width fits the context
+Gaussian doubling advances to capacity
+Gaussian inverse seed capacity is exactly the forward grid capacity
+Gaussian grid offsets and coefficient width fit the target word
+Gaussian half-ratio recurrence decreases the upper integer term
+Gaussian central stop encloses the remaining geometric tail
 [log_burst.py]
 log burst nested prefix monotonicity
 log burst quotient identity

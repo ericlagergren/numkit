@@ -12,11 +12,20 @@ fn directed_mpfr() -> Test {
     certified_gaussian::check(include_str!("certified_erf.txt"), 1040)
 }
 
-const ERF: Function = Context::erf_certified_with_limit;
-const ERFC: Function = Context::erfc_certified_with_limit;
+#[test]
+fn above_historical_precision_limits() -> Test {
+    certified_gaussian::check_modes(
+        include_str!("certified_gaussian_precision.txt"),
+        10,
+        &[Rounding::HalfEven],
+    )
+}
+
+const ERF: Function = Context::erf_certified;
+const ERFC: Function = Context::erfc_certified;
 
 #[test]
-fn exact_inputs_and_limits() -> Test {
+fn exact_inputs_and_storage_status() -> Test {
     for (f, input, output) in [
         (ERF, "-0.00", "-0.00"),
         (ERF, "0E+3", "0E+3"),
@@ -30,29 +39,30 @@ fn exact_inputs_and_limits() -> Test {
         let x = input.parse()?;
         let exact: Decimal = output.parse()?;
         let mut cx = Context::UNLIMITED;
-        assert!(f(&mut cx, &x, 0).total_cmp(&exact).is_eq());
+        assert!(f(&mut cx, &x).total_cmp(&exact).is_eq());
         assert_eq!(cx.status(), Status::EMPTY);
         let mut cx = Context::new(5)?.with_exponents(-2, 1)?.with_clamp(true);
         let expected = cx.round(&exact);
         let flags = cx.clear_status();
-        assert!(f(&mut cx, &x, 0).total_cmp(&expected).is_eq());
+        assert!(f(&mut cx, &x).total_cmp(&expected).is_eq());
         assert_eq!(cx.clear_status(), flags);
     }
     for f in [ERF, ERFC] {
         let mut cx = Context::new(9)?;
-        assert_eq!(f(&mut cx, &"-NaN5".parse()?, 0).to_string(), "-NaN5");
+        assert_eq!(f(&mut cx, &"-NaN5".parse()?).to_string(), "-NaN5");
         assert_eq!(cx.status(), Status::EMPTY);
-        assert_eq!(f(&mut cx, &"sNaN3".parse()?, 0).to_string(), "NaN3");
+        assert_eq!(f(&mut cx, &"sNaN3".parse()?).to_string(), "NaN3");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-        {
-            let mut cx = Context::UNLIMITED;
-            assert!(f(&mut cx, &Decimal::ONE, usize::MAX).is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-        }
-        for x in ["1e-42", "0.25", "2e9"] {
-            assert!(f(&mut cx, &x.parse()?, 8).is_nan());
-            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        }
+        let mut exact = Context::UNLIMITED.with_traps(Status::INSUFFICIENT_STORAGE);
+        exact.raise(Status::OVERFLOW);
+        assert_eq!(
+            exact.checked(|c| f(c, &Decimal::ONE)),
+            Err(Status::INSUFFICIENT_STORAGE)
+        );
+        assert_eq!(
+            exact.status(),
+            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        );
     }
     Ok(())
 }
@@ -67,16 +77,9 @@ fn rounded_interior_needs_refinement() -> Test {
         let mut cx = Context::new(3)?;
         cx.traps = Status::INSUFFICIENT_STORAGE | Status::INEXACT;
         cx.raise(Status::OVERFLOW);
-        assert_eq!(
-            cx.checked(|c| ERF(c, &x, 40)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-        assert_eq!(
-            cx.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
-        );
-        assert_eq!(ERF(&mut cx, &x, 180).to_string(), "0.125");
-        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert_eq!(cx.checked(|c| ERF(c, &x)), Err(Status::INEXACT));
+        assert_eq!(cx.clear_status(), Status::OVERFLOW | inexact());
+        assert_eq!(ERF(&mut cx, &x).to_string(), "0.125");
         assert_eq!(cx.clear_status(), inexact());
     }
     Ok(())
@@ -106,7 +109,7 @@ fn limiting_cells() -> Test {
                     .with_rounding(mode);
                 let expected = cx.round(&reference);
                 let flags = cx.clear_status();
-                let actual = f(&mut cx, &x, 4);
+                let actual = f(&mut cx, &x);
                 assert!(
                     actual.total_cmp(&expected).is_eq(),
                     "{x} {mode:?}: {actual} {expected}"
@@ -154,7 +157,7 @@ fn direct_tail_at_extreme_exponents() -> Test {
         let x = x.parse()?;
         for mode in MODES {
             cx.rounding = mode;
-            let y = ERFC(&mut cx, &x, 128);
+            let y = ERFC(&mut cx, &x);
             assert_eq!(y.exponent(), cx.etiny());
             let up = matches!(
                 mode,
@@ -185,7 +188,7 @@ fn tiny_erf_and_long_prefix() -> Test {
     assert_eq!(cx.erf_certified(&x).to_string(), "1.0155413E-9999");
     assert_eq!(cx.clear_status(), inexact());
     let x = format!("3.{}1", "0".repeat(10_000)).parse()?;
-    assert_eq!(ERFC(&mut cx, &x, 40).to_string(), "0.000022090497");
+    assert_eq!(ERFC(&mut cx, &x).to_string(), "0.000022090497");
     assert_eq!(cx.clear_status(), inexact());
     Ok(())
 }

@@ -317,8 +317,8 @@ consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
-Use positive precision. Normal draws require precision within the
-Gaussian inverse seed limit. Exponential draws refine directed
+Use positive precision. Normal draws require enough workspace for the
+Gaussian inverse seed and its directed forward checks. Exponential draws refine directed
 logarithm bounds and round the quotient from its endpoints.
 Gamma and beta draws accept positive finite shapes and the precision
 supported by the corresponding inverse for the supplied inputs. They
@@ -1348,10 +1348,9 @@ assert_eq!(cx.checked(|c| c.pi()), Err(Status::INSUFFICIENT_STORAGE));
 
 See the [numerical guarantees](docs/math/guarantees.md) for rounding
 rules, unresolved decisions and approximations. Decimal gamma and
-Gaussian functions refine within the context's working precision
-capacity. The Gaussian `*_certified_with_limit` methods accept an
-explicit limit on working precision. Some functions still have limits
-of their own.
+Gaussian functions refine until the result and flags are decided or
+the context or working coefficients exhaust their capacity. Some
+functions still have limits of their own.
 
 | Operation | Limit |
 | --- | --- |
