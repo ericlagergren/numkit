@@ -5,7 +5,7 @@
 //! zero, the exponent and NaN diagnostics where the type supports them.
 //! Unquoted JSON numbers use a separate opt-in adapter.
 
-#[cfg(any(feature = "apd", feature = "apr"))]
+#[cfg(feature = "apd")]
 use alloc::vec::Vec;
 use core::{fmt, marker::PhantomData, str::FromStr};
 
@@ -191,7 +191,7 @@ fn read_value(bytes: &[u8]) -> Result<Value, ConversionError> {
 /// Accepts either representation. Buffered input, such as a flattened or
 /// untagged field, claims to be human-readable whatever format it came from.
 #[derive(Debug)]
-struct DecimalVisitor<T>(PhantomData<T>);
+struct DecimalVisitor<T: FromStr>(fn(&str) -> Result<T, T::Err>);
 
 impl<'de, T: FromStr + Binary> de::Visitor<'de> for DecimalVisitor<T>
 where
@@ -204,7 +204,7 @@ where
     }
 
     fn visit_str<E: de::Error>(self, s: &str) -> Result<T, E> {
-        s.parse().map_err(E::custom)
+        self.0(s).map_err(E::custom)
     }
 
     fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<T, E> {
@@ -370,7 +370,7 @@ impl Decimal {
     /// Decode a borrowed slice.
     fn read_binary(bytes: &[u8]) -> Result<Self, ConversionError> {
         let (header, coefficient) = Header::read(bytes)?;
-        Self::check_exponent(header.exp)?;
+        Self::check_wide_exponent(header.exp)?;
         Ok(Self::from_fields(
             header.neg,
             crate::BigUint::from_bytes_be(coefficient).into(),
@@ -378,11 +378,21 @@ impl Decimal {
             header.kind,
         ))
     }
+
+    /// Decode exact text with the same exponent range as the binary payload.
+    fn read_text(s: &str) -> Result<Self, crate::ParseError> {
+        let x = Self::scan(s)?;
+        Self::check_wide_exponent(x.exp).map_err(|_| crate::ParseError)?;
+        Ok(x)
+    }
 }
 
 /// Choose between text and bytes in the same way for every type.
 macro_rules! decimal {
     ($ty:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
+        decimal!($ty $(<$($s),+>)? $(where $prec)?, str::parse);
+    };
+    ($ty:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $parse:path) => {
         impl$(<$(const $s: i16),+>)? Serialize for $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn serialize<T: Serializer>(&self, s: T) -> Result<T::Ok, T::Error> {
                 if s.is_human_readable() {
@@ -395,7 +405,7 @@ macro_rules! decimal {
 
         impl<'de $( $(, const $s: i16)+ )?> Deserialize<'de> for $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                deserialize(d, DecimalVisitor(PhantomData))
+                deserialize(d, DecimalVisitor($parse))
             }
         }
     };
@@ -425,7 +435,7 @@ use crate::Decimal;
 #[cfg(feature = "apr")]
 use crate::Rational;
 #[cfg(feature = "apd")]
-decimal!(Decimal);
+decimal!(Decimal, Decimal::read_text);
 decimal!(Rational32);
 decimal!(Rational64);
 decimal!(Rational128);

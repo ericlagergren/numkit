@@ -478,6 +478,10 @@ name = "serialization"
 required-features = ["serde"]
 
 [[test]]
+name = "serde_compat"
+required-features = ["apd", "apr", "serde"]
+
+[[test]]
 name = "sqlx"
 required-features = ["sqlx"]
 

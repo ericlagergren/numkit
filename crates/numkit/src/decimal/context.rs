@@ -2,7 +2,10 @@
 
 use core::{cmp::Ordering, fmt};
 
-use crate::{Decimal, Kind, MAX_EXPONENT, Small, Status, coeff::fits, midpoint::Rounding};
+use crate::{
+    Decimal, Kind, MAX_EXPONENT, Small, Status, coeff::fits, literal::parse::EXPONENT_LIMIT,
+    midpoint::Rounding,
+};
 
 /// A precision or exponent bound is out of range.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -311,6 +314,9 @@ impl Context {
         self.exact
     }
 
+    /// The adjusted exponent limit of a wide workspace.
+    pub(crate) const WIDE_EXPONENT: i64 = 2 * MAX_EXPONENT;
+
     /// Create an unclamped workspace with doubled exponent limits (`±2 * MAX_EXPONENT`)
     /// for intermediate directed bounds whose products or reciprocals exceed [`MAX_EXPONENT`].
     ///
@@ -326,8 +332,8 @@ impl Context {
         }
         Ok(Self {
             p: precision,
-            emin: -2 * MAX_EXPONENT,
-            emax: 2 * MAX_EXPONENT,
+            emin: -Self::WIDE_EXPONENT,
+            emax: Self::WIDE_EXPONENT,
             rounding,
             ..Self::DEFAULT
         })
@@ -558,6 +564,8 @@ impl Context {
     }
 
     /// Round a finite value constructed from a sign, coefficient, exponent, and sticky tail bit.
+    /// Any `i64` exponent is accepted. A sticky tail is less than one unit of
+    /// the coefficient, which must include at least one explicit guard digit.
     pub fn finish_coefficient(
         &mut self,
         negative: bool,
@@ -566,6 +574,9 @@ impl Context {
         sticky: bool,
     ) -> Decimal {
         let coeff = coefficient.into_coeff_global();
+        // As with a parsed exponent, first bound the input well outside
+        // every context so exponent arithmetic has room for rounding.
+        let exponent = exponent.clamp(-EXPONENT_LIMIT, EXPONENT_LIMIT);
         self.finish(Decimal::raw(negative, coeff, exponent), sticky)
     }
 
@@ -756,6 +767,7 @@ impl Context {
             x.coeff = q;
             if x.is_zero() {
                 self.flags |= Status::CLAMPED;
+                x.exp = x.exp.min(self.etop());
                 return;
             }
         }

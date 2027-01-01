@@ -165,8 +165,11 @@ jobs:
           [[ ",$active," == *,alloc,* && ",$active," != *,std,* ]]
           active=$(active_features std)
           [[ ",$active," == *,std,* && ",$active," == *,alloc,* ]]
-          deps=$(cargo tree --locked -p numkit -e no-dev --no-default-features --features alloc,std,serde_json --format '{p}')
-          ! grep -Eq '^(num-bigint|num-integer) ' <<<"$deps"
+          deps=$(cargo tree --locked -p numkit -e no-dev --no-default-features --features alloc,std,serde_json --prefix none --format '{p}')
+          if grep -E '^(num-bigint|num-integer) ' <<<"$deps"; then
+            echo 'Unexpected arbitrary-precision dependencies in the alloc/std/serde_json build' >&2
+            exit 1
+          fi
       # Pull requests lint representative feature sets. Main lints them all.
       - name: Deny lint warnings
         run: tools/lint.sh ${{ github.event_name == 'pull_request' && '--subset' || '' }}
@@ -178,7 +181,7 @@ jobs:
           cargo +"$(cat rust-nightly.txt)" fmt --manifest-path tools/noalloc/Cargo.toml --check
       - name: Check fixed-width allocation counts with arbitrary precision enabled
         run: cargo run --locked --release --manifest-path tools/noalloc/Cargo.toml --features count
-      - run: cargo test --locked --release --features apd,serde --test bounded --test large_trig --test serialization --test wide_precision
+      - run: cargo test --locked --release --features apd,apr,serde --test bounded --test large_trig --test serialization --test wide_precision
       # Debug builds only sample these cases.
       - run: cargo test --locked --release --lib interchange
       - name: Cross-check Apple Silicon from Linux (compile only)

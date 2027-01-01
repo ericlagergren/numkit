@@ -5,7 +5,7 @@ use super::{BASE, Coeff, Small};
 #[cfg(has_allocator_api)]
 use crate::allocator::{Allocator, DecimalAllocator, Global};
 use crate::{
-    BigUint, ConversionError, Decimal, MAX_EXPONENT,
+    BigUint, Context, ConversionError, Decimal, MAX_EXPONENT,
     operators::{accumulate, check, operators},
 };
 
@@ -400,11 +400,21 @@ impl<#[cfg(has_allocator_api)] A: Allocator> From<allocated!(A, DecimalUint)> fo
 impl Decimal {
     /// Check a finite construction exponent before any conversion.
     pub(crate) const fn check_exponent(exponent: i64) -> Result<(), ConversionError> {
-        if exponent.unsigned_abs() > (MAX_EXPONENT + crate::Context::MAX_PRECISION as i64) as u64 {
+        if exponent.unsigned_abs() > (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64 {
             return Err(ConversionError::Range);
         }
         Ok(())
     }
+
+    /// Check a stored exponent that may have come from a wide workspace.
+    pub(crate) const fn check_wide_exponent(exponent: i64) -> Result<(), ConversionError> {
+        let limit = Context::WIDE_EXPONENT + Context::MAX_PRECISION as i64;
+        if exponent.unsigned_abs() > limit as u64 {
+            return Err(ConversionError::Range);
+        }
+        Ok(())
+    }
+
     /// Build a finite decimal with an intermediate workspace exponent in
     /// `±(2 * MAX_EXPONENT + Context::MAX_PRECISION)`.
     ///
@@ -415,12 +425,7 @@ impl Decimal {
         coefficient: DecimalUint,
         exponent: i64,
     ) -> Result<Self, ConversionError> {
-        let limit = (MAX_EXPONENT as u64)
-            .saturating_mul(2)
-            .saturating_add(crate::Context::MAX_PRECISION as u64);
-        if exponent.unsigned_abs() > limit {
-            return Err(ConversionError::Range);
-        }
+        Self::check_wide_exponent(exponent)?;
         Ok(Self::raw(negative, coefficient.0, exponent))
     }
     /// Construct a finite decimal from borrowed base-10¹⁹ words, low word first.

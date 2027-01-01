@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 
 BASE = 'ed4586daa9e83995b52a2098b523695ab7ad19b6'
@@ -45,10 +46,12 @@ def build(directory, revision):
     shutil.copyfile(PROBE, directory / PROBE)
     example = directory / 'crates/numkit/examples/serde_compat.rs'
     example.write_text(DRIVER)
+    manifest = tomllib.loads((directory / 'crates/numkit/Cargo.toml').read_text())
+    features = 'apd,apr,serde' if 'apd' in manifest['features'] else 'alloc,serde'
     target = directory / 'target'
     subprocess.run([
         'cargo', '+1.94.0', 'build', '--locked', '-p', 'numkit',
-        '--target-dir', target, '--features', 'apd,apr,serde',
+        '--target-dir', target, '--features', features,
         '--example', 'serde_compat',
     ], cwd=directory, check=True)
     binary = 'serde_compat.exe' if os.name == 'nt' else 'serde_compat'

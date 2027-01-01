@@ -359,6 +359,79 @@ fn arbitrary_precision() {
 
 #[cfg(feature = "apd")]
 #[test]
+fn wide_decimal_round_trips_and_checks_exponent_bounds() {
+    use numkit::{Context, Decimal, DecimalUint, MAX_EXPONENT};
+
+    let limit = 2 * MAX_EXPONENT + Context::MAX_PRECISION as i64;
+    for exponent in [-limit, limit] {
+        for n in [0, 12300] {
+            let coefficient = DecimalUint::new(n);
+            let x = Decimal::from_wide_coefficient(true, coefficient.clone(), exponent).unwrap();
+            round_trip(&x);
+            assert!(x.to_string().parse::<Decimal>().is_err());
+            assert!(Decimal::from_coefficient(true, coefficient, exponent).is_err());
+        }
+    }
+    for exponent in [-limit - 1, limit + 1] {
+        assert!(Decimal::from_wide_coefficient(false, DecimalUint::new(1), exponent).is_err());
+        assert!(serde_json::from_str::<Decimal>(&format!(r#""1E{exponent:+}""#)).is_err());
+        let mut payload = vec![8];
+        payload.extend(exponent.to_be_bytes());
+        payload.push(1);
+        assert!(read::<Decimal>(&payload).is_none());
+    }
+}
+
+#[cfg(feature = "apd")]
+#[test]
+fn wide_context_round_trips_and_checks_exponent_bounds() {
+    use numkit::{Context, MAX_EXPONENT, Rounding, Status};
+
+    let limit = 2 * MAX_EXPONENT;
+    let mut cx = Context::wide_workspace(4, Rounding::Floor)
+        .unwrap()
+        .with_clamp(true)
+        .with_traps(Status::OVERFLOW);
+    cx.raise(Status::ROUNDED);
+    let json = serde_json::to_string(&cx).unwrap();
+    let raw = postcard::to_allocvec(&cx).unwrap();
+    for mut copy in [
+        serde_json::from_str::<Context>(&json).unwrap(),
+        postcard::from_bytes::<Context>(&raw).unwrap(),
+    ] {
+        assert_eq!(serde_json::to_string(&copy).unwrap(), json);
+        assert_eq!(postcard::to_allocvec(&copy).unwrap(), raw);
+        let x = copy.parse(&format!("-1E{limit:+}"));
+        assert_eq!(x.exponent(), limit - 3);
+        assert_eq!(copy.status(), Status::CLAMPED | Status::ROUNDED);
+        round_trip(&x);
+    }
+    for (p, min, max, exact) in [
+        (0u32, -limit, limit, false),
+        (4, -limit, MAX_EXPONENT, false),
+        (4, -limit, limit + 1, false),
+        (10_000_000, -limit, limit, true),
+    ] {
+        let fields = (
+            1u8,
+            p,
+            min,
+            max,
+            false,
+            exact,
+            Rounding::Floor,
+            Status::EMPTY,
+            Status::EMPTY,
+        );
+        let json = serde_json::to_string(&fields).unwrap();
+        let raw = postcard::to_allocvec(&fields).unwrap();
+        assert!(serde_json::from_str::<Context>(&json).is_err());
+        assert!(postcard::from_bytes::<Context>(&raw).is_err());
+    }
+}
+
+#[cfg(feature = "apd")]
+#[test]
 fn decimal_binary_long_coefficients() {
     use numkit::Decimal;
 

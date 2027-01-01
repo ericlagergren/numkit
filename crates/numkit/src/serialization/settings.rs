@@ -166,12 +166,13 @@ impl<'de> de::Visitor<'de> for Settings {
             if precision != EXACT {
                 return Err(de::Error::custom("invalid exact context precision"));
             }
-            Context::UNLIMITED
+            Context::UNLIMITED.with_exponents(min, max)
+        } else if (min, max) == (-Context::WIDE_EXPONENT, Context::WIDE_EXPONENT) {
+            Context::wide_workspace(precision, rounding)
         } else {
-            Context::new(precision).map_err(de::Error::custom)?
+            Context::new(precision).and_then(|cx| cx.with_exponents(min, max))
         };
         let mut cx = base
-            .with_exponents(min, max)
             .map_err(de::Error::custom)?
             .with_clamp(clamp)
             .with_rounding(rounding)

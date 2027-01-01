@@ -3390,7 +3390,7 @@ on Rust 1.94 with Serde 1.0.230, serde_json 1.0.157 and Postcard
 covers only the selected values, revisions and serializers.
 
 Run the local regression with
-`cargo test --locked -p numkit --features alloc,serde --test serde_compat`.
+`cargo test --locked -p numkit --features apd,apr,serde --test serde_compat`.
 For a comparison in both directions, run the
 [driver](tools/serde-compat.py) from the repository root with
 Python 3.12+, Rust 1.94 and both commits in your local Git history.
@@ -3420,10 +3420,12 @@ decoding. `Rounding` uses the variant name as text. Binary codes 0 through
 9 denote `HalfEven`, `HalfUp`, `HalfDown`, `Down`, `Up`, `Ceiling`, `Floor`,
 `ZeroFiveUp`, `HalfCeiling` and `HalfFloor` in that order.
 
-With `alloc`, `Context` is a tuple of version (u8), precision
+With `apd`, `Context` is a tuple of version (u8), precision
 (u32), minimum and maximum adjusted exponents (i64), clamp and exact
 booleans, rounding mode, trap mask and sticky flags. Decoding checks
-precision and exponent bounds. Exact mode requires the precision of
+precision and exponent bounds. Non-exact settings also accept the
+`Context::wide_workspace` bounds of `±2 * MAX_EXPONENT`.
+Exact mode requires the precision of
 `Context::UNLIMITED`, stored as 10,000,000. Precisions up to 10,000,000 use
 version 1. Larger ones use version 3, which stores the precision as a
 `usize`. Version 2 replaced the precision field with
@@ -3465,6 +3467,9 @@ require a stored exponent of magnitude at most 2³¹.
 untrusted input, set a message size limit in the outer format.
 `Decimal::serialize_binary` and `Decimal::deserialize_binary` use this layout
 even in text formats.
+Serde reads stored exponents up to `2 * MAX_EXPONENT + Context::MAX_PRECISION`
+in magnitude in both text and binary formats. `Decimal::from_str` and
+`Decimal::from_parts` use the standard limit of `MAX_EXPONENT + Context::MAX_PRECISION`.
 
 ### Rational serialization
 

@@ -1,7 +1,7 @@
 //! Decimal input, rounding, enclosures and independent reference checks.
-#![cfg(feature = "real")]
+#![cfg(feature = "apd")]
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, DecimalUint, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -63,6 +63,89 @@ fn decimal_contract_grid() -> Test {
 }
 
 #[test]
+fn finish_coefficient_handles_extreme_exponents() -> Test {
+    for (mode, overflow, underflow) in [
+        (Rounding::HalfEven, [true, true], [false, false]),
+        (Rounding::HalfUp, [true, true], [false, false]),
+        (Rounding::HalfDown, [true, true], [false, false]),
+        (Rounding::HalfCeiling, [true, true], [false, false]),
+        (Rounding::HalfFloor, [true, true], [false, false]),
+        (Rounding::Up, [true, true], [true, true]),
+        (Rounding::Down, [false, false], [false, false]),
+        (Rounding::Floor, [false, true], [false, true]),
+        (Rounding::Ceiling, [true, false], [true, false]),
+        (Rounding::ZeroFiveUp, [false, false], [true, true]),
+    ] {
+        let cx = Context::new(2)?
+            .with_exponents(-2, 2)?
+            .with_clamp(true)
+            .with_rounding(mode);
+        for (i, negative) in [false, true].into_iter().enumerate() {
+            for sticky in [false, true] {
+                let mut cx = cx;
+                let n = DecimalUint::new(10);
+                let x = cx.finish_coefficient(negative, n.clone(), i64::MAX, sticky);
+                let max = if overflow[i] {
+                    Decimal::INFINITY
+                } else {
+                    Decimal::new(99, -1)
+                };
+                assert!(x.total_cmp(&max.with_sign(negative)).is_eq(), "{mode:?}");
+                assert_eq!(
+                    cx.clear_status(),
+                    Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
+                );
+                let y = cx.finish_coefficient(negative, n, i64::MIN, sticky);
+                let min = Decimal::new(i128::from(underflow[i]), 3).with_sign(negative);
+                assert!(y.total_cmp(&min).is_eq(), "{mode:?}");
+                let mut status =
+                    Status::UNDERFLOW | Status::SUBNORMAL | Status::ROUNDED | Status::INEXACT;
+                if !underflow[i] {
+                    status |= Status::CLAMPED;
+                }
+                assert_eq!(cx.status(), status);
+            }
+            for (exp, scale) in [(i64::MIN, 3), (i64::MAX, -1)] {
+                let mut cx = cx;
+                let x = cx.finish_coefficient(negative, DecimalUint::new(0), exp, false);
+                assert!(
+                    x.total_cmp(&Decimal::new(0, scale).with_sign(negative))
+                        .is_eq()
+                );
+                assert_eq!(cx.status(), Status::CLAMPED);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn finish_coefficient_extreme_exponents_in_exact_context() {
+    for negative in [false, true] {
+        let mut cx = Context::UNLIMITED;
+        let n = DecimalUint::new(10);
+        let x = cx.finish_coefficient(negative, n.clone(), i64::MAX, false);
+        assert!(x.total_cmp(&Decimal::INFINITY.with_sign(negative)).is_eq());
+        assert_eq!(
+            cx.clear_status(),
+            Status::OVERFLOW | Status::ROUNDED | Status::INEXACT
+        );
+        let x = cx.finish_coefficient(negative, n.clone(), i64::MAX, true);
+        assert!(x.is_nan());
+        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        for sticky in [false, true] {
+            let y = cx.finish_coefficient(negative, n.clone(), i64::MIN, sticky);
+            assert!(y.is_nan());
+            assert_eq!(
+                cx.clear_status(),
+                Status::SUBNORMAL | Status::INSUFFICIENT_STORAGE
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "real")]
 fn real_root_bounds_contain_exact_input_after_squaring() -> Test {
     use numkit::real::DecimalReal;
     for n in 1..=64 {
