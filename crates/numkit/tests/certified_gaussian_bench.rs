@@ -35,8 +35,8 @@ fn gaussian_refinement_bench() -> Result<(), Box<dyn std::error::Error>> {
             for _ in 0..iterations {
                 let mut cx = context;
                 let result = operation(&mut cx, black_box(&x));
-                black_box(result);
-                black_box(cx.status());
+                let _ = black_box(result);
+                let _ = black_box(cx.status());
             }
             *elapsed = start.elapsed().as_nanos() / iterations;
         }
