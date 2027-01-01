@@ -1,5 +1,5 @@
 //! Tensor-product values, one-sided derivatives and strict grid validation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context,

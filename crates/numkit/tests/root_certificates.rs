@@ -1,5 +1,5 @@
 //! Check exact disk components independently of simultaneous stopping rules.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     Complex, ConversionError, Decimal as D, Polynomial, Rational as Q, RationalPolynomial as P,

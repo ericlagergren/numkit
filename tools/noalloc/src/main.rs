@@ -281,7 +281,9 @@ pub extern "C" fn exercise_decimals() {
         numkit::Rounding::HalfEven,
     ));
     black_box((bytes, offsets));
-    let bill = black_box(numkit::money::Money::<_, 2>::from_minor(*b"USD", 1000));
+    let bill = black_box(numkit_finance::money::Money::<_, 2>::from_minor(
+        *b"USD", 1000,
+    ));
     let mut shares = [bill; 3];
     let _ = black_box(bill.allocate_into(&[1_u32, 3, 2], &mut shares));
     let _ = black_box(bill.checked_add(black_box(shares)[0]));

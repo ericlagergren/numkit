@@ -1,5 +1,18 @@
 //! Arithmetic with a caller-owned result.
 
+/// Whether an operand uses the arbitrary-precision binary representation.
+#[cfg(feature = "apb")]
+fn is_binary(x: &impl Operand) -> bool {
+    x.as_binary().is_some()
+}
+
+/// Whether an operand uses the arbitrary-precision binary representation.
+#[cfg(not(feature = "apb"))]
+const fn is_binary(x: &impl Operand) -> bool {
+    let _ = x;
+    false
+}
+
 mod allocated;
 
 use super::{Context, Decimal, Large, Operand, Rounding, Small};
@@ -40,13 +53,13 @@ impl Context {
         let mut y_buf = [0; 5];
         self.sum_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {
@@ -76,13 +89,13 @@ impl Context {
         let mut y_buf = [0; 5];
         self.sum_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {
@@ -165,7 +178,7 @@ impl Context {
         let mut x_buf = [0; 5];
         self.round_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
@@ -199,13 +212,13 @@ impl Context {
         let mut y_buf = [0; 5];
         self.product_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {
@@ -245,19 +258,19 @@ impl Context {
         let mut z_buf = [0; 5];
         self.product_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {
                 y.decimal_ref(&mut y_buf)
             },
-            Some(if z.as_binary().is_some() {
+            Some(if is_binary(z) {
                 z_owned = z.as_decimal();
                 z_owned.decimal_ref(&mut z_buf)
             } else {
@@ -292,13 +305,13 @@ impl Context {
         let mut y_buf = [0; 5];
         self.division_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {
@@ -327,13 +340,13 @@ impl Context {
         let mut y_buf = [0; 5];
         self.remainder_in(
             out,
-            if x.as_binary().is_some() {
+            if is_binary(x) {
                 x_owned = x.as_decimal();
                 x_owned.decimal_ref(&mut x_buf)
             } else {
                 x.decimal_ref(&mut x_buf)
             },
-            if y.as_binary().is_some() {
+            if is_binary(y) {
                 y_owned = y.as_decimal();
                 y_owned.decimal_ref(&mut y_buf)
             } else {

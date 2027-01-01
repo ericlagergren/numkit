@@ -175,7 +175,7 @@ fn recover_slope_outside_scalar_range() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn decimal_and_exact_rational() -> Result {
     use numkit::{Decimal, Rational};
@@ -209,7 +209,7 @@ fn decimal_and_exact_rational() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_square_extreme_slopes() -> Result {
     use numkit::Decimal;

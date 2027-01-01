@@ -3,7 +3,7 @@
 use super::{
     Arithmetic, Bid32, ConversionError, Convert, DecimalExpRound, Interval, IntervalEndpoint, Mean,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use super::{Context, Decimal, FloatContext};
 use crate::Ball;
 
@@ -109,7 +109,7 @@ impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<T: Arithmetic + Convert> Interval<T> {
     /// Enclose reciprocals at the supplied precision.
     ///
@@ -153,7 +153,7 @@ impl<T: Arithmetic + Convert> Interval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Interval<Decimal> {
     /// Enclose positive bases raised to independent real exponents using
     /// outward logarithms, products and exponentials at the supplied precision.
@@ -166,7 +166,7 @@ impl Interval<Decimal> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<T: Arithmetic + Convert> Ball<T> {
     /// Enclose integer powers and recenter the resulting interval.
     ///
@@ -183,7 +183,7 @@ impl<T: Arithmetic + Convert> Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Ball<Decimal> {
     /// Enclose powers of a strictly positive ball by an independent exponent ball.
     ///

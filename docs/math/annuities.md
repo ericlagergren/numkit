@@ -2,7 +2,7 @@
 
 
 
-The [Context methods](../../crates/numkit/src/math/compound/annuity.rs)
+The [Context methods](../../crates/finance/src/annuity.rs)
 take a rate per period, a `u32` count n and an amount. An ordinary
 annuity pays in arrears at times 1 through n. An annuity due pays in
 advance at times 0 through n−1. Both use equal payments and value them
@@ -175,13 +175,13 @@ exact quotients with `INVALID_OPERATION`.
 
 ## Tests
 
-[Tests](../../crates/numkit/tests/annuity.rs) sum individual payments
-as exact rationals. [Reference vectors](../../crates/numkit/tests/annuity.txt)
+[Tests](../../crates/finance/tests/annuity.rs) sum individual payments
+as exact rationals. [Reference vectors](../../crates/finance/tests/annuity.txt)
 use directed MPFR 4.2 powers and exact fraction transformations for all
 ten rounding modes. [The generator](../../tools/decimal_annuity.py)
 requires agreement on each destination before emitting it.
 
 ```sh
-python3 -B tools/decimal_annuity.py > crates/numkit/tests/annuity.txt
-cargo test --locked --features alloc --test annuity
+python3 -B tools/decimal_annuity.py > crates/finance/tests/annuity.txt
+cargo test --locked -p numkit-finance --features apd --test annuity
 ```

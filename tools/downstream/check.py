@@ -19,9 +19,12 @@ CASES = [
     (CORE + ["--features", "alloc,serde"], {"alloc", "serde"}),
     (CORE + ["--features", "json"], {"alloc", "serde", "serde_json"}),
     (CORE + ["--features", "std"], {"alloc", "std"}),
-    # The bounds fixture requests the default features and alloc itself.
-    (CORE + ["--features", "real"], {"alloc", "default"}),
-    (["--all-features"], WIRE | {"alloc", "default", "serde_json", "std"}),
+    (CORE + ["--features", "apd"], {"alloc", "apd"}),
+    (CORE + ["--features", "apd,serde"], {"alloc", "apd", "serde"}),
+    (CORE + ["--features", "apd,json"], {"alloc", "apd", "serde", "serde_json"}),
+    # The bounds fixture requests the default features and real itself.
+    (CORE + ["--features", "real"], {"alloc", "apb", "apd", "apr", "default", "real", "special", "stats"}),
+    (["--all-features"], WIRE | {"alloc", "apb", "apd", "apr", "default", "real", "serde_json", "special", "stats", "std"}),
 ]
 
 
@@ -36,6 +39,20 @@ def resolved(options):
         raise SystemExit(f"Expected one numkit dependency, found {sorted(ids)}")
     node = next(n for n in graph["resolve"]["nodes"] if n["id"] in ids)
     features = set(node["features"])
+    packages = {p["name"] for p in graph["packages"]}
+    if features.isdisjoint({"apd", "apr"}):
+        tree = subprocess.check_output(
+            ["cargo", "tree", "--locked", "-e", "no-dev", "--prefix", "none", *options],
+            cwd=HERE,
+            text=True,
+        )
+        active = {line.split()[0] for line in tree.splitlines() if line}
+        forbidden = {"num-bigint", "num-integer"}
+        if "num-traits" not in features:
+            forbidden.add("num-traits")
+        unexpected = active & forbidden
+        if unexpected:
+            raise SystemExit(f"Unexpected arbitrary-precision deps {sorted(unexpected)} for features {sorted(features)}")
     if "serde_json" in features and "std" not in features:
         # Workspace dev-dependencies can enable std on the serializers.
         names = {p["id"]: p["name"] for p in graph["packages"]}

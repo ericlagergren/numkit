@@ -53,7 +53,7 @@ fn extremes() {
     formats!(check);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_reference() {
     use numkit::{Context, Decimal};

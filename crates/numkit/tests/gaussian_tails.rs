@@ -50,7 +50,7 @@ fn const_tail() {
 }
 
 /// The first 100 digits by mpmath at 400 decimal digits.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn long_tails() {
     use numkit::{Context, Decimal, Rounding};

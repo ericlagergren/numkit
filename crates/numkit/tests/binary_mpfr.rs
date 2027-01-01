@@ -1,6 +1,6 @@
 //! Matched MPFR values, per-operation flags and deferred traps.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     Rounding::{Ceiling, Down, Floor, HalfEven, Up},

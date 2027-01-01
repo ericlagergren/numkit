@@ -1,7 +1,9 @@
 //! JSON numbers keep every digit and never become a binary float.
 
+#[cfg(feature = "apd")]
+use numkit::Decimal;
 use numkit::{
-    Bid64, Decimal, Dpd128, Fixed64, Numeric, Scaled128,
+    Bid64, Dpd128, Fixed64, Numeric, Scaled128,
     json_number::{self, JsonNumber},
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ where
 #[test]
 fn exact_digits() {
     // Every one of these changes when it passes through f64.
+    #[cfg(feature = "apd")]
     for s in [
         "0.10000000000000000000000000000000000001",
         "123456789012345678901234567890.00",
@@ -108,6 +111,7 @@ fn buffered_fields_fail() {
 }
 
 /// Strings and integers survive the buffer of an untagged enum.
+#[cfg(feature = "apd")]
 #[test]
 fn untagged_enums() {
     #[derive(Debug, Deserialize)]
@@ -154,6 +158,7 @@ fn untagged_enums() {
 }
 
 /// The key that `serde_json` uses internally is not a number in the input.
+#[cfg(feature = "apd")]
 #[test]
 fn objects_are_not_numbers() {
     #[derive(Debug, Deserialize)]
@@ -189,7 +194,7 @@ fn objects_are_not_numbers() {
     assert!(serde_json::from_value::<JsonNumber<Decimal>>(value).is_ok());
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(all(feature = "serde_json", feature = "apd"))]
 #[test]
 fn buffered_integer_extremes() -> Result<(), Box<dyn std::error::Error>> {
     use serde::de::value::{Error, I64Deserializer, U64Deserializer};
@@ -206,6 +211,7 @@ fn buffered_integer_extremes() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(feature = "apd")]
 #[test]
 fn rfc8259_number_grammar() {
     for invalid in [

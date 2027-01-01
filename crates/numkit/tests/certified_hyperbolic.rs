@@ -1,5 +1,5 @@
 //! Independent bounds, directed overflow, saturation and cancellation.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

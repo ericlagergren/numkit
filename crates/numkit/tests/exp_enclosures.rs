@@ -1,5 +1,5 @@
 //! Outward exponentials for arbitrary-precision intervals and balls.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Ball, Context, ConversionError, Decimal, Interval, Rounding, Status};
 

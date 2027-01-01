@@ -1,5 +1,5 @@
 //! Poisson mass, direct probability tails and discrete inverse thresholds.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

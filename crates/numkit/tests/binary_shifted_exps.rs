@@ -1,5 +1,5 @@
 //! Independent enclosures and exact cases for 2^x−1, 10^x and 10^x−1.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     BigUint, MAX_EXPONENT, Rounding, Status,

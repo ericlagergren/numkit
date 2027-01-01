@@ -1,5 +1,5 @@
 //! Incomplete Legendre integrals and independent Arb references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

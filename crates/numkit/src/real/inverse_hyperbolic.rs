@@ -1,11 +1,13 @@
 //! Inverse hyperbolic functions of lazy points and measured sets.
 
+#[cfg(feature = "real")]
 use crate::{
-    Ball, FloatContext,
-    real::{
-        Bounds, PartialRange, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter,
-        series,
-    },
+    Ball,
+    real::{PartialRange, RealSet, SetImage},
+};
+use crate::{
+    FloatContext,
+    real::{Bounds, Real, RealEndpoint, RealError, adaptive::Meter, series},
 };
 
 impl<T: RealEndpoint> Real<T> {
@@ -183,6 +185,7 @@ pub(in crate::real) async fn atanh_kernel<T: RealEndpoint>(
     }
     Odd::Atanh.enclose(x, cx, meter).await
 }
+#[cfg(feature = "real")]
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the inverse hyperbolic sine of a measurement.
     ///

@@ -1,5 +1,5 @@
 //! Direct probability tails and inverse probabilities for beta-derived laws.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 type Test = Result<(), Box<dyn std::error::Error>>;

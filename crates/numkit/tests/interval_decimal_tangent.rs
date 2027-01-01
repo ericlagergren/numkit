@@ -1,5 +1,5 @@
 //! Tangent branches and periodic images of decorated decimal intervals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Interval,

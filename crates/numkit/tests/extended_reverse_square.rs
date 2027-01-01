@@ -1,5 +1,5 @@
 //! Exact domain clipping before rounding reverse square boundaries.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, MAX_EXPONENT, Rounding,

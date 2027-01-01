@@ -1,5 +1,5 @@
 //! Real Dirichlet L-values at integer orders.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rational, Rounding, Status};
 

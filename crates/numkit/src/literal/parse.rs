@@ -442,7 +442,7 @@ pub(crate) const fn general(s: &str, strict: bool) -> Result<(Kind, Value), Pars
 }
 
 /// Parse an untyped literal.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) const fn parse(s: &str) -> Result<(Kind, Value), ParseError> {
     match short(s) {
         Some(z) => Ok((Kind::Finite, number(z))),

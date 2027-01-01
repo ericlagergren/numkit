@@ -34,8 +34,10 @@ jobs:
           shared-key: integrations-1.94.0
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked
-      - run: cargo test --locked --features alloc
+      - run: cargo test --locked --features apd
       - run: cargo test --locked --all-features
+      - run: cargo test --locked -p numkit-finance --no-default-features
+      - run: cargo test --locked -p numkit-finance --all-features
       - run: cargo test --locked -p numkit-geometry
   test:
     if: github.event_name != 'pull_request'
@@ -163,6 +165,8 @@ jobs:
           [[ ",$active," == *,alloc,* && ",$active," != *,std,* ]]
           active=$(active_features std)
           [[ ",$active," == *,std,* && ",$active," == *,alloc,* ]]
+          deps=$(cargo tree --locked -p numkit -e no-dev --no-default-features --features alloc,std,serde_json --format '{p}')
+          ! grep -Eq '^(num-bigint|num-integer) ' <<<"$deps"
       # Pull requests lint representative feature sets. Main lints them all.
       - name: Deny lint warnings
         run: tools/lint.sh ${{ github.event_name == 'pull_request' && '--subset' || '' }}
@@ -174,13 +178,13 @@ jobs:
           cargo +"$(cat rust-nightly.txt)" fmt --manifest-path tools/noalloc/Cargo.toml --check
       - name: Check fixed-width allocation counts with arbitrary precision enabled
         run: cargo run --locked --release --manifest-path tools/noalloc/Cargo.toml --features count
-      - run: cargo test --locked --release --features alloc,serde --test bounded --test large_trig --test serialization --test wide_precision
+      - run: cargo test --locked --release --features apd,serde --test bounded --test large_trig --test serialization --test wide_precision
       # Debug builds only sample these cases.
       - run: cargo test --locked --release --lib interchange
       - name: Cross-check Apple Silicon from Linux (compile only)
         run: cargo check --locked --all-features --target aarch64-apple-darwin
-      - run: cargo doc --locked --no-deps
-      - run: cargo doc --locked --no-deps --all-features
+      - run: cargo doc --locked --no-deps -p numkit -p numkit-finance
+      - run: cargo doc --locked --no-deps -p numkit -p numkit-finance --all-features
   conformance:
     runs-on: ubuntu-latest
     env:
@@ -230,6 +234,6 @@ jobs:
       - run: cargo test --locked -p numkit-comparison --test cli
       - run: python3 -B tools/kernels/test_run.py
       - run: tools/check.sh
-      - run: cargo bench --locked --features alloc --bench workloads
-      - run: cargo bench --locked --features alloc --bench enclosures
+      - run: cargo bench --locked --features apd --bench workloads
+      - run: cargo bench --locked --features real --bench enclosures
       - run: tools/fuzz.sh 7219 24000

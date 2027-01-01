@@ -1,5 +1,5 @@
 //! Directed principal angles, including both sides of the branch cut.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Ball, Context, ConversionError, Decimal as D, Interval, MAX_EXPONENT, Rounding, Status,

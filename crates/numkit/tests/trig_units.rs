@@ -1,5 +1,5 @@
 //! Circular functions measured in user-specified units per full turn.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

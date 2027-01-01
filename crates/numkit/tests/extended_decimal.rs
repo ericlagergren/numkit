@@ -1,5 +1,5 @@
 //! Decimal rays, domain clipping and agreement with bounded intervals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval as E, Fixed32, Interval,

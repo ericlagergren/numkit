@@ -2,7 +2,9 @@
 
 use core::ops::Range;
 
-use crate::{Context, Decimal, FloatContext, Small, Status, binary};
+#[cfg(feature = "apb")]
+use crate::binary;
+use crate::{Context, Decimal, FloatContext, Small, Status};
 
 /// Generalized continued fraction term. The first term supplies only b₀.
 #[derive(Clone, Debug)]
@@ -104,6 +106,7 @@ impl Context {
     }
 }
 
+#[cfg(feature = "apb")]
 impl binary::Context {
     /// Extra bits for testing convergence before the final rounding.
     fn guard(&self) -> Self {
@@ -282,12 +285,15 @@ macro_rules! series {
     };
 }
 series!(Context, Decimal, 6);
+#[cfg(feature = "apb")]
 series!(binary::Context, binary::Float, 20);
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "apb")]
     use super::{FloatContext, binary::Context};
 
+    #[cfg(feature = "apb")]
     #[test]
     fn binary_guards_keep_every_requested_bit() -> Result<(), crate::InvalidContext> {
         for p in [

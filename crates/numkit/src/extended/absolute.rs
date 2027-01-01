@@ -2,7 +2,7 @@
 
 use super::{ConversionError, Decoration, ExtendedInterval};
 use crate::{Arithmetic, Convert};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{
     Context, Decimal,
     Rounding::{Ceiling, Floor},
@@ -101,7 +101,7 @@ impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Apply caller limits to one already clipped, trivial component.
     fn round_abs_component(self, cx: &mut Context) -> Result<Self, ConversionError> {

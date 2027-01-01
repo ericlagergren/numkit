@@ -1,5 +1,5 @@
 //! Reusable decimal Gaussian rules checked against Arb and exact moments.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal, GaussLegendre,

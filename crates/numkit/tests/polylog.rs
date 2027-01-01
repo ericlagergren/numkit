@@ -1,5 +1,5 @@
 //! Independent real polylogarithm reference bounds and identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

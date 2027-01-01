@@ -115,6 +115,20 @@ impl DecimalUint {
     pub const fn new(value: u128) -> Self {
         Self::global(Small(value))
     }
+    /// Whether the allocator can supply a coefficient of `digits` decimal digits.
+    pub fn fits_digits(digits: u64) -> bool {
+        super::fits(digits)
+    }
+    /// Unwrap the global coefficient representation for internal callers.
+    #[cfg(not(has_allocator_api))]
+    pub(crate) fn into_coeff_global(self) -> Coeff {
+        self.0
+    }
+    /// Unwrap the global coefficient representation for internal callers.
+    #[cfg(has_allocator_api)]
+    pub(crate) fn into_coeff_global(self) -> Coeff<Global> {
+        self.0
+    }
     /// Construct from owned little-endian words. Leading zeros are ignored.
     /// The empty vector denotes zero.
     ///
@@ -169,6 +183,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, DecimalUint) 
             }
         }
     }
+    /// True when this integer equals zero.
+    pub const fn is_zero(&self) -> bool {
+        matches!(self.0, Small(0))
+    }
     /// Decimal length, counting zero as one digit.
     pub const fn digits(&self) -> usize {
         self.0.digits()
@@ -176,6 +194,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, DecimalUint) 
 }
 
 impl DecimalUint {
+    /// Remove up to `max_places` trailing decimal zeros and return the count removed.
+    pub fn strip_zeros(&mut self, max_places: usize) -> usize {
+        self.0.strip(max_places)
+    }
     /// Convert a nonnegative binary32 integer exactly.
     ///
     /// # Errors
@@ -343,6 +365,14 @@ impl<#[cfg(has_allocator_api)] A: DecimalAllocator> allocated!(A, DecimalUint) {
         let (q, r) = self.ordinary().0.sqrt_rem();
         (self.result(q), self.result(r))
     }
+    /// Raise this integer to `exponent` exactly.
+    pub fn pow(&self, exponent: usize) -> Self {
+        self.result(self.ordinary().0.pow(exponent))
+    }
+    /// Multiply this integer by `10^places` exactly.
+    pub fn scale10(&self, places: usize) -> Self {
+        self.result(self.ordinary().0.scale(places))
+    }
 }
 
 // Unsigned underflow and zero divisors panic.
@@ -374,6 +404,24 @@ impl Decimal {
             return Err(ConversionError::Range);
         }
         Ok(())
+    }
+    /// Build a finite decimal with an intermediate workspace exponent in
+    /// `±(2 * MAX_EXPONENT + Context::MAX_PRECISION)`.
+    ///
+    /// # Errors
+    /// Returns [`ConversionError::Range`] for an out-of-range exponent.
+    pub fn from_wide_coefficient(
+        negative: bool,
+        coefficient: DecimalUint,
+        exponent: i64,
+    ) -> Result<Self, ConversionError> {
+        let limit = (MAX_EXPONENT as u64)
+            .saturating_mul(2)
+            .saturating_add(crate::Context::MAX_PRECISION as u64);
+        if exponent.unsigned_abs() > limit {
+            return Err(ConversionError::Range);
+        }
+        Ok(Self::raw(negative, coefficient.0, exponent))
     }
     /// Construct a finite decimal from borrowed base-10¹⁹ words, low word first.
     ///

@@ -117,7 +117,7 @@ mod fuzzing {
         assert!(Bid64::arbitrary(&mut u).unwrap().to_bits() == Bid64::ZERO.to_bits());
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     #[test]
     fn arbitrary_precision() {
         use numkit::Decimal;

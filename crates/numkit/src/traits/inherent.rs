@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// Keep one inventory for concrete methods on every representation.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! forward {
     ($group:ident; $($name:ident $(($arg:ident:$ty:ty))?;)+) => {$(
         #[doc=concat!("Evaluate [`",stringify!($group),"::",stringify!($name),"`] with the 16 significant digits of [`crate::Context::DEFAULT`].")]
@@ -262,7 +262,7 @@ macro_rules! bounded {
 }
 formats!(bounded);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     elementary_methods!(context);
     forward!(Special; try_erf; try_erfc; try_gamma;);
@@ -294,7 +294,7 @@ impl crate::Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Exp, Hyperbolic, Roots, Special, Trig};
 
 /// IEEE convenience methods discard conditions just like `sqrt`.

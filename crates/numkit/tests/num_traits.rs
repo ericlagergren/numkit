@@ -36,7 +36,7 @@ fn signed_floats() {
     signs::<Dpd64>();
     signs::<Bid128>();
     signs::<Dpd256>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     signs::<numkit::Decimal>();
 }
 
@@ -82,7 +82,7 @@ fn every_type() {
     integers::<Scaled256>();
     integers::<Compact64>();
     integers::<DotNetDecimal>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     integers::<numkit::Decimal>();
 }
 
@@ -227,7 +227,7 @@ fn binary_inputs() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn against_exact_values() {
     use numkit::{Decimal, Rounding::HalfEven};
@@ -307,7 +307,7 @@ fn against_exact_values() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 #[test]
 fn binary_floats() {
     use numkit::binary::Float;

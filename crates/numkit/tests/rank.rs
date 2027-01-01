@@ -1,6 +1,6 @@
 //! Compare sorted ranks and prefix counts against direct pair enumeration.
 
-#![cfg(feature = "alloc")]
+#![cfg(feature = "stats")]
 
 use numkit::{
     Context, ConversionError, Decimal, Dpd64, Fixed32, QuadraticSurd, Rational, Rational64, d32,

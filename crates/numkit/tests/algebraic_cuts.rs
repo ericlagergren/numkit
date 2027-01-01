@@ -1,5 +1,5 @@
 //! Strict intervals from FLINT qqbar, independently verified by CGAL/CORE.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::{self, Greater, Less};
 

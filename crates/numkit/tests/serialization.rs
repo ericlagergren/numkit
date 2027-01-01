@@ -203,7 +203,7 @@ fn exact_binary_rescaling_at_the_runtime_limits() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_wire_and_exact_conversion_agree_near_both_scale_limits() {
     use numkit::{Convert, Decimal};
@@ -312,7 +312,7 @@ fn exact_words() {
     assert!(serde_json::from_str::<Exact>(r#""1.2345678""#).is_err());
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::{Decimal, MAX_EXPONENT};
@@ -357,7 +357,7 @@ fn arbitrary_precision() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_binary_long_coefficients() {
     use numkit::Decimal;
@@ -381,7 +381,7 @@ fn decimal_binary_long_coefficients() {
     assert!(y.total_cmp(&x).is_eq());
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow without optimization")]
 fn decimal_binary_above_ten_million_digits() {
@@ -393,7 +393,7 @@ fn decimal_binary_above_ten_million_digits() {
     assert!(y.total_cmp(&x).is_eq());
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigUint, Decimal};
@@ -415,7 +415,7 @@ fn coefficient_stack_boundary() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn binary_payload_in_text_formats() {
     use numkit::Decimal;

@@ -7,7 +7,7 @@ use crate::{
     bounded::{Value, Wide, digits, div_small, scale_256},
     traits::inspect::zeros,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{BigInt, BigUint, Decimal, Small};
 
 /// Exact components of finite numbers. Neither the split nor
@@ -278,7 +278,7 @@ macro_rules! bounded {
                     Err(e)=>Err(e)
                 }
             }
-            #[cfg(feature = "alloc")]
+            #[cfg(all(feature = "apr", feature = "apd"))]
             /// Round an arbitrary-precision fraction once to this format.
             /// Returns destination flags, including IEEE overflow and underflow.
             /// For bounded fractions use [`Self::from_rational_round`].
@@ -290,7 +290,7 @@ macro_rules! bounded {
                 Self::finish_reduction(x.bounded_quotient()?, mode)
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(all(feature = "apr", feature = "apd"))]
             /// Convert an arbitrary-precision fraction without changing its value.
             ///
             /// # Errors
@@ -340,10 +340,10 @@ macro_rules! bounded {
 formats!(bounded);
 pub(crate) use formats;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 forward!(Decimal, (BigInt, BigUint));
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Split toward zero, retaining the sign and exponent on both outputs.
     ///

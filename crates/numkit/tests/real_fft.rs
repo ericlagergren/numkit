@@ -130,7 +130,7 @@ fn invalid_inputs_preserve_buffers() {
         C::try_irfft_with_scratch(&[u, u], &mut out, &mut work[..18]),
         Err(Range)
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     {
         assert_eq!(C::try_rfft(&[Bid64::NAN], &mut bins[..1]), Err(NonFinite));
         assert_eq!(C::try_irfft(&[u, i], &mut out[..2]), Err(Invalid));
@@ -159,7 +159,7 @@ fn arithmetic_error_preserves_output() {
     assert_eq!(out, [Bid32::ONE; 3]);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_acb_and_arb_sums() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Bid96, Bid256, Decimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};

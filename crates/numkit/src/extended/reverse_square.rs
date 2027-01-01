@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 
 use super::{Ceiling, ConversionError, Decoration, ExtendedInterval, Floor, Rounding};
 use crate::{Arithmetic, Convert};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Status, interval::directed};
 
 mod bounded;
@@ -57,13 +57,13 @@ struct Probe<'a, T, W: Work<T>> {
 }
 
 /// The comparison must be conclusive before discarding a component.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 const fn unavailable(cx: &mut Context) -> ConversionError {
     cx.raise(Status::INSUFFICIENT_STORAGE);
     ConversionError::Range
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Work<Decimal> for Context {
     type Product = Decimal;
 
@@ -247,7 +247,7 @@ fn preimage<T: Arithmetic + Convert>(
     Ok((first.enclose(cx)?, Set::empty()))
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Enclose the hull of all real x such that x² belongs to `self`.
     /// Every valid result has [`Decoration::Trv`]. Only the outer

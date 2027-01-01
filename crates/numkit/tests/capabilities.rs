@@ -90,7 +90,7 @@ fn shared_contract() {
     common::<numkit::Scaled256>();
     common::<numkit::Compact64>();
     common::<numkit::Numeric<12, 4>>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>();
 }
 
@@ -220,7 +220,7 @@ fn fixed_limits() {
     assert!(set.contains(&"-0.00".parse().unwrap()));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn exact_operators() {
     use numkit::{Context, Decimal};
@@ -280,7 +280,7 @@ fn deserialize_fixed() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn rounding_near_midpoints() {
     use numkit::{Context, Decimal};
@@ -303,7 +303,7 @@ fn rounding_near_midpoints() {
 fn runtime_scale_limits() {
     let large = Scaled128::new(1, i32::MIN);
     // Allocation makes this reduction possible, with 2^31 digits of π.
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     assert_eq!(large.try_sin_cos(), Err(ConversionError::Range));
     assert_eq!(large.try_floor(), Ok(large));
     assert_eq!(

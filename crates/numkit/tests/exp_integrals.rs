@@ -1,5 +1,5 @@
 //! Independent real Ei and generalized exponential integral checks.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -1,6 +1,6 @@
 //! Independent directed MPFR references. Regenerate with tools/certified_series_vectors.py.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

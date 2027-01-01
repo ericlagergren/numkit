@@ -46,20 +46,20 @@ jobs:
           checks=()
           args=()
           case "$BUILD" in
-            core) args=(-p numkit --no-default-features) ;;
+            core) args=(-p numkit -p numkit-finance --no-default-features) ;;
             alloc) args=(-p numkit --features alloc) ;;
-            all) args=(-p numkit --all-features); checks=(--check-floors) ;;
+            all) args=(-p numkit -p numkit-finance --all-features); checks=(--check-floors) ;;
             merged)
               cargo llvm-cov clean --workspace
-              cargo llvm-cov --locked --no-report -p numkit --no-default-features
+              cargo llvm-cov --locked --no-report -p numkit -p numkit-finance --no-default-features
               cargo llvm-cov --locked --no-report -p numkit --features alloc
-              cargo llvm-cov --locked --no-report -p numkit --all-features
-              args=(report -p numkit) ;;
+              cargo llvm-cov --locked --no-report -p numkit -p numkit-finance --all-features
+              args=(report -p numkit -p numkit-finance) ;;
             branches)
               rustup toolchain install nightly-2026-12-28 --profile minimal --component llvm-tools-preview
               export RUSTUP_TOOLCHAIN=nightly-2026-12-28
               checks=(--require-branches)
-              args=(-p numkit --all-features --branch) ;;
+              args=(-p numkit -p numkit-finance --all-features --branch) ;;
           esac
           if [[ "$BUILD" != merged ]]; then args=(--locked "${args[@]}"); fi
           mkdir -p target/audit

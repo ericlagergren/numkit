@@ -24,7 +24,7 @@ fn polynomial_view() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod surds {
     use numkit::{Context, ConversionError, Decimal, QuadraticSurd as Q, Rational as R};
 

@@ -178,7 +178,7 @@ fn word_cancellation_and_wide_parse() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn remainder_across_widths() -> Result<(), Box<dyn std::error::Error>> {
     for bits in [10usize, 200, 255, 309, 1000] {

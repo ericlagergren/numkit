@@ -1,5 +1,5 @@
 //! Exact contour counts against independent root-distance comparisons.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     Complex, ConversionError,

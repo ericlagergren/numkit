@@ -26,7 +26,7 @@ const fn direct(x: Value, f: u8) -> Result<Parts, ConversionError> {
 /// P = floor(|x| × 10^(F+1)) and 0 ≤ t < 1, the desired raw magnitude is
 /// (P + t) / (2 × 5^(F+1)). The denominator is even, so the discarded
 /// tail affects only exactness and the direction of a midpoint tie.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn decimal(x: &crate::Decimal, f: u8) -> Result<Parts, ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
@@ -81,7 +81,7 @@ macro_rules! bounded_parts {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 /// Use the clipped prefix for arbitrary-precision inputs.
 macro_rules! decimal_parts {
     ($x:expr,$f:expr) => {
@@ -156,14 +156,14 @@ macro_rules! bounded {
 }
 crate::traits::decompose::formats!(bounded);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     convert!(Q128, to_q128_round, to_q128_exact, decimal_parts);
     convert!(UQ128, to_uq128_round, to_uq128_exact, decimal_parts);
 }
 
 /// Reconstruct the entire terminating decimal expansion.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! to_decimal {
     ($ty:ident) => {
         impl<const F: u8> From<$ty<F>> for crate::Decimal
@@ -177,7 +177,7 @@ macro_rules! to_decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 to_decimal!(Q128);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 to_decimal!(UQ128);

@@ -31,7 +31,7 @@ fn all_formats() -> Result {
     cases!(Bid32,Bid64,Bid96,Bid128,Bid256,Dpd32,Dpd64,Dpd96,Dpd128,Dpd256,
         Fixed32<2>,Fixed64<2>,Fixed96<2>,Fixed128<2>,Fixed256<2>,Numeric<9,2>,
         Compact64,Scaled96,Scaled128,Scaled256,DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     parity::<numkit::Decimal>()?;
     Ok(())
 }
@@ -126,7 +126,7 @@ fn exhaustive_hundredths() -> Result {
         for max in 1..=32 {
             let (p, q) = oracle(n, max);
             assert_eq!(x.limit_denominator(max)?, pair(p, q), "{n}/100, cap {max}");
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             {
                 let y = x.to_string().parse::<numkit::Decimal>()?;
                 assert_eq!(
@@ -139,7 +139,7 @@ fn exhaustive_hundredths() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn beyond_four_limbs() -> Result {
     use numkit::{BigInt, Decimal};

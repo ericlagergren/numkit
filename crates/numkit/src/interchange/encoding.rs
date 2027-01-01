@@ -1,7 +1,7 @@
 //! Decoded fields of the formats of up to 128 bits.
 
 use crate::Kind;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 /// Decoded interchange fields shared by BID and DPD.
@@ -48,7 +48,7 @@ impl Decoded {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decoded {
     /// Extracts fields after rounding to an interchange context.
     pub(crate) const fn from_rounded<#[cfg(has_allocator_api)] A: crate::DecimalAllocator>(

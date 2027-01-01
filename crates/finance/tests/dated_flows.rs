@@ -1,9 +1,7 @@
 //! Dated cash flows against mpmath and exact periodic schedules.
-#![cfg(feature = "alloc")]
 
-use numkit::{
-    CivilDate, Context, ConversionError, DayCount, Decimal, RootBracket, RootStop, Rounding, Status,
-};
+use numkit::{Context, ConversionError, Decimal, RootBracket, RootStop, Rounding, Status};
+use numkit_finance::{CivilDate, ContextFinance, DayCount, DecimalFinance};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,

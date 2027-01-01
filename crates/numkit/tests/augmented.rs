@@ -58,7 +58,7 @@ fn boundaries() {
     all_widths!(check);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn rational_reconstruction() {
     use numkit::{Decimal, Rounding};

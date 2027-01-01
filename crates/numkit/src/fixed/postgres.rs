@@ -294,7 +294,7 @@ ieee!(
 );
 
 /// Arbitrary precision needs a buffer sized by the value.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod unbounded {
     use alloc::vec::Vec;
 

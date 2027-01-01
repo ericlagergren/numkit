@@ -1,5 +1,5 @@
 //! Decimal input, rounding, enclosures and independent reference checks.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "real")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -5,7 +5,7 @@ use core::{cmp::Ordering, fmt, str::FromStr};
 use ruint::aliases::U256;
 
 use super::kernel::{self, Shift};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     ConversionError, Rounding,
@@ -423,13 +423,13 @@ impl<const S: i16> Fixed256<S> {
         }))
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Reduce an arbitrary coefficient before moving it to bounded storage.
     fn convert(x: &Decimal, mode: Option<Rounding>) -> Result<Self, ConversionError> {
         Self::convert_at(x, mode, i32::from(S))
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Discard low digits only after the destination scale has been chosen.
     pub(super) fn convert_at(
         x: &Decimal,
@@ -456,7 +456,7 @@ impl<const S: i16> Fixed256<S> {
         Self::finish_at(v, Self::ZERO, mode, scale)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Convert from an arbitrary decimal with one rounding.
     ///
     /// # Errors
@@ -467,7 +467,7 @@ impl<const S: i16> Fixed256<S> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<const S: i16> From<Fixed256<S>> for Decimal {
     fn from(x: Fixed256<S>) -> Self {
         let m = crate::coeff::leaf(x.magnitude().as_limbs());
@@ -475,7 +475,7 @@ impl<const S: i16> From<Fixed256<S>> for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<const S: i16> TryFrom<&Decimal> for Fixed256<S> {
     type Error = ConversionError;
     fn try_from(x: &Decimal) -> Result<Self, ConversionError> {

@@ -5,7 +5,7 @@
 //! zero, the exponent and NaN diagnostics where the type supports them.
 //! Unquoted JSON numbers use a separate opt-in adapter.
 
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 use alloc::vec::Vec;
 use core::{fmt, marker::PhantomData, str::FromStr};
 
@@ -299,7 +299,7 @@ scaled!(Scaled96, wide);
 scaled!(Scaled128, wide);
 scaled!(Scaled256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Binary for Decimal {
     fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         self.serialize_binary(s)
@@ -310,7 +310,7 @@ impl Binary for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Serialize the binary Decimal payload. Always requests a byte string,
     /// even from human-readable serializers.
@@ -420,15 +420,17 @@ decimal!(Fixed128<S>);
 decimal!(Fixed256<S>);
 decimal!(Numeric<P,S> where P);
 decimal!(DotNetDecimal);
-#[cfg(feature = "alloc")]
-use crate::{Decimal, Rational};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
+use crate::Decimal;
+#[cfg(feature = "apr")]
+use crate::Rational;
+#[cfg(feature = "apd")]
 decimal!(Decimal);
 decimal!(Rational32);
 decimal!(Rational64);
 decimal!(Rational128);
 decimal!(Rational256);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 decimal!(Rational);
 
 /// Use `#[serde(deserialize_with = "numkit::deserialize_exact")]` on

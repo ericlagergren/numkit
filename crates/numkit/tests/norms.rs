@@ -49,7 +49,7 @@ fn parity() -> Result {
         })+ };
     }
     check!(Bid32,Bid64,Bid96,Bid128,Bid256,Dpd32,Dpd64,Dpd96,Dpd128,Dpd256,Fixed32<2>,Fixed64<2>,Fixed96<2>,Fixed128<2>,Fixed256<2>,Numeric<5,2>,Compact64,Scaled96,Scaled128,Scaled256,DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>()?;
     Ok(())
 }
@@ -115,7 +115,7 @@ fn tie_modes() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn wide_rms_against_integer_inequalities() -> Result {
     use numkit::BigUint;
@@ -156,7 +156,7 @@ fn wide_rms_against_integer_inequalities() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn custom_context() -> Result {
     use numkit::{Context, Decimal};

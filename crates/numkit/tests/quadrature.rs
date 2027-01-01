@@ -74,7 +74,7 @@ fn flags_invalid_and_cancellation() -> Result {
     );
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn precision() -> Result {
     use numkit::{Context, Decimal, Integrate};

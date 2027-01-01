@@ -3,7 +3,7 @@
 //! its full bit length, evaluate at 512 bits, then round to decimal.
 //! The near-pole coefficient is a continued-fraction denominator of
 //! 2 * 10^33000 / pi. Its cosine is positive and about 1.36e-70.
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 use numkit::ConversionError;
 use numkit::{Bid256, Dpd256, Rounding, Scaled96, Scaled128, Scaled256, Status};
 
@@ -47,7 +47,7 @@ fn coefficient_windows() {
         );
     }
     let y = Bid256::parse_exact("340282366920938463463374607431768211456e32791").unwrap();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         y.sin_round(Rounding::HalfEven),
         (
@@ -58,13 +58,13 @@ fn coefficient_windows() {
             f
         )
     );
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     assert_eq!(y.try_sin(), Err(ConversionError::Range));
 }
 
 /// The reduction calculates as many digits of π as the exponent needs.
 /// The references come from Arb. Slow without optimization.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "needs 1.5 million digits of pi")]
 fn runtime_scales_have_no_budget() {
@@ -78,7 +78,7 @@ fn runtime_scales_have_no_budget() {
     );
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 #[test]
 fn scales_beyond_the_table() {
     assert_eq!(
@@ -95,7 +95,7 @@ fn scales_beyond_the_table() {
     );
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 #[test]
 fn no_table_digits() {
     let x = Bid256::parse_exact("1e32841").unwrap();
@@ -120,7 +120,7 @@ fn no_table_digits() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn directed_and_negative() {
     let x = Bid256::parse_exact("1e32841").unwrap();
@@ -157,7 +157,7 @@ fn directed_and_negative() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn near_pole() {
     let x = Dpd256::parse_exact(
@@ -189,7 +189,7 @@ fn near_pole() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn runtime_scales() {
     assert_eq!(
@@ -213,7 +213,7 @@ fn runtime_scales() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::{Context, Decimal};
@@ -245,7 +245,7 @@ fn arbitrary_precision() {
     assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn largest_finite() {
     let f = Status::INEXACT | Status::ROUNDED;
@@ -277,7 +277,7 @@ fn largest_finite() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn independent_extreme_inputs() {
     let f = Status::INEXACT | Status::ROUNDED;
@@ -316,7 +316,7 @@ fn independent_extreme_inputs() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn all_alignments_against_extended_precision() {
     use numkit::Context;

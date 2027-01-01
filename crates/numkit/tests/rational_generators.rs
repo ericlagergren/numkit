@@ -2,7 +2,7 @@
 //! and all property strategies can shrink to zero.
 #![cfg(any(feature = "arbitrary", feature = "proptest"))]
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use numkit::Rational;
 use numkit::{Rational32, Rational64, Rational128, Rational256};
 
@@ -11,7 +11,7 @@ mod fuzzing {
     use arbitrary::{Arbitrary, Unstructured};
     use ruint::aliases::U512;
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     use super::Rational;
     use super::{Rational32, Rational64, Rational128, Rational256};
 
@@ -61,7 +61,7 @@ mod fuzzing {
         check::<Rational64>(8)?;
         check::<Rational128>(16)?;
         check::<Rational256>(32)?;
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apr")]
         check::<Rational>(64)?;
         Ok(())
     }
@@ -77,7 +77,7 @@ mod properties {
         test_runner::{Reason, TestRunner},
     };
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     use super::Rational;
     use super::{Rational32, Rational64, Rational128, Rational256};
 
@@ -106,7 +106,7 @@ mod properties {
         check::<Rational64>()?;
         check::<Rational128>()?;
         check::<Rational256>()?;
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apr")]
         check::<Rational>()?;
         Ok(())
     }

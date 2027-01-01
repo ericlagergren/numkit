@@ -7,7 +7,7 @@
 use core::cmp::Ordering;
 
 use crate::{Arithmetic, ConversionError, Interval, IntervalEndpoint, Mean};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Status};
 
 /// Reason a bracketed root search stopped.
@@ -168,7 +168,7 @@ impl<T: IntervalEndpoint + Mean> PolynomialRoot for T {
 }
 
 /// Both arbitrary-precision types can bisect using exact midpoints.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary {
     ($ty:ty, $cx:ty, $sign:ident) => {
         impl PolynomialRoot for $ty {
@@ -204,17 +204,17 @@ macro_rules! arbitrary {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary!(Decimal, Context, exact_sign);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary!(crate::binary::Float, crate::binary::Context, binary_sign);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 mod isolate;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 pub use isolate::{IsolationStop, RootIsolation};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 mod rational;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 pub use rational::{RealRootIsolation, RealRootRegion};

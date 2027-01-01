@@ -126,7 +126,7 @@ fn same_format_kernels_agree() {
     assert!(flags.contains(Status::INEXACT));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_decimal64_reference() -> Test {
     use numkit::{Context, Decimal};
@@ -302,7 +302,7 @@ fn fused_same_format_bits_and_flags() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn fused_exact_decimal_reference() -> Test {
     use numkit::{Context, Decimal};

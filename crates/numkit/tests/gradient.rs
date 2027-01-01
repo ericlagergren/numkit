@@ -189,7 +189,7 @@ fn fusion_and_scaling_are_per_direction() -> Result {
     Ok(())
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(all(feature = "apd", feature = "apr")))]
 #[test]
 fn scalar_error_is_propagated() -> Result {
     use numkit::Bid256;
@@ -198,7 +198,7 @@ fn scalar_error_is_propagated() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_rational_polynomial_and_quotient() -> Result {
     use numkit::Rational as R;
@@ -223,7 +223,7 @@ fn exact_rational_polynomial_and_quotient() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_exponent_gaps() -> core::result::Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal as D;

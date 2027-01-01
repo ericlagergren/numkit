@@ -4,7 +4,7 @@
 
 use ruint::aliases::U256;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
@@ -169,7 +169,7 @@ runtime!(Scaled96, wide; Scaled128, wide; Scaled256; Compact64, wide);
 
 /// Up to 77 digits. The operators are exact, so an extreme exponent would
 /// mostly test the allocator. Stay close to the range of decimal128.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Sample for Decimal {
     fn sample(seed: Seed) -> Self {
         let m = seed.magnitude(Wide::from(U256::MAX));
@@ -220,7 +220,7 @@ macro_rules! numeric_types {
         $each!([] Scaled256);
         $each!([] Compact64);
         $each!([] DotNetDecimal);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         $each!([] Decimal);
     };
 }

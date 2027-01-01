@@ -60,7 +60,7 @@ fn parity() -> Result {
         Scaled256,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>()?;
     Ok(())
 }
@@ -102,7 +102,7 @@ fn signs_and_ties() -> Result {
     assert!(cx.status().contains(Status::UNDERFLOW | Status::INEXACT));
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn zero_keeps_sign_and_preferred_scale() -> Result {
     use numkit::Decimal;
@@ -145,7 +145,7 @@ fn sparse_cancellation_and_merge() -> Result {
     assert_eq!(sum.mean_round(Rounding::HalfEven)?.0, Fixed256::MIN);
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn against_exact_integer_sum() -> Result {
     use numkit::{Context, Decimal};
@@ -172,7 +172,7 @@ fn against_exact_integer_sum() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn wide_means_match_streaming_in_every_order() -> Result {
     use numkit::Bid256 as B;

@@ -1,5 +1,5 @@
 //! Single rounding from arbitrary fractions to bounded representations.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     BigUint, Compact64, Context, ConversionError, Decimal, DotNetDecimal, Dpd32, Dpd64, Dpd96,

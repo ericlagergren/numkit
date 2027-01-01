@@ -1,5 +1,5 @@
 //! Exact half-turn results respect the destination exponent clamp.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

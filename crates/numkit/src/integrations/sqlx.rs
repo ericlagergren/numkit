@@ -8,7 +8,9 @@ use ::sqlx::{
     postgres::{PgArgumentBuffer, PgHasArrayType, PgTypeInfo, PgValueFormat, PgValueRef},
 };
 
-use crate::{Decimal, PostgresNumeric};
+#[cfg(feature = "apd")]
+use crate::Decimal;
+use crate::PostgresNumeric;
 
 /// Declare the column type of one decimal type.
 macro_rules! column {
@@ -51,8 +53,10 @@ macro_rules! numeric {
 }
 crate::traits::decompose::formats!(numeric);
 
+#[cfg(feature = "apd")]
 column!(Decimal);
 
+#[cfg(feature = "apd")]
 impl Encode<'_, Postgres> for Decimal {
     fn encode_by_ref(&self, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
         out.extend_from_slice(&self.to_pg_numeric()?);
@@ -60,6 +64,7 @@ impl Encode<'_, Postgres> for Decimal {
     }
 }
 
+#[cfg(feature = "apd")]
 impl Decode<'_, Postgres> for Decimal {
     fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
         Ok(match value.format() {

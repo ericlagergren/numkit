@@ -1,5 +1,5 @@
 //! Real L-values at positive fractional orders.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding, Status};
 

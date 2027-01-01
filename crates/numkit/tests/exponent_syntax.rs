@@ -41,7 +41,7 @@ fn batch_stops_at_malformed_exponent() {
     assert_eq!(out, [(Bid64::ZERO, Status::EMPTY), row, row]);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_reports_conversion_syntax() {
     for s in ["0e+9223372036854775808!", "1e-9223372036854775809.0"] {

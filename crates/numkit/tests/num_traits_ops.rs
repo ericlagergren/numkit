@@ -311,7 +311,7 @@ fn floating_powers() {
     powers::<Dpd96>();
     powers::<Dpd128>();
     powers::<Dpd256>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     powers::<numkit::Decimal>();
     // Overflow and underflow are IEEE results.
     assert_eq!(Bid32::MAX.pow(2), Bid32::INFINITY);
@@ -380,7 +380,7 @@ fn euclid_floats() {
     floating_euclid::<Dpd96>();
     floating_euclid::<Dpd128>();
     floating_euclid::<Dpd256>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     floating_euclid::<numkit::Decimal>();
 }
 
@@ -404,7 +404,7 @@ fn euclid_rounds_only_outside_the_precision() {
     assert_eq!(x.rem_euclid(&y), y);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn euclid_rounds_across_a_wide_decimal_gap() {
     use numkit::Decimal;

@@ -1,5 +1,5 @@
 //! Comparisons for simultaneous complex root estimates.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 use numkit::{
     Complex, Context, ConversionError, Decimal as D, Polynomial,
     complex_roots::{Method, Report, Stop},

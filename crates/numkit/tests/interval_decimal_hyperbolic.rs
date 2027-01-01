@@ -1,5 +1,5 @@
 //! Directed hyperbolic functions on finite decimal intervals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Ball, Context, ConversionError, Decimal as D, Interval, Rounding, Status};
 

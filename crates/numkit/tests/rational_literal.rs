@@ -26,7 +26,7 @@ fn checked_constants() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn arbitrary_constant() -> Result<(), ConversionError> {
     use numkit::Rational;
@@ -36,7 +36,7 @@ fn arbitrary_constant() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(all(feature = "alloc", feature = "num-traits"))]
+#[cfg(all(feature = "apr", feature = "num-traits"))]
 #[test]
 fn generic_identities() -> Result<(), ConversionError> {
     use num_traits::{One, Zero};
@@ -67,7 +67,7 @@ fn generic_identities() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(all(feature = "alloc", feature = "num-traits"))]
+#[cfg(all(feature = "apr", feature = "num-traits"))]
 #[test]
 fn generic_constant_identities() -> Result<(), ConversionError> {
     use num_traits::{ConstOne, ConstZero};
@@ -86,7 +86,7 @@ fn generic_constant_identities() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(all(feature = "alloc", feature = "num-traits"))]
+#[cfg(all(feature = "apr", feature = "num-traits"))]
 #[test]
 fn generic_exact_mul_add() -> Result<(), ConversionError> {
     use num_traits::MulAdd;

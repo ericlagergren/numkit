@@ -1,5 +1,5 @@
 //! Exact decimal streams, final context flags and resource limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context,

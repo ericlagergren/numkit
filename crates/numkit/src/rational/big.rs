@@ -865,6 +865,7 @@ impl MulAssign for Rational {
     }
 }
 
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     /// Exact numerical value without a quantum or signed zero.
     ///
@@ -901,6 +902,7 @@ impl crate::Decimal {
     }
 }
 
+#[cfg(feature = "apd")]
 impl Rational {
     /// Integers for direct division, retaining inline magnitudes.
     pub(super) fn operands(&self) -> (crate::Decimal, crate::Decimal) {

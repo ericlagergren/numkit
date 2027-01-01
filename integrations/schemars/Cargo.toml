@@ -11,7 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc", "serde"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd", "apr", "serde"] }
 schemars = { version = "1.2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 

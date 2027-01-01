@@ -1,14 +1,15 @@
 //! Gaussian error functions with a signed alternating-series remainder.
+#[cfg(feature = "real")]
 mod inverse;
 pub(super) mod normal;
 
 pub(crate) use normal::mills_ratio;
 
+#[cfg(feature = "real")]
+use crate::real::{RealSet, SetImage};
 use crate::{
     ConversionError, FloatContext,
-    real::{
-        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
-    },
+    real::{Bounds, Limits, Real, RealEndpoint, RealError, adaptive::Meter, series},
 };
 
 impl<T: RealEndpoint> Real<T> {
@@ -30,6 +31,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+#[cfg(feature = "real")]
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose the Gaussian error function over the original measurement.
     /// Both interval and ball inputs use monotonicity at the endpoints.

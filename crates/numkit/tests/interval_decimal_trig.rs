@@ -1,5 +1,5 @@
 //! Paired sine and cosine on decimal arcs.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use std::collections::BTreeMap;
 

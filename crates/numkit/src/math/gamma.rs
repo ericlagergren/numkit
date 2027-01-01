@@ -1,17 +1,20 @@
 //! Real gamma at caller-selected precision.
+#[cfg(feature = "special")]
 use alloc::vec::Vec;
 
 use directed::Function;
 
-use super::{
-    Work,
-    constants::{Bounds, circle},
-};
-use crate::{BigInt, BigUint, Coeff, Context, Decimal, Operand, Small, Status, coeff::fits};
+#[cfg(feature = "special")]
+use super::Work;
+use super::constants::{Bounds, circle};
+#[cfg(feature = "special")]
+use crate::BigInt;
+use crate::{BigUint, Coeff, Context, Decimal, Operand, Small, Status, coeff::fits};
 
 mod digamma;
 mod directed;
 mod log_gamma;
+#[cfg(feature = "special")]
 mod polygamma;
 
 /// Balanced integer product of [lo, hi).
@@ -23,6 +26,7 @@ pub(crate) fn factorial(lo: u32, hi: u32) -> BigUint {
     factorial(lo, mid) * factorial(mid, hi)
 }
 
+#[cfg(feature = "special")]
 impl Work {
     /// Sum of a(i) a(n-1-i) over all n values. Each pair occurs twice. The
     /// exact products are truncated once, together.
@@ -229,7 +233,7 @@ impl Context {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "special"))]
 mod tests {
     use super::Work;
     use crate::BigInt;

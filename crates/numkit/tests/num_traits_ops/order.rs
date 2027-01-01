@@ -115,7 +115,7 @@ fn method_lookup() {
     assert_eq!(TotalOrder::total_cmp(&x, &y), Ordering::Less);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     let values = [

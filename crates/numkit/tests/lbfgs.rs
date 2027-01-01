@@ -1,5 +1,5 @@
 //! Limited-memory BFGS, including an independent full-matrix trajectory.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

@@ -11,7 +11,7 @@ use super::{UFixed64, UFixed128, kernel, scaled};
 use crate::{
     Conversion, ConversionError, Rounding, binary, bounded::Value, interchange::Decoded, literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 /// An unsigned 128-bit coefficient multiplied by `10^(-scale)`.
@@ -296,7 +296,7 @@ impl UScaled128 {
         binary::signed64(false, binary::F64.bounded(v.m, v.e))
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Use the same scale selection for heap-backed input as for bounded values.
     fn convert(x: &Decimal, mode: Option<Rounding>) -> Result<Self, ConversionError> {
         if !x.is_finite() {
@@ -325,7 +325,7 @@ impl UScaled128 {
         }
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Round an arbitrary decimal directly to the finest fitting scale
     /// no finer than its preferred quantum, subject to the scale limits.
     ///
@@ -412,14 +412,14 @@ macro_rules! fixed {
 fixed!(UFixed64);
 fixed!(UFixed128);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl From<UScaled128> for Decimal {
     fn from(x: UScaled128) -> Self {
         Self::raw(false, Small(x.coefficient()), -i64::from(x.scale))
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl TryFrom<&Decimal> for UScaled128 {
     type Error = ConversionError;
     fn try_from(x: &Decimal) -> Result<Self, Self::Error> {

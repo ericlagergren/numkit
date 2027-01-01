@@ -58,7 +58,7 @@ fn all_formats() -> Result<(), Box<dyn std::error::Error>> {
         numkit::Fixed32<2>,numkit::Fixed64<2>,numkit::Fixed96<2>,numkit::Fixed128<2>,
         numkit::Fixed256<2>,numkit::Numeric<12,2>,numkit::Compact64,numkit::Scaled96,
         numkit::Scaled128,numkit::Scaled256,numkit::DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check!(numkit::Decimal);
     Ok(())
 }

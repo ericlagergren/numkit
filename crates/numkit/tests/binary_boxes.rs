@@ -1,5 +1,5 @@
 //! Exact comparisons and outward rounding in binary ball arithmetic.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apb")]
 
 use numkit::{
     Ball, BigUint, Complex, ConversionError, MAX_EXPONENT, Status,

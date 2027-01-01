@@ -1,13 +1,14 @@
 //! Monotone inversion of the direct standard normal tail.
 use super::{endpoint, tail_power};
+#[cfg(feature = "real")]
+use crate::real::{RealSet, SetImage};
 use crate::{
     ConversionError, FloatContext,
-    real::{
-        Bounds, Limits, Real, RealEndpoint, RealError, RealSet, SetImage, adaptive::Meter, series,
-    },
+    real::{Bounds, Limits, Real, RealEndpoint, RealError, adaptive::Meter, series},
 };
 
 /// Working digits beyond the output precision.
+#[cfg(feature = "real")]
 const GUARDS: usize = 72;
 
 impl<T: RealEndpoint> Real<T> {
@@ -33,6 +34,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 }
 
+#[cfg(feature = "real")]
 impl<T: RealEndpoint> RealSet<T> {
     /// Enclose standard normal quantiles of every measured probability.
     /// The output grid is rounded outward, with no adjacency guarantee.

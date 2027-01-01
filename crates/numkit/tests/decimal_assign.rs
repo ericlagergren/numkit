@@ -217,7 +217,7 @@ fn promoted_addition_preserves_context_limits() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn signed_unary_rounding() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Rounding};

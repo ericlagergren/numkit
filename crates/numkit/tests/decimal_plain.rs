@@ -1,5 +1,5 @@
 //! Exact exponent-free Decimal output with bounded storage.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, ConversionError, Decimal, MAX_EXPONENT};
 

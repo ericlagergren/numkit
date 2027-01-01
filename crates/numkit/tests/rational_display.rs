@@ -37,17 +37,17 @@ fn grammar_and_range() -> Result<(), ConversionError> {
     let long = format!("0.({})", "3".repeat(153));
     assert_eq!(Rational32::parse_decimal(&long)?, Rational32::new(1, 3)?);
     let longer = format!("0.({})", "3".repeat(154));
-    #[cfg(feature = "alloc")]
+    #[cfg(all(feature = "apd", feature = "apr"))]
     assert_eq!(
         Rational256::parse_decimal(&longer)?,
         "1/3".parse::<Rational256>()?
     );
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(all(feature = "apd", feature = "apr")))]
     assert_eq!(Rational256::parse_decimal(&longer), Err(Range));
     assert_eq!(Rational256::parse_decimal("0e153")?, Rational256::ZERO);
-    #[cfg(feature = "alloc")]
+    #[cfg(all(feature = "apd", feature = "apr"))]
     assert_eq!(Rational256::parse_decimal("0e154")?, Rational256::ZERO);
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(all(feature = "apd", feature = "apr")))]
     assert_eq!(Rational256::parse_decimal("0e154"), Err(Range));
     Ok(())
 }
@@ -123,7 +123,7 @@ fn adapters() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn narrow_after_parsing() -> Result<(), ConversionError> {
     use numkit::Rational;
@@ -145,7 +145,7 @@ fn narrow_after_parsing() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn matches_arbitrary_precision() -> Result<(), ConversionError> {
     use numkit::Rational;

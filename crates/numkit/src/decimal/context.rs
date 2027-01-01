@@ -306,6 +306,33 @@ impl Context {
         self.emin - self.p as i64 + 1
     }
 
+    /// Whether basic arithmetic rejects rounding instead of rounding inexact results.
+    pub const fn is_exact(&self) -> bool {
+        self.exact
+    }
+
+    /// Create an unclamped workspace with doubled exponent limits (`±2 * MAX_EXPONENT`)
+    /// for intermediate directed bounds whose products or reciprocals exceed [`MAX_EXPONENT`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidContext`] if `precision` is zero or exceeds [`Self::MAX_PRECISION`].
+    pub const fn wide_workspace(
+        precision: usize,
+        rounding: Rounding,
+    ) -> Result<Self, InvalidContext> {
+        if precision == 0 || precision > Self::MAX_PRECISION {
+            return Err(InvalidContext);
+        }
+        Ok(Self {
+            p: precision,
+            emin: -2 * MAX_EXPONENT,
+            emax: 2 * MAX_EXPONENT,
+            rounding,
+            ..Self::DEFAULT
+        })
+    }
+
     /// Highest stored exponent permitted by the current clamp setting.
     pub(crate) const fn etop(&self) -> i64 {
         if self.clamp {
@@ -502,6 +529,44 @@ impl Context {
             Some(x) => Ok(x),
             None => Err(self.invalid()),
         }
+    }
+
+    /// Signal an invalid operation and return a quiet NaN.
+    pub const fn signal_invalid(&mut self) -> Decimal {
+        self.invalid()
+    }
+
+    /// Report a result that needs too much storage or precision and return a quiet NaN.
+    pub const fn signal_insufficient_storage(&mut self) -> Decimal {
+        self.limit()
+    }
+
+    /// Signal overflow and select infinity or the largest finite magnitude according to the rounding mode.
+    pub fn signal_overflow(&mut self, negative: bool) -> Decimal {
+        self.overflow(negative)
+    }
+
+    /// Produce a nonzero magnitude strictly below the smallest subnormal and round it in this context.
+    pub fn signal_underflow(&mut self, negative: bool) -> Decimal {
+        self.finish(Decimal::raw(negative, Small(1), self.etiny() - 2), false)
+    }
+
+    /// Propagate the first signaling NaN among `args`, falling back to the first quiet NaN.
+    #[inline]
+    pub fn propagate_nan(&mut self, args: &[&Decimal]) -> Option<Decimal> {
+        self.nan(args)
+    }
+
+    /// Round a finite value constructed from a sign, coefficient, exponent, and sticky tail bit.
+    pub fn finish_coefficient(
+        &mut self,
+        negative: bool,
+        coefficient: crate::DecimalUint,
+        exponent: i64,
+        sticky: bool,
+    ) -> Decimal {
+        let coeff = coefficient.into_coeff_global();
+        self.finish(Decimal::raw(negative, coeff, exponent), sticky)
     }
 
     /// Signal an invalid operation and return a quiet NaN.

@@ -1,5 +1,5 @@
 //! Check augmented Lagrangians against analytic solutions and KKT conditions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 use numkit::{
     Context, ConversionError as Error, Decimal as D, Rounding, Status,
     lbfgs::{AugmentedOptions, AugmentedSample, AugmentedStop, Options, Stop},

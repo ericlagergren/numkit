@@ -321,11 +321,11 @@ fn generic_arithmetic() {
         )+};
     }
     check!(Fixed32<1>, Fixed256<1>, Numeric<9, 1>, Compact64, Scaled256, DotNetDecimal, d64, Rational32, Rational256);
-    #[cfg(feature = "alloc")]
+    #[cfg(all(feature = "apd", feature = "apr"))]
     check!(numkit::Decimal, numkit::Rational);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod alloc {
     use numkit::{Context, Decimal, DecimalUint, QuadraticSurd, Rational};
 

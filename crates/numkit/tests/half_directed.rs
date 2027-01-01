@@ -188,7 +188,7 @@ fn conversions_and_intervals() {
     assert_eq!(tie.try_round_to(Rounding::HalfFloor), Ok(cents));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn contexts() {
     use numkit::{Context, Decimal, Rational};

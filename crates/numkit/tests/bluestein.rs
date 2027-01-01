@@ -72,7 +72,7 @@ fn workspace_and_radix_two_delegation() -> Result<(), ConversionError> {
     Complex::try_fft_with_scratch(&mut data, Forward, &mut work)?;
     assert_eq!(data, [z; 3]);
     assert_eq!(work[16..], [bad; 2]);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     {
         Complex::try_fft_any(&mut power, Forward)?;
         assert_eq!(power, [x; 4]);
@@ -92,7 +92,7 @@ fn overflow_keeps_non_power_inputs() {
             Err(ConversionError::Range)
         );
         assert_eq!(data, input);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             assert_eq!(
                 Complex::try_fft_any(&mut data, direction),
@@ -145,7 +145,7 @@ fn near_cancellation() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn direct_dft_both_directions() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Bid96, Bid256, Decimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256};

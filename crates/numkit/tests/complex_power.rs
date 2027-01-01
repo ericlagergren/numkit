@@ -132,7 +132,7 @@ fn mpmath_reference_components() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_iterates_bound_their_precision() -> Test {
     use numkit::Decimal;

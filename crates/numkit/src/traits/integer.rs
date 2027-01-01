@@ -7,7 +7,7 @@ use crate::{
     bounded::{POWERS, Value, Wide, greater, product_256},
     limbs::{self, Limbs, Tables, Term, is_zero, pair, unpair, word},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Status};
 
 /// Truncating quotient and signed residual before destination checks.
@@ -743,10 +743,10 @@ bounded!(Scaled128, runtime);
 bounded!(Scaled256, runtime_wide);
 bounded!(DotNetDecimal, runtime);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 api!(Decimal, ; [&] []);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Ignore the sign of zero.
     const fn integral_zero(&self) -> bool {
@@ -994,7 +994,7 @@ mod tests {
 }
 
 /// Integral quotients and signed remainders of dyadic values.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 mod binary {
     use num_integer::Integer;
 

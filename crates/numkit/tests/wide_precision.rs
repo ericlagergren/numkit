@@ -2,7 +2,7 @@
 //!
 //! References for transcendental values come from Arb (python-flint 0.9.0)
 //! with at least 100 guard digits.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     Ball, Complex, Context, ConversionError::Range, Decimal, Interval, MAX_PRECISION, Rational,

@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use crate::{ConversionError, Rational64};
+use numkit::{ConversionError, Rational64};
 
 /// Days in 400 Gregorian years, after which the calendar repeats.
 const ERA: i32 = 146_097;
@@ -15,7 +15,7 @@ const EPOCH: i32 = 719_468;
 /// year rule also applies to dates before its adoption.
 ///
 /// ```
-/// use numkit::CivilDate;
+/// use numkit_finance::CivilDate;
 /// let day = CivilDate::new(2024, 2, 29)?;
 /// assert_eq!(CivilDate::from_days(day.days() + 1)?, CivilDate::new(2024, 3, 1)?);
 /// assert!(CivilDate::new(2023, 2, 29).is_err());
@@ -166,7 +166,8 @@ impl fmt::Display for CivilDate {
 /// 360 (Y₂ − Y₁) + 30 (M₂ − M₁) + (D₂ − D₁) by 360.
 ///
 /// ```
-/// use numkit::{CivilDate, DayCount, Rational64};
+/// use numkit::Rational64;
+/// use numkit_finance::{CivilDate, DayCount};
 /// let start = CivilDate::new(2023, 11, 1)?;
 /// let end = CivilDate::new(2024, 5, 1)?;
 /// let years = |rule: DayCount| rule.year_fraction(start, end);
@@ -243,7 +244,8 @@ impl DayCount {
     /// If the second date is earlier, exchange the dates and negate.
     ///
     /// ```
-    /// use numkit::{CivilDate, DayCount, Rational64};
+    /// use numkit::Rational64;
+    /// use numkit_finance::{CivilDate, DayCount};
     /// let start = CivilDate::new(2023, 2, 28)?;
     /// let end = CivilDate::new(2023, 8, 31)?;
     /// let us = DayCount::Thirty360Us;

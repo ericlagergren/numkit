@@ -232,7 +232,7 @@ fn mixed_scales_round_only_once() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_conversion() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;
@@ -260,7 +260,7 @@ fn arbitrary_precision_conversion() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn independent_integer_reference() {
     use num_bigint::BigUint;

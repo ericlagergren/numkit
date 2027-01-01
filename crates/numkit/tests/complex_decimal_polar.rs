@@ -1,5 +1,5 @@
 //! Context polar coordinates and independent reference values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal as D, Rounding, Status};
 

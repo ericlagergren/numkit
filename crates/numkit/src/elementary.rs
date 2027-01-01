@@ -126,7 +126,7 @@ impl Input {
 
     /// Only reached beyond the reciprocal table. Keep fixed operands in
     /// their native representation until the large integer multiply.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     pub(crate) fn large(self, precision: usize) -> Option<crate::math::Reduced> {
         let m = crate::BigUint::from_bytes_le(&self.coeff.to_le_bytes::<64>());
         crate::math::Reduced::new(self.neg, &m, self.exp, precision)
@@ -1397,7 +1397,7 @@ pub(crate) const fn turn_offset(n: Int) -> Offset {
 
 /// Scaled formats take at most 77 digits. Preserve 100 truncated digits
 /// and a sticky bit for their existing coefficient and scale rounding.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn large_output(pair: &crate::math::Reduced, op: Trig) -> Output {
     let Ok(cx) = crate::Context::new(100) else {
         return Output::Range;
@@ -1762,7 +1762,7 @@ pub(crate) const fn log10(x: Input) -> Output {
 }
 
 /// Runtime scales can require a heap-backed reduction beyond the table.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) fn extended_trig(op: Trig, x: Input) -> Output {
     if matches!(x.kind, Kind::Finite)
         && !x.coeff.const_is_zero()
@@ -2143,7 +2143,7 @@ pub(crate) const fn sin_cos(x: Input) -> (Output, Output) {
 }
 
 /// Share the large reduction across both components.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) fn extended_sin_cos(x: Input) -> (Output, Output) {
     if matches!(x.kind, Kind::Finite)
         && !x.coeff.const_is_zero()

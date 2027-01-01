@@ -184,7 +184,7 @@ fn extreme_scale_gaps() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_guard_and_sign() -> Test {
     use numkit::{
@@ -216,7 +216,7 @@ fn arbitrary_precision_guard_and_sign() -> Test {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_against_unbounded_integers() {
     use num_bigint::BigUint;

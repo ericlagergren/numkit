@@ -32,24 +32,25 @@ lint() {
 
 if "$integrations"; then
   # The live feature of numkit-mysql links the native MySQL client.
-  lint --workspace --exclude numkit --exclude numkit-comparison --exclude numkit-geometry \
+  lint --workspace --exclude numkit --exclude numkit-comparison --exclude numkit-finance --exclude numkit-geometry \
     --exclude numkit-mysql --all-features --all-targets
   lint -p numkit-mysql --features diesel,sqlx --all-targets
   exit
 fi
 
-lint -p numkit -p numkit-comparison -p numkit-geometry --all-features --all-targets
+lint -p numkit -p numkit-comparison -p numkit-finance -p numkit-geometry --all-features --all-targets
+lint -p numkit-finance --no-default-features --all-targets
 client=(--manifest-path tools/noalloc/Cargo.toml --release)
 
 if "$subset"; then
-  for features in "" alloc std,serde,num-traits; do
+  for features in "" alloc apd std,serde,num-traits; do
     lint -p numkit --all-targets --no-default-features --features "$features"
   done
   lint "${client[@]}" --target wasm32-unknown-unknown
   exit
 fi
 
-# The comparison package enables alloc through feature unification.
+# The comparison package enables apd through feature unification.
 # Build the library separately to check each combination on its own.
 for features in "" alloc std serde alloc,serde std,serde; do
   for tables in "" large-dpd-tables; do
@@ -62,8 +63,8 @@ for features in "" alloc std serde alloc,serde std,serde; do
   done
 done
 
-# Each integration also has to build without the others.
-for feature in arbitrary bytemuck ctutils diesel postgres-types proptest rand serde_json sqlx zeroize; do
+# Each integration and domain feature also has to build without the others.
+for feature in arbitrary bytemuck ctutils diesel postgres-types proptest rand serde_json sqlx zeroize apd apr apb special poly solve stats real; do
   lint -p numkit --all-targets --no-default-features --features "$feature"
 done
 

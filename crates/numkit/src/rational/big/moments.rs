@@ -4,12 +4,15 @@ mod higher;
 pub use higher::RationalHigherMoments;
 
 use super::Rational;
-use crate::{ConversionError, Decimal, Population, QuadraticSurd};
+#[cfg(feature = "apd")]
+use crate::Decimal;
+use crate::{ConversionError, Population, QuadraticSurd};
 
 /// Bound power-of-ten expansion before converting an observation. When
 /// each reduced component has at most b bits, the magnitude of a nonzero
 /// ratio lies between 2^-b and 2^b. Its adjusted decimal exponent therefore
 /// cannot lie outside [-b, b]. This test allows cancellation of trailing zeros.
+#[cfg(feature = "apd")]
 const fn preflight(x: &Decimal, limit: u64) -> Result<(), ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
@@ -42,12 +45,14 @@ fn moment(
 /// [`Self::with_max_bits`] to limit their size.
 ///
 /// ```
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Decimal, Population, Rational, RationalVariance};
 /// let mut v = RationalVariance::new();
 /// v.push_decimal(&Decimal::new(15, 1))?;
 /// v.push(&Rational::new(1, 2)?)?;
 /// assert_eq!(v.mean()?, Rational::ONE);
 /// assert_eq!(v.variance(Population::Sample)?, Rational::new(1, 2)?);
+/// # }
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +167,7 @@ impl RationalVariance {
     /// As for [`Self::push`]. Rejects nonfinite inputs with
     /// [`ConversionError::NonFinite`]. Returns [`ConversionError::Range`] if
     /// the allocator refuses the space for the expanded value.
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.limit)?;
         self.push(&x.to_rational()?)
@@ -324,6 +330,7 @@ impl RationalRegression {
     ///
     /// As for [`RationalVariance::push_decimal`]. Neither column changes
     /// if conversion or arithmetic fails.
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal, y: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.x.limit)?;
         preflight(y, self.y.limit)?;

@@ -467,6 +467,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
 /// Each result borrows only its destination.
 ///
 /// ```
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Context, Decimal, Scratch};
 ///
 /// let mut ctx = Context::new(100)?;
@@ -477,7 +478,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
 /// let third = ctx.div_into_with_scratch(&mut out, &Decimal::ONE, &three, &mut scratch);
 /// ctx.mul_into_with_scratch(&mut other, third, &three, &mut scratch);
 /// assert!(other < Decimal::ONE);
-/// # Ok::<(), numkit::InvalidContext>(())
+/// # }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// Repeated large Barrett divisions can retain up to 768 KiB for one

@@ -1,5 +1,5 @@
 //! F distribution cuts checked against elementary rational identities.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D, Rounding as R, Status};
 

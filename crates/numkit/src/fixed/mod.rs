@@ -108,7 +108,7 @@ use crate::{
     limbs::{self, Term},
     literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 mod allocate;
@@ -116,10 +116,10 @@ pub use allocate::{AllocationWeight, EvenShares};
 mod angles;
 mod arrow;
 pub use arrow::{ArrowDecimal, ByteOrder};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod big;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub use big::BigFixed;
 mod cbor;
 pub use cbor::{read_cbor_decimal, write_cbor_decimal};
@@ -178,7 +178,7 @@ pub(crate) const fn signed(n: u128, neg: bool) -> Result<i128, ConversionError> 
     Ok(if neg { -v } else { v })
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 /// Convert the magnitude to a scaled integer, optionally allowing rounding.
 fn rescale(x: &Decimal, scale: i32, r: Option<Rounding>) -> Result<u128, ConversionError> {
     if !x.is_finite() {
@@ -476,7 +476,7 @@ macro_rules! fixed {
                 }
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Converts, rounding to the requested scale.
             ///
             /// # Errors
@@ -806,14 +806,14 @@ macro_rules! fixed {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl<const S: i16> From<$name<S>> for Decimal {
             fn from(x: $name<S>) -> Self {
                 Decimal::new(i128::from(x.raw()), i32::from(S))
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl<const S: i16> TryFrom<&Decimal> for $name<S> {
             type Error = ConversionError;
 

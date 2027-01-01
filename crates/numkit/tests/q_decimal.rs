@@ -139,7 +139,7 @@ fn full_width_endpoints_round_trip() -> Test {
             assert!(!sa.contains(Status::INEXACT) && !sb.contains(Status::INEXACT));
             assert_eq!(a.to_uq64_exact::<F>()?, x);
             assert_eq!(b.to_q64_exact::<F>()?, y);
-            #[cfg(feature = "alloc")]
+            #[cfg(all(feature = "apd", feature = "apr"))]
             {
                 use numkit::{Decimal, Rational};
                 let dx = Decimal::from(x);
@@ -158,7 +158,7 @@ fn full_width_endpoints_round_trip() -> Test {
     check::<64>()
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn promoted_values_near_half_a_binary_unit() -> Test {
     use numkit::Decimal;

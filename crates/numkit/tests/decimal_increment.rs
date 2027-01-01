@@ -4,7 +4,7 @@ use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
     Rounding, Status,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use numkit::{Context, Decimal};
 
 #[test]
@@ -107,7 +107,7 @@ fn diagnostics_and_nested_traps() {
     assert_eq!(ctx.clear_status(), Status::INVALID_OPERATION);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_and_words_agree() {
     for mode in [
@@ -147,7 +147,7 @@ fn context_and_words_agree() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_and_exponent_limits() {
     let mut ctx = Context::new(4).unwrap();
@@ -194,7 +194,7 @@ fn arbitrary_precision_and_exponent_limits() {
     }
 }
 
-#[cfg(all(feature = "alloc", target_pointer_width = "64"))]
+#[cfg(all(feature = "apd", target_pointer_width = "64"))]
 #[test]
 fn scaled_ratios_needing_unavailable_storage() {
     let mut ctx = Context::UNLIMITED;

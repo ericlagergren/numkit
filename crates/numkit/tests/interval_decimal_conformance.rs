@@ -1,7 +1,7 @@
 //! Binary64 examples from ITF1788 and related decimal split and signed-zero cases.
 //! See docs/interval-trig.md for sources and regeneration.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use core::f64::consts::{FRAC_PI_2, PI};
 

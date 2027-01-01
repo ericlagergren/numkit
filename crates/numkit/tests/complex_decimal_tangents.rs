@@ -1,5 +1,5 @@
 //! Inverse tangent branches, poles and independent GNU MPC checks.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal, MAX_EXPONENT, Rounding, Status};
 

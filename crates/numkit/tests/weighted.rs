@@ -72,7 +72,7 @@ fn parity() -> Result {
         Scaled256,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>()?;
     Ok(())
 }
@@ -113,7 +113,7 @@ fn final_round_only() -> Result {
     );
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn differential() -> Result {
     use numkit::{Context, Decimal};

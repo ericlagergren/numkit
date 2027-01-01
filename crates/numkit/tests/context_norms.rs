@@ -1,5 +1,5 @@
 //! Context norms round the exact root once, in the context's direction.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

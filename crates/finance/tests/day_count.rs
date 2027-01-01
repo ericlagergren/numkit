@@ -1,6 +1,7 @@
 //! Civil dates and year fractions against Python datetime and fractions.
 
-use numkit::{CivilDate, ConversionError, DayCount, Rational64};
+use numkit::{ConversionError, Rational64};
+use numkit_finance::{CivilDate, DayCount};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

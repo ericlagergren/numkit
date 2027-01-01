@@ -27,7 +27,7 @@ fn decimal_formats() {
     formats!(Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256,
         Fixed32<3>, Fixed64<3>, Fixed96<3>, Fixed128<3>, Fixed256<3>, Numeric<10, 3>,
         Scaled96, Scaled128, Scaled256, Compact64, DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     formats!(numkit::Decimal);
 }
 
@@ -106,7 +106,7 @@ fn halfway_and_carry() {
         ("2.2250738585072013e-308", f64::MIN_POSITIVE),
     ] {
         assert_eq!(s.parse::<Bid256>().unwrap().to_f64(), Inexact(want), "{s}");
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         assert_eq!(
             s.parse::<numkit::Decimal>().unwrap().to_f64(),
             Inexact(want),
@@ -158,9 +158,9 @@ fn compare_with_standard_parser() {
             let s = format!("{x:e}");
             let want: f64 = s.parse().unwrap();
             assert_eq!(x.to_f64().value().to_bits(), want.to_bits(), "{s}");
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             let d = s.parse::<numkit::Decimal>().unwrap();
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             {
                 let expected = if numkit::Decimal::from(want) == d {
                     Exact(want)
@@ -172,7 +172,7 @@ fn compare_with_standard_parser() {
             }
             let want: f32 = s.parse().unwrap();
             assert_eq!(x.to_f32().value().to_bits(), want.to_bits(), "{s}");
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             {
                 let expected = if numkit::Decimal::from(want) == d {
                     Exact(want)
@@ -220,7 +220,7 @@ fn ratios() {
     assert_eq!(r.to_f64(), Inexact(2.0f64.powi(-192)));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod arbitrary {
     use numkit::{
         BigInt, BigUint,

@@ -1,6 +1,6 @@
 # Equally spaced cash flows
 
-With `alloc`, [`Context::npv` and `Decimal::irr`](../../crates/numkit/src/cash_flow.rs)
+With `alloc`, [`Context::npv` and `Decimal::irr`](../../crates/finance/src/cash_flow.rs)
 accept cash flows in time order. Receipts are positive and outlays
 negative. The first amount is due immediately. Pass a decimal rate per
 period, so 0.005 means half a percent. The caller chooses the period.
@@ -42,13 +42,13 @@ rejected. A sign search can also miss even-multiplicity roots. Supply
 at least two finite flows with at least one nonzero entry. Unrepresentable
 exact intermediates return a range error.
 
-[Tests](../../crates/numkit/tests/cash_flows.rs) compare NPV against
+[Tests](../../crates/finance/tests/cash_flows.rs) compare NPV against
 individually discounted rational terms and check both roots against
 the exact factorization −100(q − 1.1)(q − 1.2).
 
 ## Fixed-coupon bonds on a coupon date
 
-[`FixedCouponBond`](../../crates/numkit/src/cash_flow/bond.rs) takes the face
+[`FixedCouponBond`](../../crates/finance/src/cash_flow/bond.rs) takes the face
 amount, cash coupon per period and remaining period count. The next payment
 is one full period away. Settlement is immediately after the previous
 coupon, so accrued interest is zero and clean and dirty prices agree.
@@ -83,7 +83,7 @@ period.
 
 For a regular schedule, supply the fraction f of the current period
 already elapsed to
-[`settlement_bounds`](../../crates/numkit/src/cash_flow/bond/settlement.rs).
+[`settlement_bounds`](../../crates/finance/src/cash_flow/bond/settlement.rs).
 Compute f from the contract's day-count rule. For example, 30 elapsed
 days in an actual 182-day coupon period give `Rational::new(30, 182)?`.
 Count the next coupon among the remaining payments. On its payment
@@ -103,7 +103,7 @@ Subtracting rounded amounts can give a different answer.
 
 For the five-year example above at 3% per period and f = 30/182,
 the dirty price rounds half-even to 1,004.88, accrued interest to 4.95
-and the clean price to 999.94. The [tests](../../crates/numkit/tests/bond_settlement.rs)
+and the clean price to 999.94. The [tests](../../crates/finance/tests/bond_settlement.rs)
 compare the two prices against independent Arb bounds and 90 schedules
 with rational discount factors.
 
@@ -116,7 +116,7 @@ equality. Increase the working precision after an uncertain sign.
 
 ## Ex-coupon settlement
 
-Use [`CouponEntitlement`](../../crates/numkit/src/cash_flow/bond/settlement.rs)
+Use [`CouponEntitlement`](../../crates/finance/src/cash_flow/bond/settlement.rs)
 with `settlement_bounds_with` and `yield_from_clean_price_with`. Choose
 the convention from the contract. Both methods accept the same elapsed
 fraction f in [0, 1). Keep the schedule length unchanged when the seller
@@ -147,14 +147,14 @@ strictly above C(1−f). Bisection uses the same endpoint checks and
 uncertain-sign behavior as `yield_from_clean_price`. The original
 settlement and yield methods always select `Cum`.
 
-The [ex-coupon tests](../../crates/numkit/tests/bond_ex_coupon.rs)
+The [ex-coupon tests](../../crates/finance/tests/bond_ex_coupon.rs)
 compare with 135 independently discounted rational schedules, check
 the clean-price difference, and cover principal-only redemption,
 near-complete accrual periods and yield inversion.
 
 ## Short and long first coupons
 
-[`FirstCouponPeriod`](../../crates/numkit/src/cash_flow/bond/settlement/first.rs)
+[`FirstCouponPeriod`](../../crates/finance/src/cash_flow/bond/settlement/first.rs)
 describes the current period when its length differs from a regular
 coupon period. The caller supplies three values.
 
@@ -189,13 +189,13 @@ returns `Inexact`. Retry at higher precision or with a wider bracket.
 Reduced input fractions are formed directly before decimal conversion
 with no fixed bit cap on their numerators or denominators.
 Pricing and yield search with L = 1 delegate to the regular settlement
-methods after validation. The [tests](../../crates/numkit/tests/bond_first_coupon.rs)
+methods after validation. The [tests](../../crates/finance/tests/bond_first_coupon.rs)
 include 360 directly discounted rational schedules, exact yield
 recovery and boundary cases for the elapsed fraction and yield.
 
 ## Irregular final coupon
 
-Use [`schedule_bounds` and `yield_from_schedule_clean_price`](../../crates/numkit/src/cash_flow/bond/settlement/first/schedule.rs)
+Use [`schedule_bounds` and `yield_from_schedule_clean_price`](../../crates/finance/src/cash_flow/bond/settlement/first/schedule.rs)
 with a `FirstCouponPeriod` and the final period length H in regular
 periods. Both ends may be irregular. H must be in (0, 2] with no fixed
 bit cap on its reduced components. A final length of one selects
@@ -227,5 +227,5 @@ For example, take two half-length periods, f = 0, principal 118,
 regular coupon 6 and ex-coupon settlement. The upcoming coupon
 of 3 stays with the seller. The buyer receives 121 one regular period
 from now. At a 21% yield the dirty price is 100, accrual is −3 and
-the clean price is 103. The [schedule tests](../../crates/numkit/tests/bond_schedule.rs)
+the clean price is 103. The [schedule tests](../../crates/finance/tests/bond_schedule.rs)
 check this yield and 432 directly discounted rational schedules.

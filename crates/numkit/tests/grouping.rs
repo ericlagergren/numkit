@@ -124,7 +124,7 @@ fn exponents_and_special_values() {
     assert_eq!(Grouping::COMMA.parse(text), Ok(x));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn long_values() {
     use numkit::Decimal;

@@ -2,14 +2,16 @@
 
 use core::convert::Infallible;
 
+#[cfg(feature = "apr")]
+use crate::Rational;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalFixed,
     DecimalInterchange, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64,
     Fixed96, Fixed128, Fixed256, InterchangeContext, Numeric, Rounding, Scaled96, Scaled128,
     Scaled256,
 };
-#[cfg(feature = "alloc")]
-use crate::{Context, Decimal, Rational};
+#[cfg(feature = "apd")]
+use crate::{Context, Decimal};
 
 /// Evaluate coefficients in descending degree order, so `[a,b,c]` means
 /// `a*x² + b*x + c`. An empty slice represents zero. Each Horner step uses
@@ -99,7 +101,7 @@ fn horner<const BOTH: bool, T: Clone, E>(
 }
 
 /// Share the exact Horner recurrence with owned rational polynomials.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 pub(crate) fn rational_horner<const BOTH: bool>(
     x: &Rational,
     coefficients: &[Rational],
@@ -109,7 +111,7 @@ pub(crate) fn rational_horner<const BOTH: bool>(
     result
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl PolynomialEval for Rational {
     fn try_polyval_round(&self, c: &[Self], _: Rounding) -> Result<Self, ConversionError> {
         Ok(rational_horner::<false>(self, c).0)
@@ -195,7 +197,7 @@ macro_rules! dispatch {
 crate::traits::decompose::formats!(dispatch);
 
 /// The two contexts have identical Horner recurrences.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary {
     ($ctx:ty, $t:ty) => {
         impl $ctx {
@@ -249,7 +251,7 @@ macro_rules! arbitrary {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary!(Context, Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary!(crate::binary::Context, crate::binary::Float);

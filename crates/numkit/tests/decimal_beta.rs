@@ -1,5 +1,5 @@
 //! Regularized incomplete beta tails, exact cases and guarded references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

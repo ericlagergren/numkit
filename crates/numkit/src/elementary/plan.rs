@@ -110,7 +110,7 @@ pub(crate) const fn angle(x: &Input) -> Option<Arg> {
 }
 
 /// The same kernel serves formats with an extended reduction.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[inline]
 pub(crate) const fn extended_trig(op: Trig, x: &Input) -> Option<Op> {
     trig(op, x)

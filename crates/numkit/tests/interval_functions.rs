@@ -291,7 +291,7 @@ fn integral_limits() {
     assert_eq!(x.try_ceil().unwrap(), "[1, 1000000]".parse().unwrap());
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_rational_powers() {
     use numkit::Rational;

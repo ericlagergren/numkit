@@ -72,10 +72,10 @@ impl RationalContext {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use super::Rational;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl RationalContext {
     /// Apply the budget after exact evaluation.
     ///

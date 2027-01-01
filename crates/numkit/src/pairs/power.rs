@@ -1,6 +1,6 @@
 //! Real power and logarithm rules for dual scalars.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::Rational;
 use crate::{
     Arithmetic, ConversionError, Convert, Dual, Exp, Fixed64, Neighbors, PairScalar, Rounding,
@@ -335,7 +335,7 @@ impl<T: PairScalar + Arithmetic + Exp + Neighbors + Convert> Dual<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Dual<Rational> {
     /// Raise to an integer power with an exact rational derivative.
     /// As for [`Rational::checked_powi`], a zeroth power is the constant one.

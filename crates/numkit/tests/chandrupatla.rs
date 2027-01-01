@@ -1,5 +1,5 @@
 //! Trial sequences and sign-bracket checks for Chandrupatla's method.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     BracketStop, BracketedRoot, Context,

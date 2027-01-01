@@ -1,5 +1,5 @@
 //! Continuous probabilities and inverse thresholds from exact rational laws.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal as D};
 

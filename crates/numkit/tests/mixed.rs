@@ -138,7 +138,7 @@ fn rounded_destinations() {
     assert_eq!(status, Status::OVERFLOW | Status::INEXACT | Status::ROUNDED);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_with_context() {
     use numkit::Decimal;

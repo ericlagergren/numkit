@@ -110,7 +110,7 @@ fn same_format_bits_and_status() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn exact_ratios_and_context_flags() -> Test {
     use numkit::{Context, Decimal, Fixed256, UFixed128};

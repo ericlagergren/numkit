@@ -1,5 +1,5 @@
 //! Complex inverse branches, signed axes and fixed-point reference values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal, Rounding, Status};
 

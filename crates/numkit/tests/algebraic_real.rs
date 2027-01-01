@@ -1,5 +1,5 @@
 //! Algebraic root identity, bounded separation and exact changes of variable.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use core::cmp::Ordering::{Equal, Greater, Less};
 

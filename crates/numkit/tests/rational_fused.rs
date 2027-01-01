@@ -105,7 +105,7 @@ fn budget_once() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn all_budgets_against_exact_reference() -> Result<(), ConversionError> {
     use numkit::Rational;

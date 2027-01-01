@@ -1,5 +1,5 @@
 //! Directed MPFR witnesses, singularities and ends of the decimal grid.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, MAX_PRECISION, Rounding, Status};
 

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
 	"crates/numkit",
 	"crates/comparison",
+	"crates/finance",
 	"crates/geometry",
 	"integrations/*",
 ]

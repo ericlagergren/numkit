@@ -1,5 +1,5 @@
 //! Unbounded polar limits and decorations at the cut and origin.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Rounding, Status,

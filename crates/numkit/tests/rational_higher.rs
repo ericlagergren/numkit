@@ -1,5 +1,5 @@
 //! Independent centered-power references and transactional merges.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
     ConversionError::{self, DivisionByZero, Invalid, NonFinite, Range},

@@ -952,7 +952,7 @@ fn primitive_conversion_checks_fraction_before_range() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn power_large_parity() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal};

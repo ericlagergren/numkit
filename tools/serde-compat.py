@@ -48,7 +48,7 @@ def build(directory, revision):
     target = directory / 'target'
     subprocess.run([
         'cargo', '+1.94.0', 'build', '--locked', '-p', 'numkit',
-        '--target-dir', target, '--features', 'alloc,serde',
+        '--target-dir', target, '--features', 'apd,apr,serde',
         '--example', 'serde_compat',
     ], cwd=directory, check=True)
     binary = 'serde_compat.exe' if os.name == 'nt' else 'serde_compat'

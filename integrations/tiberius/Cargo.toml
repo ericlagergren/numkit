@@ -14,7 +14,7 @@ workspace = true
 live = ["tiberius/native-tls"]
 
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd"] }
 tiberius = { version = "0.13", default-features = false, features = ["tds73"] }
 
 [dev-dependencies]

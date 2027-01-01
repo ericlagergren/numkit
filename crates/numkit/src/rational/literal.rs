@@ -77,7 +77,7 @@ macro_rules! literal {
 
 literal!(Rational32, Rational64, Rational128, Rational256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl super::Rational {
     #[doc(hidden)]
     pub const fn __rat(neg: bool, n: &str, d: &str) -> Self {

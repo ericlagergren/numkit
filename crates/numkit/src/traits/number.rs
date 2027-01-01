@@ -1,8 +1,10 @@
 //! Arithmetic across numeric representations.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use alloc::borrow::Cow;
 
+#[cfg(feature = "apb")]
+use crate::binary::Float;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Classify, Compact64, ConversionError, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
@@ -12,8 +14,8 @@ use crate::{
     fixed::UScaled128,
     interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
-use crate::{Context, Decimal, binary::Float};
+#[cfg(feature = "apd")]
+use crate::{Context, Decimal};
 
 /// Keep the scale query internal even through a generic `T: Operand`
 /// bound, which otherwise exposes methods of the private supertrait.
@@ -21,7 +23,7 @@ use crate::{Context, Decimal, binary::Float};
 pub struct BatchFormat;
 
 /// Borrow a decimal without exposing its allocator to a kernel.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[derive(Clone, Copy, Debug)]
 pub struct DecimalRef<'a> {
     /// Sign bit, including for zeros and diagnostics.
@@ -36,7 +38,7 @@ pub struct DecimalRef<'a> {
     pub(crate) small: Option<u128>,
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<'a> DecimalRef<'a> {
     /// A fixed or interchange coefficient fits in five radix-10^19 words.
     /// Repeated division needs no temporary binary or decimal heap storage.
@@ -93,7 +95,7 @@ pub trait SealedOperand {
 /// for mixed inputs when the caller chooses the result precision.
 ///
 /// ```
-/// # #[cfg(feature = "alloc")] {
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Context, Decimal, Operand, Fixed64, d32};
 ///
 /// fn norm(x: &impl Operand, y: &impl Operand) -> Decimal {
@@ -117,7 +119,7 @@ pub trait SealedOperand {
 /// # extern crate alloc;
 /// struct External;
 /// impl numkit::Operand for External {
-///     # #[cfg(feature = "alloc")]
+///     # #[cfg(feature = "apd")]
 ///     # fn as_decimal(&self) -> alloc::borrow::Cow<'_, numkit::Decimal> {
 ///     #     alloc::borrow::Cow::Owned(numkit::Decimal::ZERO)
 ///     # }
@@ -142,7 +144,7 @@ pub trait Operand: SealedOperand {
         None
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Borrow or expand exactly. A binary input whose expansion exceeds
     /// the conversion budget supplies a signaling NaN. Use [`Self::try_as_decimal`]
     /// to distinguish this case from an actual NaN.
@@ -150,7 +152,7 @@ pub trait Operand: SealedOperand {
 
     /// Copy a finite operand with an inline coefficient, without splitting
     /// it into decimal limbs.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     #[doc(hidden)]
     fn inline_decimal(&self) -> Option<Decimal> {
         if self.extended().is_some() || self.wide_word().is_some() {
@@ -161,7 +163,7 @@ pub trait Operand: SealedOperand {
     }
 
     /// Borrow the decimal representation, converting other formats only if needed.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     #[doc(hidden)]
     fn decimal_ref<'a>(&'a self, buf: &'a mut [u64; 5]) -> DecimalRef<'a> {
         if let Some((raw, scale)) = self.extended() {
@@ -203,26 +205,26 @@ pub trait Operand: SealedOperand {
     /// # Errors
     ///
     /// Returns [`ConversionError::Range`] for excessive expansions.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn try_as_decimal(&self) -> Result<Cow<'_, Decimal>, ConversionError> {
         Ok(self.as_decimal())
     }
 
     /// Access a binary input without expanding it as a decimal.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apb")]
     #[doc(hidden)]
     fn as_binary(&self) -> Option<&Float> {
         None
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> SealedOperand
     for allocated!(A, Decimal)
 {
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<#[cfg(has_allocator_api)] A: crate::DecimalAllocator> Operand for allocated!(A, Decimal) {
     fn bounded(&self) -> Option<Decoded> {
         Decoded::from_rounded(self)
@@ -1080,9 +1082,9 @@ macro_rules! radians {
     (Bid256, $emit:ident $($args:tt)*) => {radians!(@large $emit $($args)*);};
     (Dpd256, $emit:ident $($args:tt)*) => {radians!(@large $emit $($args)*);};
     (@large $emit:ident $($args:tt)*) => {
-        #[cfg(feature="alloc")]
+        #[cfg(feature = "apd")]
         $emit!([] extended_trig,extended_sin_cos $($args)*);
-        #[cfg(not(feature="alloc"))]
+        #[cfg(not(feature = "apd"))]
         $emit!([const] trig,sin_cos $($args)*);
     };
     ($t:ident, $emit:ident $($args:tt)*) => {
@@ -1323,11 +1325,11 @@ macro_rules! floating {
                 if let Some(v) = extended(x) {
                     return Self::exact_finite(v);
                 }
-                #[cfg(feature = "alloc")]
+                #[cfg(feature = "apd")]
                 {
                     Self::try_from(x.try_as_decimal()?.as_ref())
                 }
-                #[cfg(not(feature = "alloc"))]
+                #[cfg(not(feature = "apd"))]
                 {
                     Err(ConversionError::Range)
                 }
@@ -1384,7 +1386,7 @@ macro_rules! interchange {
                 interchange!(@wide self $(,$wide)?)
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             fn as_decimal(&self) -> Cow<'_, Decimal> {
                 Cow::Owned(self.to_decimal())
             }
@@ -1428,12 +1430,12 @@ macro_rules! interchange {
     (@wide $x:ident,wide)=>{Some($x.fields())};
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 math!(@impl context, context_root, Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 math!(@impl binary, binary_root, Float);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Convert for Decimal {
     fn to_f32(&self) -> crate::Conversion<f32> {
         Self::to_f32(self)
@@ -1452,10 +1454,10 @@ impl Convert for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl SealedOperand for Float {}
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl Operand for Float {
     fn as_decimal(&self) -> Cow<'_, Decimal> {
         self.try_as_decimal().unwrap_or(Cow::Owned(Decimal::SNAN))
@@ -1470,7 +1472,7 @@ impl Operand for Float {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl Convert for Float {
     fn to_f32(&self) -> crate::Conversion<f32> {
         self.to_f32()
@@ -1504,7 +1506,7 @@ impl Convert for Float {
 }
 
 /// Both heap-backed floats use exact products and sums by default.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary_arithmetic {
     ($ty:ident, $cx:path) => {
         impl Arithmetic for $ty {
@@ -1539,9 +1541,9 @@ macro_rules! arbitrary_arithmetic {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary_arithmetic!(Decimal, Context);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary_arithmetic!(Float, crate::binary::Context);
 
 interchange!(Bid32);
@@ -1565,7 +1567,7 @@ impl Operand for Scaled256 {
     fn extended(&self) -> Option<([u64; 4], i32)> {
         Some((self.raw(), self.scale()))
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn as_decimal(&self) -> Cow<'_, Decimal> {
         Cow::Owned((*self).into())
     }
@@ -1587,7 +1589,7 @@ where
         Some((self.raw(), i32::from(S)))
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn as_decimal(&self) -> Cow<'_, Decimal> {
         Cow::Owned((*self).into())
     }
@@ -1601,7 +1603,7 @@ impl<const S: i16> Operand for UFixed256<S> {
         Some(self.fields())
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn as_decimal(&self) -> Cow<'_, Decimal> {
         Cow::Owned((*self).into())
     }
@@ -1612,7 +1614,7 @@ impl<const S: i16> Operand for Fixed256<S> {
         Some((self.raw(), i32::from(S)))
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn as_decimal(&self) -> Cow<'_, Decimal> {
         Cow::Owned((*self).into())
     }
@@ -1646,7 +1648,7 @@ macro_rules! fixed {
                 Some(self.fields())
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             fn as_decimal(&self) -> Cow<'_, Decimal> {
                 Cow::Owned((*self).into())
             }
@@ -1775,7 +1777,7 @@ macro_rules! fixed {
                 if let Some(v) = extended(x) {
                     return Self::fit(v, mode);
                 }
-                #[cfg(feature = "alloc")]
+                #[cfg(feature = "apd")]
                 {
                     let value = x.try_as_decimal()?;
                     match mode {
@@ -1783,7 +1785,7 @@ macro_rules! fixed {
                         None => Self::try_from(value.as_ref()),
                     }
                 }
-                #[cfg(not(feature = "alloc"))]
+                #[cfg(not(feature = "apd"))]
                 {
                     Err(ConversionError::Range)
                 }

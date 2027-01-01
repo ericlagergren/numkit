@@ -1,5 +1,5 @@
 //! Integer powers of finite complex decimals.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal as D, MAX_EXPONENT, Rounding, Status};
 

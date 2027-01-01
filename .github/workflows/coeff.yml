@@ -101,7 +101,8 @@ jobs:
             echo 'pub use radix::bench as decimal_probe;' >> "$crate/src/coeff.rs"
             echo 'pub use wide::bench as binary_probe;' >> "$crate/src/coeff.rs"
             echo '#[doc(hidden)] pub use coeff::{binary_probe, decimal_probe};' >> "$crate/src/lib.rs"
-            (cd "$dir" && cargo build --release --features alloc --locked --example coeff_native --example coeff_kernels)
+            if grep -q '^apd =' "$crate/Cargo.toml"; then coeff_feat=apd; else coeff_feat=alloc; fi
+            (cd "$dir" && cargo build --release --features "$coeff_feat" --locked --example coeff_native --example coeff_kernels)
             exe="$dir/target/release/examples/coeff_kernels"
             size -A "$exe" > "$dir-size.txt"
             # Record emitted instances, stack adjustments and call sites on each CPU.

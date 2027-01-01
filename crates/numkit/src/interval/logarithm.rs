@@ -5,7 +5,7 @@ use super::{
     Arithmetic, Ceiling, ConversionError, Convert, DecimalExpRound, Floor, Interval, Rounding,
     finite,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use super::{Context, Decimal, directed};
 use crate::{Ball, Decoration, ExtendedInterval, IntervalEndpoint, Mean};
 
@@ -104,7 +104,7 @@ impl<T: DecimalExpRound> ExtendedInterval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Interval<Decimal> {
     /// Enclose base-ten logarithms using [`Context::log10_certified`].
     ///
@@ -143,7 +143,7 @@ impl Interval<Decimal> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl ExtendedInterval<Decimal> {
     /// Enclose base-ten logarithms of the positive part. Clipping
     /// nonpositive arguments gives [`Decoration::Trv`].
@@ -211,7 +211,7 @@ impl<T: IntervalEndpoint + Mean + DecimalExpRound> Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Ball<Decimal> {
     /// Enclose logarithms in a fixed base. The base is a scalar, so
     /// bases below one reverse the order of the input endpoints.

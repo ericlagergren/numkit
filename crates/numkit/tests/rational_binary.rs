@@ -59,7 +59,7 @@ fn direct_binary32() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod arbitrary {
     use numkit::{BigInt, BigUint, Rational};
 

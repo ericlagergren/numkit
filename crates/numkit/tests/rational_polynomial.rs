@@ -1,5 +1,5 @@
 //! Exact polynomial arithmetic, coefficient order and conversion to borrowed views.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
     Classify, Context, ConversionError, Decimal, Polynomial, Rational as R,

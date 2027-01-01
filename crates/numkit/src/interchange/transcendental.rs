@@ -41,7 +41,7 @@ pub(crate) use power::{ExpBase, Hyperbolic, fixed_exp_bounds, fixed_exp_m1_bound
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     let mut ctx = crate::Context::DECIMAL256.with_rounding(r);
     let value = pair.round(&mut ctx, op);
@@ -1075,7 +1075,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 
     /// The packed reciprocal and adaptive fallback serve decimal256 only.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn extended_trig(self, x: Word, op: Trig, r: Rounding) -> Answer {
         if !matches!(x.kind, Kind::Finite)
             || x.coeff.const_is_zero()
@@ -1194,7 +1194,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 
     /// Resolve both components using a single extended window.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn extended_sin_cos(self, x: Word, r: Rounding) -> (Answer, Answer) {
         if !matches!(x.kind, Kind::Finite)
             || x.coeff.const_is_zero()

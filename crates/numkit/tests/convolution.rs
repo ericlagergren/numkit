@@ -160,7 +160,7 @@ fn direct_sums_all_formats() -> Test {
                     assert!((v.re-expected.re).abs()<tol&&(v.im-expected.im).abs()<tol,
                         "{} {n}x{m} {v:?} vs {expected:?}",stringify!($ty));
                 }
-                #[cfg(feature="alloc")]
+                #[cfg(feature = "alloc")]
                 {
                     let mut other=vec![sentinel;direct.len()];
                     C::try_convolve(&a,&b,&mut other)?;

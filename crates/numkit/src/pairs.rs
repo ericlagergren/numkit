@@ -4,9 +4,9 @@
 //! imaginary components. Keep the product rule and complex product distinct
 //! when sharing fused scalar operations between the two representations.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 mod algebraic;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod decimal;
 mod hyperbolic;
 mod power;
@@ -15,12 +15,14 @@ use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAss
 
 pub use text::ComplexParseError;
 
+#[cfg(feature = "apr")]
+use crate::Rational;
 use crate::{
     Arithmetic, ConversionError, DecimalInterchange, Exp, Hyperbolic, Roots, Rounding, Trig,
     operators::accumulate,
 };
-#[cfg(feature = "alloc")]
-use crate::{Context, Decimal, Rational};
+#[cfg(feature = "apd")]
+use crate::{Context, Decimal};
 
 mod complex_power;
 mod gradient;
@@ -128,7 +130,7 @@ where
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 impl PairScalar for crate::binary::Float {
     const PAIR_ZERO: Self = Self::ZERO;
     const PAIR_ONE: Self = Self::ONE;
@@ -142,7 +144,7 @@ impl PairScalar for crate::binary::Float {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl PairScalar for Decimal {
     const PAIR_ZERO: Self = Self::ZERO;
     const PAIR_ONE: Self = Self::ONE;
@@ -189,7 +191,7 @@ impl PairScalar for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl PairScalar for Rational {
     const PAIR_ZERO: Self = Self::ZERO;
     const PAIR_ONE: Self = Self::ONE;
@@ -423,7 +425,7 @@ impl<T: PairScalar + Div<Output = T>> Div for Dual<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Dual<Rational> {
     /// Divide exactly using the quotient rule.
     ///
@@ -662,7 +664,7 @@ impl<T: PairScalar + Div<Output = T>> Div for Complex<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Complex<Rational> {
     /// Divide exactly by a nonzero complex rational.
     ///

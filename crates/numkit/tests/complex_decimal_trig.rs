@@ -1,5 +1,5 @@
 //! Trigonometric functions against independent Acb references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Complex, Context, ConversionError, Decimal, Rounding, Status};
 

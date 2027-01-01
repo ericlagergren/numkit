@@ -5,7 +5,7 @@ use hybrid_array::{Array, ArraySize, typenum::U};
 use ruint::aliases::U256;
 
 use super::{Fixed64, Fixed128, Fixed256};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     ConversionError, Rounding,
@@ -603,7 +603,7 @@ where
             self.into_fixed().checked_rem(b.into_fixed())?.raw(),
         ))
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Round an arbitrary decimal to this precision and scale.
     ///
     /// # Errors
@@ -638,7 +638,7 @@ where
         self.into_fixed().fmt(f)
     }
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<const P: i16, const S: i16> From<Numeric<P, S>> for Decimal
 where
     (): NumericPrecision<P>,
@@ -647,7 +647,7 @@ where
         x.into_fixed().into()
     }
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<const P: i16, const S: i16> TryFrom<&Decimal> for Numeric<P, S>
 where
     (): NumericPrecision<P>,

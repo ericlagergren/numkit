@@ -1,5 +1,5 @@
 //! Stable shifted functions and independent directed MPFR values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 

@@ -1,5 +1,5 @@
 //! Exact uniform approximation bounds for finite Chebyshev series.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "poly", feature = "solve"))]
 
 use numkit::{
     ConversionError, Rational as Q, RationalPolynomial as P,

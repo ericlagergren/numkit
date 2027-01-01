@@ -40,7 +40,7 @@ fn endpoints() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_round_trip() -> Result<(), ConversionError> {
     use numkit::Decimal;

@@ -9,7 +9,7 @@ use crate::{
     cancel,
     traits::{decompose::formats, integer::extend},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 mod weighted;
@@ -488,7 +488,7 @@ impl InterchangeContext {
 }
 
 /// Both radices interpolate with a single context rounding.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary {
     ($cx:ident,$ty:ident) => {
         impl $cx {
@@ -571,9 +571,9 @@ macro_rules! arbitrary {
         methods!($ty);
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 use crate::binary::{Context as Binary, Float};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary!(Context, Decimal);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary!(Binary, Float);

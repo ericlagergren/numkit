@@ -9,7 +9,7 @@ use crate::{
     bounded::{Value, greater, product_256},
     interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Two products with a single rounding or an exact comparison.
@@ -214,7 +214,7 @@ fixed!(Scaled256, wide);
 fixed!(DotNetDecimal, compact);
 
 /// Both variable-width types can compare the unrounded products.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! arbitrary_fused {
     ($t:ty,$cx:ty) => {
         impl Fused for $t {
@@ -252,7 +252,7 @@ macro_rules! arbitrary_fused {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 arbitrary_fused!(Decimal, Context);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apb")]
 arbitrary_fused!(crate::binary::Float, crate::binary::Context);

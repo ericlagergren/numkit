@@ -1,5 +1,5 @@
 //! Independent forward bisection and directed inverse checks.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 mod certified_gaussian;
 

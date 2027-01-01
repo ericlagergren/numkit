@@ -4,7 +4,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::{Arithmetic, Ball, Complex, Convert, Dual, Interval};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::{QuadraticSurd, Rational};
 
 /// Keep both components in constructor order, with no restriction on their values.
@@ -53,14 +53,14 @@ impl<'de, T: Deserialize<'de> + Arithmetic> Deserialize<'de> for Ball<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Serialize for QuadraticSurd {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         self.parts().serialize(s)
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl<'de> Deserialize<'de> for QuadraticSurd {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (a, q, subtract) = <(Rational, Rational, bool)>::deserialize(d)?;

@@ -1,5 +1,5 @@
 //! Known solutions and work accounting for adaptive decimal integration.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Rounding, Status,

@@ -1,5 +1,5 @@
 //! Raw IEEE binary128 interchange, independent reference values and grid boundaries.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 use core::cmp::Ordering;
 
 use numkit::{BigInt, BigUint, Conversion, ConversionError, Decimal as D, Rational as Q, Rounding};

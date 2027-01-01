@@ -56,6 +56,6 @@ fn canonical_bodies_and_component_limits() {
     check::<Rational64>(64);
     check::<Rational128>(128);
     check::<Rational256>(256);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     check::<numkit::Rational>(usize::MAX);
 }

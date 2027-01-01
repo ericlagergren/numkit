@@ -1,6 +1,6 @@
 //! Exact order decisions for reverse exponential and logarithm.
 
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, Rounding, Status,

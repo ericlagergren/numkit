@@ -1,5 +1,5 @@
 //! Decorated hyperbolic images, including unbounded sides and extrema.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{
     Context, ConversionError, Decimal as D, Decoration, ExtendedInterval, MAX_EXPONENT, Rounding,

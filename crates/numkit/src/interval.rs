@@ -15,7 +15,7 @@ use crate::{
     Status,
     operators::{accumulate, check, negate, operators},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Classify, Context, Decimal, FloatContext};
 
 /// A pair of ordered, finite endpoints. Both endpoints are included.
@@ -54,7 +54,7 @@ negate!([T: IntervalEndpoint] Interval<T>, []; |a| check(a.try_neg()));
 accumulate!([T: IntervalEndpoint] Interval<T>, []; check(Self::singleton(T::ORIGIN)), check(Self::enclose(&Bid32::ONE)));
 
 // Sums and products are exact. Quotients use the default precision.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 operators! {
     [] Interval<Decimal>, [];
     + |a, b| check(a.add_with(b, &mut { Context::UNLIMITED }));
@@ -62,9 +62,9 @@ operators! {
     * |a, b| check(a.mul_with(b, &mut { Context::UNLIMITED }));
     / |a, b| check(a.div_with(b, &mut { Context::DEFAULT }));
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 negate!([] Interval<Decimal>, []; |a| check(a.clone().try_neg()));
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 accumulate!([] Interval<Decimal>, []; check(Self::singleton(Decimal::ZERO)), check(Self::singleton(Decimal::ONE)));
 
 /// Types with directed arithmetic suitable for interval endpoints.
@@ -81,14 +81,14 @@ pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
 /// Decimal places for a positive point within half the first rounding gap.
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apb", feature = "real"))]
 pub(crate) const fn rounding_proxy_scale<D: IntervalTarget>() -> i64 {
     // One fractional place also suffices when the quantum is an integer.
     let scale = 1 - D::MIN_QUANTUM_EXPONENT;
     if scale < 1 { 1 } else { scale }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod atan;
 mod cancel;
 mod functions;
@@ -96,10 +96,10 @@ mod overlap;
 pub(crate) use functions::reciprocal;
 pub use overlap::Overlap;
 mod powers;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod queries;
 mod relations;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod roots;
 mod text;
 mod trig;
@@ -278,7 +278,7 @@ pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, Co
     Ok(x)
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod hyperbolic;
 mod inverse;
 mod logarithm;
@@ -398,7 +398,7 @@ impl<T: Arithmetic + Convert> Interval<T> {
     /// # Errors
     ///
     /// Rejects overflow, including saturation, or exhausted context limits.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     pub fn try_round_in<C: FloatContext<Value = T>>(
         &self,
         cx: &C,
@@ -422,14 +422,16 @@ impl<T: Arithmetic + Convert> Interval<T> {
     /// Rejects overflow, including saturation, or exhausted context limits.
     ///
     /// ```
+    /// # #[cfg(feature = "apr")] {
     /// use numkit::{Context, Decimal, Interval, Rational};
     /// let mut work = Context::new(5)?;
     /// let x = Interval::from_rational(&Rational::new(1, 3)?, &mut work)?;
     /// let target = Context::new(2)?;
     /// assert_eq!(x.try_round_with(&target)?, Some(Decimal::new(33, 2)));
+    /// # }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     pub fn try_round_with(&self, cx: &Context) -> Result<Option<Decimal>, ConversionError> {
         let mut work = *cx;
         let lo = directed(&mut work, cx.rounding, |c| c.round(&self.lo.as_decimal()))?;
@@ -776,7 +778,7 @@ impl<T: fmt::Display> fmt::Display for Interval<T> {
 
 /// Evaluate one endpoint with fresh flags. Merge into the caller, but never
 /// mistake an earlier overflow for a failure of this operation.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) fn directed<C: FloatContext>(
     cx: &mut C,
     rounding: Rounding,
@@ -809,13 +811,14 @@ pub(crate) fn directed<C: FloatContext>(
 /// assert_eq!(root.to_string(), "[1.4142, 1.4143]");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl<T: Arithmetic + Convert> Interval<T> {
     /// Enclose a rational with one division per endpoint.
     ///
     /// # Errors
     ///
     /// Both bounds must fit the context.
+    #[cfg(feature = "apr")]
     pub fn from_rational(
         x: &crate::Rational,
         cx: &mut impl FloatContext<Value = T>,
@@ -972,9 +975,10 @@ impl<T: Arithmetic + Convert> Interval<T> {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Interval<Decimal> {
     /// The closed probability domain.
+    #[cfg(feature = "special")]
     pub(crate) const UNIT: Self = Self {
         lo: Decimal::ZERO,
         hi: Decimal::ONE,

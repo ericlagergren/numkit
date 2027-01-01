@@ -1,5 +1,5 @@
 //! Real Airy phases, signed cancellation and unresolved reductions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, MAX_EXPONENT, Rounding, Status};
 

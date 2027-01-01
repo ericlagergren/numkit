@@ -297,7 +297,7 @@ mod tests {
 
     /// Cross-check the Rust dispatch, power table boundaries and wide
     /// division against exact integers with an explicit third of a unit.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     #[test]
     fn cut_against_rationals() {
         use crate::BigUint;

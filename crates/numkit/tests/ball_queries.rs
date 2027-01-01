@@ -66,7 +66,7 @@ fn relative_orders() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn promoted() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;
