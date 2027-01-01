@@ -386,11 +386,11 @@ impl Context {
         // dividend. Above decimal128 precision, try all simple quotients
         // before paying for the more general trailing-zero removal.
         let word = (a | b) >> 64 == 0;
-        if (self.p > double::DIGITS
-            || word
-                && (b.is_power_of_two()
-                    || b <= u8::MAX as u128 && b.is_multiple_of(5)
-                    || (a as u64).is_multiple_of(b as u64)))
+        if word && (a as u64).is_multiple_of(b as u64) {
+            let q = u128::from(a as u64 / b as u64);
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal), false));
+        }
+        if (self.p > double::DIGITS || word && b.is_power_of_two())
             && let Some(q) = Self::simple_quotient(x, y)
         {
             return Some(self.finish(q, false));
@@ -398,6 +398,22 @@ impl Context {
         let (da, db) = (compact_digits(a), compact_digits(b));
         if da > PAIR || db > PAIR {
             return None;
+        }
+        // A divisor of 10^db needs only a small exact multiplier. It is
+        // at most ten, so scaling a word cannot overflow u128. Remove
+        // only the zeros introduced by that scale.
+        if word
+            && b.is_multiple_of(5)
+            && let Some(&scale) = limbs::TEN.get(db)
+            && scale.is_multiple_of(b as u64)
+        {
+            let mut q = a * u128::from(scale / b as u64);
+            let mut places = db;
+            while places > 0 && q.is_multiple_of(10) {
+                q /= 10;
+                places -= 1;
+            }
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal - places as i64), false));
         }
         // Compare at a common length.
         let less = if da >= db {
