@@ -74,5 +74,5 @@ traps and exponents near the binary limits.
 
 ```sh
 python3 tools/binary_shifted_logs.py | diff -u crates/numkit/tests/binary_shifted_logs.txt -
-cargo test --locked -p numkit --features alloc --test binary_shifted_logs --test binary_logaddexp
+cargo test --locked -p numkit --features apb --test binary_shifted_logs --test binary_logaddexp
 ```

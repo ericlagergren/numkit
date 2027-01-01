@@ -60,5 +60,5 @@ Other cases include ±10⁻¹⁰⁰⁰, the largest positive signed 32-bit
 parameter, mixed-sign measurements, domain failures and work limits.
 
 ```sh
-cargo test --locked --features alloc --test real kummer::
+cargo test --locked --features real,solve --test real kummer::
 ```

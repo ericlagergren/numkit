@@ -127,5 +127,5 @@ the references. The Rust tests need no Python installation.
 
 ```sh
 python3 -B tools/gauss_legendre.py > crates/numkit/tests/gauss_legendre.txt
-cargo test --locked --features alloc --test gauss_legendre
+cargo test --locked --features solve --test gauss_legendre
 ```

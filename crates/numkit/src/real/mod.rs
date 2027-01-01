@@ -23,7 +23,7 @@
 //! # Ok::<(), numkit::real::RealError>(())
 //! ```
 //!
-//! This module requires `alloc` and works without `std`.
+//! Enable `real` to use this module. It works without `std`.
 
 use alloc::{rc::Rc, vec::Vec};
 use core::{

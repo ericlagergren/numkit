@@ -1,6 +1,6 @@
 # Reverse integer powers on decimal intervals
 
-With `alloc`, the [reverse power methods](../crates/numkit/src/math/roots/reverse.rs)
+With `apd`, the [reverse power methods](../crates/numkit/src/math/roots/reverse.rs)
 on `ExtendedInterval<Decimal>` recover the real bases x for which xⁿ
 belongs to a target interval C. Use an optional domain X to restrict x
 before forming the hull. These methods cover the `pownRev` and
@@ -64,7 +64,7 @@ The [tests](../crates/numkit/tests/extended_reverse_pown.rs) include
 seventh-root case.
 
 ```sh
-cargo test --locked --features alloc --test extended_reverse_pown --test decimal_roots
+cargo test --locked --features apd --test extended_reverse_pown --test decimal_roots
 ```
 
 A separate comparison used 358 [ITF1788 vectors](https://github.com/JuliaIntervals/ITF1788.jl/blob/ecb6f58fdf0a3106931691f67463f6f75ebdad6a/src/itl/libieeep1788_rev.itl)

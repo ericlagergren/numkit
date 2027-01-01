@@ -80,7 +80,7 @@ From the repository root, with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/digamma_ranges.py | diff -u crates/numkit/tests/real/digamma_ranges.txt -
-cargo test --locked --features alloc --test real digamma::
+cargo test --locked --features real,solve --test real digamma::
 ```
 
 The [generator](../../tools/digamma_ranges.py) samples nine ordered Arb
@@ -140,5 +140,5 @@ from the repository root with python-flint 0.9.
 
 ```sh
 python3 tools/polygamma_ranges.py | diff -u crates/numkit/tests/real/polygamma_ranges.txt -
-cargo test --locked --features alloc --test real polygamma::
+cargo test --locked --features real,solve --test real polygamma::
 ```

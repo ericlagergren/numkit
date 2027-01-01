@@ -72,5 +72,5 @@ and intervals crossing zero. At ±3/4 and 256 digits the exact identity
 ₂F₁(16,15;16;x) = (1−x)⁻¹⁵ checks the series and the Pfaff transform.
 
 ```sh
-cargo test --locked --features alloc --test real gauss::
+cargo test --locked --features real,solve --test real gauss::
 ```

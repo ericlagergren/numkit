@@ -1,6 +1,6 @@
 # Principal powers of complex decimals
 
-With `alloc`, [`powf_with` and `powc_with`](../../crates/numkit/src/pairs/decimal/functions/principal.rs)
+With `apd`, [`powf_with` and `powc_with`](../../crates/numkit/src/pairs/decimal/functions/principal.rs)
 accept a real or complex decimal exponent and a mutable `Context`.
 A zero imaginary exponent, including −0, selects the real path. An
 integral exponent that fits `i32` uses [`powi_with`](complex-decimal.md#integer-powers).
@@ -63,5 +63,5 @@ is a consistency check, without a proof of correct rounding.
 
 ```sh
 node tools/complex_decimal_powers.mjs > crates/numkit/tests/complex_decimal_powers.txt
-cargo test --locked --features alloc --test complex_decimal_powers
+cargo test --locked --features apd --test complex_decimal_powers
 ```

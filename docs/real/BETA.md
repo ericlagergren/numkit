@@ -60,7 +60,7 @@ with second shape one. With python-flint 0.9 run
 
 ```sh
 python3 tools/beta_distribution.py | diff -u crates/numkit/tests/real/beta_distribution.txt -
-cargo test --locked -p numkit --features alloc --test real -- beta_distribution:: beta:: f_odd_tails::
+cargo test --locked -p numkit --features real,solve --test real -- beta_distribution:: beta:: f_odd_tails::
 ```
 
 ### Beta quantiles and inverse survival
@@ -106,7 +106,7 @@ python-flint 0.9 run
 
 ```sh
 python3 tools/beta_quantiles.py | diff -u crates/numkit/tests/real/beta_quantiles.txt -
-cargo test --locked -p numkit --features alloc --test real -- beta_quantiles:: beta:: f_odd_quantiles::
+cargo test --locked -p numkit --features real,solve --test real -- beta_quantiles:: beta:: f_odd_quantiles::
 ```
 
 ## Fisher F distribution
@@ -137,7 +137,7 @@ outward upper bounds and do not promise adjacent endpoints.
 
 The [tests](../../crates/numkit/tests/real/fisher.rs) compare both tails with exact integrals
 and check reciprocal symmetry, mixed measurements and exponent limits.
-Run `cargo test --locked --features alloc --test real fisher::`.
+Run `cargo test --locked --features real,solve --test real fisher::`.
 
 ### Fisher F probabilities with one or two odd degrees
 
@@ -193,7 +193,7 @@ with python-flint 0.9, run
 
 ```sh
 python3 tools/f_odd_tails.py | diff -u crates/numkit/tests/real/f_odd_tails.txt -
-cargo test --locked -p numkit --features alloc --test real -- f_odd_tails:: fisher:: f_odd_density::
+cargo test --locked -p numkit --features real,solve --test real -- f_odd_tails:: fisher:: f_odd_density::
 ```
 
 ## Student t distribution
@@ -228,7 +228,7 @@ not be adjacent.
 The [tests](../../crates/numkit/tests/real/student.rs) integrate the transformed density exactly
 when √(ν + t²) is rational. They also verify an algebraic identity for
 ν = 2, reflection, measurements spanning zero and extreme inputs.
-Run `cargo test --locked --features alloc --test real student::`.
+Run `cargo test --locked --features real,solve --test real student::`.
 
 ### Odd ν = 2m + 1
 
@@ -270,7 +270,7 @@ also compare ν = 1 with the standard Cauchy polar angle.
 
 ```sh
 python3 tools/student_odd.py | diff -u crates/numkit/tests/real/student_odd.txt -
-cargo test --locked --features alloc --test real student_odd::
+cargo test --locked --features real,solve --test real student_odd::
 ```
 
 ## Fisher F and Student t densities
@@ -307,7 +307,7 @@ against exact rational densities. They also check Student t values
 using a recurrence for the squared peak and 100 decimal places of π.
 
 ```sh
-cargo test --locked --features alloc --test real beta_law_density::
+cargo test --locked --features real,solve --test real beta_law_density::
 ```
 
 ### Fisher F density with one or two odd degrees
@@ -355,7 +355,7 @@ with python-flint 0.9.
 
 ```sh
 python3 tools/f_odd_density.py | diff -u crates/numkit/tests/real/f_odd_density.txt -
-cargo test --locked --features alloc --test real -- f_odd_density:: beta_law_density::
+cargo test --locked --features real,solve --test real -- f_odd_density:: beta_law_density::
 ```
 
 ## Bounds
@@ -416,7 +416,7 @@ and every k from 0 through n. They also check measured tails down
 to 10⁻⁷⁶⁸⁰, extreme signed counts, partial domains and limits.
 
 ```sh
-cargo test --locked --features alloc --test real -- binomial:: beta::
+cargo test --locked --features real,solve --test real -- binomial:: beta::
 ```
 
 ### Mass over a measured success probability
@@ -504,7 +504,7 @@ and finite jumps. With python-flint 0.9 run
 
 ```sh
 python3 tools/beta_half_density.py | diff -u crates/numkit/tests/real/beta_half_density.txt -
-cargo test --locked -p numkit --features alloc --test real -- beta_half_density:: beta_density::
+cargo test --locked -p numkit --features real,solve --test real -- beta_half_density:: beta_density::
 ```
 
 ### Integer shape method
@@ -531,7 +531,7 @@ B(a+1,b−1) = a B(a,b)/(b−1), support contacts, interior extrema,
 reflection and small values.
 
 ```sh
-cargo test --locked --features alloc --test real beta_density::
+cargo test --locked --features real,solve --test real beta_density::
 ```
 
 ## Independent checks
@@ -543,7 +543,7 @@ including both extremes, direct probabilities down to 10⁻⁷⁶⁸⁰, and
 balls separated from 1 by less than a working unit.
 
 ```sh
-cargo test --locked --features alloc --test real beta::
+cargo test --locked --features real,solve --test real beta::
 ```
 
 ## Inverting either probability
@@ -686,7 +686,7 @@ Reproduce with python-flint 0.9 and run with
 
 ```sh
 python3 tools/f_odd_quantiles.py | diff -u crates/numkit/tests/real/f_odd_quantiles.txt -
-cargo test --locked --features alloc --test real f_odd_quantiles::
+cargo test --locked --features real,solve --test real f_odd_quantiles::
 ```
 
 ### Even-degree checks
@@ -696,7 +696,7 @@ integrals and reciprocal symmetry, a survival probability of
 10^−5,000,000,000, and clipped, tangent and unbounded images.
 
 ```sh
-cargo test --locked --features alloc --test real beta::fisher
+cargo test --locked --features real,solve --test real beta::fisher
 ```
 
 ## Student t quantiles
@@ -751,7 +751,7 @@ density integrals, offsets as small as 10^−120 in measured balls,
 a survival probability of 10^−7680 and both open boundaries.
 
 ```sh
-cargo test --locked --features alloc --test real beta::student
+cargo test --locked --features real,solve --test real beta::student
 ```
 
 ### Odd-degree inverse
@@ -818,5 +818,5 @@ python-flint 0.9 and run with
 
 ```sh
 python3 tools/student_odd_quantiles.py | diff -u crates/numkit/tests/real/student_odd_quantiles.txt -
-cargo test --locked --features alloc --test real student_odd_quantiles::
+cargo test --locked --features real,solve --test real student_odd_quantiles::
 ```

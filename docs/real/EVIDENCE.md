@@ -91,7 +91,7 @@ python-flint environment as the point suite.
 
 ```sh
 python3 -B tools/real/atan2.py | diff - crates/numkit/tests/real/atan2.txt
-cargo test --locked --features alloc --test real atan2::
+cargo test --locked --features real,solve --test real atan2::
 ```
 
 ## Bounds and failure modes
@@ -142,7 +142,7 @@ exponents do not require expanding the integer part.
 
 ```sh
 python3 tools/real/reductions.py | diff -u crates/numkit/tests/real/reductions.txt -
-cargo test --locked --features alloc --test real reductions::outward_arb_references -- --nocapture
+cargo test --locked --features real,solve --test real reductions::outward_arb_references -- --nocapture
 ```
 
 The [inverse functions](../../crates/numkit/src/real/series/inverse.rs) use symmetry and
@@ -320,7 +320,7 @@ probabilities around Q(64), ambiguous inputs and interrupted work.
 ```sh
 "$work/venv/bin/python" -B tools/real/normal_inverse.py > "$work/normal_inverse.txt"
 cmp crates/numkit/tests/real/normal_inverse.txt "$work/normal_inverse.txt"
-cargo test --locked --features alloc --test real normal_inverse::
+cargo test --locked --features real,solve --test real normal_inverse::
 ```
 
 ## Ranges of measured inputs
@@ -377,8 +377,8 @@ They run at 16 and 70 decimal digits and at 48 and 240 bits.
 ```sh
 PYTHONPATH=tools python3 -B tools/real/measured_odd.py --poles | \
   diff -u crates/numkit/tests/real/tan_pole.txt -
-cargo test --locked --features alloc --lib -- real::sets::trig::
-cargo test --locked --features alloc --test real -- measured_functions::
+cargo test --locked --features real --lib -- real::sets::trig::
+cargo test --locked --features real,solve --test real -- measured_functions::
 ```
 
 **Tangent and hyperbolic tangent near zero.**
@@ -537,7 +537,7 @@ roots and repeated roots. Reproduce with SymPy 1.14.0.
 
 ```sh
 python3 -B tools/real/ball_root_isolation.py > crates/numkit/tests/real/ball_root_isolation.txt
-cargo test --locked --features alloc --test real ball_root_isolation::
+cargo test --locked --features real,solve --test real ball_root_isolation::
 ```
 
 ## Refining a simple real root
@@ -681,7 +681,7 @@ signed components, a degree-128 term, constants, a zero factor and
 a sub-box exceeding the domain by 10⁻²⁰ at one digit of precision.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::product::
+cargo test --locked --features real,solve --test real complex_polynomial::product::
 ```
 
 ## Complex ball polynomials
@@ -773,7 +773,7 @@ fourth powers, a cluster at distance 10⁻²⁰ from a translated center,
 maximum degree, large exponent gaps, signed ceilings and subnormals.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::radius::
+cargo test --locked --features real,solve --test real complex_polynomial::radius::
 ```
 
 ### Complex polynomial checks
@@ -787,7 +787,7 @@ with a quadratic, exact cancellation, uncertain leading zeros, constant
 inputs, the maximum degree and formal truncation.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::
+cargo test --locked --features real,solve --test real complex_polynomial::
 ```
 
 ## Complex reciprocal and logarithm remainders
@@ -853,7 +853,7 @@ c − a. Tests include equality at the cut and pole thresholds and
 P(z) = 1 − z⁶⁴/2 at both extreme orders.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::guarded::
+cargo test --locked --features real,solve --test real complex_series::guarded::
 ```
 
 ## Complex square root remainders
@@ -912,7 +912,7 @@ both signs across the cut. They also cover constants of order 10⁻¹⁰⁰⁰,
 perfect squares and the highest product of two degree-64 terms.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::roots::
+cargo test --locked --features real,solve --test real complex_series::roots::
 ```
 
 ## Complex formal series
@@ -961,7 +961,7 @@ four coefficient-box corners, one lower-half-plane point and the
 geometric series through degree 64.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::
+cargo test --locked --features real,solve --test real complex_series::
 ```
 
 ## Complex inverse tangent remainders
@@ -1024,7 +1024,7 @@ both cuts, a near pole and a 10⁻⁵⁰⁰ constant whose quadratic coefficient
 would lose its scale in a direct subtraction of log series.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::inverse_tangents::
+cargo test --locked --features real,solve --test real complex_series::inverse_tangents::
 ```
 
 ## Complex exponential remainders
@@ -1081,7 +1081,7 @@ for P(z) = z through degree eight and e/2 for P(z) = z⁶⁴ through
 degree 64.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::exponential::
+cargo test --locked --features real,solve --test real complex_series::exponential::
 ```
 
 ## Complex sine and cosine remainders
@@ -1127,7 +1127,7 @@ joint error exceeds e. The formula gives e² because both the
 amplification factor and the coefficient sum B₀ equal e.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::circular::
+cargo test --locked --features real,solve --test real complex_series::circular::
 ```
 
 ## Complex hyperbolic remainders
@@ -1160,7 +1160,7 @@ with both Acb values jointly on samples of an offset box. A degree-64
 monomial at unit radius gives bounds e and e/2 at orders 63 and 64.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::hyperbolic::
+cargo test --locked --features real,solve --test real complex_series::hyperbolic::
 ```
 
 ## Complex tangent remainders
@@ -1215,7 +1215,7 @@ product would give a bound below 0.05. Other cases include real and
 imaginary poles, high input terms and boxes with uncertain constants.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::tangent::
+cargo test --locked --features real,solve --test real complex_series::tangent::
 ```
 
 ## Formal power series
@@ -1272,7 +1272,7 @@ python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/ball_series.py > crates/numkit/tests/real/ball_series.txt
-cargo test --locked --features alloc --test real ball_series::
+cargo test --locked --features real,solve --test real ball_series::
 ```
 
 ## Real inverse tangent series
@@ -1330,7 +1330,7 @@ To regenerate using python-flint 0.9.0 with FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/inverse_tangent_series.py > crates/numkit/tests/real/inverse_tangent_series.txt
-cargo test --locked --features alloc --test real inverse_tangent_series::
+cargo test --locked --features real,solve --test real inverse_tangent_series::
 ```
 
 ## Exponential segment integrals
@@ -1371,7 +1371,7 @@ at most 1/26, so a bound of 4/(51·25!) suffices. Other cases exercise
 a short displacement at large offsets, zero length and input limits.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::analytic_integral::
+cargo test --locked --features real,solve --test real complex_series::analytic_integral::
 ```
 
 ## Reciprocal and logarithm segment integrals
@@ -1415,7 +1415,7 @@ regenerate with python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/guarded_segments.py > crates/numkit/tests/real/guarded_segments.txt
-cargo test --locked --features alloc --test real guarded_segments::
+cargo test --locked --features real,solve --test real guarded_segments::
 ```
 
 ## Paired segment integrals
@@ -1453,7 +1453,7 @@ as the exponential test. A constant argument of 10⁻¹⁵ checks cancellation
 in the odd component. Other cases cover zero inputs and resource limits.
 
 ```sh
-cargo test --locked --features alloc --test real complex_series::paired_integrals::
+cargo test --locked --features real,solve --test real complex_series::paired_integrals::
 ```
 
 ## Exponential remainder
@@ -1509,7 +1509,7 @@ To regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/exp_remainder.py > crates/numkit/tests/real/exp_remainder.txt
-cargo test --locked --features alloc --test real exp_remainder::
+cargo test --locked --features real,solve --test real exp_remainder::
 ```
 
 ## Positive square roots and reciprocal square roots
@@ -1562,7 +1562,7 @@ corners of a degree-five polynomial. Regenerate with python-flint
 
 ```sh
 python3 -B tools/real/root_series.py > crates/numkit/tests/real/root_series.txt
-cargo test --locked --features alloc --test real root_series::
+cargo test --locked --features real,solve --test real root_series::
 ```
 
 ## Inverse sine and cosine series
@@ -1629,7 +1629,7 @@ python-flint 0.9.0 with FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/inverse_sine_series.py > crates/numkit/tests/real/inverse_sine_series.txt
-cargo test --locked --features alloc --test real inverse_sine_series::
+cargo test --locked --features real,solve --test real inverse_sine_series::
 ```
 
 ## Sine and cosine remainders
@@ -1674,7 +1674,7 @@ regenerate using python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/trig_remainder.py > crates/numkit/tests/real/trig_remainder.txt
-cargo test --locked --features alloc --test real trig_remainder::
+cargo test --locked --features real,solve --test real trig_remainder::
 ```
 
 ## Hyperbolic sine and cosine remainders
@@ -1713,7 +1713,7 @@ python-flint 0.9.0 and FLINT 3.6.0.
 
 ```sh
 python3 -B tools/real/trig_remainder.py --hyperbolic > crates/numkit/tests/real/hyperbolic_remainder.txt
-cargo test --locked --features alloc --test real trig_remainder::
+cargo test --locked --features real,solve --test real trig_remainder::
 ```
 
 ## Reciprocal and logarithm remainders
@@ -1771,7 +1771,7 @@ and 8 at three working precisions. To regenerate using python-flint
 
 ```sh
 python3 -B tools/real/quotient_remainder.py > crates/numkit/tests/real/quotient_remainder.txt
-cargo test --locked --features alloc --test real quotient_remainder::
+cargo test --locked --features real,solve --test real quotient_remainder::
 ```
 
 ## Tangent and hyperbolic tangent remainders
@@ -1825,7 +1825,7 @@ python-flint 0.9.0 and FLINT 3.6.0.
 
 ```sh
 python3 -B tools/real/tangent_series.py > crates/numkit/tests/real/tangent_series.txt
-cargo test --locked --features alloc --test real tangent_series::
+cargo test --locked --features real,solve --test real tangent_series::
 ```
 
 ## Integrals of ball polynomials
@@ -1877,7 +1877,7 @@ python-flint 0.9.0 and FLINT 3.6.0, run
 
 ```sh
 python3 -B tools/real/model_integral.py > crates/numkit/tests/real/model_integral.txt
-cargo test --locked --features alloc --test real model_integral::
+cargo test --locked --features real,solve --test real model_integral::
 ```
 
 ## Reproduce the endpoints
@@ -1886,8 +1886,8 @@ Run from the workspace root. Rust tests read [committed decimal
 endpoints](../../crates/numkit/tests/real/reference-v1.txt) and require no Python installation.
 
 ```sh
-cargo test --locked --features alloc --test real
-cargo test --locked -p numkit --features alloc --test interval --test interval_context --test interval_round --test rational
+cargo test --locked --features real,solve --test real
+cargo test --locked -p numkit --features apd,apr --test interval --test interval_context --test interval_round --test rational
 ```
 
 To regenerate the fixture in an isolated Python environment, use the
@@ -1953,7 +1953,7 @@ quadratic coefficients, exact odd cancellation, a short translated
 segment, invalid precision and nonfinite coordinates.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::integral::
+cargo test --locked --features real,solve --test real complex_polynomial::integral::
 ```
 
 ## Piecewise polynomial paths
@@ -1999,7 +1999,7 @@ cancellation, malformed paths and the segment, degree and precision
 limits.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::integral::
+cargo test --locked --features real,solve --test real complex_polynomial::integral::
 ```
 
 ## Improper integrals on rays
@@ -2215,7 +2215,7 @@ global limit. For z² on [−1,1]², 11 splits are insufficient and
 12 certify two roots.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::winding::
+cargo test --locked --features real,solve --test real complex_polynomial::winding::
 ```
 
 ## Complex disk root counts
@@ -2296,7 +2296,7 @@ the original degree bound. Squaring can amplify interval widths and
 coefficient magnitudes rapidly. Arithmetic limits propagate.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::graeffe::
+cargo test --locked --features real,solve --test real complex_polynomial::graeffe::
 ```
 
 ### Direct test costs and checks
@@ -2351,7 +2351,7 @@ equality cases. Both z + 1 and z² + z + 2 are undecided on the unit
 circle, although only the first has a boundary root.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::disk::
+cargo test --locked --features real,solve --test real complex_polynomial::disk::
 ```
 
 ## Complete complex root covers
@@ -2431,7 +2431,7 @@ disks, repeated roots, a boundary root, close separation resolved at
 higher precision, uncertain degree and the 64-disk limit.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::disk::
+cargo test --locked --features real,solve --test real complex_polynomial::disk::
 ```
 
 ## Simple-root disks from approximate centers
@@ -2478,7 +2478,7 @@ a boundary root and one just outside, repeated roots, linear and constant
 families, vanishing subnormal separation and invalid inputs.
 
 ```sh
-cargo test --locked --features alloc --test real complex_polynomial::disk::
+cargo test --locked --features real,solve --test real complex_polynomial::disk::
 ```
 
 ## Newton corrections for complex root candidates
@@ -2520,14 +2520,14 @@ singular derivatives, repeated roots, stagnation, invalid parameters
 and zero budgets.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test real complex_polynomial::disk::
+cargo test --locked -p numkit --features real,solve --test real complex_polynomial::disk::
 ```
 
 ## Optional cost report
 
 ```sh
 rustc -Vv
-cargo test --release --locked --features alloc --test real evidence:: -- --ignored --nocapture
+cargo test --release --locked --features real,solve --test real evidence:: -- --ignored --nocapture
 ```
 
 Each row reports the requested places and precision ceiling, achieved
@@ -2680,8 +2680,8 @@ compares the binary outputs after exact conversion to decimal.
 ```sh
 PYTHONPATH=tools python3 -B tools/real/measured_odd.py --witnesses | \
   diff -u crates/numkit/tests/real/odd_tail.txt -
-cargo test --locked --features alloc --lib -- real::series::
-cargo test --locked --features alloc --test real -- series::odd_remainders
+cargo test --locked --features real --lib -- real::series::
+cargo test --locked --features real,solve --test real -- series::odd_remainders
 ```
 
 ### Width and cost after separating the odd remainder

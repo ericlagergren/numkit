@@ -1,6 +1,6 @@
 # Real roots of decimals
 
-With `alloc`, [`Context::nth_root` and `Context::recip_nth_root`](../../crates/numkit/src/math/roots.rs)
+With `apd`, [`Context::nth_root` and `Context::recip_nth_root`](../../crates/numkit/src/math/roots.rs)
 use the caller's rounding mode. The reciprocal is rounded directly, even when
 the root itself would overflow or underflow the context. Existing square and
 cube root methods keep their rounding rules.
@@ -91,7 +91,7 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 
 ```sh
 python3 -B tools/decimal_roots.py > crates/numkit/tests/decimal_roots.txt
-cargo test --locked --features alloc --test decimal_roots
+cargo test --locked --features apd --test decimal_roots
 ```
 
 ## Interchange words
@@ -194,7 +194,7 @@ the same bounded path when `alloc` is enabled.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context --test fixed_roots
-cargo test --locked -p numkit --features alloc --test workspace fixed_sqrt_allocates_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_sqrt_allocates_nothing
 ```
 
 ### Rounding argument
@@ -384,5 +384,5 @@ using the [generator](../../tools/word_ratio.py).
 
 ```sh
 python3 -B tools/word_ratio.py > crates/numkit/tests/word_ratio.txt
-cargo test --locked -p numkit --features alloc --test word_ratio --test word_functions
+cargo test --locked -p numkit --features apd --test word_ratio --test word_functions
 ```

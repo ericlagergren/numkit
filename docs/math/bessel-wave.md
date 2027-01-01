@@ -115,5 +115,5 @@ It checks both 320-bit directed results as exact rational numbers.
 ```sh
 python3 -B tools/bessel_large.py | diff -u crates/numkit/tests/bessel_large.txt -
 python3 -B tools/bessel_phase.py | diff -u crates/numkit/tests/bessel_phase.txt -
-cargo test --locked -p numkit --features alloc --test bessel_large
+cargo test --locked -p numkit --features special --test bessel_large
 ```

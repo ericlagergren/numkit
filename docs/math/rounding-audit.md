@@ -8,9 +8,9 @@ tests lie on opposite sides of three rounding boundaries.
 
 ```sh
 python3 tools/rounding_audit.py
-cargo test --locked -p numkit --features alloc --test rounding_audit
-cargo test --locked -p numkit --features alloc --lib --test real --test binary_math
-cargo test --locked -p numkit --features alloc --test incomplete_gamma --test inverse_gamma --test decimal_beta --test inverse_beta --test beta_laws --test gamma_distribution
+cargo test --locked -p numkit --features real --test rounding_audit
+cargo test --locked -p numkit --all-features --lib --test real --test binary_math
+cargo test --locked -p numkit --features special --test incomplete_gamma --test inverse_gamma --test decimal_beta --test inverse_beta --test beta_laws --test gamma_distribution
 ```
 
 ## How the earlier review missed these failures

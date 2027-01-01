@@ -1,10 +1,10 @@
 # Real enclosures
 
 Use `numkit::real` when you need a guaranteed interval around a real
-expression and may want to refine it later. It requires the `alloc`
+expression and may want to refine it later. It requires the `real`
 feature and works in `no_std` programs.
 
-From the workspace root, run `cargo test --locked --features alloc --test real`.
+From the workspace root, run `cargo test --locked --features real,solve --test real`.
 
 ```rust
 use numkit::real::{DecimalReal, RealError};
@@ -488,8 +488,8 @@ switches to the large-argument tanh bound and the real evaluator at
 
 ```sh
 python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
-cargo test --locked --features alloc --lib hyperbolic_endpoint_counts
-cargo test --locked --features alloc --test real hyperbolic::
+cargo test --locked --features real --lib hyperbolic_endpoint_counts
+cargo test --locked --features real,solve --test real hyperbolic::
 ```
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
@@ -881,7 +881,7 @@ radices.
 Run the [balance example](../../crates/numkit/examples/balance.rs) from the workspace root.
 
 ```sh
-cargo run --locked --features alloc --example balance
+cargo run --locked --features real --example balance
 ```
 
 The expression is 100 × exp(1/20), with an exact rational rate. At three

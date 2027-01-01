@@ -1,7 +1,7 @@
 # Poisson regression with exposure
 
 Use [`fitting::poisson`](../../crates/numkit/src/fitting/poisson.rs) with
-`alloc` for event counts observed over known positive exposures. For
+`solve` for event counts observed over known positive exposures. For
 example, a service that recorded no incidents in one hour and eight in
 each of two 1.5-hour windows had 16 incidents over four hours. A model
 with a single unpenalized intercept estimates a rate of four per hour.

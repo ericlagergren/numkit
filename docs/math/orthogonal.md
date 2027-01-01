@@ -1,6 +1,6 @@
 # Exact orthogonal polynomial values
 
-With `alloc`, [`numkit::orthogonal`](../../crates/numkit/src/orthogonal.rs)
+With `solve`, [`numkit::orthogonal`](../../crates/numkit/src/orthogonal.rs)
 evaluates each polynomial at a rational argument x. Negative arguments
 and values outside the usual orthogonality interval are valid. For
 decimal output convert the final rational with `Rational::to_decimal`
@@ -106,7 +106,7 @@ from the repository root.
 
 ```sh
 python3 tools/orthogonal.py
-cargo test --locked --features alloc --test orthogonal
+cargo test --locked --features solve --test orthogonal
 ```
 
 ## Finite Chebyshev series
@@ -208,8 +208,8 @@ An exact context rejects nonterminating coefficients with `Invalid`.
 Use finite precision for untrusted input scales.
 
 ```sh
-cargo test --locked --features alloc --test chebyshev_interval
-cargo test --locked --features alloc --lib -- before_mean_value_intersection
+cargo test --locked --features poly,solve --test chebyshev_interval
+cargo test --locked --features poly,solve --lib -- before_mean_value_intersection
 ```
 
 ### Dropping high degrees
@@ -229,7 +229,7 @@ They include an empty series, nonzero constant, endpoint equality and
 truncation above degree 10,000, including a target of `u32::MAX`.
 
 ```sh
-cargo test --locked --features alloc --test chebyshev_series
+cargo test --locked --features poly,solve --test chebyshev_series
 ```
 
 ### How close is truncation to the best approximation?
@@ -309,5 +309,5 @@ all j+1 extrema. Its degree-j coefficient divided by the leading
 coefficient of Tⱼ recovers the signed average.
 
 ```sh
-cargo test --locked --features alloc --test chebyshev_minimax
+cargo test --locked --features poly,solve --test chebyshev_minimax
 ```

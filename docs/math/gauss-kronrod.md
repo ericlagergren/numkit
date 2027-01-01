@@ -104,6 +104,6 @@ measurements use the independent tanh–sinh implementation at
 [46602157](https://github.com/ericlagergren/numkit/commit/466021573023efcb52120d7c699ffc91cca91d64).
 
 ```sh
-cargo test --locked -p numkit --features alloc --test kronrod analytic_examples -- --nocapture
-cargo test --locked -p numkit --features alloc --test tanh_sinh analytic_examples_and_node_reuse -- --nocapture
+cargo test --locked -p numkit --features solve --test kronrod analytic_examples -- --nocapture
+cargo test --locked -p numkit --features special --test tanh_sinh analytic_examples_and_node_reuse -- --nocapture
 ```

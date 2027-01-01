@@ -1,6 +1,6 @@
 # Real Hurwitz zeta
 
-With `alloc`, [`Context::hurwitz_zeta(s,a)`](../../crates/numkit/src/math/hurwitz.rs)
+With `special`, [`Context::hurwitz_zeta(s,a)`](../../crates/numkit/src/math/hurwitz.rs)
 takes the order s and shift a as decimal operands and returns a
 `Decimal`. For s > 1 it computes the sum of (a+k)⁻ˢ over integers k ≥ 0.
 For 0 < s < 1 it uses the real analytic continuation. For example,
@@ -110,5 +110,5 @@ a 96-digit π² identity and shifts at the exponent limits.
 
 ```sh
 python3 -B tools/hurwitz_zeta.py
-cargo test --locked -p numkit --features alloc --test hurwitz_zeta
+cargo test --locked -p numkit --features special --test hurwitz_zeta
 ```

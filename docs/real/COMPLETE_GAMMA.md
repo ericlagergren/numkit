@@ -94,8 +94,8 @@ Run from the repository root with python-flint 0.9.
 
 ```sh
 python3 tools/complete_gamma_ranges.py | diff -u crates/numkit/tests/real/complete_gamma_ranges.txt -
-cargo test --locked --features alloc --lib stationary_bracket
-cargo test --locked --features alloc --test real complete_gamma::
+cargo test --locked --features real --lib stationary_bracket
+cargo test --locked --features real,solve --test real complete_gamma::
 ```
 
 ## Complete Euler beta
@@ -150,5 +150,5 @@ To regenerate with python-flint 0.9 and check the results, run
 
 ```sh
 python3 tools/complete_beta_ranges.py | diff -u crates/numkit/tests/real/complete_beta_ranges.txt -
-cargo test --locked -p numkit --features alloc --test real complete_beta::
+cargo test --locked -p numkit --features real,solve --test real complete_beta::
 ```

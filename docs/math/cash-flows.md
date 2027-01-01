@@ -1,11 +1,14 @@
 # Equally spaced cash flows
 
-With `alloc`, [`Context::npv` and `Decimal::irr`](../../crates/finance/src/cash_flow.rs)
-accept cash flows in time order. Receipts are positive and outlays
+Enable the `apd` feature of `numkit-finance` for
+[`npv` and `irr`](../../crates/finance/src/cash_flow.rs) and the bond APIs
+below. Import `numkit_finance::ContextFinance` for `cx.npv(...)` and
+`numkit_finance::DecimalFinance` for `Decimal::irr(...)`.
+
+Supply cash flows in time order. Receipts are positive and outlays
 negative. The first amount is due immediately. Pass a decimal rate per
-period, so 0.005 means half a percent. The caller chooses the period.
-For payments on calendar dates, use [dated flows](dated-flows.md). A zero
-rate gives the sum of all payments.
+period, so 0.005 means half a percent. For payments on calendar dates,
+use [dated flows](dated-flows.md). A zero rate gives the sum of all payments.
 
 For flows c₀ through cₙ at rate r > −1, put q = 1 + r. Then
 
@@ -25,7 +28,9 @@ binary powering. The valuation assumes cash flows are posted at the
 provided amounts. Use the [loan example](../../crates/numkit/examples/loan.rs)
 for a schedule with intermediate amounts posted to cents.
 
-An exact context requires the exact denominator power and signals
+At a nonzero rate, the exact path takes the denominator exponent from
+the period count as a `u32`. An exact context requires the exact
+denominator power and signals
 `INVALID_OPERATION` for a nonterminating quotient. Exhausting working
 precision, storage or exponent capacity raises `INSUFFICIENT_STORAGE`.
 
@@ -48,6 +53,20 @@ exact intermediates return a range error.
 individually discounted rational terms, check both roots against the
 exact factorization −100(q − 1.1)(q − 1.2), and exercise fallback on
 widely separated exponents and exact midpoints after long runs of zeros.
+
+```rust
+use numkit::{Context, Decimal, RootStop};
+use numkit_finance::{irr, npv};
+
+let flows = [-100, 110].map(Decimal::from);
+let mut cx = Context::new(8)?;
+let rate = Decimal::new(1, 1);
+assert_eq!(npv(&mut cx, &rate, &flows), Decimal::ZERO);
+let root = irr(&flows, Decimal::ZERO, Decimal::new(2, 1), 10)?;
+assert_eq!(root.stop, RootStop::Exact);
+assert_eq!(root.lower, rate);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Fixed-coupon bonds on a coupon date
 

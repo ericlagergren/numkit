@@ -109,6 +109,6 @@ Reproduce with python-flint 0.9.0 and gmpy2 2.3.2 (MPFR 4.2.2).
 
 ```sh
 python3 -B tools/binary_roots.py | diff -u crates/numkit/tests/binary_roots.txt -
-cargo test --locked --features alloc --test binary_roots
-cargo test --release --locked --features alloc --test binary_roots
+cargo test --locked --features apb --test binary_roots
+cargo test --release --locked --features apb --test binary_roots
 ```

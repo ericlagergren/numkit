@@ -1,6 +1,6 @@
 # Real Riemann zeta
 
-With `alloc`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
+With `special`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
 accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 ζ(0.5) is about −1.460355.
 

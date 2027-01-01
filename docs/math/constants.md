@@ -2,7 +2,7 @@
 
 
 
-With `alloc`, call these methods on a `Context`. The returned `Decimal`
+With `apd`, call these methods on a `Context`. The returned `Decimal`
 uses the caller's precision, rounding mode and exponent range. Compute
 the desired constant directly. Doubling an already rounded π, for example,
 can lose a digit.
@@ -103,5 +103,5 @@ contexts. [Longer results](../../crates/numkit/tests/wide_precision.rs)
 are checked past 100,000 digits.
 
 ```sh
-cargo test --locked --features alloc --test math_constants --test certified_log
+cargo test --locked --features apd --test math_constants --test certified_log
 ```

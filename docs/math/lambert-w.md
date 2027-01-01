@@ -1,7 +1,7 @@
 # Real Lambert W
 
 The [Decimal implementation](../../crates/numkit/src/math/lambert.rs) with
-`alloc` solves w exp(w) = x. The two solutions coincide at x = −1/e.
+`special` solves w exp(w) = x. The two solutions coincide at x = −1/e.
 For example, at −0.1 the principal result is about −0.111833 and the
 lower result is about −3.577152.
 

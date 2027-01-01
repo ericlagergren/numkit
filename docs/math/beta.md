@@ -10,7 +10,7 @@ The second and third are the shape parameters.
   1 − I_x(a,b). Request this directly to retain small probabilities
   when the lower tail rounds to one.
 
-These operations require `alloc`. NaNs propagate first, with signaling
+These operations require `special`. NaNs propagate first, with signaling
 NaNs quieted and `INVALID_OPERATION` raised. Otherwise x must be finite
 and in [0,1], and both shapes must be finite and strictly positive.
 Violations return a quiet NaN and signal `INVALID_OPERATION`.
@@ -45,7 +45,7 @@ inputs, former precision boundaries and repeated traps.
 
 ```sh
 python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
-cargo test --locked --features alloc --test decimal_beta
+cargo test --locked --features special --test decimal_beta
 ```
 
 ## Inverse probabilities
@@ -110,7 +110,7 @@ underflow, endpoints and work limits.
 
 ```sh
 python3 -B tools/inverse_beta.py > crates/numkit/tests/inverse_beta.txt
-cargo test --locked --features alloc --test inverse_beta --test decimal_beta
+cargo test --locked --features special --test inverse_beta --test decimal_beta
 ```
 
 ## Beta, Student t and F distributions
@@ -195,7 +195,7 @@ invert the reference probabilities and exercise endpoints and limits.
 
 ```sh
 python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
-cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
+cargo test --locked --features special --test beta_laws --test inverse_beta --test decimal_beta
 ```
 
 ### Exact tail and density checks
@@ -232,7 +232,7 @@ check the density and both tails, and invert each probability up to
 ```sh
 data=crates/numkit/tests/continuous_tails.txt
 python3 tools/continuous_tails.py | diff -u "$data" -
-cargo test --locked --features alloc --test continuous_tails
+cargo test --locked --features special --test continuous_tails
 # Optional comparisons require SciPy and Boost headers.
 python3 tools/continuous_tails.py --scipy
 c++ -std=c++17 tools/continuous_tails.cpp -o /tmp/continuous-tails

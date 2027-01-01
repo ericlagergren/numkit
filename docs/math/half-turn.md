@@ -1,6 +1,6 @@
 # Half-turn trigonometry and normalized sinc
 
-With `alloc`, these [`Context` methods](../../crates/numkit/src/math/trig/half_turn.rs)
+With `apd`, these [`Context` methods](../../crates/numkit/src/math/trig/half_turn.rs)
 accept decimal operands and return `Decimal`. One half-turn is π radians.
 Each result uses the context rounding mode and exponent limits.
 
@@ -175,7 +175,7 @@ zeros, poles, extreme exponent differences, narrow contexts and traps.
 
 ```sh
 python3 -B tools/half_turn.py | diff - crates/numkit/tests/half_turn.txt
-cargo test --locked --features alloc --test half_turn
+cargo test --locked --features apd --test half_turn
 ```
 
 ## Specifying the units of a full turn

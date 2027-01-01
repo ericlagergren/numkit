@@ -1,6 +1,6 @@
 # Certified decimal sine, cosine and tangent
 
-With `alloc`, the [certified radian functions](../../crates/numkit/src/math/trig/certified.rs)
+With `apd`, the [certified radian functions](../../crates/numkit/src/math/trig/certified.rs)
 round to the destination context in all ten modes.
 
 | Call on a Context | Result |
@@ -205,7 +205,7 @@ and outward corrections crossing a tiny midpoint.
 ```sh
 python3 -B tools/certified_trig.py | cmp - crates/numkit/tests/certified_trig.txt
 python3 -B tools/certified_tangent.py | cmp - crates/numkit/tests/certified_tangent.txt
-cargo test --locked -p numkit --features alloc --test certified_trig
+cargo test --locked -p numkit --features apd --test certified_trig
 ```
 
 ## Certified multiples of π

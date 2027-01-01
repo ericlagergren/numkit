@@ -81,5 +81,5 @@ with python-flint 0.9 from the repository root.
 
 ```sh
 python3 -B tools/airy_ranges.py | diff -u crates/numkit/tests/real/airy_ranges.txt -
-cargo test --locked --features alloc --test real airy::
+cargo test --locked --features real,solve --test real airy::
 ```

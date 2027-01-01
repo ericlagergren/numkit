@@ -78,5 +78,5 @@ From the repository root with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/inverse_erf_ranges.py | diff -u crates/numkit/tests/real/inverse_erf_ranges.txt -
-cargo test --features alloc --test real -- inverse_erf:: normal_inverse:: normal::
+cargo test --features real,solve --test real -- inverse_erf:: normal_inverse:: normal::
 ```

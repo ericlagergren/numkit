@@ -1,6 +1,6 @@
 # Normalized Fresnel integrals
 
-With `alloc`, `Context::fresnel_c(x)` and `Context::fresnel_s(x)` take
+With `special`, `Context::fresnel_c(x)` and `Context::fresnel_s(x)` take
 decimal operands and return `Decimal`. The normalization matters.
 
 | Method | Integral from 0 to x | Leading term at zero |
@@ -54,5 +54,5 @@ tiny corrections, restricted exponents, traps and work limits.
 
 ```sh
 python3 -B tools/fresnel.py
-cargo test --locked -p numkit --features alloc --test fresnel
+cargo test --locked -p numkit --features special --test fresnel
 ```

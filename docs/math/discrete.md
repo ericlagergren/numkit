@@ -1,6 +1,6 @@
 # Exact discrete functions
 
-With `alloc`, [`numkit::discrete`](../../crates/numkit/src/discrete.rs)
+With `stats`, [`numkit::discrete`](../../crates/numkit/src/discrete.rs)
 accepts nonnegative `u32` indices. The functions return exact integers or
 reduced fractions. To obtain a rounded decimal from a fraction, use
 `Rational::to_decimal` with a destination context.
@@ -134,8 +134,8 @@ GMP. On 32-bit targets they also check rejection above the vector limit
 without constructing either adjacent factorial.
 
 ```sh
-cargo test --locked --features alloc --test discrete --test gamma --test inference
-cargo test --locked --features alloc --lib discrete::tests
+cargo test --locked --features stats --test discrete --test gamma --test inference
+cargo test --locked --features stats --lib discrete::tests
 ```
 
 ## Binomial products
@@ -236,5 +236,5 @@ data=crates/numkit/tests/discrete_quantiles.txt
 python3 tools/discrete_quantiles.py | diff -u "$data" -
 c++ -std=c++17 tools/discrete_quantiles.cpp -o /tmp/discrete-quantiles
 /tmp/discrete-quantiles < "$data"
-cargo test --locked --features alloc --test discrete_quantiles --test binomial_distribution
+cargo test --locked --features stats --test discrete_quantiles --test binomial_distribution
 ```

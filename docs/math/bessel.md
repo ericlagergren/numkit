@@ -1,6 +1,6 @@
 # Integer-order Bessel functions
 
-With `alloc`, [`Context::bessel_j(n, x)` and `Context::bessel_i(n, x)`](../../crates/numkit/src/math/bessel.rs)
+With `special`, [`Context::bessel_j(n, x)` and `Context::bessel_i(n, x)`](../../crates/numkit/src/math/bessel.rs)
 compute the ordinary and modified Bessel functions of the first kind.
 Both take a signed 32-bit integer order followed by a real decimal operand.
 For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
@@ -89,7 +89,7 @@ to select the close arguments and Arb to verify the sign changes.
 
 ```sh
 python3 -B tools/bessel_large.py | diff -u crates/numkit/tests/bessel_large.txt -
-cargo test --locked -p numkit --features alloc --test bessel --test bessel_second --test bessel_large
+cargo test --locked -p numkit --features special --test bessel --test bessel_second --test bessel_large
 ```
 
 ## Large orders in the power series
@@ -155,7 +155,7 @@ Regenerate with [python-flint 0.9.0](../../tools/bessel_orders.py).
 
 ```sh
 python3 -B tools/bessel_orders.py | diff -u crates/numkit/tests/bessel_orders.txt -
-cargo test --locked -p numkit --features alloc --test bessel_large large_order
+cargo test --locked -p numkit --features special --test bessel_large large_order
 ```
 
 ## Strictly positive zeros
@@ -257,6 +257,6 @@ check each at 34 digits and selected signed orders in all ten modes.
 
 ```sh
 python3 -B tools/bessel_j_zeros.py | diff -u crates/numkit/tests/bessel_j_zeros.txt -
-cargo test --locked -p numkit --features alloc --test bessel_j_zeros
-cargo test --locked -p numkit --features alloc --lib full_sign_grid
+cargo test --locked -p numkit --features special --test bessel_j_zeros
+cargo test --locked -p numkit --features special --lib full_sign_grid
 ```

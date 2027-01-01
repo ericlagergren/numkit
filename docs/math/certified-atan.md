@@ -1,6 +1,6 @@
 # Certified decimal arctangent
 
-With `alloc`, [`Context::atan_certified`](../../crates/numkit/src/math/certified_atan.rs)
+With `apd`, [`Context::atan_certified`](../../crates/numkit/src/math/certified_atan.rs)
 rounds the principal arctangent in radians. NaNs propagate and signed
 zeros pass through destination rounding, including exponent clamping.
 All other inputs need finite precision p. Working places grow within

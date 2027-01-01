@@ -3,7 +3,7 @@
 The [reverse square methods](../crates/numkit/src/extended/reverse_square.rs)
 on `ExtendedInterval` enclose real values x whose squares belong to a
 target interval C. The optional interval X restricts x. All 21 bounded
-endpoint formats work without allocation. `Decimal` requires `alloc`.
+endpoint formats work without allocation. `Decimal` requires `apd`.
 These are the hull operations of `sqrRev` in IEEE 1788-2015 plus
 two methods that expose the components.
 
@@ -92,5 +92,5 @@ irrational clipping, rays, signed zeros, underflow and overflow.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test extended_reverse_square_bounded
-cargo test --locked -p numkit --features alloc --test extended_reverse_square
+cargo test --locked -p numkit --features apd --test extended_reverse_square
 ```

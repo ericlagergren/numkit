@@ -1,6 +1,6 @@
 # Real polygamma for positive arguments
 
-With `alloc`, [`Context::polygamma(n, x)`](../../crates/numkit/src/math/gamma/polygamma.rs)
+With `special`, [`Context::polygamma(n, x)`](../../crates/numkit/src/math/gamma/polygamma.rs)
 computes the derivative of order n of the digamma function.
 `Context::trigamma(x)` is the order-one case. For example, ψ′(1) = π²/6.
 Order zero delegates to [digamma](digamma.md) with its own domain and limits.

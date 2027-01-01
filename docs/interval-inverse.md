@@ -23,7 +23,7 @@ cosine at zero, including when both endpoints are far from zero.
 
 ## Decimal arctangent
 
-With `alloc`, [`atan_with`](../crates/numkit/src/interval/atan.rs)
+With `apd`, [`atan_with`](../crates/numkit/src/interval/atan.rs)
 encloses the principal angle in radians for a finite decimal interval,
 a decorated decimal interval or a decimal ball. Arctangent is increasing
 and odd. Reflect the rounding direction when negating a negative input.
@@ -79,7 +79,7 @@ because their difference lies in (−π, π).
 
 ## Decimal inverse sine and cosine
 
-With `alloc`, [`asin_with` and `acos_with`](../crates/numkit/src/interval/atan/asin_acos.rs)
+With `apd`, [`asin_with` and `acos_with`](../crates/numkit/src/interval/atan/asin_acos.rs)
 enclose principal angles in radians. Finite intervals require both
 endpoints in [−1, 1]. Extended intervals intersect the original input
 with [−1, 1] before rounding and weaken a clipped image to `Trv`.
@@ -137,7 +137,7 @@ On the positive x-axis the interval [−0, +0] keeps both signs.
 
 ### Decimal rectangles and balls
 
-With `alloc`, [`y.atan2_with(&x, cx)`](../crates/numkit/src/interval/atan/polar.rs)
+With `apd`, [`y.atan2_with(&x, cx)`](../crates/numkit/src/interval/atan/polar.rs)
 uses the same origin and signed branch rules for finite decimal intervals.
 Balls first enclose each coordinate in its outward interval. When the
 ordinate ball touches zero, that endpoint takes the sign of its center.
@@ -230,7 +230,7 @@ cargo run --locked --manifest-path tools/noalloc/Cargo.toml --features count
 
 ## Decimal intervals and balls
 
-With `alloc`, [`asinh_with`, `acosh_with` and `atanh_with`](../crates/numkit/src/interval/inverse/decimal.rs)
+With `apd`, [`asinh_with`, `acosh_with` and `atanh_with`](../crates/numkit/src/interval/inverse/decimal.rs)
 take a mutable `Context`. The domains are all real numbers, [1, +∞)
 and (−1, 1), respectively. An invalid finite interval returns `Invalid` before
 changing the context. A ball first rounds its endpoints outward, so the

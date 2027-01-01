@@ -72,5 +72,5 @@ root with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/riemann_zeta_ranges.py | diff -u crates/numkit/tests/real/zeta_ranges.txt -
-cargo test --locked --features alloc --test real zeta::
+cargo test --locked --features real,solve --test real zeta::
 ```

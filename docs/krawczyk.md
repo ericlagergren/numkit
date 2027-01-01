@@ -87,4 +87,4 @@ if not (arb(n) / 10**80 < w < arb(n + 1) / 10**80):
 ```
 
 Run the checks from the repository root with
-`cargo test --locked --features alloc --test real krawczyk::`.
+`cargo test --locked --features real,solve --test real krawczyk::`.

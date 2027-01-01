@@ -1,6 +1,6 @@
 # Correct rounding of decimal logarithms
 
-With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
+With `apd`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
 half-even rounding rule and use the same directed bounds.
 
@@ -184,7 +184,7 @@ Regenerate the vectors from the repository root on GNU/Linux with
 
 ```sh
 python3 -B tools/certified_log.py > crates/numkit/tests/certified_log.txt
-cargo test --locked --features alloc --test certified_log
+cargo test --locked --features apd --test certified_log
 ```
 
 ## Natural logarithms of intervals and balls

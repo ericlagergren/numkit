@@ -1,6 +1,6 @@
 # Fixed scale with a growing coefficient
 
-With `alloc`, [`BigFixed<S>`](../../crates/numkit/src/fixed/big.rs) stores a
+With `apd`, [`BigFixed<S>`](../../crates/numkit/src/fixed/big.rs) stores a
 signed integer n in units of 10^−S. A raw integer 123 means 1.23 at scale 2,
 123 at scale 0 and 12,300 at scale −2. The scale is a signed 16-bit type
 parameter. The implementation works without `std`.

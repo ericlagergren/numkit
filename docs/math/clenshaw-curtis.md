@@ -133,5 +133,5 @@ the committed file and run without Python.
 
 ```sh
 python3 -B tools/clenshaw_curtis.py > crates/numkit/tests/clenshaw_curtis.txt
-cargo test --locked --features alloc --test clenshaw_curtis
+cargo test --locked --features special --test clenshaw_curtis
 ```

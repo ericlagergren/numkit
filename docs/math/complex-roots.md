@@ -1,6 +1,6 @@
 # Simultaneous complex root estimates
 
-With `alloc`, call
+With `poly`, call
 [`Polynomial<Decimal>::complex_roots`](../../crates/numkit/src/complex_roots.rs)
 with a method, working precision, absolute tolerance, maximum number of
 sweeps and optional initial points. Supply real coefficients in descending
@@ -107,8 +107,8 @@ factored form at 96 digits gave residual magnitudes below 10⁻⁵⁸.
 Sweep costs differ between methods. These counts describe this input.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test complex_roots -- --nocapture
-cargo test --locked -p numkit --features alloc --test root_certificates simultaneous_cluster_progress -- --nocapture
+cargo test --locked -p numkit --features poly --test complex_roots -- --nocapture
+cargo test --locked -p numkit --features poly --test root_certificates simultaneous_cluster_progress -- --nocapture
 ```
 
 The second command checks certificates for (z² + 1)(z² + b²) with
