@@ -85,10 +85,10 @@ visit the same increasing sequence and negate the estimate.
 The scaled weights and returned samples are finite decimals.
 [`DecimalDot`](../../crates/numkit/src/reduction/big/stream.rs) accumulates
 their exact products before one final half-even rounding to p digits.
-The default digit-span policy of `DecimalDot::new` and the storage
-and exponent limits of the underlying decimal operations still apply.
-Errors in nodes, weights, coordinate mapping and callback values
-remain in the estimate.
+Exact accumulation can require storage for intermediate coefficients.
+The storage and exponent limits of the underlying decimal operations
+still apply. Errors in nodes, weights, coordinate mapping and callback
+values remain in the estimate.
 
 | Failure | Meaning |
 | --- | --- |

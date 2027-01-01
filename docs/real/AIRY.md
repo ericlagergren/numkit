@@ -59,18 +59,18 @@ conservative on measurements containing many oscillations.
 
 ## Work limits and verification
 
-Use 1 through 512 significant output digits and measurements within
-[−32, 32]. Preserve exact interval endpoints and zero-radius balls.
+Use positive precision within the decimal context's range and measurements
+within [−32, 32]. Preserve exact interval endpoints and zero-radius balls.
 For a ball with positive radius, project outward at p + 24 digits
 plus the positive adjusted-exponent gap between center magnitude and
-radius, capped at 1,024 digits in total. This helps preserve the
-width near a root. Both ends of the work window are representable.
+radius, with the extra gap allowance capped at p + 24. This helps
+preserve the width near a root.
 
-The [scalar series](../math/airy.md) permit 1,024 working
-digits and 2,048 paired steps per attempt. Use p + 16 digits for
-the interpolation arithmetic, then round outward. Empty inputs stay
-empty. Exceeding the work limits or failing a required scalar rounding
-decision gives `RealError::Limit`. Arithmetic errors propagate.
+The [scalar series](../math/airy.md) adapt their work to the precision.
+Interpolation uses p + 16 digits before the final outward rounding.
+Empty inputs stay empty. An unsupported working context or a scalar
+rounding refusal gives `RealError::Limit`. Arithmetic errors propagate.
+The binary adapter still uses a 512-digit decimal budget.
 
 The [tests](../../crates/numkit/tests/real/airy.rs) use independent [point brackets](../../crates/numkit/tests/airy.txt)
 and [windows](../../crates/numkit/tests/real/airy_ranges.txt) that include all interior derivative

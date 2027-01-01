@@ -14,11 +14,12 @@ Either signed zero gives the signed input for sine and tangent, and
 positive one for cosine, with destination clamping. NaNs propagate and
 infinities signal invalid operation.
 
-Other arguments need finite precision p. Working places grow until the
-decision holds. An argument with k integer digits needs about k + p
-digits of π, so `sin(1e1000000000)` computes a billion of them. An exact
-context, or an allocator that refuses the space, gives a quiet NaN with
-only `INSUFFICIENT_STORAGE`. Single calls require agreement only for the requested component.
+Other arguments need finite precision p. Working places grow within
+`Context::MAX_PRECISION` and available storage. For an argument with k
+integer digits, full phase reduction can require about k+p digits of π.
+An exact context, refused storage or an unresolved decision gives a quiet
+NaN with only `INSUFFICIENT_STORAGE`. Single calls require agreement only
+for the requested component.
 A pair returns both results and their combined flags, or two NaNs on
 failure. For example, just below π/2, nearest rounding can already
 prove sine rounds to one while cosine still needs many more places.
@@ -141,8 +142,9 @@ and all flags, including inexactness, at the two endpoints. Each
 rounding mode is monotone and tininess before rounding has a single
 threshold. These checks therefore cover every possible true value.
 Start at p+16 places and double, retaining components already decided.
-Transcendence keeps the value off every rounding boundary, so the
-refinement ends. Failed projections leave no flags in the caller.
+Transcendence keeps the value off every rounding boundary. A narrow enough
+enclosure decides the result if the required workspace is available.
+Failed projections leave no flags in the caller.
 
 ## Tiny displacements
 

@@ -69,9 +69,9 @@ ranges need an exact product. Compute it at most once per domain
 endpoint using the unrounded product of the decimal fused arithmetic.
 This step leaves caller rounding and flags unchanged.
 
-A required exact product accepts at most `MAX_PRECISION / 2` digits
+A required exact product accepts at most `Context::MAX_PRECISION / 2` digits
 in the original coefficient, including trailing zeros. This bounds
-the temporary by `MAX_PRECISION` digits. An inconclusive comparison
+the temporary by `Context::MAX_PRECISION` digits. An inconclusive comparison
 returns `Range` and raises `INSUFFICIENT_STORAGE`.
 
 Round only the retained outer boundaries for a hull. A pair additionally

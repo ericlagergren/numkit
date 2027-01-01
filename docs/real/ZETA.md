@@ -48,18 +48,20 @@ Keep interval endpoints and singleton balls unchanged. For other
 balls project both endpoints outward starting at p + 16 digits.
 If rounding could leave fewer than eight guard digits in a distance
 from one, double the precision and project the original ball again,
-up to 8,192 digits. One is exactly representable, so a lower bound
+up to `Context::MAX_PRECISION`. One is exactly representable, so a lower bound
 rounded down is strictly below one precisely when the original lower
 endpoint is. The corresponding strict upper comparison also holds.
 If the measurement excludes one but outward projection still includes
 it at the cap, return `RealError::Unresolved`.
 
-Use 1 to 128 output digits. Negative inputs, unsupported precision
-and scalar rounding refusals give `RealError::Limit`. Arithmetic
+Use positive precision within the decimal context's range. Negative
+inputs, unsupported precision and scalar rounding refusals give
+`RealError::Limit`. Arithmetic
 failures propagate. Each required [scalar evaluation](../math/riemann-zeta.md)
-uses directed rounding, with at most 1,536 Euler terms or one-sided
-bounds near the pole, zero and large arguments. No guarantee is made
-that every rounding decision succeeds.
+uses directed rounding, with a precision-dependent series or one-sided
+bounds near the pole, zero and large arguments. A rounding decision
+can require unbounded refinement. The binary adapter still uses a
+128-digit decimal budget.
 
 The [tests](../../crates/numkit/tests/real/zeta.rs) compare against [mpmath point values](../../crates/numkit/tests/riemann_zeta.txt)
 and [Arb windows](../../crates/numkit/tests/real/zeta_ranges.txt). Near the pole,

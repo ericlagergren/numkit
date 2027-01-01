@@ -2,7 +2,9 @@
 
 [`RealSet::erf_inv_at(p)` and `RealSet::erfc_inv_at(p)`](../../crates/numkit/src/real/erf/inverse.rs)
 enclose the inverse error functions on the valid part of a closed
-interval or ball. They support 1 through 128 significant digits.
+decimal interval or ball. Request positive precision p. Noncentral
+finite endpoints and projections of balls with positive radius require
+room for 2p + 24 digits within `Context::MAX_PRECISION`.
 
 | Method | Open domain | Order | Value at the center |
 | --- | --- | --- | --- |
@@ -25,9 +27,9 @@ digits. Each domain edge is exactly representable, so a projection
 lying wholly outside the open domain proves disjointness.
 
 If the projection reaches an edge absent from the original ball, retry
-from that ball with twice the precision, up to 8192 digits. Retry also
-when an inexact projection close to the center or an edge may have
-lost displacement digits. At the cap, spurious edge contact gives
+from that ball with twice the precision, up to `Context::MAX_PRECISION`.
+Also retry when an inexact projection close to the center or an edge
+may have lost displacement digits. At the cap, spurious edge contact gives
 `RealError::Unresolved`. Uncertainty about the center can widen the
 enclosure safely. The sign is applied before final directed rounding.
 
@@ -39,10 +41,10 @@ the center, compute q = (1 − d)/2 directly from the distance to the
 nearest domain edge. For example, a tiny positive erfc argument x
 gives q = x/2. Then y = Q⁻¹(q)/√2 using the
 [standard normal inverse survival function](../../crates/numkit/src/real/erf/normal/inverse.rs)
-at p + 16 digits. Its certified comparisons only cover normal
-arguments through 64. A required finite endpoint outside this window
-(y > 64/√2) can give `RealError::Limit`. Inconclusive comparisons
-can give `RealError::Unresolved`. Arithmetic errors propagate.
+at p + 16 digits. The [initial bracket](EVIDENCE.md#standard-normal-quantiles)
+grows with the tail probability's exponent. A nonpositive lower bound
+for q gives `RealError::Limit`. Inconclusive comparisons can give
+`RealError::Unresolved`. Arithmetic errors propagate.
 
 For d < 10^(−⌊p/2⌋−5), as checked on the upper bound for d, this
 normal probability could round to 1/2. Instead, put z = d√π/2, so

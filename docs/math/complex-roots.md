@@ -4,8 +4,9 @@ With `alloc`, call
 [`Polynomial<Decimal>::complex_roots`](../../crates/numkit/src/complex_roots.rs)
 with a method, working precision, absolute tolerance, maximum number of
 sweeps and optional initial points. Supply real coefficients in descending
-order. Leading zeros are ignored. The zero polynomial has no finite list
-of roots. A nonzero constant has an empty list.
+order. Leading zeros are ignored. The zero polynomial returns
+`ConversionError::Invalid`. A nonzero constant returns an empty report
+with `Stop::Zero`.
 
 The default initial points lie near a circle of radius
 1 + max |aᵢ / a₀| for i from 1 to the degree n. Their angles are
@@ -28,9 +29,9 @@ All corrections use the same input points. A point with computed zero
 residual stays fixed. A zero denominator or colliding proposal leaves the
 entire previous sweep intact. Arithmetic uses the specified precision
 with nearest-even rounding. A sweep takes O(n²) complex operations and
-O(n) storage for points, residuals, derivatives and trial values. Degree
-is limited only by available memory and precision runs up to
-`Context::MAX_PRECISION` (guarded by storage availability).
+O(n) storage for points, residuals, derivatives and trial values.
+Working precision can reach `Context::MAX_PRECISION` when the arithmetic
+and workspace permit it. The degree determines the required workspace.
 
 ## Interpreting a result
 
@@ -86,15 +87,13 @@ disks touch at 1, even when the solver reports two zero residuals.
 
 ### Certificate limits
 
-Certificates have no fixed degree cap, no 1,024-bit rational or LCD cap,
-and no 308-digit/exponent decimal cap. Inputs are validated for finiteness,
-nonvanishing polynomial, matching estimate count, and distinct estimates.
-Decimal expansion checks `coeff::fits` before allocating powers of ten,
-and vector allocations use `try_reserve_exact`, returning
-`ConversionError::Range` on arithmetic or storage limits. Signed zeros
-agree at every exponent. The work is quadratic in the number of estimates
-and uses linear storage in rational numbers. Integer bit lengths can grow
-well beyond the inputs.
+Supply a nonzero polynomial with finite coefficients and one distinct
+finite estimate per degree. Signed zeros compare equal at every exponent.
+Decimal expansion checks coefficient capacity before allocating powers of
+ten. Vector reservations are fallible. Arithmetic or storage exhaustion
+can return `ConversionError::Range`. The work is quadratic in the number
+of estimates and uses linear storage in rational numbers. Integer bit
+lengths can grow well beyond the inputs.
 
 ## Comparison on clustered roots
 
@@ -232,9 +231,10 @@ to get the sibling's counts. When the budget expires, keep every
 remaining nonempty region, including one whose last cut met a root.
 
 A standalone count has the same input-growth caveats as a disk count.
-Isolation accepts degree at most 16, up to 256 bits per reduced numerator
-or denominator of the inputs, and up to 128 attempted lines. It needs
-at most two counts for the outer rectangle and two per attempted cut.
+The subdivision API accepts degree at most 16 and a budget of at most
+128 attempted lines. It checks the reduced numerator and denominator of
+each coefficient, corner coordinate and target width against 256 bits.
+It needs at most two counts for the outer rectangle and two per attempted cut.
 Each cut multiplies a common coordinate denominator by at most 64.
 Intermediate integer polynomials can be much larger than the inputs.
 

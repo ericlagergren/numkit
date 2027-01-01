@@ -21,7 +21,7 @@ cargo test --locked -p numkit --features alloc --test incomplete_gamma --test in
 | Range and retry | Tests asked for an eventual value at ordinary magnitudes. An overflow flag alone does not say whether more precision can help. | Exercise a leading-digit carry, a power, repeated squaring, a negative gamma pole and a small destination exponent range. Check intermediate decisions and terminal errors. |
 | Equivalent expressions | Literal shortcuts masked the behavior of a padded argument or a denominator built from arithmetic. Two-sided refinement may never settle an exact directed boundary. | Test equivalent constructions, large symbolic radix shifts, exact roots, exact logarithmic ratios and finite probability polynomials. |
 | Shared error | Repeating the same estimate at two widths can repeat the same bias. Nested calls can correctly round an already rounded argument. | Include every transformation in the enclosure. Separate inverse proposals from directed forward checks. Compare against independent rational inequalities at adjacent input grid points. |
-| Arbitrary ceilings | Several old tests required a storage failure immediately beyond a local cutoff. They rewarded keeping the cutoff. | Exercise both sides of the former boundary. Test successful results, rounding direction and flags. Reserve error checks for invalid inputs or actual representation failures. |
+| Arbitrary ceilings | Several old tests required a storage failure immediately beyond a local cutoff. They rewarded keeping the cutoff. | Exercise both sides of a removed boundary. Test successful results, rounding direction and flags. Exercise documented domain limits, unresolved decisions and controlled allocation refusal separately. |
 | Build configuration | During this repair a test-only constant changed the implicit discriminants used to index packed constants. A library unit test saw a different enum layout. | Give packed values explicit indices and check an inverse through the library as built for downstream callers. |
 
 The initial implementation also treated the point evaluator, the binary
@@ -45,16 +45,19 @@ worst-case error bound.
   reductions or analytic inequalities. Binary gamma uses directed
   log-gamma and a power-of-two scale. At an extremely small odd
   significand the distance from a binary grid boundary can establish
-  that the reciprocal and gamma round alike.
+  that the reciprocal and gamma round alike. The [binary shortcut
+  regressions](../../crates/numkit/tests/binary_shortcuts.rs) cover tiny
+  arguments, binade transitions, midpoint decisions, subnormal outputs
+  and exponent range flags.
 - See [incomplete gamma](incomplete-gamma.md), [beta](beta.md) and
   [positive distributions](positive-distributions.md) for the positive
   series, tail bounds, scale transformations and inverse checks.
   A numerical search can suggest a quantile. Only a verified bracket
   or exact identity can decide the answer.
-- A work budget counts cooperative checkpoints. It can retain completed
-  nodes across calls. It cannot preempt an individual large integer
-  operation. An interrupted kernel may restart. A caller repeatedly
-  providing less work than that kernel requires may see no progress.
+- The Real evaluator's work budget counts uncached nodes, reductions
+  and series terms. It retains completed nodes and resumes a paused
+  pass at its checkpoint, including within nested kernels. An individual
+  large integer operation can run to completion before the next checkpoint.
 
 ## What remains finite
 
@@ -73,8 +76,11 @@ work. There is no guaranteed time bound for a refinement pass.
 The scope of each special-function proof is documented separately for
 [Airy](airy.md), [Bessel](bessel.md), [hypergeometric](hypergeometric.md),
 [polygamma](polygamma.md) and [Hurwitz zeta](hurwitz-zeta.md).
-Recurrence indices have finite machine widths. Storage for multivariate
-methods depends on the representation of [Dirichlet](dirichlet-law.md)
+Recurrence indices have finite machine widths. Several scalar kernels
+retain narrower implementation limits, including [Bessel Y and K](bessel-second.md),
+[Fresnel integrals](fresnel.md), [sine and cosine integrals](trig-integrals.md),
+[polylogarithms](polylog.md), and [elliptic integrals](elliptic-incomplete.md).
+Storage for multivariate methods depends on the representation of [Dirichlet](dirichlet-law.md)
 products, [Gaussian](multivariate-normal.md) moments and
 [Wishart](wishart.md) matrices. Solver precision, external input size,
 polynomial order, panel counts and iteration budgets are separate

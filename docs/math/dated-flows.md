@@ -12,10 +12,13 @@ The first entry sets the valuation date. The others can be in any order.
 A payment before the first date has a negative time and grows to it.
 Spreadsheet functions that use actual/365 correspond to `Actual365Fixed`.
 
-Special values, rate alignment and flags follow `npv`. If tᵢ = i for each entry starting at zero,
-both methods compute the same exact quotient. For skipped years, insert
-zero payments in the periodic schedule before calling `npv`. A zero rate, or payments all at time zero,
-give the undiscounted sum.
+Supply finite payments and a nonempty schedule whose dates are valid
+under the day-count convention. Invalid inputs signal `INVALID_OPERATION`
+and NaNs propagate. The exact growth factor 1 + r needs enough storage
+to align the rate with one. If tᵢ = i for each entry starting at zero,
+both `xnpv` and `npv` compute the same quotient. For skipped years, insert
+zero payments in the periodic schedule before calling `npv`. A zero rate,
+or payments all at time zero, give the undiscounted sum.
 
 ## Which sums are rational
 
@@ -52,13 +55,13 @@ outside the enclosure. Rounding is monotone, so the enclosed sum rounds to the
 same result. The last condition proves that it is inexact.
 
 Otherwise double the working precision, starting at the destination
-precision plus 20 digits, up to `Context::MAX_PRECISION` and allocator
+precision plus 20 digits, capped by `Context::MAX_PRECISION` and allocator
 capacity. An irrational sum is never exact or a midpoint, so refinement
-decides once precision suffices. If the initial exact test exceeded its soft
-digit budget, retry it with a growing budget alongside refinement so exact
-values and midpoints still resolve. Exhausting `Context::MAX_PRECISION` or
-memory returns a quiet NaN with `INSUFFICIENT_STORAGE`. **Every other result
-is correctly rounded, once, in any rounding mode.**
+decides once precision suffices. If the initial exact test exceeded its
+working digit budget, retry it with a growing budget alongside refinement
+so exact values and midpoints still resolve. Unresolved resource exhaustion
+returns a quiet NaN with `INSUFFICIENT_STORAGE`. A successful result is
+correctly rounded once in the caller's rounding mode.
 
 ## Finding a return
 
@@ -88,8 +91,9 @@ mode at 1, 7, 34 and 70 digits with
 [mpmath references](../../crates/finance/tests/dated_flows.txt) computed at 400
 digits. They cover rates near −1, leap days, unsorted schedules, spans of
 9998 years and brackets around two returns. Whole-year schedules must match
-`npv` and `irr`, including flags. Other cases check perfect powers, midpoints
-and irrational terms that cancel.
+`npv` and `irr`, including flags. Other cases check perfect powers,
+midpoints, irrational terms that cancel, refinement beyond 10,000 digits
+and exact powers beyond 100,000 digits.
 
 ```sh
 python3 -B tools/dated_flows.py flows | diff - crates/finance/tests/dated_flows.txt

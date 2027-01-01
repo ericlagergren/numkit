@@ -64,10 +64,9 @@ the two new ones. The reported integral rounds to p significant digits.
 The first panel costs 15 evaluations. Each split needs 30 more and
 increases the panel count by one. The caller sets separate `u32` split
 and evaluation budgets, and chooses positive precision p with
-p + 24 ≤ `Context::MAX_PRECISION`. Choose budgets according to the time
-and memory available; the queue uses memory proportional to the number
-of active panels, and failed reservations or insufficient storage for
-the requested precision return `ConversionError::Range`. A work limit
+p + 24 ≤ `Context::MAX_PRECISION`. The queue uses memory proportional to
+the number of active panels. Failed reservations or insufficient storage
+for the requested precision return `ConversionError::Range`. A work limit
 returns the last complete estimate, or none before the first complete
 panel. `Resolution` means that coordinate precision exceeded
 `Context::MAX_PRECISION`, nodes could no longer be separated or the

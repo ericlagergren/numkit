@@ -55,9 +55,11 @@ results. No intermediate rounding conditions reach the caller.
 
 ## Limits and verification
 
-The integer certificate handles degrees up to 1024 when M and the scaled
-radicand together have at most 100,000 digits. Beyond that its cost grows
-too fast, and a second method gives the same results.
+The general integer certificate handles degrees through 1,024 when
+the estimated radicand size fits 100,000 digits. The estimate counts
+the digits of M plus n(p + 1) for rounded contexts. Larger requests
+switch to the following method. Square and cube roots also have
+specialized integer kernels.
 
 Write |x| = 2^u 5^v a with gcd(a, 10) = 1. The
 [classification](../../crates/numkit/src/math/certified_exp/pow/exact.rs) finds
@@ -67,11 +69,11 @@ one that repeats or is irrational, is neither representable nor a midpoint.
 Enclose exp(±ln|x|/n) with directed logarithms, outward integer division
 and exponential bounds. Double the working precision until both endpoints
 agree on destination representation and flags. The value lies at a positive distance from
-every rounding boundary, so this ends.
+every rounding boundary, so sufficiently narrow enclosures decide it.
 
-No limit applies to the degree, the precision or the operands. If the
-allocator refuses the space, or an exact context needs a longer exact
-result than the allocator can supply, the result is a quiet NaN with
+The degree can be any nonzero `u32`. The context bounds precision,
+and intermediate sizes must fit the target and available memory.
+Exhausting working storage or precision gives a quiet NaN with
 `INSUFFICIENT_STORAGE`.
 
 [The test vectors](../../crates/numkit/tests/decimal_roots.txt) cover all ten

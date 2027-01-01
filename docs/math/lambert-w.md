@@ -40,11 +40,12 @@ bound is smaller than both the input's last place and the destination grid
 by several orders of magnitude, a perturbation below x gives the rounding
 direction directly, including at a midpoint.
 
-Nontrivial calls require positive finite precision. The working precision starts
-48 digits above the request and doubles on retry. The algorithm may fail to resolve
-inputs near a branch point or a rounding boundary within these limits.
-Such failures signal `INSUFFICIENT_STORAGE` with a quiet NaN. There is no
-universal guarantee of success or formal proof of the bounds.
+The general solver requires a finite destination precision up to
+`Context::MAX_PRECISION - 64` digits. For a supported request, it starts
+48 digits above the request and doubles on retry up to
+`Context::MAX_PRECISION`. Each pass allows `usize::BITS` Newton or
+bisection steps. An unresolved branch or rounding boundary gives a quiet
+NaN with `INSUFFICIENT_STORAGE`.
 
 The [reference generator](../../tools/lambert_w.py) cross-checks mpmath
 at 240 and 340 digits. The [tests](../../crates/numkit/tests/lambert_w.rs)

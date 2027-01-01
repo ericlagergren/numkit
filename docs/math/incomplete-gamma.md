@@ -127,8 +127,8 @@ safeguard during iteration. The iteration produces a proposal. Widen
 it on a coarser grid and evaluate forward bounds at both endpoints.
 Accept a bracket only when the two inequalities follow by monotonicity.
 If necessary, increase working precision and repeat. For tiny lower
-probabilities at integral shape k, an exact leading term L satisfying
-L^k/k! = p can prove the direction from L directly. For a scaled
+probabilities at integral shape 1 ≤ k ≤ 64, an exact leading term L
+satisfying L^k/k! = p can prove the direction from L directly. For a scaled
 quantile, the candidate comes from the scaled rounding grid. Recover L
 by exact division before testing the leading term.
 

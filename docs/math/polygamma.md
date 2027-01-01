@@ -14,9 +14,11 @@ For positive orders the result is positive for odd n and negative for even n.
 | Positive infinity | Signed zero |
 | Negative x, including negative infinity | Quiet NaN with invalid operation |
 
-NaNs follow the context's propagation rules. Excessive order, unlimited
-precision, precision above the limit and unresolved evaluations at positive
-finite inputs give a quiet NaN with `INSUFFICIENT_STORAGE`.
+NaNs follow the context's propagation rules. The working precision limit
+is the smaller of `Context::MAX_PRECISION` and `u32::MAX / 3`.
+The destination limit is 64 digits below that. For positive finite inputs,
+excessive order, unlimited precision, out-of-range precision and unresolved
+evaluations give a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Summation and tail
 

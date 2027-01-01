@@ -74,9 +74,12 @@ could contain an exactly representable root.
 
 ## Explicit budgets
 
-The `_with_limit` variants limit seed precision to the supplied budget.
-For a seed of d digits the forward grid needs 2(d+48) places, which must
-fit a context. Start at min(p+16, budget) and double as needed. A pass
+The maximum seed width is `Context::MAX_PRECISION / 2 - 48`. The
+`_with_limit` variants take the smaller of that width and the caller's
+budget. A nontrivial result needs a finite destination precision p within
+that seed limit. For a seed of d digits the forward grid needs 2(d+48)
+places. Start at p+16 or the seed limit, whichever is smaller, and
+double as needed up to the limit. A pass
 allows floor(log₂ d) + 16 Newton steps and two forward checks. Integer
 products can take three times the grid width plus guards.
 

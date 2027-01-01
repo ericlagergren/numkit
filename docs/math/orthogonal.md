@@ -195,7 +195,7 @@ for comparison.
 Each pass takes linear work in decimal and rational operations and
 a constant number of live intervals. For degree n including padding,
 the working precision adds 8 + min(⌈n/2⌉, 64) digits, limited by
-the space up to `MAX_PRECISION`. The recurrence uses the library
+the space up to `Context::MAX_PRECISION`. The recurrence uses the library
 exponent range. Final bounds round outward with the caller's limits.
 Balls use an outward input interval and include midpoint rounding in
 the output radius. An empty series gives zero. Constant series skip

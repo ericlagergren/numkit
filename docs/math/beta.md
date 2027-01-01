@@ -152,10 +152,11 @@ For F(2,2) the coordinate is uniform and direct division suffices.
 ### Rounding near F boundaries
 
 For equal degrees, the lower tail is 1/2 at x = 1. Its slope stays
-between 10⁻¹⁴ and 10⁶ within 10⁻⁷ of that point throughout the
-supported parameter range. The [median check](../../crates/numkit/src/math/beta/distributions/fisher.rs)
+between 10⁻¹⁴ and 10⁶ within 10⁻⁷ of that point for equal degrees
+10⁻¹² ≤ d < 10⁶. In this range the [median check](../../crates/numkit/src/math/beta/distributions/fisher.rs)
 uses the side of the exact input to round very small displacements
-from 1 for the probabilities and from 1/2 for the quantiles.
+from 1 for the probabilities and from 1/2 for the quantiles. Other
+degrees use the general enclosure.
 
 For even integer degrees 2a, 2b with a+b ≤ 65, the guarded estimate
 selects a possible rounding boundary. If rounding to p+8 digits and
@@ -176,9 +177,11 @@ including exact results and ties. Otherwise check another point
 next grid point or midpoint, even across a power of ten. A failed
 bracket gives `INSUFFICIENT_STORAGE`.
 
-Each comparison uses at most 131 signed terms with fewer than 18,000
-digits each. Accumulate by descending adjusted exponent. Stop when
-the current sum dominates all remaining terms, avoiding dense shifts
+Each comparison uses at most 131 signed terms. For an input with r
+significant digits and destination precision p, check capacity for a
+conservative width of 67(max(r,p)+8)+32 digits before forming the
+terms. Accumulate by descending adjusted exponent. Stop when the
+current sum dominates all remaining terms, avoiding dense shifts
 across extreme exponent gaps. These checks protect selected rounding
 decisions. The initial estimate remains approximate.
 

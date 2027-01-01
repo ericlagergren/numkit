@@ -3,10 +3,10 @@
 With `alloc`, [`Context::atan_certified`](../../crates/numkit/src/math/certified_atan.rs)
 rounds the principal arctangent in radians. NaNs propagate and signed
 zeros pass through destination rounding, including exponent clamping.
-All other inputs need finite precision p. Working places grow until the
-result is certain. An exact context, or an allocator that refuses the
-space, adds only `INSUFFICIENT_STORAGE` to the existing status and
-returns a quiet NaN.
+All other inputs need finite precision p. Working places grow within
+`Context::MAX_PRECISION` and available storage. An exact context or
+an unresolved decision at those limits adds only `INSUFFICIENT_STORAGE`
+to the existing status and returns a quiet NaN.
 
 ## Reduction to a small positive argument
 
@@ -34,8 +34,11 @@ all the angles so far are nonnegative.
 For v = n/d in (0, 1/2], choose q nearest to d/n. Then
 atan(v) = atan(1/q) + atan((qn−d)/(qd+n)). The absolute residual
 numerator is at most n/2. The next reciprocal is at least 2q²−q+2,
-so only a few steps can fit in the reciprocal kernel's u32 index.
-When a denominator does not fit, use the original series below.
+so only a few steps can fit in the reciprocal kernel's `u32` denominator.
+At 4,096 working bits and above, try this decomposition first, then
+[short rational splitting](odd-rational-series.md) or
+[prefix differences](atan-bit-burst.md). The sequential recurrence
+remains available when these reductions decline the input.
 
 Evaluate the reciprocal terms by binary splitting with alternating
 signs. For N terms chosen so q^(2N) > D, the tail is smaller than

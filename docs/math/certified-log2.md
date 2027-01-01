@@ -49,10 +49,10 @@ eventually fall in the same rounding region if sufficient precision
 is available.
 
 Begin with 16 more significant digits than requested and double on
-disagreement. The component logarithms keep their own working limits.
-An unresolved component or a required precision beyond
-`Context::MAX_PRECISION` gives a quiet NaN with `INSUFFICIENT_STORAGE`.
-Intermediate flags stay local.
+disagreement. The component logarithms refine within
+`Context::MAX_PRECISION` and available storage. An unresolved component
+or an out-of-range working precision gives a quiet NaN with
+`INSUFFICIENT_STORAGE`. Intermediate flags stay local.
 
 ## Checks
 

@@ -11,7 +11,7 @@ accepts every pair of `u32` arguments.
 | Function | Result | Index or work parameter |
 | --- | --- | --- |
 | `factorial(n)` | `BigUint` product 1 · 2 · … · n, with 0! = 1 | `MAX_FACTORIAL` = 618,821,159 on 32-bit targets and `u32::MAX` on 64-bit targets |
-| `binomial(n, k)` | `BigUint` number of k-element subsets of n items | `MAX_BINOMIAL_TERMS` = 10,000 factors after symmetry |
+| `binomial(n, k)` | `BigUint` number of k-element subsets of n items | Every pair of `u32` indices, subject to integer storage |
 | `fibonacci(n)` | `BigUint` Fibonacci number Fₙ with F₀ = 0 and F₁ = 1 | Every `u32` index (`MAX_FIBONACCI` = `u32::MAX`) |
 | `harmonic(n)` | `Rational` sum of 1/j for 1 ≤ j ≤ n, with H₀ = 0 | Every `u32` index (`MAX_HARMONIC` = `u32::MAX`) |
 | `bernoulli(n)` | `Rational` coefficient Bₙ in t/(exp(t) − 1) = Σ Bₙ tⁿ/n! | Every odd index, available row storage for even indices |
@@ -191,11 +191,13 @@ check them before starting the test.
 [`Binomial`](../../crates/numkit/src/discrete/distribution.rs) represents
 the successes in n independent trials with a rational success probability
 a/d. The integer weights have common denominator D = dⁿ. The historical
-`MAX_TRIALS` (4,096) and `MAX_BITS` (65,536) constants are retained for
-source compatibility and are no longer enforced; `Binomial` accepts any
-`u32` trial count and rational input whose `dⁿ` fits integer storage and
-available memory. For probabilities strictly between zero and one, both
-inverses return the least qualifying count k.
+`MAX_TRIALS` (4,096) and `MAX_BITS` (65,536) constants remain for source
+compatibility. Construction accepts `u32` trial counts and checks a
+bit-width bound for `dⁿ` against the platform's integer capacity. Large
+denominators also require a successful storage probe. Later allocations
+during exponentiation or summation can still exhaust memory. Each tail
+or quantile can visit up to n+1 weights. For probabilities strictly
+between zero and one, both inverses return the least qualifying count k.
 
 | Method | Required inequalities | First cumulative integer weight |
 | --- | --- | --- |
@@ -217,6 +219,9 @@ The [Rust test](../../crates/numkit/tests/discrete_quantiles.rs) reads the
 54 checked counts without external dependencies. The cases include
 Poisson rates from 10⁻⁴⁰⁹⁶ to 4,096, a count of 16,383 and binomial
 inputs at the former trial and denominator budgets together.
+The [binomial distribution tests](../../crates/numkit/tests/binomial_distribution.rs)
+also cover larger trial counts, wide probabilities and storage rejection
+before exponentiation.
 
 SciPy 1.17 and [Boost.Math 1.83](../../tools/discrete_quantiles.cpp) also
 check 48 of the counts and both adjacent probabilities in binary64.

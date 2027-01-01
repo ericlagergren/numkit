@@ -99,12 +99,15 @@ cargo test --locked --features alloc --test real atan2::
 The [evaluator](../../crates/numkit/src/real/mod.rs) starts from exact inputs and uses outward
 decimal interval operations. A square root whose argument straddles zero
 can require refinement. A definitely negative argument fails. Precision
-for `enclose(d)` starts at d + 16 significant digits and doubles as needed. Evaluation and destruction are
-iterative, with no separate limit on nesting.
+for `enclose(d)` starts at d + 16 significant digits, capped by the
+endpoint context's capacity. The evaluator refines as needed. Evaluation
+and destruction are iterative, with no separate limit on nesting.
 
-The [series implementation](../../crates/numkit/src/real/series.rs) reduces exp and both circular
-and hyperbolic sine and cosine to
-|x| ≤ 1/2 by repeated halving. Reconstruction uses squaring
+The [series implementation](../../crates/numkit/src/real/series.rs)
+first reduces large circular arguments by whole turns. If the current
+pass cannot place the residual in [−8, 8], it can return [−1, 1] for
+both sine and cosine. Repeated halving reduces the remaining argument
+to |x| ≤ 1/2, as for exp, sinh and cosh. Reconstruction uses squaring
 and double-angle identities. Successive square roots reduce ln to
 2 atanh((y − 1)/(y + 1)) with 1/2 ≤ y ≤ 3/2, followed by doubling.
 Machin's identity gives π from arctangents of 1/5 and 1/239. The absolute
@@ -119,27 +122,18 @@ after excluding zero from the denominator. The term limit is 4p + 8
 at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
 
-The [reduction tests](../../crates/numkit/tests/real/reductions.rs) request a relative width of
-10⁻³⁵ at 128 significant digits and check the observed reduction count. All 22
-enclosures contain both corresponding [Arb endpoints](../../crates/numkit/tests/real/reductions.txt).
-Each row below reports steps and series terms per evaluation, including
-the first omitted term. Here M = 999999999999999999.
+The [reduction tests](../../crates/numkit/tests/real/reductions.rs)
+request a relative width of 10⁻³⁵ at 128 significant digits. All 22
+enclosures must contain both corresponding [Arb endpoints](../../crates/numkit/tests/real/reductions.txt).
+The tests also check upper bounds on reduction counts. For example,
+sin(±10⁴⁰) must use at most 134 reductions. Subtracting whole turns can
+make the actual count much smaller.
 
-| Expression | Halvings | Square roots | Terms |
-| --- | ---: | ---: | ---: |
-| exp(±2³²), sinh(±2³²), cosh(±2³²) | 33 | 0 | 75 |
-| sin(±2³²), cos(±2³²), tan(±2³²) | 33 | 0 | 75 |
-| exp(±2⁶⁰) | 61 | 0 | 75 |
-| sin(±10⁴⁰), cos(±10⁴⁰), tan(±10⁴⁰) | 134 | 0 | 73 |
-| ln(10^M) | 0 | 63 | 70 |
-| ln(10^−M) | 0 | 62 | 104 |
-
-Starting sin(±10⁴⁰) at 16 digits takes four passes through 128 digits
-and 536 halvings. Large arguments can require more precision as doubling
-amplifies enclosure width. For ln, each exact square root halves the
-logarithm. Even (M + 10⁷) ln(10) / 2⁶³ is below 0.25, so 63 exact
-steps suffice at the decimal exponent extremes. Directed rounding can
-still stall at low precision.
+Each exact square root halves the logarithm. For M = `MAX_EXPONENT`
+and P = `Context::MAX_PRECISION`, (M + P) ln(10) / 2⁶³ < 1/3.
+Thus 63 exact square roots suffice to reach [1/2, 3/2] for positive
+inputs with absolute logarithm at most (M + P) ln(10). Directed
+rounding can still stall at low precision.
 
 Regenerate the fixtures with python-flint 0.9.0 and FLINT 3.6.0. The
 [generator](../../tools/real/reductions.py) normalizes each 896-bit Arb ball by a
@@ -200,16 +194,15 @@ Intersect the result for positive inputs with [0, 1] and use odd
 symmetry at negative arguments. Since erf′(x) = 2 exp(−x²)/√π > 0,
 the lower endpoint provides a lower bound and the upper endpoint an
 upper bound over the full input. Subtract the resulting interval from
-one for erfc. Measured inputs get 72 guard digits to reduce cancellation
-near 8. The remainder argument holds independently of this choice and
+one for erfc. Measured inputs get 72 extra decimal digits or 240 extra
+binary bits to reduce cancellation near 8. The remainder argument holds independently of this choice and
 does not guarantee a tight enclosure at every precision.
 
 The maximum omitted index is 4p + 512 at each nonzero endpoint.
 The lazy evaluator charges the seed, each new term including the first
 omitted one, and the π series to the progress counter. Outside the
-central range, lazy points use erfc(x) = 2 Q(√2 x) and erf(x) = 1 − erfc(x).
-Measured sets require the entire outward input enclosure to
-lie in [−8, 8]. A failed limit check never clips the measurement.
+central range, both lazy points and measured sets use
+erfc(x) = 2 Q(√2 x) and erf(x) = 1 − erfc(x).
 
 The [tests](../../crates/numkit/tests/real/erf.rs) compare both functions on 15 inputs against
 [Arb endpoints](../../crates/numkit/tests/real/erf.txt). They check a width of at most 10⁻⁶⁰
@@ -234,7 +227,7 @@ including argument reduction round outward. At low precision the
 reduced enclosure may still cross the error function's limit, in
 which case the lazy evaluator needs to refine it.
 
-For 10 < x ≤ 64 substitute u = x + t in the Gaussian tail integral.
+For x > 10 substitute u = x + t in the Gaussian tail integral.
 Writing φ(x) = exp(−x²/2)/√(2π), the result is Q(x) = φ(x) J₀, where
 
 ```text
@@ -256,19 +249,19 @@ one for each backward step and one for J₀. A width below
 10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
 current rigorous enclosure is used. Precision controls the output
 grid, without guaranteeing a tight interval. The π and exponential
-series contribute to the progress counters. Measured sets use 72 guard
-digits and require the full outward input in [−64, 64]. Lazy points use the tail
-beyond 64. For |x| ≥ 10¹⁰ the bound Q(|x|) < exp(−x²/2) implies
-Q(|x|) < 10⁻ᵖ for all supported working precisions p.
+series contribute to the progress counters. Measured sets use the same
+tail calculation with 72 extra decimal digits or 240 extra binary bits.
+For |x| ≥ 10¹⁰, Q(|x|) < exp(−x²/2) puts the tail below the smallest
+positive working value. Bound it by that value to avoid squaring x.
 
 The [tests](../../crates/numkit/tests/real/normal.rs) compare both tails at 25 inputs against
 [Arb enclosures](../../crates/numkit/tests/real/normal.txt) from direct erfc at 3840 bits,
 including both sides of the switch at ±10. The lazy evaluations
 meet relative width 10⁻⁴⁸. Measured points match the outward reference
 grids at 1, 16 and 70 significant digits. Six intervals and matching
-balls cover both tails, zero and the full allowed range. At 64 the
-upper tail is about 2.28836 × 10⁻⁸⁹². The tests also force precision
-and term limits. Regenerate using the same environment as above.
+balls cover both tails, zero and the interval [−64, 64]. At 64 the
+upper tail is about 2.28836 × 10⁻⁸⁹². The tests also check precision limits
+and arguments beyond 64. Regenerate using the same environment as above.
 
 ```sh
 "$work/venv/bin/python" -B tools/real/normal.py > "$work/normal.txt"
@@ -284,14 +277,10 @@ current working precision. Apply the opposite sign for Φ⁻¹(p).
 Monotonicity makes endpoint evaluation sufficient for a probability
 interval. Both functions return zero at 1/2.
 
-For a lazy point choose a power of two u ≥ 64 with u² ≥ 6 |adjusted(q)|.
-Then Q(u) < exp(−u²/2) < 10^(−u²/6) ≤ q in either radix.
-For measurements the first bracket is [0, 64]. Check
-q ≥ Q(64) directly when q < 10⁻⁷⁶⁸. Otherwise use
-Q(64) < exp(−2048) < 10⁻⁷⁶⁸ since exp(8) > 1,000. The first inequality
-follows by substituting 64 + t in the normal tail integral and dropping
-exp(−64t). A probability proved beyond the supported quantile range
-gives `RealError::Limit`. Inconclusive comparisons request refinement.
+For both lazy points and measured endpoints, let q be the smaller
+probability. Start at u = 64 and double u until u² ≥ 6 |adjusted(q)|.
+Then Q(u) < exp(−u²/2) < 10^(−u²/6) ≤ q in either radix, so [0, u]
+brackets the nonnegative quantile.
 
 Let m be the rounded midpoint and x the exact root. A strict comparison
 of the enclosure of Q(m) with q selects a half of the bracket. On a
@@ -313,12 +302,11 @@ magnitude in [0, 2/a] and use the same identity to narrow the bracket.
 Otherwise retain the current bracket. No step assumes a rounded
 probability equals its target.
 
-A measured endpoint uses at most 64 probes per pass and 72 guard digits.
-A lazy point continues until the midpoint stops advancing, a probability
-test is inconclusive, or the width meets the pass tolerance. Each probe
-counts toward progress. The caller's accuracy or rounding test still has
-to pass before automatic evaluation returns.
-
+Both paths continue until the midpoint stops advancing, a probability
+comparison leaves no further contraction or the width meets the pass
+tolerance. Measured inverses use 72 extra digits or bits. Each probe
+counts toward progress. Automatic evaluation of a lazy point still
+requires the requested accuracy or rounding decision.
 
 The [tests](../../crates/numkit/tests/real/normal_inverse.rs) compare 13 probabilities with
 [Arb bounds](../../crates/numkit/tests/real/normal_inverse.txt) using √2 erfcinv(2p) at
@@ -479,8 +467,9 @@ further subdivision cannot narrow that hull.
 
 For input degree d, including leading zeros, the initial conversion
 requires at most d(d + 1)/2 interior combinations. So does each split.
-Depth h permits at most 2ʰ − 1 splits. The evaluator rejects d > 64,
-h > 16 or d(d + 1)·2ʰ/2 > 65,536 before constructing controls.
+Depth h permits at most 2ʰ − 1 splits. The evaluator rejects h > 16.
+The number of coefficients is limited by representable indices and
+available storage.
 Depth-first recursion retains O((d + 1)(h + 1)) intervals. The cost of
 arithmetic on each interval grows with the selected precision. All
 intermediate bounds must fit the decimal arithmetic limits.
@@ -527,7 +516,8 @@ one for P′, and at most 15 additional point evaluations. These use up
 to one Bernstein subdivision per evaluation. At fixed precision, degree
 d and v visits, arithmetic takes O((d+1)² v) interval operations and the
 final ordering takes O(v log v) comparisons. Storage holds O(d+v+1)
-intervals. Degree is at most 64 and precision is 1 through 4,096 digits.
+intervals. Degree and precision are subject to coefficient storage,
+index and decimal context limits.
 
 The simple and unresolved boxes together cover every possible root and
 remain pairwise disjoint. Only an empty unresolved list certifies a full
@@ -642,10 +632,9 @@ cover the full product. This tail applies to values on the supplied
 domain only. Any derivative error or analytic remainder of an input
 series needs a separate bound.
 
-Inputs have at most 65 coefficients. Full products and compositions
-require a degree bound of at most 64. Truncation allows a product of
-degree 128, retaining through degree 0 to 64. Precision is 1 to 4,096
-significant digits. Arithmetic limits propagate even if a later
+The coefficient and workspace sizes grow with degree and retained order.
+Use a positive precision supported by the decimal context. Arithmetic
+limits propagate even if a later
 cancellation could have reduced an intermediate bound.
 
 The [tests](../../crates/numkit/tests/real/ball_composition.rs) compare shifted and composed
@@ -1232,7 +1221,7 @@ cargo test --locked --features alloc --test real complex_series::tangent::
 ## Formal power series
 
 The [formal operations](../../crates/numkit/src/real/polynomial/formal.rs) return polynomials
-modulo xⁿ⁺¹ for n from 0 through 64. The order is inclusive. For example,
+modulo xⁿ⁺¹ through the requested order n. For example,
 the reciprocal of 1 − x through degree two gives 1 + x + x². Its value
 at x = 1/2 is 7/4, whereas the function value is 2. The difference
 belongs to the analytic tail and is outside the coefficient guarantee.
@@ -1268,8 +1257,8 @@ k. Each convolution uses input degrees at most k and output degrees
 strictly below k. Induction therefore gives containment for any fixed
 choice of the ball coefficients. Repeated uses can widen the result.
 Interval products, fused sums and divisions use outward rounding with
-24 guard digits. Final balls cover both interval endpoints at the
-requested 1 to 4,096 digits. The recurrences use quadratic work and
+up to 24 guard digits within decimal context capacity. Final balls cover
+both interval endpoints at the requested precision. The recurrences use quadratic work and
 linear storage in n, with arithmetic limits propagated on failure.
 
 The [tests](../../crates/numkit/tests/real/ball_series.rs) independently expand integer powers
@@ -1329,10 +1318,9 @@ Horner's rule. This finite identity needs no assumption about the
 convergence of the infinite Taylor series. For atan(x) at x = 2
 and n = 1, it gives −8/3 ≤ atan(2) − 2 ≤ −8/15.
 
-Degree and order are at most 64. The full residual includes powers
-through 192. Convolution and the recurrence use O((d+n)²) interval
-operations and O(d+n) storage at 24 digits beyond the requested
-1 to 4,096. The scalar functions and range check have their own
+The full residual includes powers through n+2d. Convolution and
+the recurrence use O((d+n)²) interval operations and O(d+n) storage
+with up to 24 guard digits within decimal context capacity. Scalar functions and the range check have their own
 costs. Arithmetic limits on intermediate powers still apply.
 
 The [tests](../../crates/numkit/tests/real/inverse_tangent_series.rs) check signs, poles, tiny
@@ -1472,7 +1460,7 @@ cargo test --locked --features alloc --test real complex_series::paired_integral
 
 For a finite ball polynomial P, [`truncated_exp_on`](../../crates/numkit/src/real/polynomial/remainder.rs)
 returns the same coefficient balls as `exp_series_at` and an additional
-interval enclosing the analytic tail. The degree n is 0 to 64. The
+interval enclosing the analytic tail. The
 domain is a finite closed interval, possibly away from zero. Let r be
 its largest endpoint magnitude. The expansion remains centered at zero.
 
@@ -1497,13 +1485,13 @@ term cancels. Integrating t^(i+j−1) yields
 
 This finite sum covers powers of the input above n and all omitted
 products involving retained coefficients. Its maximum possible degree
-is 128. For P(x) = x only the term j = n remains, giving the familiar
+is n+degree(P). For P(x) = x only the term j = n remains, giving the familiar
 exp(r) r^(n+1)/(n+1)! when Bₙ = 1/n!. Constant inputs and r = 0 give
 zero analytic tail even when the retained coefficients have uncertainty.
 
 The implementation uses outward-rounded interval Horner evaluation
-and a certified exponential. As with the formal method, it accepts
-1 to 4,096 digits and uses 24 guard digits. Exponent, intermediate
+and a certified exponential with up to 24 guard digits within
+decimal context capacity. Exponent, intermediate
 and certification limits propagate. A large M can cause failure even
 when exp(P) is small on the requested interval. On success, add the
 symmetric tail interval to the polynomial enclosure on that interval
@@ -1557,12 +1545,12 @@ reciprocal root the other factor is a₀/√(P(x) P(tx)), enclosed by
 a₀/R. For the direct root it lies in (a₀/R) · (√R/√R), with the two
 square roots ranging independently. Apply the appropriate interval
 to each coefficient before Horner evaluation. This includes terms
-through degree 128. The sign of Q is unrestricted, and no complex
+through degree n+degree(P). The sign of Q is unrestricted, and no complex
 disk of convergence is required. A constant input or singleton
 domain {0} has zero tail.
 
-Use order 0 through 64 and precision 1 through 4,096 digits. Enclosures
-use 24 guard digits and propagate arithmetic limits. Work is quadratic
+Enclosures use up to 24 guard digits within decimal context capacity
+and propagate arithmetic limits. Work is quadratic
 in the input degree and order in units of interval arithmetic.
 
 The [tests](../../crates/numkit/tests/real/root_series.rs) check exact squares, signed degree-128
@@ -1626,10 +1614,9 @@ degrees through n and evaluate the remaining terms on I with
 Horner's rule. At n = 0 use 1/√J directly in this last integral.
 Neither step assumes convergence of an infinite series.
 
-Degrees d and n run through 64, giving integrated terms through
-n−1+3d ≤ 255 for n ≥ 1. The recurrence and convolution use
-O((d+n)²) interval operations with O(d+n) storage and 24 guard
-digits beyond the requested 1 to 4,096. Range and scalar evaluations
+Integrated terms run through degree n−1+3d for n ≥ 1. The recurrence
+and convolution use O((d+n)²) interval operations with O(d+n) storage
+and up to 24 guard digits within decimal context capacity. Range and scalar evaluations
 have separate costs. Intermediate arithmetic limits propagate.
 
 The [tests](../../crates/numkit/tests/real/inverse_sine_series.rs) cover endpoint policies,
@@ -1712,8 +1699,7 @@ component magnitudes, including j = 0. The joint tail then satisfies
 All input coefficients contribute to the majorant even when i > n.
 Constant inputs and the singleton domain {0} have zero tail. The bound
 can overflow or exceed the available precision or argument reduction
-budget. These failures propagate. The order limit is 64 and the supported
-precision range is 1 through 4,096 digits.
+budget. These failures propagate.
 
 For P = 4 + x at x = 1 and n = 0, both differences from the constant
 values exceed 45 by summing the positive power series differences
@@ -1770,8 +1756,7 @@ of P itself contribute even when Q is zero. These finite residual
 identities hold outside the radius of convergence of the infinite
 series whenever the real path passes the sign check.
 
-Both methods allow d and n through 64, hence powers through 128.
-They use 24 guard digits beyond the requested 1 to 4,096 digits and
+Both methods use up to 24 guard digits within decimal context capacity and
 propagate arithmetic limits. The interval tail covers values on I
 and its subintervals. It excludes any error from replacing an
 underlying function with the finite input P.
@@ -1811,7 +1796,7 @@ real domain the exact error is
     (S + εs)/(C + εc) − Q = (εs − (CQ)_{>n} − εc Q)/(C + εc).
 
 All powers through n in S − CQ cancel. The [discarded product](#finite-polynomial-products)
-includes powers n+1 through 2n, up to 128. The two symmetric tail
+includes powers n+1 through 2n. The two symmetric tail
 enclosures and a Horner enclosure of Q bound the rest of the numerator.
 Exact constant inputs and the singleton domain {0} have zero tail.
 
@@ -1825,9 +1810,8 @@ error bounds on finite prefixes. They imply no convergence disk in
 the complex plane. For example a model for tanh(x) at x = 2 bounds
 the error even though the poles ±iπ/2 are closer to the origin.
 
-Use order 0 through 64 and precision 1 through 4,096 digits. The quotient
-and denominator test use up to 24 extra digits within this precision
-range. The paired kernels retain their own guard digits, reduction and
+The quotient and denominator test use up to 24 guard digits within
+decimal context capacity. The paired kernels retain their own guard digits, reduction and
 growth limits. The computation uses quadratic arithmetic work in the
 input degree and retained order. Unrepresentable bounds propagate.
 
@@ -1874,9 +1858,9 @@ These identities follow by grouping the even and odd powers of u.
 Since v(u + v) ≥ 0, both additions involving u^(2m) have nonnegative
 terms. The sum u + v is taken directly from the supplied endpoints,
 so odd powers over a symmetric interval cancel exactly. Every operation
-uses outward rounding at 24 digits beyond the requested 1 to 4,096,
-with a final outward rounding. The cost is linear in the retained
-degree, at most 64. Arithmetic limits can still affect intermediate
+uses outward rounding with up to 24 guard digits within decimal context
+capacity, followed by final outward rounding. The cost is linear in the
+retained degree. Arithmetic limits can still affect intermediate
 powers. Higher integration precision leaves the original coefficient
 and tail uncertainty in place.
 

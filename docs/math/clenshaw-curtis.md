@@ -36,10 +36,8 @@ seven calls stay unused.
 
 Set the absolute tolerance to zero to disable early convergence. The
 evaluation budget then selects the largest complete grid that fits,
-subject to storage and numerical checks. **Zero-tolerance calls no
-longer stop automatically at degree 256.** Pass 257 to retain that
-degree, or 513 for degree 512. With a budget of 257 the stop is now
-`EvaluationLimit` when the last grid is reached without convergence.
+subject to storage and numerical checks. A budget of 257 reaches degree
+256 and reports `EvaluationLimit`. A budget of 513 can reach degree 512.
 Choose a practical budget even with positive tolerance. The weight
 calculation takes quadratic work and the stopping test can fail to
 trigger.
@@ -101,8 +99,8 @@ Through degree n, all levels together require O(n²) decimal operations,
 O(n) stored samples and n + 1 callback evaluations. Check the budget
 before reserving each grid. The initial grid needs just three samples
 even with a very large budget. Failed buffer reservations return
-`ConversionError::Range`. Decimal arithmetic still has its own storage
-requirements, including the default digit-span policy of `DecimalDot`.
+`ConversionError::Range`. Decimal arithmetic and the exact dot products
+also require space for their intermediate values.
 Nonfinite data, negative tolerance, invalid precision, arithmetic
 limits and callback failures return an error.
 

@@ -94,18 +94,18 @@ cargo test --locked -p numkit --features alloc --test bessel --test bessel_secon
 
 ## Large orders in the power series
 
-For 0 < |x| ≤ 928 the order bound follows from the index budget.
-The largest denominator in the term recurrence is 2784(2784+m).
-Requiring that product to fit `u32` gives
+For 0 < |x| ≤ 928 the implementation retains the order limit from the
+original recurrence. Its argument-sized index budget was 2784, and
+requiring 2784(2784+m) to fit `u32` gave
 
 ```text
 m ≤ floor((2³²−1)/2784) − 2784 = 1,539,948.
 ```
 
-Take the unsigned magnitude before testing the order, including for
-the most negative `i32`. This bound applies to the power series only.
-The large-argument recurrence still stops at 256, and the indexed
-search uses its own order table.
+The current scalar recurrence uses a wider index and a `u128` divisor
+product. Take the unsigned magnitude before testing the retained order
+limit, including for the most negative `i32`. The large-argument
+recurrence stops at 256, and the indexed search uses its own order table.
 
 Let a be the adjusted exponent of |x| and u = |x| · 10^(−a), with
 1 ≤ u < 10. Keep am outside the computation. Above order 256 evaluate

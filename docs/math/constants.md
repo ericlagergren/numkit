@@ -34,15 +34,15 @@ precision on an undecided step. Both endpoints must round to the same
 representation with the same flags, and the rounded result must lie
 strictly outside the interval. This last test establishes inexactness
 even for γ and G, whose irrationality is unknown. Only the agreed flags
-reach the caller. A request for unlimited precision, or an allocator that
-refuses the space, returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+reach the caller. A request for unlimited precision or an undecided
+result at the context's precision or storage limits returns a quiet
+NaN with `INSUFFICIENT_STORAGE`.
 
-An irrational constant lies at no rounding boundary, so the refinement
-ends for every constant here except possibly γ and G. If one of those
-were rational and equal to a boundary of the context, the refinement
-would continue until memory runs out. No such case is known. The integer-root
-operation `sqrt_2` follows `sqrt_round` instead, including `INVALID_OPERATION`
-at unlimited precision.
+An irrational constant lies away from every rounding boundary, so
+sufficiently narrow bounds decide its rounding. If γ or G is rational
+and lies on a boundary, refinement can reach the context's working limit
+without a decision. The integer-root operation `sqrt_2` follows
+`sqrt_round`, including `INVALID_OPERATION` at unlimited precision.
 
 For p working places the integer scale is B = 10ᵖ. The lower and upper
 bounds use floor and ceiling in each division, respectively. With
