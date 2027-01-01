@@ -1,8 +1,9 @@
 //! Timings for Gaussian refinement on the direct API.
 #![cfg(feature = "apd")]
 
-use numkit::{Context, Decimal, Status};
 use std::{hint::black_box, time::Instant};
+
+use numkit::{Context, Decimal, Status};
 
 #[test]
 #[ignore = "run in release mode for comparative timings"]
