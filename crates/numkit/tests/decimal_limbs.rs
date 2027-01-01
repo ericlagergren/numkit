@@ -360,3 +360,34 @@ fn three_word_alignment() {
         }
     }
 }
+
+/// Each pair of lengths picks its own scale, and an edge of either length
+/// moves the last place. The long dividends scale the divisor instead.
+#[test]
+fn inline_quotients_round_once() {
+    for p in [1, 7, 16, 19, 33, 34, 35, 38] {
+        for da in 1..=38 {
+            for db in 1..=38 {
+                let (x, y) = (ten(da - 1), ten(db - 1));
+                for a in [x.clone(), &x + 1u8, &x * 7u8 - 1u8, &x * 10u8 - 1u8] {
+                    for b in [y.clone(), &y + 1u8, &y * 3u8, &y * 10u8 - 1u8] {
+                        let mode = MODES[(da * 7 + db) as usize % MODES.len()];
+                        let mut ctx = Context::new(p).unwrap().with_rounding(mode);
+                        let d = Decimal::from(b.clone());
+                        for neg in [false, true] {
+                            let n = Decimal::from(a.clone()).with_sign(neg);
+                            let z = ctx.div(&n, &d);
+                            let (want, status) = rounded((neg, a.clone(), 0), &b, p, mode);
+                            assert!(z.same_quantum(&want), "{n}/{d} {p} {mode:?}");
+                            assert_eq!(
+                                (z, ctx.clear_status()),
+                                (want, status),
+                                "{n}/{d} {p} {mode:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

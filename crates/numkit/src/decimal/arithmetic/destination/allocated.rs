@@ -164,6 +164,9 @@ impl Context {
         x: &Decimal,
         y: &Decimal,
     ) -> Option<Decimal> {
+        if let Some(q) = self.quotient_pair(x, y) {
+            return Some(q);
+        }
         let Small(d) = y.coeff else {
             return None;
         };
