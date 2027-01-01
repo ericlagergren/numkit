@@ -96,6 +96,15 @@ pub(crate) mod double {
     pub(crate) const TEN: &[Pair<2>] = <K128 as Layout<2>>::TEN;
     /// Reciprocals for cuts of at most 36 digits.
     pub(crate) const CUT: &[Reciprocal<2>] = <K128 as Layout<2>>::CUT;
+    /// Longest coefficient that [`strip`] accepts.
+    pub(crate) const DIGITS: usize = <K128 as Layout<2>>::P;
+
+    /// Remove at most the given number of trailing zeros from a nonzero
+    /// coefficient and return their count.
+    #[cfg_attr(not(debug_assertions), inline(always))]
+    pub(crate) const fn strip(q: [u64; 2], most: i64) -> ([u64; 2], i64) {
+        super::strip::<K128, 2>(q, most)
+    }
 }
 
 /// The exact rounded exponent exceeds the highest representable quantum.

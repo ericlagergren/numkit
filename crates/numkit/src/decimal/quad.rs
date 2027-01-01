@@ -19,6 +19,7 @@ use num_bigint::BigUint;
 
 use crate::{
     Context, Decimal, Rounding, Status,
+    bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
     interchange::quad::{CUT, FAR, FIRST, TEN, increments},
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
@@ -35,6 +36,8 @@ const LONGEST: usize = 70;
 /// must be in [`TEN`].
 const EXACT: usize = 2 * LONGEST + 2;
 const _: () = assert!(TEN.len() >= EXACT + 2);
+/// Longest coefficient of the arithmetic in two limbs.
+const PAIR: usize = 38;
 
 /// Convert limbs, least significant first.
 fn integer(m: &Pair) -> BigUint {
@@ -375,6 +378,89 @@ impl Context {
         let z = self.seal(false, (q, [0; 4]), exp, sticky);
         self.rounding = mode;
         z
+    }
+
+    /// Divide two nonzero inline coefficients in two limbs and round once.
+    ///
+    /// Choosing the last place before dividing gives a quotient of exactly
+    /// the precision, so that the remainder alone decides the rounding. None
+    /// also stands for operands or a precision over [`PAIR`] digits. No flag
+    /// changes in that case.
+    #[inline]
+    pub(crate) fn quotient_pair(&mut self, x: &Decimal, y: &Decimal) -> Option<Decimal> {
+        use crate::interchange::double::{self, TEN};
+        const _: () = assert!(TEN.len() >= 2 * PAIR);
+        let (&Small(a), &Small(b)) = (&x.coeff, &y.coeff) else {
+            return None;
+        };
+        let (da, db) = (compact_digits(a), compact_digits(b));
+        if a == 0 || b == 0 || self.exact || self.p > PAIR || da > PAIR || db > PAIR {
+            return None;
+        }
+        // Short integer quotients and binary fractions need no scaled
+        // dividend. Quotients too long to strip look for a finite expansion.
+        let word = (a | b) >> 64 == 0;
+        if (self.p > double::DIGITS
+            || word && (b.is_power_of_two() || (a as u64).is_multiple_of(b as u64)))
+            && let Some(q) = Self::simple_quotient(x, y)
+        {
+            return Some(self.finish(q, false));
+        }
+        // Compare at a common length.
+        let less = if da >= db {
+            a < b * POW10[da - db]
+        } else {
+            a * POW10[db - da] < b
+        };
+        let (from, to) = (self.p + db + usize::from(less), da + 1);
+        let ideal = x.exp - y.exp;
+        let mut exp = ideal + to as i64 - from as i64;
+        let adjusted = exp + self.p as i64 - 1;
+        if adjusted < self.emin || adjusted >= self.emax || exp.max(ideal) >= self.etop() {
+            return None;
+        }
+        let neg = x.neg ^ y.neg;
+        // The quotient is below 10^PAIR, so the dividend fits four limbs and
+        // its high half is below the divisor. A longer dividend scales the
+        // divisor instead, which then has at most as many digits.
+        let places = from.saturating_sub(to);
+        let (m, d) = if from >= to {
+            (mul_wide(limbs::unpair(a), &TEN[places]), b)
+        } else {
+            ((limbs::unpair(a), [0; 2]), b * POW10[to - from])
+        };
+        let z = if d >> 64 == 0 {
+            limbs::divide_by_word(m, d as u64)
+        } else {
+            limbs::divide(m, limbs::unpair(d))
+        };
+        let lost = !is_zero(&z.rem);
+        if !lost && from >= to {
+            if self.p > double::DIGITS {
+                return None;
+            }
+            let (q, zeros) = double::strip(z.quotient, places as i64);
+            return Some(Decimal::raw(neg, Small(limbs::pair(q)), exp + zeros));
+        }
+        let mut q = limbs::pair(limbs::nearest(
+            neg,
+            z.quotient,
+            z.rem,
+            &z.divisor,
+            lost,
+            false,
+            self.rounding,
+        ));
+        // Rounding 99...9 up gives a power of ten.
+        if q == POW10[self.p] {
+            q = POW10[self.p - 1];
+            exp += 1;
+        }
+        self.flags |= Status::ROUNDED;
+        if lost {
+            self.flags |= Status::INEXACT;
+        }
+        Some(Decimal::raw(neg, Small(q), exp))
     }
 
     /// Round the product of two inline coefficients in two limbs.
