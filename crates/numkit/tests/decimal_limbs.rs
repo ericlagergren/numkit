@@ -373,12 +373,18 @@ fn inline_quotients_round_once() {
                     for b in [y.clone(), &y + 1u8, &y * 3u8, &y * 10u8 - 1u8] {
                         let mode = MODES[(da * 7 + db) as usize % MODES.len()];
                         let mut ctx = Context::new(p).unwrap().with_rounding(mode);
-                        let neg = (da + db) % 2 == 0;
-                        let n = Decimal::from(a.clone()).with_sign(neg);
-                        let z = ctx.div(&n, &Decimal::from(b.clone()));
-                        let (want, status) = rounded((neg, a.clone(), 0), &b, p, mode);
-                        assert!(z.same_quantum(&want), "{a}/{b} {p} {mode:?}");
-                        assert_eq!((z, ctx.status()), (want, status), "{a}/{b} {p} {mode:?}");
+                        let d = Decimal::from(b.clone());
+                        for neg in [false, true] {
+                            let n = Decimal::from(a.clone()).with_sign(neg);
+                            let z = ctx.div(&n, &d);
+                            let (want, status) = rounded((neg, a.clone(), 0), &b, p, mode);
+                            assert!(z.same_quantum(&want), "{n}/{d} {p} {mode:?}");
+                            assert_eq!(
+                                (z, ctx.clear_status()),
+                                (want, status),
+                                "{n}/{d} {p} {mode:?}"
+                            );
+                        }
                     }
                 }
             }

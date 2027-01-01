@@ -377,8 +377,14 @@ impl Context {
         if a == 0 || b == 0 || self.exact || self.p > PAIR || da > PAIR || db > PAIR {
             return None;
         }
+        let neg = x.neg ^ y.neg;
+        let ideal = x.exp - y.exp;
+        if a == b {
+            return Some(self.finish(Decimal::raw(neg, Small(1), ideal), false));
+        }
         // Short integer quotients and binary fractions need no scaled
-        // dividend. Quotients too long to strip look for a finite expansion.
+        // dividend. Above decimal128 precision, try all simple quotients
+        // before paying for the more general trailing-zero removal.
         let word = (a | b) >> 64 == 0;
         if (self.p > double::DIGITS
             || word && (b.is_power_of_two() || (a as u64).is_multiple_of(b as u64)))
@@ -393,13 +399,11 @@ impl Context {
             a * POW10[db - da] < b
         };
         let (from, to) = (self.p + db + usize::from(less), da + 1);
-        let ideal = x.exp - y.exp;
         let mut exp = ideal + to as i64 - from as i64;
         let adjusted = exp + self.p as i64 - 1;
         if adjusted < self.emin || adjusted >= self.emax || exp.max(ideal) >= self.etop() {
             return None;
         }
-        let neg = x.neg ^ y.neg;
         // The quotient is below 10^PAIR, so the dividend fits four limbs and
         // its high half is below the divisor. A longer dividend scales the
         // divisor instead, which then has at most as many digits.
@@ -416,10 +420,12 @@ impl Context {
         };
         let lost = !is_zero(&z.rem);
         if !lost && from >= to {
-            if self.p > double::DIGITS {
-                return None;
-            }
-            let (q, zeros) = double::strip(z.quotient, places as i64);
+            // Remove only the zeros added by scaling the dividend.
+            let (q, zeros) = if self.p <= double::DIGITS {
+                double::strip(z.quotient, places as i64)
+            } else {
+                limbs::strip_by_inverse(z.quotient, places as i64)
+            };
             return Some(Decimal::raw(neg, Small(limbs::pair(q)), exp + zeros));
         }
         let mut q = limbs::pair(limbs::nearest(
@@ -503,5 +509,38 @@ impl Context {
             exp += strip(&mut quotient, places) as i64;
         }
         self.seal(x.neg ^ y.neg, (quotient, [0; 4]), exp, sticky)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Status};
+
+    #[test]
+    fn exact_quotients_stay_in_two_limbs() -> Result<(), crate::InvalidContext> {
+        // The denominator becomes a power of two only after cancellation.
+        for p in 35..=38 {
+            let mut ctx = Context::new(p)?;
+            let q = ctx
+                .quotient_pair(&Decimal::from(3), &Decimal::from(6))
+                .unwrap();
+            assert_eq!(q, Decimal::new(5, 1));
+            assert_eq!(q.exponent(), -1);
+            assert!(ctx.status().is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn equal_coefficients_still_clamp() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?.with_exponents(-33, 33)?.with_clamp(true);
+        let n = 10i128.pow(33) + 1;
+        let q = ctx
+            .quotient_pair(&Decimal::new(-n, -2), &Decimal::new(n, 0))
+            .unwrap();
+        assert_eq!(q, Decimal::from(-100));
+        assert_eq!(q.exponent(), 0);
+        assert_eq!(ctx.status(), Status::CLAMPED);
+        Ok(())
     }
 }
