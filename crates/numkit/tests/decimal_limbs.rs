@@ -223,6 +223,76 @@ fn rounds_exact_intermediates_once() {
 }
 
 #[test]
+fn inline_division_preserves_quantum_and_status() {
+    let word_boundary = 1u128 << 64;
+    let scale = 10u128.pow(33);
+    let cases = [
+        (1, 5, 0),
+        (1, 8, 0),
+        (1, 25, 0),
+        (1, 125, 0),
+        (800, 2, -2),
+        (120, 30, 0),
+        (100_000, 100, 0),
+        (u128::MAX, u128::MAX, -4),
+        (scale + 1, word_boundary - 1, 4),
+        (scale + 1, word_boundary, -4),
+        (scale + 1, word_boundary + 1, 0),
+        (u128::MAX, word_boundary + 1, 0),
+        (u128::MAX - 1, word_boundary + 1, 0),
+        (u128::MAX, 3, 0),
+        (u128::MAX - 1, 3, 0),
+        (3, 10u128.pow(38) - 1, 0),
+        (3, u128::MAX, 0),
+        (6 * (word_boundary + 1), 40 * (word_boundary + 1), -2),
+        (2 * scale + 1, 2 * scale, 0),
+        (2 * scale + 10u128.pow(18) - 1, 2 * scale - 1, 0),
+        (2 * scale + 10u128.pow(18), 2 * scale, 0),
+        (2 * scale + 10u128.pow(18) - 1, 2 * scale + 1, 0),
+    ];
+    for (a, b, e) in cases {
+        let d = BigUint::from(b);
+        let y = Decimal::from(b);
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, BigUint::from(a), e).unwrap();
+            for p in [1, 16, 17, 18, 34, 36, 37] {
+                for mode in MODES {
+                    let exact = (neg, BigUint::from(a), e);
+                    let (want, flags) = rounded(exact, &d, p, mode);
+                    let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                    let z = cx.div(&x, &y);
+                    assert_eq!(
+                        z.total_cmp(&want),
+                        Ordering::Equal,
+                        "{x} / {y} p={p} {mode:?}"
+                    );
+                    assert_eq!(cx.status(), flags, "{x} / {y} p={p} {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inline_division_rounds_once_at_etiny() {
+    // Each exact quotient is near half a subnormal unit. Rounding to
+    // the context precision first would turn both into the same tie.
+    let scale = 10u128.pow(33);
+    let y = Decimal::from(2 * scale);
+    let mut cx = Context::new(3).unwrap().with_exponents(-2, 2).unwrap();
+    let tiny = Status::SUBNORMAL | Status::UNDERFLOW | Status::ROUNDED | Status::INEXACT;
+    for (a, want, flags) in [
+        (scale - 1, "0.0000", tiny | Status::CLAMPED),
+        (scale + 1, "0.0001", tiny),
+    ] {
+        let x = Decimal::from_parts(false, BigUint::from(a), -4).unwrap();
+        let z = cx.div(&x, &y);
+        assert_eq!(z.total_cmp(&want.parse().unwrap()), Ordering::Equal);
+        assert_eq!(cx.clear_status(), flags);
+    }
+}
+
+#[test]
 fn distant_operands_break_ties() {
     // A tie at 40 digits, moved by an operand far below the last one.
     let tie = format!("2{}5", "0".repeat(39)).parse::<Decimal>().unwrap();
