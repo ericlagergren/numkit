@@ -4,6 +4,7 @@
 use numkit::{
     Complex, ConversionError, Rational as Q, RationalPolynomial as P,
     RectangleRootCount::{BoundaryRoot, Certified},
+    RootRectangle,
 };
 
 type Test = Result<(), ConversionError>;
@@ -14,6 +15,13 @@ fn point(x: i128, y: i128) -> Complex<Q> {
 
 fn poly<const N: usize>(coefficients: [i128; N]) -> P {
     P::new(coefficients.map(Q::from_integer))
+}
+
+fn contains(region: &RootRectangle, z: &Complex<Q>) -> bool {
+    region.lower.re < z.re
+        && z.re < region.upper.re
+        && region.lower.im < z.im
+        && z.im < region.upper.im
 }
 
 #[test]
@@ -196,7 +204,7 @@ fn all_partial_reports_retain_all_roots() -> Test {
             let mut actual = (0, 0);
             for (x, y, m) in roots {
                 let z = point(x, y);
-                if l.re < z.re && z.re < h.re && l.im < z.im && z.im < h.im {
+                if contains(a, &z) {
                     actual.0 += 1;
                     actual.1 += m;
                 }
@@ -223,15 +231,15 @@ fn tiny_rational_separation_and_narrow_rectangle() -> Test {
         let hi = Complex::new(&e + &e, Q::ONE + &e);
         assert_eq!(p.count_roots_in_rectangle(&lo, &mid)?, Certified(2));
         assert_eq!(p.count_roots_in_rectangle(&lo, &hi)?, Certified(3));
-        let result = p.isolate_roots_in_rectangle(&lo, &hi, &e, 32);
-        if exponent == -60 {
-            // The denominator in 1 + e² exceeds 256 bits after reduction.
-            assert_eq!(result, Err(ConversionError::Range));
-            continue;
-        }
-        let report = result?.unwrap();
+        // The roots inside the narrow rectangle are i (double) and e + i.
+        // At 10^-60 the coefficient 1 + e² has a 399-bit denominator.
+        let report = p.isolate_roots_in_rectangle(&lo, &hi, &e, 32)?.unwrap();
         assert!(report.is_complete());
         assert_eq!(report.regions.len(), 2);
+        for (root, count) in [(point(0, 1), 2), (Complex::new(e, Q::ONE), 1)] {
+            let region = report.regions.iter().find(|r| contains(r, &root)).unwrap();
+            assert_eq!((region.distinct, region.with_multiplicity), (1, count));
+        }
     }
     Ok(())
 }
@@ -265,17 +273,107 @@ fn constants_and_validation() -> Test {
             Err(ConversionError::Invalid)
         );
     }
-    let large = Q::from_integer(10).checked_powi(80)?;
-    let small = Q::from_integer(10).checked_powi(-80)?;
-    let far = Complex::new(large.clone(), Q::ONE);
-    for r in [
-        p.isolate_roots_in_rectangle(&lo, &hi, &Q::ONE, 129),
-        p.isolate_roots_in_rectangle(&lo, &far, &Q::ONE, 1),
-        p.isolate_roots_in_rectangle(&lo, &hi, &small, 1),
-        P::new([large, Q::ZERO]).isolate_roots_in_rectangle(&lo, &hi, &Q::ONE, 1),
-        P::new(vec![Q::ONE; 18]).isolate_roots_in_rectangle(&lo, &hi, &Q::ONE, 1),
+    Ok(())
+}
+
+fn wide_monomial() -> Result<P, ConversionError> {
+    let mut coefficients = vec![Q::ZERO; 18];
+    coefficients[0] = Q::from_integer(10).checked_powi(80)?;
+    Ok(P::new(coefficients))
+}
+
+#[test]
+fn degree_seventeen_with_a_wide_coefficient() -> Test {
+    let p = wide_monomial()?;
+    let (lo, hi) = (point(-1, -1), point(1, 1));
+    let report = p.isolate_roots_in_rectangle(&lo, &hi, &Q::ONE, 2)?.unwrap();
+    // The sole root of 10^80 z^17 is at zero with multiplicity 17.
+    // The midpoint hits the root, then the second vertical cut is 1/34.
+    assert_eq!(report.attempts, 2);
+    assert!(!report.is_complete());
+    assert_eq!(report.regions.len(), 1);
+    let region = &report.regions[0];
+    assert!(contains(region, &point(0, 0)));
+    assert_eq!((region.distinct, region.with_multiplicity), (1, 17));
+    assert_eq!(region.lower, lo);
+    assert_eq!(region.upper, Complex::new(Q::new(1, 34)?, Q::ONE));
+    Ok(())
+}
+
+fn wide_corner() -> Result<Complex<Q>, ConversionError> {
+    Ok(Complex::new(
+        Q::ONE + Q::from_integer(10).checked_powi(-80)?,
+        Q::ONE,
+    ))
+}
+
+#[test]
+fn budget_over_128_with_a_wide_corner_and_width() -> Test {
+    let p = poly([1, 0]);
+    let (lo, hi) = (point(-1, -1), wide_corner()?);
+    let width = Q::from_integer(10).checked_powi(-90)?;
+    for budget in [128, 129, 160] {
+        let report = p
+            .isolate_roots_in_rectangle(&lo, &hi, &width, budget)?
+            .unwrap();
+        // Each accepted child has at least a quarter of the parent side.
+        // With at most 80 cuts along one axis, that side is still wider
+        // than 10^-90 because both initial sides are at least 2 wide.
+        assert_eq!(report.attempts, budget);
+        assert!(!report.is_complete());
+        assert_eq!(report.regions.len(), 1);
+        let region = &report.regions[0];
+        assert!(contains(region, &point(0, 0)));
+        assert_eq!((region.distinct, region.with_multiplicity), (1, 1));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "run with --release --ignored --exact --nocapture"]
+fn benchmark_rectangle_isolation() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    println!("case,degree,budget,attempts,median_ns");
+    let (lo, hi) = (point(-2, -2), point(2, 2));
+    for (name, p, upper, width, budget) in [
+        ("ordinary", poly([1, 0, 1]), hi.clone(), Q::ONE, 32),
+        ("wide_monomial", wide_monomial()?, hi, Q::ONE, 2),
+        (
+            "wide_corner_and_width",
+            poly([1, 0]),
+            wide_corner()?,
+            Q::from_integer(10).checked_powi(-90)?,
+            160,
+        ),
     ] {
-        assert_eq!(r, Err(ConversionError::Range));
+        let degree = p.degree().unwrap_or(0);
+        let run = || {
+            black_box(&p).isolate_roots_in_rectangle(
+                black_box(&lo),
+                black_box(&upper),
+                black_box(&width),
+                budget,
+            )
+        };
+        let attempts = match run() {
+            Err(ConversionError::Range) => {
+                println!("{name},{degree},{budget},unsupported,unsupported");
+                continue;
+            }
+            report => report?.unwrap().attempts,
+        };
+        let mut samples = [0; 7];
+        for elapsed in &mut samples {
+            let start = Instant::now();
+            let _ = black_box(run()?);
+            *elapsed = start.elapsed().as_nanos();
+        }
+        samples.sort_unstable();
+        println!(
+            "{name},{degree},{budget},{attempts},{}",
+            samples[samples.len() / 2]
+        );
     }
     Ok(())
 }
