@@ -1,6 +1,6 @@
 //! Circular functions in units of a caller-specified full turn.
 
-use crate::{Context, Decimal, Operand, Rounding, Status};
+use crate::{Context, Decimal, Operand, Rounding, Status, coeff::fits};
 
 /// One half, used for the exact angles with denominator 12.
 const HALF: Decimal = Decimal::new(5, 1);
@@ -17,6 +17,14 @@ enum Circular {
 }
 
 impl Context {
+    /// Check the guarded precision and the transient conversion coefficients.
+    /// The scaled dividend has at most p + 1 plus the unit's 20 digits.
+    /// The inverse product adds at most 20 digits from the scale u/2.
+    fn unit_places(&self, extra: usize) -> Option<usize> {
+        let p = self.places(extra)?;
+        fits(p.checked_add(21)? as u64).then_some(p)
+    }
+
     /// Sine of 2πx/u, where u is the number of units in a turn.
     /// Zero units or an infinite angle signal invalid operation.
     pub fn sin_u(&mut self, x: &impl Operand, u: u64) -> Decimal {
@@ -52,9 +60,13 @@ impl Context {
         if !r.is_finite() {
             return self.limit();
         }
+        let digits = r.precision();
         // Sine and cosine can be exactly ±1/2 at twelfths of a turn,
         // even when their argument in half turns is nonterminating.
         if op != Circular::Tan {
+            if !digits.checked_add(2).is_some_and(|n| fits(n as u64)) {
+                return self.limit();
+            }
             let twelfths = exact.mul(&r.abs(), &Decimal::from(12));
             let is_multiple = |k: u128| twelfths == Decimal::from(k * u128::from(u));
             if op == Circular::Sin {
@@ -74,14 +86,16 @@ impl Context {
             }
         }
         // Retain all significant input digits near zeros and poles.
-        let p = self.p.max(r.precision()) + 32;
-        if p > 99_900 || self.exact {
+        let Some(p) = self.unit_places(digits.saturating_sub(self.p)) else {
             return self.limit();
-        }
+        };
         let mut guard = Self { p, ..Self::DEFAULT };
         let twice = exact.add(&r, &r);
         let angle = guard.div(&twice, &units);
-        if !angle.is_finite() || (angle.is_zero() && !r.is_zero()) {
+        if !angle.is_finite()
+            || guard.status().contains(Status::INSUFFICIENT_STORAGE)
+            || (angle.is_zero() && !r.is_zero())
+        {
             return self.limit();
         }
         match op {
@@ -136,9 +150,9 @@ impl Context {
                 &Decimal::from(denominator),
             );
         }
-        if self.exact || self.p > 99_850 {
+        let Some(p) = self.unit_places(0) else {
             return self.limit();
-        }
+        };
         // Round away from a nearby exact angle so scaling cannot erase
         // the side of a diagonal or axis. A negative cosine input near
         // zero gives just over a quarter turn, near −1 just under half.
@@ -151,7 +165,7 @@ impl Context {
             Circular::Sin => false,
         };
         let mut w = Self {
-            p: self.p + 32,
+            p,
             rounding: if above { Rounding::Up } else { Rounding::Down },
             ..Self::DEFAULT
         };

@@ -419,6 +419,18 @@ The models assume the digits and integer operations. MPFR, the Chudnovsky
 and Machin identities, tail estimates, analytic series errors and Rust
 translation remain separate obligations.
 
+## Full-turn units
+
+[trig_units.py](trig_units.py) checks the guarded precision and conversion
+coefficient budgets used by the [full-turn wrappers](../crates/numkit/src/math/trig/units.rs).
+It checks arithmetic headroom for 32- and 64-bit targets, the conversion
+error against the distance to a quarter-integer in half-turn units, and
+the strict ordering under positive inverse scaling. The lattice check
+assumes a normal guarded quotient and a nonzero distance to the lattice.
+The model concerns workspace sizing and preservation of the side of an
+axis or diagonal. Allocations, decimal flags, and final transcendental
+rounding are covered separately by code and tests.
+
 ## Remaining work in dependency order
 
 1. Check the U1024 division and square root paths and remaining tail producers.
