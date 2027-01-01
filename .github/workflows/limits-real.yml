@@ -45,6 +45,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo test --locked -p numkit --features real,solve --lib instrumented::
-      - run: cargo test --locked -p numkit --features real,solve --test real -- complex_ argument:: evidence:: evaluation::
+      - run: 'cargo test --locked -p numkit --features real,solve --lib instrumented::'
+      - run: 'cargo test --locked -p numkit --features real,solve --test real -- complex_ argument:: evidence:: evaluation::'
       - run: cargo check --locked --manifest-path tools/noalloc/Cargo.toml --features count --examples --bin noalloc
