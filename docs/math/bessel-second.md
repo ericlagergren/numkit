@@ -110,8 +110,8 @@ For independently decidable underflow, use
 `K_n(x)=∫ exp(−x cosh(t)) cosh(nt) dt` over t ≥ 0. With
 cosh(t) ≥ 1+t²/2 and cosh(nt) ≤ exp(nt), completing the square and
 extending the Gaussian integral gives
-`K_n(x) < exp(−x+n²/(2x)) sqrt(2π/x)`. For x ≥ max(1,n) this is
-below `3 exp(−x/2)`. If x ≥ 6(2−Etiny) as well, the bound is below
+`K_n(x) < exp(−x+n²/(2x)) sqrt(2π/x)`. For x ≥ max(1,2n) this is
+below `3 exp(−7x/8)`. If x ≥ 4(2−Etiny) as well, the bound is below
 one tenth of the smallest positive destination value.
 
 The [Z3 checks](../../proofs/bessel_second.py) cover the harmonic

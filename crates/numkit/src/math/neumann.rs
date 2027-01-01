@@ -228,9 +228,9 @@ impl Context {
         };
         if modified {
             // cosh(t) >= 1+t²/2 and cosh(nt) <= exp(nt) in the
-            // K integral give K_n(x) < 3 exp(-x/2) when x >= max(1,n).
-            let tiny_cutoff = 6 * (2i128 - i128::from(self.etiny())).max(1);
-            if *x >= Decimal::from(tiny_cutoff.max(i128::from(order))) {
+            // K integral give K_n(x) < 3 exp(-7x/8) when x >= max(1,2n).
+            let tiny_cutoff = 4 * (2i128 - i128::from(self.etiny())).max(1);
+            if *x >= Decimal::from(tiny_cutoff.max(2 * i128::from(order))) {
                 return self.extreme(false, false);
             }
         }

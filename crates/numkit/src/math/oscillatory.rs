@@ -1,8 +1,11 @@
 //! Enclosures for the oscillatory tails of Si, Ci and the Fresnel integrals.
 
-use crate::{Context, ConversionError, Decimal, Interval, Small, Status, interval::directed};
-
-use crate::Rounding::{Ceiling, Floor};
+use crate::{
+    Context, ConversionError, Decimal, Interval,
+    Rounding::{Ceiling, Floor},
+    Small, Status,
+    interval::directed,
+};
 
 /// Interval arithmetic with a scratch context and no caller flags.
 type Bound = Interval<Decimal>;

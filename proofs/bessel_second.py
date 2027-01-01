@@ -36,13 +36,13 @@ prove("Bessel Laplace coefficient signs at order one",
 
 # Completing the square in exp(-xt^2/2+nt) adds n^2/(2x).
 prove("Bessel K large argument exponential decay",
-      [x >= 1, 0 <= n, n <= x],
-      -2*x*x+n*n <= -x*x)
+      [x >= 1, 0 <= n, 2*n <= x],
+      -8*x*x+4*n*n <= -7*x*x)
 
 etiny, log_three, log_ten = z.Reals("etiny log_three log_ten")
 prove("Bessel K underflow cutoff",
-      [etiny <= 0, x >= 6*(2-etiny), 0 < log_three, log_three < log_ten, log_ten < 3],
-      log_three-x/2 < (etiny-1)*log_ten)
+      [etiny <= 0, x >= 4*(2-etiny), 0 < log_three, log_three < log_ten, log_ten < 3],
+      log_three-7*x/8 < (etiny-1)*log_ten)
 
 # Clear the geometric denominators of the bounds on F-L and G-1.
 log_magnitude, weighted_log = z.Reals("log_magnitude weighted_log")

@@ -6,6 +6,15 @@ atan burst tangent addition reconstructs the prefix
 atan burst terminal Lipschitz bound
 atan burst terminal widening
 atan burst outward decimal conversion
+[bessel_first.py]
+First-kind series geometric tail
+First-kind series normalized growth
+First-kind Hankel remainder tilt
+First-kind modified coefficient growth
+First-kind modified remote tail
+First-kind modified overflow term
+First-kind modified overflow threshold
+First-kind large-order underflow threshold
 [bessel_second.py]
 Bessel logarithmic tail geometric ratio
 Bessel logarithmic tail harmonic weight
@@ -351,3 +360,10 @@ sine reconstruction error
 cosine reconstruction error
 clip in the range of the functions
 later window shift capacity
+[zeta_reflection.py]
+zeta reflection early Dirichlet tail
+zeta reflection Dirichlet tail exponent
+zeta reflection four bits per decimal digit
+zeta reflection remote Dirichlet tail
+zeta reflection workspace on 32-bit targets
+zeta reflection workspace on 64-bit targets

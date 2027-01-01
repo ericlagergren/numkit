@@ -6,7 +6,7 @@ use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 /// Repeated square roots halve the exponent gap. Once the arguments
 /// are comparable the AGM gains roughly twice as many digits per step.
 /// This is a scheduling estimate. The enclosure test decides convergence.
-fn steps(digits: usize) -> u32 {
+const fn steps(digits: usize) -> u32 {
     i64::BITS + digits.ilog2() + 8
 }
 

@@ -26,10 +26,10 @@ jobs:
           fetch-depth: 0
       - run: uname -sm && lscpu && rustc -Vv
       - name: Benchmark proposed kernels
-        run: cargo test --release --locked -p numkit --features special --test trig_integrals --test fresnel --test bessel_second --test special_precision native_benchmark -- --ignored --nocapture --test-threads=1
+        run: cargo test --release --locked -p numkit --features special --test trig_integrals --test fresnel --test bessel_second --test bessel_large --test riemann_zeta --test special_precision native_benchmark -- --ignored --nocapture --test-threads=1
       - name: Exercise directed special-function regressions
         run: >-
           cargo test --release --locked -p numkit --features special --no-fail-fast
-          --test trig_integrals --test fresnel --test bessel_second --test bessel_large
+          --test trig_integrals --test fresnel --test bessel_second --test bessel_large --test bessel --test bessel_j_zeros --test riemann_zeta
           --test special_precision --test elliptic_incomplete --test elliptic_integrals
           --test elliptic_third --test jacobi_elliptic --test weierstrass_p --test polylog

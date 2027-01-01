@@ -1,8 +1,9 @@
 //! The Laplace representations of ordinary and modified Bessel functions.
 
 use super::{Bounds, Evaluation, constants, interval, oscillatory, point, recurrence, scaled};
-use crate::math::certified_exp;
-use crate::{BigInt, Context, ConversionError, Decimal, Rounding, coeff::fits};
+use crate::{
+    BigInt, Context, ConversionError, Decimal, Rounding, coeff::fits, math::certified_exp,
+};
 
 /// The k-th term ratio after taking out phase and sign. It is common
 /// to the real and imaginary axes of the normalized K integral.

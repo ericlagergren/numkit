@@ -206,6 +206,15 @@ fn sparse_work_exponents() -> Test {
         assert_eq!(c.bessel_y(0, &x), c.round(&reference));
         assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
+    // exp(-x) cannot be reduced through a signed 64-bit integral
+    // argument here. The integral bound proves directed underflow.
+    for mode in MODES {
+        let mut wide = Context::wide_workspace(34, mode)?;
+        let mut oracle = wide;
+        let x: Decimal = "1.17e19".parse()?;
+        assert_eq!(wide.bessel_k(0, &x), oracle.signal_underflow(false));
+        assert_eq!(wide.status(), oracle.status());
+    }
     let x = Decimal::from(3_000_000_000_000_000_000u64);
     c.rounding = Rounding::HalfEven;
     assert!(c.bessel_k(0, &x).is_zero());

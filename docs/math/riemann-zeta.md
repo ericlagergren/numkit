@@ -1,6 +1,6 @@
 # Real Riemann zeta
 
-With `alloc`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
+With `special`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
 accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 ζ(0.5) is about −1.460355.
 
@@ -12,7 +12,7 @@ accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 | Either zero | −1/2 |
 | Negative even integer | 0 |
 | Negative odd integer −m | Exact rational −Bₘ₊₁ / (m + 1) when m + 1 fits in `u32` and its Bernoulli workspace can be reserved |
-| Other negative finite s | Functional equation with guard digits, up to 256 requested digits |
+| Other negative finite s | Directed bounds from the functional equation at finite precision |
 | Negative infinity | Quiet NaN with `INVALID_OPERATION` |
 
 The [Bernoulli numbers](discrete.md) use B₁ = −1/2. For an exact Bernoulli
@@ -23,7 +23,8 @@ for reflection and unresolved rounding give quiet NaN with `INSUFFICIENT_STORAGE
 
 ## Negative arguments
 
-For negative fractions and odd integers below −1023, put t = 1 − s and use
+For negative fractions and odd integers outside the Bernoulli workspace,
+put t = 1 − s and use
 
 ```text
 ζ(s) = 2 sin(πs/2) Γ(t) ζ(t) / (2π)^t.
@@ -37,16 +38,17 @@ integer survive. For |s| ≥ 10¹⁸, the magnitude already exceeds the Decimal
 range for all nonzero results. The parity of floor(|s|/2) determines which
 way to overflow.
 
-The computation combines log-gamma and the other factors in logarithms
-before exponentiating. It starts with 32 guard digits, retries with 64
-if rounding is uncertain and allows extra digits for the integer part of
-the logarithm. This is an approximation, with no guarantee of correct
-rounding at every boundary.
+The computation encloses log-gamma and the other factors in logarithms
+before exponentiating. It starts with 32 guard digits plus the adjusted
+exponent of the argument when positive. If the bounds disagree on the
+destination representation or flags, or fail to establish inexactness,
+the working precision doubles within the context and storage limits.
+Termination has not been proved for all reflected arguments.
 
 The positive factor ζ(t) uses the series below near the pole. For
-t ≥ p/2 + 2 at working precision p, the ordinary sum of k⁻ᵗ takes at most
+t ≥ ⌈p/2⌉ + 2 at working precision p, the ordinary sum of k⁻ᵗ takes at most
 100 terms. The tail after k terms is at most k¹⁻ᵗ / (t − 1). For large
-enough t the factor is indistinguishable from 1 at working precision.
+enough t the same integral comparison bounds ζ(t) directly above 1.
 
 ## Series for s > 0
 
@@ -98,6 +100,8 @@ For small negative s the correction has the opposite sign since
 solver uses their sign directly.
 
 The [reference generator](../../tools/riemann_zeta.py) checks mpmath at
-360 and 450 digits. The [tests](../../crates/numkit/tests/riemann_zeta.rs)
+360 and 450 digits. The [Arb generator](../../tools/zeta_reflection.py)
+encloses reflected values above 256 digits and on both sides of a close
+rounding midpoint. The [tests](../../crates/numkit/tests/riemann_zeta.rs)
 also cover both sides of the pole at distance 10⁻⁵⁰⁰⁰, exponent limits and
 all ten rounding modes at 128 digits.

@@ -2,15 +2,14 @@
 
 use alloc::vec::Vec;
 
+use super::finer;
 use crate::{
-    BigUint, Context, ConversionError, Decimal, Operand, Rational, Rounding, Small, Status,
-    discrete,
+    BigUint, Context, ConversionError, Decimal, Interval, Operand, Rational, Rounding, Small,
+    Status, discrete,
 };
 
-/// Limit for the positive real series.
+/// Leave room for the guard places of the series and its elementary calls.
 const PRECISION: usize = WORK - 64;
-/// Reflected arguments can require more digits near a trivial zero.
-const REFLECTION_PRECISION: usize = 256;
 /// Limit after retrying inconclusive endpoint rounding.
 const WORK: usize = Context::MAX_PRECISION;
 /// Bound the auxiliary log and exponential evaluations.
@@ -138,8 +137,8 @@ impl Context {
     /// The series requires a finite precision. Negative even integers
     /// give zero. Negative odd integers use an exact Bernoulli ratio
     /// when its index and workspace fit. Other negative inputs use
-    /// approximate reflection at up to 256 digits. Unsupported finite
-    /// inputs and unresolved rounding return quiet NaN with
+    /// directed bounds from the functional equation. Unsupported
+    /// workspaces and unresolved rounding return quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -196,87 +195,64 @@ impl Context {
         if self.exact {
             return self.limit();
         }
-        let mut exact = Self::UNLIMITED;
-        let half = exact.mul(s, &Decimal::new(5, 1));
-        if s.adjusted() >= 18 {
-            // Stirling's lower bound for Γ(t)/(2π)^t exceeds 10^(10^19).
-            // A nonzero sine cannot cancel this with MAX_PRECISION digits.
-            // Its sign alternates with the parity of floor(|s|/2).
-            if !half.is_finite() {
-                return self.limit();
-            }
-            return self.overflow(!half.coeff.discard(-half.exp, false).0.odd());
-        }
-        if self.p > REFLECTION_PRECISION {
-            return self.limit();
-        }
         // ζ'(0) = −ln(2π)/2, so the correction is positive and < |s|.
         if s.adjusted() < -(self.p as i64 + 8) {
             return self.near(&Decimal::new(-5, 1), false);
         }
-        // Preserve t−1 exactly for the positive series near its pole.
-        let t = exact.sub(&Decimal::ONE, s);
-        if !t.is_finite() || !half.is_finite() {
+        let mut exact = Self::UNLIMITED;
+        let half = exact.mul(s, &Decimal::new(5, 1));
+        if !half.is_finite() {
             return self.limit();
         }
-        let extra = s.adjusted().max(0) as usize;
-        for guard in [32, 64] {
-            let mut w = Self {
-                p: self.p + guard + extra,
-                ..Self::DEFAULT
+        if s.adjusted() >= 18 {
+            // Stirling's lower bound for Γ(t)/(2π)^t exceeds 10^(10^19).
+            // A nonzero sine cannot cancel this with MAX_PRECISION digits.
+            // Its sign alternates with the parity of floor(|s|/2).
+            return self.overflow(!half.coeff.discard(-half.exp, false).0.odd());
+        }
+
+        // Preserve t−1 exactly for the positive series near its pole.
+        let t = exact.sub(&Decimal::ONE, s);
+        if !t.is_finite() {
+            return self.limit();
+        }
+        // Extra places protect the absolute error in the large logarithm.
+        let mut p = self.p + 32 + s.adjusted().max(0) as usize;
+        while p <= PRECISION && crate::coeff::fits(4 * p as u64 + 64) {
+            let Ok((log, negative)) = reflected_log(p, &t, &half) else {
+                break;
             };
-            let sine = w.sin_pi(&half);
-            let positive = w.zeta_factor(&t);
-            let product = w.mul(&sine.abs(), &positive);
-            let two = Decimal::from(2);
-            let factor = w.mul(&two, &product);
-            let pi = w.pi();
-            let tau = w.mul(&two, &pi);
-            let log_tau = w.ln(&tau);
-            let (gamma, _) = w.log_gamma(&t);
-            let log_ratio = w.fma(&-t.clone(), &log_tau, &gamma);
-            let log_factor = w.ln(&factor);
-            let log = w.add(&log_ratio, &log_factor);
-            if !log.is_finite() {
-                continue;
+            let (mut down, mut up) = contexts(p);
+            let (a, b) = log.as_bounds();
+            let lo = down.exp_certified(a);
+            if down.status().contains(Status::OVERFLOW) {
+                return self.overflow(negative);
             }
-            // The extra digits protect the absolute error in the large
-            // logarithm. Only the remaining digits are reliable after exp.
-            w.p -= extra;
-            let z = w.exp(&log).with_sign(sine.neg);
-            if z.is_infinite() {
-                return self.overflow(z.neg);
+            let hi = up.exp_certified(b);
+            if lo.is_nan() || hi.is_nan() {
+                break;
             }
-            if z.is_finite() && !z.is_zero() && self.certain(&z) {
-                return self.approximate(z, false);
+            if hi.is_finite() && !hi.is_zero() && hi.adjusted() < self.etiny() - 1 {
+                return self.extreme(negative, false);
             }
+            if hi.is_finite() {
+                let (lo, hi) = if negative { (-hi, -lo) } else { (lo, hi) };
+                let mut out = *self;
+                out.clear_status();
+                // Exclude an exact answer before accepting the inexact flags.
+                if let Some(rounded) = out.zeta_round(lo.clone(), hi.clone(), false)
+                    && (rounded < lo || rounded > hi)
+                {
+                    self.raise(out.status());
+                    return rounded;
+                }
+            }
+            let Some(next) = finer(p) else {
+                break;
+            };
+            p = next;
         }
         self.limit()
-    }
-
-    /// Far from the pole the ordinary Dirichlet sum is much shorter.
-    /// After k terms the tail is at most k^(1−t)/(t−1). For t ≥ p/2+2,
-    /// even k=100 leaves less than 10^(−p) in the omitted tail.
-    fn zeta_factor(&mut self, t: &Decimal) -> Decimal {
-        if *t < Decimal::from(self.p.div_ceil(2) + 2) {
-            return self.positive_zeta(t);
-        }
-        let mut sum = Decimal::ONE;
-        if *t <= Decimal::from(4 * (self.p + 8)) {
-            for k in 2..=100 {
-                let log = self.ln(&Decimal::from(k));
-                let exponent = -self.mul(t, &log);
-                let term = self.exp(&exponent);
-                if !term.is_finite() {
-                    return self.limit();
-                }
-                if term.adjusted() < -(self.p as i64 + 2) {
-                    break;
-                }
-                sum = self.add(&sum, &term);
-            }
-        }
-        sum
     }
 
     /// Evaluate the positive series, including internal reflection guard digits.
@@ -361,22 +337,61 @@ impl Context {
             None
         }
     }
+}
 
-    /// Reject an approximate result that lies too close to a rounding
-    /// boundary or midpoint to decide the final value safely.
-    fn certain(&self, v: &Decimal) -> bool {
-        if !v.is_finite() || v.is_zero() {
-            return true;
-        }
-        let digits = v.precision() as i64;
-        let cut = (digits - self.p as i64).max(self.etiny() - v.exp);
-        if !(14..=digits).contains(&cut) {
-            return true;
-        }
-        let r = v.coeff.low(cut as usize);
-        let error = Small(1_000_000_000_000);
-        let half = Small(5).scale(cut as usize - 1);
-        let gap = if r < half { half.sub(&r) } else { r.sub(&half) };
-        gap > error && r > error && Small(1).scale(cut as usize).sub(&r) > error
+/// Enclose the logarithm of the magnitude and determine the sign separately.
+fn reflected_log(
+    p: usize,
+    t: &Decimal,
+    half: &Decimal,
+) -> Result<(Interval<Decimal>, bool), ConversionError> {
+    let (mut down, mut up) = contexts(p);
+    let sine = Interval::new(down.sin_pi(half), up.sin_pi(half))?;
+    let negative = sine.as_bounds().1.is_sign_negative();
+    let magnitude = if negative { sine.reflected() } else { sine };
+    let gamma = Interval::new(down.log_gamma(t).0, up.log_gamma(t).0)?;
+    let mut work = Context {
+        p,
+        ..Context::DEFAULT
+    };
+    let two = Interval::decimal_point(2, 0);
+    let tau = Interval::new(down.pi(), up.pi())?.mul_with(&two, &mut work)?;
+    let log_tau = tau.ln_with(&mut work)?;
+    let log_ratio = gamma.sub_with(
+        &Interval::finite_point(t.clone()).mul_with(&log_tau, &mut work)?,
+        &mut work,
+    )?;
+    let factor = magnitude.mul_with(&zeta_factor(t, down, up)?, &mut work)?;
+    let log_factor = factor.mul_with(&two, &mut work)?.ln_with(&mut work)?;
+    Ok((log_ratio.add_with(&log_factor, &mut work)?, negative))
+}
+
+/// Bound ζ(t) with the Euler transform or an ordinary Dirichlet sum.
+fn zeta_factor(
+    t: &Decimal,
+    mut down: Context,
+    mut up: Context,
+) -> Result<Interval<Decimal>, ConversionError> {
+    let p = down.p;
+    if *t < Decimal::from(p.div_ceil(2) + 2) {
+        return Interval::new(down.positive_zeta(t), up.positive_zeta(t));
     }
+    let mut lo = Decimal::ONE;
+    let mut hi = Decimal::ONE;
+    if *t <= Decimal::from(4 * (p + 8)) {
+        for k in 2..=100 {
+            let (a, b) = power(k, t, None, p)?;
+            lo = down.add(&lo, &a);
+            hi = up.add(&hi, &b);
+            // The tail is bounded by k/(t−1) times k^(−t).
+            if b.adjusted() < -(p as i64 + 3) {
+                break;
+            }
+        }
+    }
+    // At k=100, t >= ceil(p/2)+2 gives k^(1−t)/(t−1) <= 10^(−p−2).
+    // For an early exit, the bound above is less than 100⋅10^(−p−3).
+    // If t > 4(p+8), 2^(−t)(1+2/(t−1)) < 2⋅10^(−p−8).
+    let tail = Decimal::raw(false, Small(1), -(p as i64 + 1));
+    Interval::new(lo, up.add(&hi, &tail))
 }

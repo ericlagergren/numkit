@@ -1,7 +1,8 @@
 # Large positive arguments for ordinary Bessel functions
 
 The [scalar expansion](../../crates/numkit/src/math/neumann/wave.rs)
-applies above 928 for [J](bessel.md) or when x exceeds twice the working precision for
+applies when x is large relative to order and working precision for
+[J](bessel.md), or when x exceeds twice the working precision for
 [Y](bessel-second.md). It also supplies both components of
 [Hankel functions](hankel.md) above 928. Both can switch to their convergent
 series when the Hankel remainder is too wide. The indexed zero
@@ -70,6 +71,16 @@ add an absolute error of twice the first omitted upper magnitude on
 both sides of the projected sum. This gives strict bounds even if the
 asymptotic series alone cannot yield all requested digits.
 
+For J, the same integral and term formula also hold at higher orders.
+If N ≥ n, the same omitted-term bound applies. Otherwise
+log(1+s²) ≤ s for s ≥ 0, so the magnitude of the derivative factor
+is bounded by exp((α−N)t/(4x)). The remaining gamma integral gives
+a multiplier (1−q)^(−n−1/2−N), with q = (α−N)/(4x).
+When x ≥ max(n²/16, 8(n+1)), q < 1/2 and
+−log(1−q) ≤ 2q. The multiplier is at most e^8 since
+(n+1/2+N)(α−N) ≤ n². After projection the implementation uses
+20,000 times the first omitted upper magnitude for this case.
+
 ## Phase, recurrence and rounding
 
 Evaluate [certified sine and cosine](certified-trig.md) in both
@@ -78,8 +89,9 @@ and storage. Rounding x before this reduction could
 change the phase by many periods. Only the amplitude and term ratios use the
 working enclosure of x.
 
-Use directed interval arithmetic for every term, the projection, and
-the recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
+Use directed interval arithmetic for every term and projection. The
+order-zero and order-one expansions can also be propagated through the
+recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
 can be applied after this linear recurrence. Use the [Chudnovsky bounds](constants.md)
 for π at p+8 places, directed multiplication and square root, and divide
 outward. Restore signs before rounding, including the odd-order J
