@@ -189,12 +189,17 @@ fn fusion_and_scaling_are_per_direction() -> Result {
     Ok(())
 }
 
-#[cfg(not(all(feature = "apd", feature = "apr")))]
 #[test]
-fn scalar_error_is_propagated() -> Result {
+fn sine_beyond_the_reduction_table() -> Result {
     use numkit::Bid256;
     let x = DualN::new(Bid256::parse_exact("1e32841")?, [Bid256::ONE, Bid256::ZERO]);
+    #[cfg(not(feature = "apd"))]
     assert_eq!(x.try_sin(), Err(ConversionError::Range));
+    #[cfg(feature = "apd")]
+    {
+        let (sin, cos) = x.value.try_sin_cos()?;
+        assert_eq!(x.try_sin()?, DualN::new(sin, [cos, Bid256::ZERO]));
+    }
     Ok(())
 }
 

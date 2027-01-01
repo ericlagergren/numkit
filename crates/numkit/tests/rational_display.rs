@@ -37,17 +37,17 @@ fn grammar_and_range() -> Result<(), ConversionError> {
     let long = format!("0.({})", "3".repeat(153));
     assert_eq!(Rational32::parse_decimal(&long)?, Rational32::new(1, 3)?);
     let longer = format!("0.({})", "3".repeat(154));
-    #[cfg(all(feature = "apd", feature = "apr"))]
+    #[cfg(feature = "apr")]
     assert_eq!(
         Rational256::parse_decimal(&longer)?,
         "1/3".parse::<Rational256>()?
     );
-    #[cfg(not(all(feature = "apd", feature = "apr")))]
+    #[cfg(not(feature = "apr"))]
     assert_eq!(Rational256::parse_decimal(&longer), Err(Range));
     assert_eq!(Rational256::parse_decimal("0e153")?, Rational256::ZERO);
-    #[cfg(all(feature = "apd", feature = "apr"))]
+    #[cfg(feature = "apr")]
     assert_eq!(Rational256::parse_decimal("0e154")?, Rational256::ZERO);
-    #[cfg(not(all(feature = "apd", feature = "apr")))]
+    #[cfg(not(feature = "apr"))]
     assert_eq!(Rational256::parse_decimal("0e154"), Err(Range));
     Ok(())
 }
