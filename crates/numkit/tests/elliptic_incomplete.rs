@@ -162,13 +162,13 @@ fn limits_and_undecided_rounding() -> Test {
         assert!(c.elliptic_pi_inc(&bad, &one, &one).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for mut c in [Context::UNLIMITED, Context::new(97)?] {
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.elliptic_pi_inc(&one, &one, &one).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     let hard: Decimal = format!("0.{}e-400", "9".repeat(300)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.elliptic_f(&hard, &one).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.elliptic_f(&hard, &one), c.round(&hard));
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

@@ -11,17 +11,6 @@ pub(super) const GUARD: usize = 48;
 /// Preserve the scalar series domain, independently of precision.
 const ARGUMENT: usize = 928;
 
-/// For k ≥ 3x, (x/2)^(2k)/(k!)² < (3x/(2k))^(2k) ≤ 4^(-k).
-/// At k ≥ 2(p+8) this is below 10^(-p-8). Higher orders only
-/// reduce the ratio to the leading term.
-pub(super) const fn term_bound(argument: usize, work: usize) -> u32 {
-    let size = 3 * argument;
-    let digits = 2 * (work + 8);
-    let bound = if size > digits { size } else { digits };
-    assert!(bound <= u32::MAX as usize);
-    bound as u32
-}
-
 /// Check the positive finite argument before any conversion, including
 /// sparse inputs far beyond machine integer range.
 pub(super) fn argument_ceiling(x: &Decimal, limit: usize) -> Option<usize> {
@@ -201,7 +190,7 @@ impl Context {
     /// Integer-order Bessel function of the first kind Jₙ(x).
     /// For 0 < |x| ≤ 928 the power series accepts |n| ≤ 1,539,948.
     /// Larger finite arguments use a Hankel expansion or a convergent
-    /// series for |n| ≤ 256 and adjusted exponents through 1,572,864.
+    /// series for |n| ≤ 256 when the phase reduction fits working storage.
     /// Exceeding a limit or failing to
     /// resolve cancellation or rounding returns NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
@@ -257,7 +246,7 @@ impl Context {
 
         let Some(size) = argument_ceiling(&x, ARGUMENT) else {
             if !modified && m <= WAVE_ORDER {
-                return self.large_bessel(&x, m, false, neg);
+                return self.large_bessel(&x, m, neg);
             }
             return self.limit();
         };

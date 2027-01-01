@@ -1,16 +1,12 @@
-//! Sine and cosine integrals from bounded alternating Taylor series.
+//! Sine and cosine integrals from directed Taylor and oscillatory tails.
 
 use num_integer::Integer;
 
-use super::{certified_log, constants};
-use crate::{BigInt, BigUint, Context, Decimal, Operand, Status, coeff::ten};
-
-/// Maximum requested significant digits for an inexact result.
-const PRECISION: usize = 512;
-/// Maximum fractional places, after taking the decimal exponent out of Si.
-const PLACES: usize = 1024;
-/// Maximum number of series terms in one attempt.
-const TERMS: usize = 2048;
+use super::{certified_log, constants, finer, oscillatory};
+use crate::{
+    BigInt, BigUint, Context, Decimal, Interval, Operand, Rounding,
+    coeff::{fits, ten},
+};
 
 /// Bound the magnitude of x / 10^k in units of 10^-w.
 fn scaled(x: &Decimal, k: i64, w: usize) -> (BigUint, BigUint) {
@@ -50,7 +46,7 @@ fn series(x: &Decimal, cosine: bool, k: i64, w: usize) -> Option<(BigInt, BigInt
     } else {
         (1u64, a, b)
     };
-    for _ in 0..TERMS {
+    loop {
         let negative = n % 4 >= 2;
         if negative {
             lo -= BigInt::from(right.clone());
@@ -59,11 +55,15 @@ fn series(x: &Decimal, cosine: bool, k: i64, w: usize) -> Option<(BigInt, BigInt
             lo += BigInt::from(left.clone());
             hi += BigInt::from(right.clone());
         }
-        let divisor = &scale * ((n + 1) * (n + 2).pow(2));
+        let next = n.checked_add(2)?;
+        let monotone = &scale * (u128::from(n + 1) * u128::from(next));
+        let divisor = monotone * next;
         left = left * &square_lo * n / &divisor;
         right = (right * &square_hi * n).div_ceil(&divisor);
-        n += 2;
-        if right <= BigUint::from(2u8) && square_hi <= &scale * ((n + 1) * (n + 2)) {
+        n = next;
+        if right <= BigUint::from(2u8)
+            && square_hi <= &scale * ((u128::from(n) + 1) * (u128::from(n) + 2))
+        {
             // Strictly decreasing terms from n onward. The tail lies
             // strictly between zero and the first omitted signed term.
             if negative {
@@ -74,16 +74,75 @@ fn series(x: &Decimal, cosine: bool, k: i64, w: usize) -> Option<(BigInt, BigInt
             return Some((lo, hi));
         }
     }
-    None
+}
+
+/// Reserve cancellation places before growing the Taylor series. The
+/// sum of absolute terms is bounded by e^x < 10^ceil(x), and the
+/// reduced sine first term has at most one extra integer digit.
+fn taylor(x: &Decimal, cosine: bool, p: usize) -> Option<(Decimal, Decimal)> {
+    let extra = if x.adjusted() < 0 {
+        0
+    } else {
+        let mut exact = Context::UNLIMITED;
+        usize::try_from(&exact.ceil(x)).ok()?
+    };
+    let w = p.checked_add(extra)?;
+    if w > Context::MAX_PRECISION || !fits(4 * w as u64 + 32) {
+        return None;
+    }
+    let k = if cosine { 0 } else { x.adjusted().min(0) };
+    let (lo, hi) = series(x, cosine, k, w)?;
+    let at_scale = |n| {
+        let mut y = Decimal::from(n);
+        y.exp = k - w as i64;
+        y
+    };
+    Some((at_scale(lo), at_scale(hi)))
+}
+
+/// At a distant argument, a phase-independent radius sometimes decides
+/// Si before the radian argument needs reduction. Otherwise use the
+/// phase and the two separately bounded rotated moments.
+fn tail(out: &mut Context, x: &Decimal, cosine: bool, p: usize, neg: bool) -> Option<Decimal> {
+    let mut work = Context {
+        p,
+        ..Context::DEFAULT
+    };
+    let inverse = oscillatory::outward(&mut work, |c| c.div(&Decimal::ONE, x)).ok()?;
+    let half_pi = if cosine {
+        oscillatory::point(Decimal::ZERO).ok()?
+    } else {
+        let half_pi = oscillatory::outward(&mut work, Context::frac_pi_2).ok()?;
+        if x.adjusted() > p as i64 {
+            // The modulus of 1/(1+iG/x) is strictly below one.
+            let radius = inverse.as_bounds().1;
+            let bound = Interval::new(-radius, radius.clone()).ok()?;
+            let (lo, hi) = half_pi.add_with(&bound, &mut work).ok()?.into_bounds();
+            if let Some(y) = oscillatory::project(out, lo, hi, neg) {
+                return Some(y);
+            }
+        }
+        half_pi
+    };
+    let mut down = work.with_rounding(Rounding::Floor);
+    let mut up = work.with_rounding(Rounding::Ceiling);
+    let (sin_lo, cos_lo) = down.sin_cos_certified(x);
+    let (sin_hi, cos_hi) = up.sin_cos_certified(x);
+    let sine = Interval::new(sin_lo, sin_hi).ok()?;
+    let cos = Interval::new(cos_lo, cos_hi).ok()?;
+    let part = oscillatory::components(&inverse, &sine, &cos, false, !cosine, &mut work).ok()?;
+    let correction = part.mul_with(&inverse, &mut work).ok()?;
+    let (lo, hi) = half_pi.sub_with(&correction, &mut work).ok()?.into_bounds();
+    oscillatory::project(out, lo, hi, neg)
 }
 
 impl Context {
     /// Sine integral Si(x) = ∫₀ˣ sin(t)/t dt. Preserves signed zeros.
     /// The limits at ±∞ are ±π/2.
     ///
-    /// Finite arguments require |x| ≤ 128. Inexact results require a
-    /// precision of 1 to 512 digits. An exceeded limit or undecided
-    /// rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+    /// Working digits and the number of terms follow the argument and
+    /// requested precision. An exact context or exhausted storage returns
+    /// NaN with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -98,7 +157,7 @@ impl Context {
 
     /// Real cosine integral Ci(x) = γ + ln(x) + ∫₀ˣ (cos(t)−1)/t dt
     /// for x > 0. Either zero returns negative infinity, as for [`Self::ln`].
-    /// Negative inputs raise [`Status::INVALID_OPERATION`]. The limit at
+    /// Negative inputs raise [`crate::Status::INVALID_OPERATION`]. The limit at
     /// positive infinity is +0. The work limits match [`Self::si`].
     pub fn ci(&mut self, x: &impl Operand) -> Decimal {
         self.trig_integral(&x.as_decimal(), true)
@@ -123,57 +182,46 @@ impl Context {
         if cosine && x.is_infinite() {
             return self.round(&Decimal::ZERO);
         }
-        if self.exact || self.p > PRECISION || (x.is_finite() && x.abs() > Decimal::from(128)) {
+        let Some(mut p) = self.places(0) else {
             return self.limit();
-        }
-        let k = if cosine || x.is_infinite() {
-            0
-        } else {
-            x.adjusted()
         };
-        let mut w = self.p + 32;
+        let u = x.abs();
         loop {
-            let (a, b) = if x.is_infinite() {
-                let pi = constants::circle(w, 1, 2);
-                (BigInt::from(pi.lo), BigInt::from(pi.hi))
-            } else if let Some(bounds) = series(x, cosine, k, w) {
-                bounds
+            let result = if x.is_infinite() {
+                let mut work = Context {
+                    p,
+                    ..Context::DEFAULT
+                };
+                oscillatory::outward(&mut work, Context::frac_pi_2)
+                    .ok()
+                    .and_then(|pi| {
+                        let (lo, hi) = pi.into_bounds();
+                        oscillatory::project(self, lo, hi, x.neg)
+                    })
+            } else if u >= Decimal::from(16 * p as u64) {
+                if cosine
+                    && !(Context {
+                        p,
+                        ..Context::DEFAULT
+                    })
+                    .reducible(&u)
+                {
+                    return self.limit();
+                }
+                tail(self, &u, cosine, p, x.neg)
             } else {
+                let Some((lo, hi)) = taylor(&u, cosine, p) else {
+                    return self.limit();
+                };
+                oscillatory::project(self, lo, hi, x.neg)
+            };
+            if let Some(y) = result {
+                return y;
+            }
+            let Some(next) = finer(p) else {
                 return self.limit();
             };
-            let (a, b) = if x.neg { (-b, -a) } else { (a, b) };
-            if a > BigInt::ZERO || b < BigInt::ZERO {
-                let endpoint = |n| {
-                    let mut y = Decimal::from(n);
-                    y.exp = k - w as i64;
-                    y
-                };
-                let lo = endpoint(a);
-                let hi = endpoint(b);
-                // Take the one-sided rounding limits from the interior.
-                // This preserves strict corrections such as Si(x) < x
-                // even if x³ is beyond the working exponent range.
-                let round = |v, upper| {
-                    let mut c = *self;
-                    c.clear_status();
-                    let y = c.near(v, upper);
-                    (y, c.status())
-                };
-                let (y, flags) = round(&lo, false);
-                let (z, other) = round(&hi, true);
-                if (y <= lo || y >= hi)
-                    && y.total_cmp(&z).is_eq()
-                    && flags == other
-                    && flags.contains(Status::INEXACT)
-                {
-                    self.raise(flags);
-                    return y;
-                }
-            }
-            if w == PLACES {
-                return self.limit();
-            }
-            w = (2 * w).min(PLACES);
+            p = next;
         }
     }
 }

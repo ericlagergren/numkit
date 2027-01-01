@@ -1,6 +1,6 @@
 # Incomplete Legendre elliptic integrals
 
-With `alloc`, the [three Context methods](../../crates/numkit/src/math/legendre.rs)
+With `special`, the [three Context methods](../../crates/numkit/src/math/legendre.rs)
 accept decimal operands and return a `Decimal`. Each integrates from
 0 to amplitude φ in radians. The parameter m is the squared modulus,
 and n is the characteristic of the third kind.
@@ -18,7 +18,6 @@ preserve signed zeros. When m and the applicable n are zero, round φ
 directly. NaNs propagate and signaling NaNs and infinite inputs raise
 `INVALID_OPERATION`.
 
-Nontrivial evaluations require 1 through 96 requested digits.
 Unsupported finite arguments, excessive precision and unresolved
 evaluations return quiet NaN with `INSUFFICIENT_STORAGE`.
 
@@ -66,8 +65,8 @@ z = sin²θ is 2n/(1−nz) + m/(1−mz). It increases and has the sign
 of m + 2n − 3mnz. A sign test at either endpoint can establish the
 side of the amplitude even if the cubic correction vanishes.
 
-Start p at 24 digits above the request and double up to 256 working
-digits. Allow 256 sine steps and 10p integrated terms per attempt.
+Start p at 32 digits above the request and double on disagreement.
+Allow 2p sine steps and 10p integrated terms per attempt.
 Round from inside both strict bounds, after applying odd symmetry.
 Require agreement on the representation and flags, an interval
 excluding zero and a rounded result outside the open bounds to
@@ -82,5 +81,11 @@ identities, tiny corrections, traps and work limits.
 
 ```sh
 python3 -B tools/elliptic_incomplete.py
-cargo test --locked -p numkit --features alloc --test elliptic_incomplete
+cargo test --locked -p numkit --features special --test elliptic_incomplete
 ```
+
+The [extended tests](../../crates/numkit/tests/special_precision.rs)
+check both the value and status against strict [Arb and Acb brackets](../../tools/special_precision.py).
+Precision growth requires available coefficient storage and a working
+context within `Context::MAX_PRECISION`. Refinement has no general
+termination guarantee at a rounding boundary.

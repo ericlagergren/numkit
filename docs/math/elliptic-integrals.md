@@ -11,8 +11,7 @@ They accept negative parameters too. The integration range is 0 ≤ θ ≤ π/2.
 
 Values above 1 signal invalid operation. At negative infinity K tends
 to zero and E tends to positive infinity. NaNs follow the Context rules.
-Calls with finite m < 1 support up to 512 requested digits. Exceeding
-the precision or iteration limits or failing to decide rounding returns
+Exhausted workspace or a failed enclosure returns
 quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Arithmetic-geometric iteration
@@ -43,11 +42,11 @@ The implementation forms 1 − m before rounding the parameter. For
 u > 0 the triangle inequality gives 0 < E(−u) − √u ≤ π/2. When these
 corrections are sufficiently small, only their sign affects rounding.
 
-Each attempt uses up to 96 iterations. The working precision starts 48
-digits above the request and doubles up to 2,048 digits when endpoints
+Each attempt allows 72 + floor(log₂ p) steps at working precision p,
+accounting for the exponent width and quadratic convergence. Working
+precision starts 48 digits above the request and doubles when endpoints
 disagree on the result or its flags. The large negative shortcut for E
-uses directed roots at 12 guard digits and reports an inconclusive result
-if their one-sided roundings differ. There is no formal proof of the
+starts with 12 guard digits and rechecks its applicability on retry. There is no formal proof of the
 implementation's rounding guarantees.
 
 The [tests](../../crates/numkit/tests/elliptic_integrals.rs) compare all
@@ -99,11 +98,10 @@ R = (π/2)(au+b)/(u+p), by partial fractions. Hence R/u ≤ Π ≤ R/v.
 Every update and the final bounds use outward-rounded decimal intervals.
 The gap between u and v decides when to form these bounds.
 
-Working precision starts 48 digits above the request and doubles up to
-2,048 digits. A result requires both endpoints to agree on the rounded
+Working precision starts 48 digits above the request and doubles on disagreement. A result requires both endpoints to agree on the rounded
 representation and flags, with the rounded value outside the interval.
-Each attempt permits 96 duplication steps. Exceeding 512 requested
-digits, an unrepresentable intermediate, an exact context or unresolved
+The step estimate grows with precision as for K and E. An
+unrepresentable intermediate, an exact context or unresolved
 rounding gives a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 [Tests](../../crates/numkit/tests/elliptic_third.rs) check all ten modes,
@@ -113,5 +111,11 @@ brackets with python-flint 0.9.0.
 
 ```sh
 python3 tools/elliptic_third.py > crates/numkit/tests/elliptic_third.txt
-cargo test --locked --features alloc --test elliptic_third
+cargo test --locked --features special --test elliptic_third
 ```
+
+The [extended tests](../../crates/numkit/tests/special_precision.rs)
+check both the value and status against strict [Arb and Acb brackets](../../tools/special_precision.py).
+Precision growth requires available coefficient storage and a working
+context within `Context::MAX_PRECISION`. Refinement has no general
+termination guarantee at a rounding boundary.

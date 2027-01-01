@@ -63,6 +63,8 @@ pub(crate) mod tanh_sinh;
 #[cfg(feature = "special")]
 mod legendre;
 mod odd;
+#[cfg(feature = "special")]
+mod oscillatory;
 mod trig;
 #[cfg(feature = "special")]
 mod trig_integrals;

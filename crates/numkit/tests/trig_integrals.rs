@@ -56,7 +56,7 @@ fn compare(c: Context, [x, sl, sh, cl, ch]: &[Decimal; 5]) {
 #[test]
 fn arb_intervals_in_every_rounding_mode() -> Test {
     let rows = cases()?;
-    assert_eq!(rows.len(), 17);
+    assert_eq!(rows.len(), 22);
     for row in rows {
         for mode in MODES {
             compare(Context::new(40)?.with_rounding(mode), &row);
@@ -66,11 +66,18 @@ fn arb_intervals_in_every_rounding_mode() -> Test {
 }
 
 #[test]
-fn maximum_precision_and_argument() -> Test {
-    compare(
-        Context::new(512)?,
-        cases()?.last().ok_or("missing reference")?,
-    );
+fn precision_beyond_former_limit() -> Test {
+    let rows = cases()?;
+    for (argument, precision) in [("128", 512), ("128.001", 730), ("50000.0625", 730)] {
+        let argument = argument.parse()?;
+        let row = rows
+            .iter()
+            .find(|row| row[0] == argument)
+            .ok_or("missing reference")?;
+        for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+            compare(Context::new(precision)?.with_rounding(mode), row);
+        }
+    }
     Ok(())
 }
 
@@ -145,21 +152,73 @@ fn zeros_infinities_and_nan() -> Test {
 }
 
 #[test]
-fn work_limits_and_unresolved_bounds() -> Test {
-    for mut c in [Context::new(513)?, Context::UNLIMITED] {
-        assert_eq!(c.si(&Decimal::ZERO), Decimal::ZERO);
-        assert!(c.ci(&Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+fn exact_context_and_deep_refinement() -> Test {
+    let mut exact = Context::UNLIMITED;
+    assert_eq!(exact.si(&Decimal::ZERO), Decimal::ZERO);
+    assert!(exact.ci(&Decimal::ONE).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     let mut c = Context::DEFAULT;
-    assert!(c.ci(&Decimal::from(129)).is_nan());
-    assert!(c.si(&Decimal::new(-12801, 2)).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let hard: Decimal = format!("1.{}1e-1000", "0".repeat(1100)).parse()?;
     for mode in [Rounding::Floor, Rounding::HalfEven] {
         c.rounding = mode;
-        assert!(c.si(&hard).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        assert_eq!(c.si(&hard), "1e-1000".parse()?);
+        assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_sine_integral_can_skip_radian_reduction() -> Test {
+    let sparse: Decimal = "1e999999999999999999".parse()?;
+    for mode in MODES {
+        let mut c = Context::new(70)?.with_rounding(mode);
+        assert_eq!(c.si(&sparse), c.frac_pi_2());
+        assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    let mut c = Context::DEFAULT;
+    assert!(c.ci(&sparse).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+#[ignore = "native timing benchmark"]
+fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    let rows = cases()?;
+    println!("arch,operation,argument,digits,nanoseconds");
+    for (argument, precision) in [
+        ("12.75", 40),
+        ("128.001", 730),
+        ("50000.0625", 730),
+        ("1e90", 40),
+    ] {
+        let x: Decimal = argument.parse()?;
+        let row = rows
+            .iter()
+            .find(|row| row[0] == x)
+            .ok_or("missing reference")?;
+        let mut c = Context::new(precision)?;
+        compare(c, row);
+        let operations = [
+            ("si", Context::si as fn(&mut Context, &Decimal) -> Decimal),
+            ("ci", Context::ci),
+        ];
+        for (operation, evaluate) in operations {
+            let mut samples = [0; 5];
+            for sample in &mut samples {
+                let start = Instant::now();
+                let _ = black_box(evaluate(&mut c, black_box(&x)));
+                *sample = start.elapsed().as_nanos();
+            }
+            samples.sort_unstable();
+            println!(
+                "{},{operation},{argument},{precision},{}",
+                std::env::consts::ARCH,
+                samples[2]
+            );
+        }
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 # Sine and cosine integrals
 
-With `alloc`, call `Context::si` or `Context::ci` on a decimal operand.
+With `special`, call `Context::si` or `Context::ci` on a decimal operand.
 Both take arguments in radians and return `Decimal`.
 
 | Method | Definition | At zero | At infinity |
@@ -12,12 +12,11 @@ Si is odd. Ci uses the positive real branch. Negative arguments to Ci,
 including −∞, return quiet NaN with `INVALID_OPERATION`. NaNs propagate,
 with signaling NaNs quieted and `INVALID_OPERATION` raised.
 
-Finite nonzero arguments require |x| ≤ 128. Inexact results, including
-Si at infinity, require 1 to 512 significant digits. The
-[implementation](../../crates/numkit/src/math/trig_integrals.rs)
-returns quiet NaN with `INSUFFICIENT_STORAGE` when a limit is exceeded
-or the bounds remain undecided. It has no large-argument asymptotic
-expansion or machine-verified rounding proof.
+The [implementation](../../crates/numkit/src/math/trig_integrals.rs)
+chooses between convergent Taylor series and a certified
+[oscillatory tail](oscillatory-tails.md). It raises
+`INSUFFICIENT_STORAGE` when an exact context requires an inexact
+result, allocation fails or the working precision cannot grow further.
 
 ## Series and rounding
 
@@ -49,23 +48,27 @@ zero and both limits agree on the representation and flags. Require
 the rounded result outside the open interval to establish inexactness.
 Only these final flags reach the caller.
 
-Start w at the requested precision plus 32 places. Double w as needed
-up to 1,024 places, with at most 2,048 terms per attempt. Near a zero
-of Ci, cancellation can require many more places than the answer's
-significant digits.
+Start at the requested precision plus 32 places. The Taylor path
+reserves an additional ceil(u) places for cancellation, since the sum
+of absolute magnitudes is bounded by exp(u). When u is at least
+16 times the working precision, use the oscillatory tail. Double the
+working precision when an enclosure fails to decide the rounding.
+Near a zero of Ci, cancellation can require many more places than the
+answer's significant digits.
 
 ## Independent checks
 
 The [generator](../../tools/trig_integrals.py) uses python-flint 0.9.0
-at 660 decimal digits to enclose each value with Arb. The
+at 1,050 decimal digits to enclose each value with Arb. The
 [tests](../../crates/numkit/tests/trig_integrals.rs) round both
 [reference bounds](../../crates/numkit/tests/trig_integrals.txt) at
 40 digits in all ten modes. Cases include both sides of the first
-Ci zero, a point near the second zero, tiny arguments and 512-digit
-results at |x| = 128. Other checks cover exponent limits, status,
-traps, the logarithmic singularity and unresolved bounds.
+Ci zero, a point near the second zero, tiny arguments and 730-digit
+results on both sides of the Taylor and oscillatory dispatch. Other
+checks cover sparse phase, refinement through more than 1,100 input
+digits, exponent limits, status, traps and the logarithmic singularity.
 
 ```sh
 python3 -B tools/trig_integrals.py
-cargo test --locked -p numkit --features alloc --test trig_integrals
+cargo test --locked -p numkit --features special --test trig_integrals
 ```

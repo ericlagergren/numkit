@@ -1,6 +1,6 @@
 # Normalized Fresnel integrals
 
-With `alloc`, `Context::fresnel_c(x)` and `Context::fresnel_s(x)` take
+With `special`, `Context::fresnel_c(x)` and `Context::fresnel_s(x)` take
 decimal operands and return `Decimal`. The normalization matters.
 
 | Method | Integral from 0 to x | Leading term at zero |
@@ -14,11 +14,11 @@ and signaling NaNs raise `INVALID_OPERATION`.
 
 ## Evaluation and limits
 
-The [series implementation](../../crates/numkit/src/math/fresnel.rs)
-supports nonzero finite |x| ≤ 16 and 1 to 512 requested digits. For
-other finite nonzero inputs, unlimited precision, or an unresolved
-evaluation, it returns quiet NaN and raises `INSUFFICIENT_STORAGE`.
-There is no asymptotic expansion for large arguments.
+The [implementation](../../crates/numkit/src/math/fresnel.rs) chooses
+between Taylor series and a certified [oscillatory tail](oscillatory-tails.md).
+An exact context, exhausted allocation or an unresolved evaluation at the
+largest working precision raises `INSUFFICIENT_STORAGE` and returns a
+quiet NaN.
 
 Work with the magnitude u = |x| and z = πu²/2. Integrating the Taylor
 terms gives u times a sum of alternating magnitudes
@@ -35,24 +35,25 @@ Keep its direction when rounding each leading bound. Cubing a
 normalized mantissa separately from its decimal exponent avoids
 underflow of u³ before the final rounding.
 
-For a request of p digits, start at p+48 working digits and double as
-needed to handle cancellation, up to 1,024 digits. Each attempt allows
-4,096 series steps. Accept only if the endpoints agree on a rounded
-representation and flags and the rounded result can be distinguished
-from the exact value. Only the selected result affects the caller's
-status. These checks have no machine-verified rounding proof.
+For a request of p digits, start at p+48 working digits. The Taylor
+path reserves an additional ceil(u²) places for cancellation because
+exp(πu²/2) < 10^(u²). When a lower square enclosure reaches 12 times
+the working precision, use the oscillatory tail. Double the working
+precision when the enclosure fails to decide the rounding or the
+result's exactness. Only the final flags reach the caller.
 
 ## Independent checks
 
 The [generator](../../tools/fresnel.py) uses python-flint 0.9.0 to
-bound each normalized integral with Arb at 660 decimal digits. Each
+bound each normalized integral with Arb at 1,050 decimal digits. Each
 [fixture](../../crates/numkit/tests/fresnel.txt) contains an argument
 and two adjacent decimal bounds per integral. The
 [tests](../../crates/numkit/tests/fresnel.rs) compare 40-digit results
-for both functions in all ten modes, plus 512-digit results at x = 16,
-tiny corrections, restricted exponents, traps and work limits.
+for both functions in all ten modes, 730-digit results on both sides of
+the Taylor and oscillatory dispatch, tiny corrections, sparse phase
+axes, restricted exponents and traps.
 
 ```sh
 python3 -B tools/fresnel.py
-cargo test --locked -p numkit --features alloc --test fresnel
+cargo test --locked -p numkit --features special --test fresnel
 ```

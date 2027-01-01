@@ -2,11 +2,6 @@
 
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Status};
 
-/// Maximum requested digits.
-const PRECISION: usize = 96;
-/// Maximum working precision after refinement.
-const WORK: usize = 256;
-
 /// Directed endpoints for a partial sum or coefficient.
 type Bounds = Interval<Decimal>;
 /// Private result, including arithmetic or work limits.
@@ -23,7 +18,7 @@ enum Kind<'a> {
 }
 
 /// Exact small integer.
-fn point(n: u32) -> Evaluation {
+fn point(n: u128) -> Evaluation {
     Bounds::singleton(Decimal::from(n))
 }
 
@@ -33,7 +28,7 @@ fn sine(x: &Bounds, c: &mut Context) -> Evaluation {
     let mut term = x.clone();
     let mut sum = x.clone();
     let cutoff = x.as_bounds().1.adjusted() - c.p as i64 + 8;
-    for j in 1..=256 {
+    for j in 1..=2 * c.p as u128 {
         term = term
             .mul_with(&square, c)?
             .div_with(&point(2 * j * (2 * j + 1))?, c)?;
@@ -116,7 +111,7 @@ fn bounds(x: &Decimal, parameter: &Decimal, kind: &Kind<'_>, p: usize) -> Evalua
     let mut third = one.clone();
     let mut power = one.clone();
     let mut sum = one;
-    for k in 1..=10 * p as u32 {
+    for k in 1..=10 * p as u128 {
         power = power.mul_with(&q, c)?;
         let upper = power.as_bounds().1;
         if upper.adjusted() < -(p as i64) + 8 {
@@ -165,8 +160,7 @@ impl Context {
     /// m (the squared modulus). Preserve the sign of zero.
     ///
     /// The supported real range is |φ| ≤ 1, |m| ≤ 1 and, for the
-    /// third kind, |n| ≤ 1. Nontrivial results require at most 96
-    /// requested digits. Infinite inputs signal invalid operation.
+    /// third kind, |n| ≤ 1. Infinite inputs signal invalid operation.
     /// Exceeded limits or unresolved rounding return quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -223,10 +217,18 @@ impl Context {
         if x.is_zero() || (m.is_zero() && n.is_zero()) {
             return self.round(x);
         }
-        if self.exact || self.p > PRECISION {
+        if self.exact {
             return self.limit();
         }
-        let mut p = self.p + 24;
+        // Near zero the magnitude is below 2|x|, with the same sign.
+        // Project below the destination grid before a scratch operation
+        // can enclose the nonzero argument by an interval touching zero.
+        if x.adjusted() < self.etiny() - 2 {
+            return self.signal_underflow(x.neg);
+        }
+        let Some(mut p) = self.places(0) else {
+            return self.limit();
+        };
         loop {
             let Ok(interval) = bounds(x, m, &kind, p) else {
                 return self.limit();
@@ -251,10 +253,10 @@ impl Context {
                     return a;
                 }
             }
-            if p == WORK {
+            let Some(next) = crate::math::finer(p) else {
                 return self.limit();
-            }
-            p = (p * 2).min(WORK);
+            };
+            p = next;
         }
     }
 }

@@ -1,6 +1,6 @@
 # Integer-order Bessel functions of the second kind
 
-With `alloc`, [`Context::bessel_y(n,x)` and `Context::bessel_k(n,x)`](../../crates/numkit/src/math/neumann.rs)
+With `special`, [`Context::bessel_y(n,x)` and `Context::bessel_k(n,x)`](../../crates/numkit/src/math/neumann.rs)
 take an `i32` order and a decimal operand. Both return `Decimal`. At
 order zero and x = 1, Y₀ is about 0.088257 and K₀ is about 0.421024.
 
@@ -16,13 +16,12 @@ At zero use the right-hand limit. Apply the order symmetry also at
 zero and infinity. NaNs propagate, quieting signaling inputs with
 `INVALID_OPERATION`.
 
-The logarithmic series applies for 10⁻¹⁰⁰⁰ ≤ x ≤ 672 for Y and
-10⁻¹⁰⁰⁰ ≤ x ≤ 336 for K. Above 672, Y uses a
-[Hankel expansion](bessel-wave.md) for adjusted exponents through
-1,572,864. K retains the series limit. Both support |n| ≤ 64 and
-1 through 256 significant digits. Exceeded work limits and unresolved
-rounding return quiet NaN with `INSUFFICIENT_STORAGE`. There is no
-formal proof of correct rounding.
+The logarithmic series handles arguments comparable to the requested
+precision. Larger arguments use a [Hankel expansion](bessel-wave.md)
+for Y and a real-axis Laplace expansion for K. The kernels refine until
+rounding and inexactness are decided or working storage is exhausted.
+An exact context gives quiet NaN with `INSUFFICIENT_STORAGE` for
+nonzero finite arguments.
 
 ## Starting orders and recurrence
 
@@ -50,15 +49,15 @@ for large x.
 
 ## Error bounds and work limits
 
-Stop before term m when x ≤ m+1 and aₘ < 10^(−p−8) for p working
-digits. Then a_(m+j) ≤ aₘ/4ʲ. Throughout the series domain |L| < 2,305 and
-m ≤ 2,016, so Hₘ ≤ 1 + ln(m) < 9 and |L−H_(m+j)| < 4,000+j. After extracting aₘ/4ʲ, both
-tails have term magnitudes bounded by
-`(1+2(m+1)·4001)(1+j)²`. Since the sum of (1+j)²/4ʲ for j ≥ 0
-is less than 3, and 3(1+2·2017·4001) < 10⁸, a strict absolute
-bound for either tail is 10⁸ aₘ. This is an absolute bound on F
-and G before division and recurrence. Propagate the resulting intervals
-through both operations.
+After x ≤ m+1, the unweighted magnitudes satisfy
+`a_(m+j) ≤ a_m/4^j` for j ≥ 0. At that point the working interval
+for `L−H_(m−1)` gives B ≥ 1 + |L−H_(m−1)|. Each subsequent harmonic
+update adds at most one to its absolute value, so
+`|L−H_(m+j)| ≤ B(1+j)`. Also `m+j ≤ m(1+j)` for m ≥ 1. Thus the
+omitted magnitudes of both F and G are at most
+`a_m (1+2mB) (1+j)^2/4^j`. The sum of the geometric weights is
+80/27, so the code uses an outward bound of `3a_m (1+2mB)` and
+stops when it falls below the working unit.
 
 For tiny x and positive n set A = 2^(n−1) (n−1)! / xⁿ. The ratio Kₙ/A
 is the average of exp(−x²/(4t)) with respect to the density
@@ -72,35 +71,62 @@ for v > 0 gives
 When the adjusted exponent of x is below −p−4, use these strict bounds
 to preserve directed rounding just below a terminating leading term.
 
-The unweighted sum of absolute magnitudes is I₀(x) ≤ exp(x)
-< 10^(x/2). For Y reserve ceil(x/2) additional digits beyond the
-usual 48 guard digits. K decays on the exp(−x) scale, so reserve
-ceil(x) digits for cancellation. With 640 working digits and at most
-256 requested digits, 640 − 256 − 48 = 336 places remain. This gives
-the series limits of 672 and 336. These initial precision choices
-do not establish accuracy by themselves. The directed intervals
-include the harmonic weights and losses in the order recurrence.
+Both K and Y use a separately stored power of ten near zero, where an
+intermediate reciprocal can exceed the normal work exponent range. The
+K bound above gives Kₙ > x^(−n)/2 for n ≥ 1 and x < 1/2.
+For Y, when x < 0.01, let r = x²/4. Since aₖ ≤ r^k, Hₖ ≤ k,
+|L| > 1 and `x|L| ≤ x+sqrt(x) ≤ 0.11`, summing the geometric
+bounds gives F < 0, x|F| < 1/2 and |G−1| < 1/2. In particular,
+−Y₁ > 1/(4x) and −Y₁ > −Y₀ > 0. If Aⱼ = −Yⱼ ≥ Aⱼ₋₁ > 0,
+then Aⱼ₊₁ ≥ (2j/x−1)Aⱼ > Aⱼ/x. Thus Yₙ < −x^(−n)/4 for
+n ≥ 1. These inequalities decide overflow before the order recurrence
+when x is small enough.
 
-Double p up to 640 working digits, with eight additional places for
-constants. The [first-kind term estimate](bessel.md#guard-digits-and-tail-size)
-also applies to aₘ, whose leading term is one. The index bound is
-max(3·672, 2(640+8)) = 2,016. The order, argument and precision
-budgets still limit this implementation under
-[#1085](https://github.com/ericlagergren/numkit/issues/1085).
-Require nonzero bounds of
-one sign and agreement on the representation and flags from inside
-the open interval. The rounded result must lie outside the open
-interval to establish inexactness. Only the agreed flags reach the caller.
+Start at the requested precision plus 48 digits. Reserve ceil(x/2)
+additional digits for Y's logarithmic series and ceil(x) for K's series.
+The former accounts for absolute term growth up to exp(x). The latter
+also accounts for the expected decay exp(−x). Verify the resulting
+rounding independently of these initial precision estimates. Double the
+working precision on a miss. When the chosen large-argument expansion has
+an error floor, this refinement eventually switches to the convergent
+series. Require nonzero bounds of one sign and agreement on the value
+and flags from inside the open interval. The rounded result must lie
+outside the open interval to establish inexactness.
+
+## Positive real expansion for K
+
+For x > 0 the [normalized Laplace integral](bessel-wave.md) has
+`(1+t/(2x))^(n−1/2)` in place of the complex factor. For n = 0, 1 and
+k ≥ 1, its kth derivative has constant sign and magnitude bounded by
+its value at t = 0. The signed Taylor remainder is therefore bounded
+by the first omitted term after gamma integration. The same term
+magnitudes as on the imaginary axis apply, with signs alternating from
+negative at the first term of K₀ and from positive for K₁. Use this
+expansion when x > 16 times the working precision. Apply the positive
+order recurrence before multiplying by `sqrt(π/(2x)) exp(−x)`. Keep
+the exponent of exp(−x) separate until the destination rounding.
+
+For independently decidable underflow, use
+`K_n(x)=∫ exp(−x cosh(t)) cosh(nt) dt` over t ≥ 0. With
+cosh(t) ≥ 1+t²/2 and cosh(nt) ≤ exp(nt), completing the square and
+extending the Gaussian integral gives
+`K_n(x) < exp(−x+n²/(2x)) sqrt(2π/x)`. For x ≥ max(1,n) this is
+below `3 exp(−x/2)`. If x ≥ 6(2−Etiny) as well, the bound is below
+one tenth of the smallest positive destination value.
+
+The [Z3 checks](../../proofs/bessel_second.py) cover the harmonic
+and derivative tail inequalities, the Laplace coefficient signs
+and the sparse underflow test.
 
 ## Independent verification
 
 The [generator](../../tools/bessel_second.py) uses python-flint 0.9.0
-at 560 decimal digits, increasing to 2,250 digits at 10⁻¹⁰⁰⁰. The
+at 1,250 decimal digits, increasing to 2,250 for the tiny arguments. The
 [tests](../../crates/numkit/tests/bessel_second.rs) compare both
 [Arb endpoints](../../crates/numkit/tests/bessel_second.txt) in ten
-modes at 40 digits, plus 256-digit results at x = 64. Cases cover
-zeros of Y, order recurrences, signs, exponent limits, traps and
-unresolved rounding.
+modes at 40 digits, and 390-digit results at x = 337 and 16384.125. Cases cover zeros
+of Y, orders above 64, signs, tiny and sparse arguments, exponent
+limits, traps and refinement past the former working limit.
 
 The [large-argument tests](../../crates/numkit/tests/bessel_large.rs)
 check Y₀ and Y₁ at 96 in all modes with 39 digits, arguments on either
@@ -109,5 +135,5 @@ series limits. See the [generation commands](bessel.md#guard-digits-and-tail-siz
 
 ```sh
 python3 -B tools/bessel_second.py
-cargo test --locked -p numkit --features alloc --test bessel_second
+cargo test --locked -p numkit --features special --test bessel_second
 ```

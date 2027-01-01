@@ -1,6 +1,6 @@
 //! Complete Legendre integral of the third kind by positive duplication.
 
-use super::{PRECISION, STEPS, WORK};
+use super::steps;
 use crate::{Context, ConversionError, Decimal, Interval, Operand, Rounding, Status};
 
 /// Evaluate Π(n|m) without subtracting two large symmetric integrals.
@@ -23,7 +23,7 @@ fn bounds(n: &Decimal, m: &Decimal, digits: usize) -> Result<Interval<Decimal>, 
     let mut p = complement(n, &mut c)?;
     let mut a = one.clone();
     let mut b = one.div_with(&p, &mut c)?;
-    for _ in 0..STEPS {
+    for _ in 0..steps(digits) {
         let product = u.mul_with(&v, &mut c)?;
         let g = product.div_with(&p, &mut c)?;
         let next_a = a.add_with(&b.div_with(&p, &mut c)?, &mut c)?;
@@ -66,7 +66,7 @@ impl Context {
     /// argument gives zero if the other is below one and is invalid at
     /// the singular boundary. For n = 0 use [`Self::elliptic_k`].
     ///
-    /// Nontrivial results require at most 512 requested digits. Unresolved
+    /// Unresolved
     /// rounding or exhaustion returns NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -101,10 +101,12 @@ impl Context {
             self.raise(Status::DIVISION_BY_ZERO);
             return Decimal::INFINITY;
         }
-        if self.exact || self.p > PRECISION {
+        if self.exact {
             return self.limit();
         }
-        let mut digits = self.p + 48;
+        let Some(mut digits) = self.places(16) else {
+            return self.limit();
+        };
         loop {
             let Ok(enclosure) = bounds(&n, &m, digits) else {
                 return self.limit();
@@ -126,10 +128,10 @@ impl Context {
                 self.raise(flags);
                 return left;
             }
-            if digits == WORK {
+            let Some(next) = crate::math::finer(digits) else {
                 return self.limit();
-            }
-            digits = (2 * digits).min(WORK);
+            };
+            digits = next;
         }
     }
 }

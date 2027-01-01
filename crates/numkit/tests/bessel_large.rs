@@ -28,17 +28,6 @@ fn check_arb(data: &str, expected: usize) -> Test {
         let n = order.parse()?;
         let x: Decimal = arg.parse()?;
         let p = digits.parse()?;
-        if group == "limit" {
-            let mut cx = Context::new(p)?;
-            let result = match kind {
-                "j" => cx.bessel_j(n, &x),
-                "y" => cx.bessel_y(n, &x),
-                _ => return Err("unexpected limit case".into()),
-            };
-            assert!(result.is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-            continue;
-        }
         let modes: &[Rounding] = match group {
             "all" | "tiny" => &MODES,
             "directed" => &[Rounding::Ceiling, Rounding::Floor],
@@ -89,7 +78,7 @@ fn check_arb(data: &str, expected: usize) -> Test {
 
 #[test]
 fn strict_arb_enclosures() -> Test {
-    check_arb(include_str!("bessel_large.txt"), 107)
+    check_arb(include_str!("bessel_large.txt"), 108)
 }
 
 #[test]
@@ -126,21 +115,21 @@ fn large_order_limits_and_parity() -> Test {
 #[test]
 fn guard_budgets_and_sparse_input() -> Test {
     let mut c = Context::new(34)?;
-    let huge: Decimal = "1e999999999".parse()?;
+    let huge: Decimal = "1e999999999999999999".parse()?;
     for x in [Decimal::new(92801, 2), huge.clone()] {
         assert!(c.bessel_i(0, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for x in ["1e1572865".parse()?, huge.clone()] {
-        assert!(c.bessel_j(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.bessel_y(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for x in [Decimal::new(33601, 2), huge] {
-        assert!(c.bessel_k(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    assert!(c.bessel_j(0, &huge).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.bessel_y(0, &huge).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let z = c.bessel_k(0, &huge);
+    assert!(z.is_zero() && !z.is_sign_negative());
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::INEXACT | Status::SUBNORMAL)
+    );
     Ok(())
 }
 

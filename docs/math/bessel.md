@@ -8,7 +8,7 @@ For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
 
 The power series supports |x| ≤ 928 and |n| ≤ 1,539,948. Above that
 argument limit J uses a [Hankel expansion](bessel-wave.md) or the convergent
-series for |n| ≤ 256 and adjusted exponents through 1,572,864. I uses
+series for |n| ≤ 256 when phase reduction fits working storage. I uses
 the power series within |x| ≤ 928. Unsupported inputs, exact contexts
 and unresolved rounding return a quiet NaN with `INSUFFICIENT_STORAGE`.
 NaNs follow the context propagation rules. The following special cases are

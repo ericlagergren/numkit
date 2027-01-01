@@ -118,7 +118,7 @@ fn domain_special_inputs_and_status() -> Test {
 
 #[test]
 fn limits_and_destination_flags() -> Test {
-    for mut c in [Context::UNLIMITED, Context::new(513)?] {
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.elliptic_e(&(-Decimal::ONE)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
         assert_eq!(c.elliptic_e(&Decimal::ONE), Decimal::ONE);
