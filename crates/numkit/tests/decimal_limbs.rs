@@ -236,6 +236,10 @@ fn inline_division_preserves_quantum_and_status() {
         (13, 625, -2),
         (u128::from(u64::MAX) - 1, 5, 0),
         (1, 10u128.pow(19), 0),
+        (1, word_boundary - 1, 0),
+        (1, word_boundary, 0),
+        (1, 10u128.pow(38) - 1, 0),
+        (10u128.pow(19) - 1, 1, 0),
         (3, 6, 0),
         (800, 2, -2),
         (120, 30, 0),
@@ -261,7 +265,7 @@ fn inline_division_preserves_quantum_and_status() {
         let y = Decimal::from(b);
         for neg in [false, true] {
             let x = Decimal::from_parts(neg, BigUint::from(a), e).unwrap();
-            for p in [1, 16, 17, 18, 34, 36, 37] {
+            for p in [1, 16, 17, 18, 19, 20, 34, 36, 37] {
                 for mode in MODES {
                     let exact = (neg, BigUint::from(a), e);
                     let (want, flags) = rounded(exact, &d, p, mode);

@@ -431,8 +431,14 @@ impl Context {
         // its high half is below the divisor. A longer dividend scales the
         // divisor instead, which then has at most as many digits.
         let places = from.saturating_sub(to);
-        let z = if self.p <= 17 && from >= to {
-            // A one-word quotient leaves at most three dividend limbs.
+        // For a one-word divisor on AArch64 the normalized word kernel
+        // wins at precisions 18 and 19. Two-word divisors still benefit
+        // from computing a single quotient word.
+        let single =
+            self.p <= 17 || (self.p <= 19 && (!cfg!(target_arch = "aarch64") || b >> 64 != 0));
+        let z = if single && from >= to {
+            // Up to 19 quotient digits fit one word. The scaled dividend
+            // then needs at most three limbs.
             if b >> 64 == 0 {
                 let [lo, hi] = limbs::unpair(a * POW10[places]);
                 let (q, r) = limbs::divide_word(lo, hi, b as u64);
