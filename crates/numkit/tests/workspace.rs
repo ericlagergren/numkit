@@ -137,6 +137,38 @@ fn decimal_sum_carry_reserves_only_four_words() {
 }
 
 #[test]
+fn decimal_round_allocates_only_for_the_retained_prefix() {
+    let x = Decimal::from_decimal_limbs(false, &[987_654_321; 512], 0).unwrap();
+    let mut out = Decimal::ZERO;
+    for p in [16, 37, 90, 37] {
+        let mut cx = Context::new(p).unwrap();
+        LARGEST.set(0);
+        cx.round_into(&mut out, &x);
+        assert!(LARGEST.get() <= if p == 90 { 6 * size_of::<u64>() } else { 0 });
+        assert_eq!(out.precision(), p);
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+
+        if p == 90 {
+            let address = out.coefficient_limbs().as_slice().as_ptr();
+            LARGEST.set(0);
+            cx.round_into(&mut out, &x);
+            assert_eq!(LARGEST.get(), 0);
+            assert_eq!(out.coefficient_limbs().as_slice().as_ptr(), address);
+        }
+    }
+
+    // Etiny limits the result to an inline coefficient at a wide precision.
+    let x = Decimal::from_decimal_limbs(false, &[123_456_789; 512], -9806).unwrap();
+    let mut cx = Context::new(70).unwrap().with_exponents(-20, 20).unwrap();
+    LARGEST.set(0);
+    cx.round_into(&mut out, &x);
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(out.precision(), 1);
+    assert_eq!(out.exponent(), -89);
+    assert!(!out.is_zero());
+}
+
+#[test]
 fn decimal_ball_hull_reports_a_refused_alignment() -> Result<(), numkit::ConversionError> {
     use numkit::{Ball, ConversionError};
 
@@ -811,6 +843,39 @@ mod custom {
         assert_eq!(super::LARGEST.get(), 0);
         assert_eq!(q, a);
         assert_eq!(r, numkit::DecimalUint::new(0));
+    }
+
+    #[test]
+    fn rounded_prefix_uses_only_destination_storage() {
+        let source = Count::default();
+        let result = Count::default();
+        let x = Decimal::from_decimal_limbs_in(false, &[987_654_321; 512], 0, &source).unwrap();
+        let mut out = Decimal::zero_in(&result);
+        let source_calls = source.calls.get();
+
+        let mut narrow = Context::new(37).unwrap();
+        super::LARGEST.set(0);
+        narrow.round_into(&mut out, &x);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(result.calls.get(), 0);
+        assert_eq!(narrow.round(&x), out);
+
+        let mut wide = Context::new(90).unwrap();
+        wide.round_into(&mut out, &x);
+        let calls = result.calls.get();
+        let address = out.coefficient_limbs().as_slice().as_ptr();
+        assert_eq!(result.live.get(), 1);
+        super::LARGEST.set(0);
+        wide.round_into(&mut out, &x);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(result.calls.get(), calls);
+        assert_eq!(out.coefficient_limbs().as_slice().as_ptr(), address);
+
+        narrow.round_into(&mut out, &x);
+        assert_eq!(source.calls.get(), source_calls);
+        assert_eq!(result.calls.get(), calls);
+        assert_eq!(result.live.get(), 0);
+        assert!(std::ptr::eq(*out.allocator(), &result));
     }
 
     #[test]
