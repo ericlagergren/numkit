@@ -495,6 +495,17 @@ fn main() {
             });
         }
     }
+    for (p, digits) in [(16, 16), (34, 34), (16, 1024), (34, 1024), (34, 10_000)] {
+        let coefficient = |sample: &str| sample.chars().cycle().take(digits).collect::<String>();
+        let a = coefficient("9081726354").parse::<Decimal>().unwrap();
+        let b = format!("-{}e-3", coefficient("6283145970"))
+            .parse::<Decimal>()
+            .unwrap();
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("{digits} digits hypot p{p}"), || {
+            ctx.hypot(black_box(&a), black_box(&b))
+        });
+    }
     // A changing accumulator keeps its width throughout each run.
     let mut accumulator = large.clone();
     bench("1024 digit += 1", || {
