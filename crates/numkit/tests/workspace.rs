@@ -137,6 +137,25 @@ fn decimal_sum_carry_reserves_only_four_words() {
 }
 
 #[test]
+fn equal_scale_decimal_sums_round_without_allocating() {
+    let a = Decimal::from_decimal_limbs(false, &[3_141_592_653_589_793_238; 512], 0).unwrap();
+    let b = Decimal::from_decimal_limbs(false, &[1_234_567_890_123_456_789; 512], 0).unwrap();
+    let mut ctx = Context::new(34).unwrap();
+    let mut out = Decimal::ZERO;
+    LARGEST.set(0);
+    let sum = ctx.add(&a, &b);
+    let diff = ctx.sub(&a, &b);
+    ctx.add_into(&mut out, &a, &b);
+    assert!(out.total_cmp(&sum).is_eq());
+    ctx.sub_into(&mut out, &a, &b);
+    assert!(out.total_cmp(&diff).is_eq());
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(sum.precision(), 34);
+    assert_eq!(diff.precision(), 34);
+    assert_eq!(ctx.status(), Status::ROUNDED | Status::INEXACT);
+}
+
+#[test]
 fn decimal_round_allocates_only_for_the_retained_prefix() {
     let x = Decimal::from_decimal_limbs(false, &[987_654_321; 512], 0).unwrap();
     let mut out = Decimal::ZERO;

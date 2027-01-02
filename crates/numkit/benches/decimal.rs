@@ -133,6 +133,35 @@ fn widths() {
     }
 }
 
+/// Equal-quantum long inputs whose result only needs 34 digits.
+fn equal_scale_sums() {
+    for n in [1024, 100_000] {
+        let a = format!(
+            "{}e-3",
+            "1234567890".chars().cycle().take(n).collect::<String>()
+        )
+        .parse::<Decimal>()
+        .unwrap();
+        let b = format!(
+            "{}e-3",
+            "7654321098".chars().cycle().take(n).collect::<String>()
+        )
+        .parse::<Decimal>()
+        .unwrap();
+        let mut ctx = Context::new(34).unwrap();
+        let mut out = Decimal::ZERO;
+        bench(&format!("{n}-digit equal-scale add"), || {
+            ctx.add(black_box(&a), black_box(&b))
+        });
+        bench(&format!("{n}-digit equal-scale sub"), || {
+            ctx.sub_into(&mut out, black_box(&a), black_box(&b));
+        });
+        bench(&format!("{n}-digit exact cancellation"), || {
+            ctx.sub(black_box(&a), black_box(&a))
+        });
+    }
+}
+
 /// Long products with short, operand-sized and recursive-prefix outputs.
 fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     let mut scratch = numkit::Scratch::new();
@@ -852,6 +881,7 @@ fn main() {
     rounded_products(&mut operand);
     rounded_product_divisions(operand);
     widths();
+    equal_scale_sums();
     interval_corners();
     functions();
     square_roots();

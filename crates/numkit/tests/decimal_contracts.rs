@@ -250,6 +250,110 @@ fn mixed_inline_rounds_the_exact_sum() -> Test {
 }
 
 #[test]
+fn equal_scale_long_sums_match_exact_alignment() -> Test {
+    let unit = BigUint::from(10u8).pow(120);
+    let half = &unit / 2u8;
+    let x = BigUint::from(1_234_567_890_123_456_789_012_345_678_901_234u128) * &unit;
+    let y = BigUint::from(2_345_678_901_234_567_890_123_456_789_012_345u128) * &unit;
+    let cases = [
+        (&x + &unit / 3u8, y.clone()),
+        (&x + &half - 1u8, y.clone()),
+        (&x + &half, y.clone()),
+        (&x + &half + 1u8, y),
+        (&x + 1u8, &x - 1u8),
+        (x.clone(), x.clone()),
+        (x, BigUint::from(0u8)),
+    ];
+    for (a, b) in cases {
+        for exp in [-190, -153, -145, -120, -2] {
+            let a = Decimal::from_parts(false, a.clone(), exp)?;
+            let b = Decimal::from_parts(false, b.clone(), exp)?;
+            let ctx = Context::new(34)?;
+            for ctx in [ctx, ctx.with_exponents(-8, 8)?.with_clamp(true)] {
+                for mode in [
+                    Rounding::HalfEven,
+                    Rounding::HalfUp,
+                    Rounding::HalfDown,
+                    Rounding::HalfCeiling,
+                    Rounding::HalfFloor,
+                    Rounding::Down,
+                    Rounding::Up,
+                    Rounding::Floor,
+                    Rounding::Ceiling,
+                    Rounding::ZeroFiveUp,
+                ] {
+                    let mut ctx = ctx.with_rounding(mode);
+                    ctx.raise(Status::LOST_DIGITS);
+                    for neg in [false, true] {
+                        let a = a.clone().with_sign(neg);
+                        let b = b.clone().with_sign(neg);
+                        for (lhs, rhs) in [(&a, &b), (&b, &a)] {
+                            let mut exact = Context::UNLIMITED.with_rounding(mode);
+                            let mut sum = ctx;
+                            let mut diff = ctx;
+                            let mut add_into = ctx;
+                            let mut sub_into = ctx;
+                            let mut sum_ref = ctx;
+                            let mut diff_ref = ctx;
+                            let mut sum_out = a.clone();
+                            let mut diff_out = b.clone();
+                            let want_sum = sum_ref.round(&exact.add(lhs, rhs));
+                            let want_diff = diff_ref.round(&exact.sub(lhs, rhs));
+                            let got_sum = sum.add(lhs, rhs);
+                            let got_diff = diff.sub(lhs, rhs);
+                            add_into.add_into(&mut sum_out, lhs, rhs);
+                            sub_into.sub_into(&mut diff_out, lhs, rhs);
+                            for (result, expected, status, expected_flags) in [
+                                (&got_sum, &want_sum, sum.status(), sum_ref.status()),
+                                (&sum_out, &want_sum, add_into.status(), sum_ref.status()),
+                                (&got_diff, &want_diff, diff.status(), diff_ref.status()),
+                                (&diff_out, &want_diff, sub_into.status(), diff_ref.status()),
+                            ] {
+                                assert!(
+                                    result.total_cmp(expected).is_eq(),
+                                    "{mode:?}, {exp}: {result} != {expected}"
+                                );
+                                assert_eq!(status, expected_flags, "{mode:?}, {exp}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn long_self_subtraction_keeps_the_clamped_zero_quantum() -> Test {
+    let n = BigUint::from(10u8).pow(120);
+    let ctx = Context::new(34)?.with_exponents(-8, 8)?.with_clamp(true);
+    for (exp, expected_exp) in [(-200, -41), (-34, -34), (0, -25)] {
+        let a = Decimal::from_parts(true, n.clone(), exp)?;
+        for mode in [Rounding::HalfEven, Rounding::Floor] {
+            let zero =
+                Decimal::from_parts(mode == Rounding::Floor, BigUint::from(0u8), expected_exp)?;
+            let expected_flags = Status::LOST_DIGITS
+                | if exp == expected_exp {
+                    Status::EMPTY
+                } else {
+                    Status::CLAMPED
+                };
+            let mut ctx = ctx.with_rounding(mode);
+            ctx.raise(Status::LOST_DIGITS);
+            assert!(ctx.sub(&a, &a).total_cmp(&zero).is_eq());
+            assert_eq!(ctx.status(), expected_flags);
+            ctx.clear_status();
+            ctx.raise(Status::LOST_DIGITS);
+            let mut out = a.clone();
+            assert!(ctx.sub_into(&mut out, &a, &a).total_cmp(&zero).is_eq());
+            assert_eq!(ctx.status(), expected_flags);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn finish_coefficient_handles_extreme_exponents() -> Test {
     for (mode, overflow, underflow) in [
         (Rounding::HalfEven, [true, true], [false, false]),
