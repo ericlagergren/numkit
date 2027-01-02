@@ -88,5 +88,5 @@ the Python interface. Its source remains unresolved.
 ```sh
 python3 -B tools/binary_mpfr.py | diff -u crates/numkit/tests/binary_mpfr.txt -
 python3 -B tools/binary_mpc.py | diff -u crates/numkit/tests/binary_mpc.txt -
-cargo test --locked -p numkit --features alloc --test binary_mpfr
+cargo test --locked -p numkit --features apb --test binary_mpfr
 ```

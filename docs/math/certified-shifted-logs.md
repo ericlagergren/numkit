@@ -2,7 +2,7 @@
 
 The [Context methods](../../crates/numkit/src/math/certified_log/plus_one/scaled.rs)
 `log2p1_certified` and `log10p1_certified` round log₂(1+x) and log₁₀(1+x)
-in the caller's rounding mode. They require `alloc`. The
+in the caller's rounding mode. They require `apd`. The
 [ordinary methods](stable-logs.md) call the same implementations.
 
 Signed zeros retain sign and quantum within the context's exponent
@@ -96,5 +96,5 @@ traps and nearby inputs on opposite sides of decimal rounding boundaries.
 
 ```sh
 python3 -B tools/certified_shifted_logs.py | cmp - crates/numkit/tests/certified_shifted_logs.txt
-cargo test --locked -p numkit --features alloc --test certified_shifted_logs --test certified_log --test certified_base
+cargo test --locked -p numkit --features apd --test certified_shifted_logs --test certified_log --test certified_base
 ```

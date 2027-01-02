@@ -96,7 +96,7 @@ from the repository root with python-flint 0.9 installed.
 ```sh
 python3 tools/elliptic_ranges.py | diff -u crates/numkit/tests/real/elliptic_ranges.txt -
 python3 tools/elliptic_third.py | diff -u crates/numkit/tests/elliptic_third.txt -
-cargo test --locked --features alloc --test real elliptic::
+cargo test --locked --features real,solve --test real elliptic::
 ```
 
 ## Incomplete integrals
@@ -149,5 +149,5 @@ with python-flint 0.9 and run the tests from the repository root.
 
 ```sh
 python3 tools/elliptic_incomplete_ranges.py | diff -u crates/numkit/tests/real/elliptic_incomplete_ranges.txt -
-cargo test --locked -p numkit --features alloc --test real elliptic::
+cargo test --locked -p numkit --features real,solve --test real elliptic::
 ```

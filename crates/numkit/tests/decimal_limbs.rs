@@ -150,6 +150,76 @@ fn coefficients(next: &mut impl FnMut(u64) -> u64) -> BigUint {
 }
 
 #[test]
+fn short_quotients_from_long_coefficients() {
+    let one = BigUint::from(1u8);
+    let tail = ten(20);
+    let near = ten(1023) + 123u8;
+    let near_above = &near + &one;
+    let short = BigUint::from(7u8);
+    for p in [16, 17, 18, 34] {
+        let width = if p <= 17 { 20 } else { 38 };
+        let scale = 10u128.pow(p as u32 + 1);
+        // The guarded quotient is on a midpoint until the residual breaks
+        // the tie. These heads reach both inclusive limits of the proof.
+        let q = scale + 50;
+        let factor = 2 * 10u128.pow(width - 1) / scale;
+        let midpoint = BigUint::from(factor * q) * &tail;
+        let divisor = BigUint::from(factor * scale) * &tail;
+        let lower_bound = &divisor - &tail + &one;
+        let upper_bound = BigUint::from(factor * (q + 1) - 1) * &tail + &one;
+        let above_tie = &midpoint + &one;
+        let below_tie = &midpoint - &one;
+        let padded = &near * 10u8;
+        let inputs = [
+            (&above_tie, &lower_bound),
+            (&upper_bound, &divisor),
+            (&above_tie, &divisor),
+            (&midpoint, &divisor),
+            (&below_tie, &divisor),
+            (&near, &near_above),
+            (&near_above, &near),
+            (&near, &near),
+            (&padded, &near),
+            (&near, &short),
+            (&short, &near),
+        ];
+        for (n, d) in inputs {
+            for neg in [false, true] {
+                let x = Decimal::from_parts(neg, n.clone(), -3).unwrap();
+                let y = Decimal::from_parts(false, d.clone(), -5).unwrap();
+                for mode in MODES {
+                    let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                    let z = cx.div(&x, &y);
+                    let (want, flags) = rounded((neg, n.clone(), 2), d, p, mode);
+                    assert!(
+                        z.total_cmp(&want).is_eq(),
+                        "{x} / {y} p={p} {mode:?}: {z} vs {want}"
+                    );
+                    assert_eq!(cx.status(), flags, "{x} / {y} p={p} {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nearly_equal_coefficients_at_minimum_normal() {
+    let denominator = ten(1023) + 123u8;
+    let y = Decimal::from_parts(false, denominator.clone(), 0).unwrap();
+    let x = Decimal::from_parts(false, &denominator - 1u8, -20).unwrap();
+    let above = Decimal::from_parts(false, denominator + 1u8, -20).unwrap();
+    let mut cx = Context::new(16).unwrap().with_exponents(-20, 20).unwrap();
+    let minimum_normal = "1.000000000000000E-20".parse::<Decimal>().unwrap();
+    assert!(cx.div(&x, &y).total_cmp(&minimum_normal).is_eq());
+    assert_eq!(
+        cx.clear_status(),
+        Status::SUBNORMAL | Status::UNDERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    assert!(cx.div(&above, &y).total_cmp(&minimum_normal).is_eq());
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+}
+
+#[test]
 fn rounds_exact_intermediates_once() {
     let mut seen = [false; MODES.len()];
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
@@ -219,6 +289,86 @@ fn rounds_exact_intermediates_once() {
     }
     for (mode, sampled) in MODES.into_iter().zip(seen) {
         assert!(sampled, "missing {mode:?}");
+    }
+}
+
+#[test]
+fn inline_division_preserves_quantum_and_status() {
+    let word_boundary = 1u128 << 64;
+    let scale = 10u128.pow(33);
+    let cases = [
+        (1, 5, 0),
+        (1, 8, 0),
+        (1, 25, 0),
+        (1, 125, 0),
+        (5, 25, -4),
+        (15, 10, 4),
+        (13, 625, -2),
+        (u128::from(u64::MAX) - 1, 5, 0),
+        (1, 10u128.pow(19), 0),
+        (1, word_boundary - 1, 0),
+        (1, word_boundary, 0),
+        (1, 10u128.pow(38) - 1, 0),
+        (10u128.pow(19) - 1, 1, 0),
+        (3, 6, 0),
+        (800, 2, -2),
+        (120, 30, 0),
+        (100_000, 100, 0),
+        (u128::MAX, u128::MAX, -4),
+        (scale + 1, word_boundary - 1, 4),
+        (scale + 1, word_boundary, -4),
+        (scale + 1, word_boundary + 1, 0),
+        (u128::MAX, word_boundary + 1, 0),
+        (u128::MAX - 1, word_boundary + 1, 0),
+        (u128::MAX, 3, 0),
+        (u128::MAX - 1, 3, 0),
+        (3, 10u128.pow(38) - 1, 0),
+        (3, u128::MAX, 0),
+        (6 * (word_boundary + 1), 40 * (word_boundary + 1), -2),
+        (2 * scale + 1, 2 * scale, 0),
+        (2 * scale + 10u128.pow(18) - 1, 2 * scale - 1, 0),
+        (2 * scale + 10u128.pow(18), 2 * scale, 0),
+        (2 * scale + 10u128.pow(18) - 1, 2 * scale + 1, 0),
+    ];
+    for (a, b, e) in cases {
+        let d = BigUint::from(b);
+        let y = Decimal::from(b);
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, BigUint::from(a), e).unwrap();
+            for p in [1, 16, 17, 18, 19, 20, 34, 36, 37] {
+                for mode in MODES {
+                    let exact = (neg, BigUint::from(a), e);
+                    let (want, flags) = rounded(exact, &d, p, mode);
+                    let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                    let z = cx.div(&x, &y);
+                    assert_eq!(
+                        z.total_cmp(&want),
+                        Ordering::Equal,
+                        "{x} / {y} p={p} {mode:?}"
+                    );
+                    assert_eq!(cx.status(), flags, "{x} / {y} p={p} {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inline_division_rounds_once_at_etiny() {
+    // Each exact quotient is near half a subnormal unit. Rounding to
+    // the context precision first would turn both into the same tie.
+    let scale = 10u128.pow(33);
+    let y = Decimal::from(2 * scale);
+    let mut cx = Context::new(3).unwrap().with_exponents(-2, 2).unwrap();
+    let tiny = Status::SUBNORMAL | Status::UNDERFLOW | Status::ROUNDED | Status::INEXACT;
+    for (a, want, flags) in [
+        (scale - 1, "0.0000", tiny | Status::CLAMPED),
+        (scale + 1, "0.0001", tiny),
+    ] {
+        let x = Decimal::from_parts(false, BigUint::from(a), -4).unwrap();
+        let z = cx.div(&x, &y);
+        assert_eq!(z.total_cmp(&want.parse().unwrap()), Ordering::Equal);
+        assert_eq!(cx.clear_status(), flags);
     }
 }
 
@@ -356,6 +506,80 @@ fn three_word_alignment() {
                     assert_eq!(z.total_cmp(&want), Ordering::Equal, "{x} {y} {mode:?} {p}");
                     assert_eq!(cx.clear_status(), flags, "{x} {y} {mode:?} {p}");
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn rounds_long_dividends_with_discarded_words() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    for (p, divisor) in [(16, 1_234_567_890_123_456u64.into()), (128, ten(40) + 7u8)] {
+        let y = Decimal::from_parts(false, divisor.clone(), -2).unwrap();
+        let even = ten(p as i64 + 1) * 2u8;
+        for places in [1, 18, 19, 20, 76, 4096] {
+            let scale = ten(places);
+            let midpoint = (&even + 50u8) * &divisor * &scale;
+            // A nonzero low digit can move an apparent tie above the midpoint.
+            for n in [
+                &even * &divisor * &scale,
+                &midpoint - 1u8,
+                midpoint.clone(),
+                &midpoint + 1u8,
+                &midpoint + &scale,
+            ] {
+                for neg in [false, true] {
+                    let x = Decimal::from_parts(neg, n.clone(), -5).unwrap();
+                    for mode in MODES {
+                        let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                        let (want, flags) = rounded((neg, n.clone(), -3), &divisor, p, mode);
+                        assert_eq!(
+                            cx.div_into_with_scratch(&mut out, &x, &y, &mut scratch)
+                                .total_cmp(&want),
+                            Ordering::Equal,
+                            "p={p}, places={places}, {mode:?}, {out} vs {want}"
+                        );
+                        assert_eq!(cx.status(), flags);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rounds_long_integer_quotients_at_exponent_limits() {
+    let p = 128;
+    let divisor = ten(40) + 7u8;
+    let y = Decimal::from_parts(false, divisor.clone(), 0).unwrap();
+    let even = ten(p as i64 + 1) * 2u8;
+    let midpoint = (&even + 50u8) * ten(40);
+    for n in [&even * ten(40), midpoint.clone(), midpoint + 1u8] {
+        for adjusted in [-179, -178, -177, -51, -50, 50, 51] {
+            let exponent = adjusted - (p as i64 + 41);
+            let exact = Decimal::from_parts(false, n.clone(), exponent).unwrap();
+            let x = Decimal::from_parts(false, &n * &divisor, exponent).unwrap();
+            for mode in MODES {
+                let mut cx = Context::new(p)
+                    .unwrap()
+                    .with_exponents(-50, 50)
+                    .unwrap()
+                    .with_clamp(true)
+                    .with_rounding(mode);
+                let mut reference = cx;
+                assert_eq!(
+                    cx.div(&x, &y).total_cmp(&reference.round(&exact)),
+                    Ordering::Equal
+                );
+                assert_eq!(cx.status(), reference.status());
+            }
+            for mut cx in [
+                Context::new(Context::MAX_PRECISION).unwrap(),
+                Context::UNLIMITED,
+            ] {
+                assert_eq!(cx.div(&x, &y).total_cmp(&exact), Ordering::Equal);
+                assert_eq!(cx.status(), Status::EMPTY);
             }
         }
     }

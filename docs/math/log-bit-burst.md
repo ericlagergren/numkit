@@ -66,7 +66,11 @@ and their integrations justify the analytic inequalities above.
 
 ## Native comparison
 
-Run `bash tools/bench-series.sh BASE HEAD` from this revision.
+Run `bash tools/bench-series.sh BASE HEAD` for two revisions that
+enable decimal math with `alloc`. For newer revisions, select
+`--features apd` in the driver's `build_series` function. When comparing
+across the feature split, choose the feature for each archived checkout,
+including the Newton exponential revision.
 The inputs include a reciprocal, a short fraction, a deterministic
 dense mantissa and a value near one. All are in the normalized range
 (1,2). The alternative in `tools/bench_series.rs` starts with a

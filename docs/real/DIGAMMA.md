@@ -80,7 +80,7 @@ From the repository root, with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/digamma_ranges.py | diff -u crates/numkit/tests/real/digamma_ranges.txt -
-cargo test --locked --features alloc --test real digamma::
+cargo test --locked --features real,solve --test real digamma::
 ```
 
 The [generator](../../tools/digamma_ranges.py) samples nine ordered Arb
@@ -95,7 +95,9 @@ of −8.
 [`RealSet::polygamma_at(n, p)`](../../crates/numkit/src/real/sets/digamma/polygamma.rs)
 delegates order zero to `digamma_at(p)`. Orders 1 through 32 use the
 positive-axis restriction of the [scalar method](../../docs/math/polygamma.md)
-at 1 through 128 digits. `trigamma_at(p)` selects order one.
+at positive precision p. Evaluating a finite positive endpoint requires
+p + 64 ≤ min(`Context::MAX_PRECISION`, `u32::MAX / 3`).
+`trigamma_at(p)` selects order one.
 Negative nonintegers have derivatives under analytic continuation,
 but are outside this API's positive-order domain. A nonempty input with
 no positive point yields `Undefined`. Empty input stays empty.
@@ -120,8 +122,9 @@ at p+16 digits. Monotonicity carries these wider argument bounds through
 the same directed evaluations.
 
 The scalar kernel checks rounding agreement using directed sums and
-a signed Euler–Maclaurin remainder. It allows 320 working digits,
-960 leading terms and 160 Bernoulli corrections. Extreme arguments
+a signed Euler–Maclaurin remainder. It starts at p + 24 digits and
+increases the working precision and term counts as needed within the
+scalar kernel's index and storage bounds. Extreme arguments
 use a leading term with a strictly positive relative correction to
 its magnitude. If the magnitude is smaller than the least positive
 subnormal δ, floor and ceiling yield [0, δ] for odd orders and
@@ -137,5 +140,5 @@ from the repository root with python-flint 0.9.
 
 ```sh
 python3 tools/polygamma_ranges.py | diff -u crates/numkit/tests/real/polygamma_ranges.txt -
-cargo test --locked --features alloc --test real polygamma::
+cargo test --locked --features real,solve --test real polygamma::
 ```

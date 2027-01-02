@@ -50,7 +50,7 @@ at the endpoints with `Floor` and `Ceiling`.
 
 ## Decimal intervals and balls
 
-With `alloc`, [`sin_cos_with`](../crates/numkit/src/interval/trig/decimal.rs)
+With `apd`, [`sin_cos_with`](../crates/numkit/src/interval/trig/decimal.rs)
 returns the sine enclosure followed by the cosine enclosure. The separate
 `sin_with` and `cos_with` methods select one component of the same pair.
 A ball first forms its outward input interval. Each output radius covers
@@ -122,7 +122,7 @@ run from the repository root with GNU MPFR installed.
 ```sh
 python3 tools/transcendental.py > /tmp/numkit-angles.txt
 MPFR_VECTORS=/tmp/numkit-angles.txt cargo test --locked -p numkit \
-    --features alloc --test interval_decimal_trig mpfr -- --ignored
+    --features apd --test interval_decimal_trig mpfr -- --ignored
 ```
 
 ## Decimal tangent and unbounded arcs
@@ -191,7 +191,7 @@ widths, the last narrow reduction window and the extended reduction path.
 
 ```sh
 cargo test --locked --test interval_trig
-cargo test --locked --features alloc --test interval_trig
+cargo test --locked --features apd --test interval_trig
 ```
 
 ## Decorated IEEE decimal intervals
@@ -222,7 +222,7 @@ last place leaves a gap.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test extended_trig
-cargo test --locked -p numkit --features alloc --test extended_trig
+cargo test --locked -p numkit --features apd --test extended_trig
 ```
 
 ## Binary64 examples in decimal arithmetic
@@ -265,5 +265,5 @@ bit for bit. Regeneration requires Python 3.9 or newer and libmpfr6.
 
 ```sh
 python3 -B tools/interval_decimal_conformance.py | diff - crates/numkit/tests/interval_decimal_conformance.txt
-cargo test --locked --features alloc --test interval_decimal_conformance
+cargo test --locked --features apd --test interval_decimal_conformance
 ```

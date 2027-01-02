@@ -1,6 +1,6 @@
 # Rational logarithms in binary
 
-With `alloc`, [`binary::Context::log_base`](../../crates/numkit/src/binary/float/math/exp.rs)
+With `apb`, [`binary::Context::log_base`](../../crates/numkit/src/binary/float/math/exp.rs)
 recognizes rational answers before evaluating either logarithm. For
 example, log₉(3) = 1/2 is exact even when rounding toward −∞. Away
 from the special cases, one context division determines the value,
@@ -49,5 +49,5 @@ cases cover signed zeros, invalid repeating quotients, large odd
 coefficients and sparse exponents whose cross products differ by one.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test binary_log_base
+cargo test --locked -p numkit --features apb --test binary_log_base
 ```
