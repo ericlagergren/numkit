@@ -8,7 +8,7 @@ use std::{hint::black_box, time::Instant};
 
 use numkit::{
     Bid64, Bid128, Bid256, Context, Decimal, DotNetDecimal, Fixed64, Fixed96, Fixed128, Fixed256,
-    Rounding,
+    Interval, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -33,6 +33,44 @@ fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
     }
     ns.sort_by(f64::total_cmp);
     println!("{name:<26} {:>10.2} ns/op   (median of 9 × {n})", ns[4]);
+}
+
+/// Compare one-point and two-range corner evaluation at the same precision.
+fn interval_corners() {
+    let a = Interval::new(
+        "-1.234567890123456789012345678901234"
+            .parse::<Decimal>()
+            .unwrap(),
+        "1.345678901234567890123456789012345".parse().unwrap(),
+    )
+    .unwrap();
+    let b = Interval::new(
+        "2.345678901234567890123456789012345"
+            .parse::<Decimal>()
+            .unwrap(),
+        "3.456789012345678901234567890123456".parse().unwrap(),
+    )
+    .unwrap();
+    let a_point = Interval::singleton(a.as_bounds().0.clone()).unwrap();
+    let b_point = Interval::singleton(b.as_bounds().0.clone()).unwrap();
+    for (shape, lhs, rhs) in [
+        ("left point", &a_point, &b),
+        ("right point", &a, &b_point),
+        ("both ranges", &a, &b),
+    ] {
+        let mut cx = Context::new(34).unwrap();
+        bench(&format!("interval mul p34 {shape}"), || {
+            black_box(lhs).mul_with(black_box(rhs), &mut cx).unwrap()
+        });
+        bench(&format!("interval div p34 {shape}"), || {
+            black_box(lhs).div_with(black_box(rhs), &mut cx).unwrap()
+        });
+        bench(&format!("interval fma p34 {shape}"), || {
+            black_box(lhs)
+                .mul_add_with(black_box(rhs), black_box(&a), &mut cx)
+                .unwrap()
+        });
+    }
 }
 
 /// Coefficients around the limits of one word, two words and the inline form.
@@ -542,6 +580,7 @@ fn main() {
     });
     rounded_products(operand);
     widths();
+    interval_corners();
     functions();
     postgres();
 }
