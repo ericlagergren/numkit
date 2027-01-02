@@ -4,17 +4,24 @@ use super::{B, SHIFTS, Shift, column_split, mul};
 use crate::bounded::compact::{POW10, compact_digits};
 
 /// Normalize a positive coefficient to two full decimal words and a fraction.
-/// The second word is padded with zeros when necessary.
+/// Short coefficients are padded with zeros.
 pub(crate) struct Prefix<'a> {
+    /// Decimal digits in the original coefficient.
     pub(crate) digits: usize,
+    /// First 19 normalized digits.
     pub(crate) high: u64,
+    /// Next 19 normalized digits.
     pub(crate) low: u64,
+    /// Digits of the third input word that fall below the prefix.
     omitted: u64,
+    /// Input words below the third input word, least significant first.
     rest: &'a [u64],
+    /// Alignment and reciprocal for the width of the leading input word.
     shift: Shift,
 }
 
 impl<'a> Prefix<'a> {
+    /// Read the leading words of a canonical nonzero coefficient.
     #[inline]
     pub(crate) fn new(words: &'a [u64]) -> Self {
         let n = words.len();
@@ -50,13 +57,16 @@ impl<'a> Prefix<'a> {
 
 /// The first two columns of a product of normalized coefficients.
 pub(crate) struct ProductPrefix {
+    /// The high product plus the carry from the cross products.
     pub(crate) high: u128,
+    /// The remainder of the cross products after division by the radix.
     pub(crate) low: u64,
 }
 
 impl ProductPrefix {
+    /// Form the leading estimate from three partial products.
     #[inline]
-    pub(crate) fn new(x: &Prefix<'_>, y: &Prefix<'_>) -> Self {
+    pub(crate) const fn new(x: &Prefix<'_>, y: &Prefix<'_>) -> Self {
         // For X = aB+b+e and Y = cB+d+f with e,f in [0, 1),
         // write XY/B = H*B+r+E, where E = af+ce+(b+e)(d+f)/B.
         // The two cross products sum to less than 2 B² and E < a+c+B.
@@ -89,8 +99,9 @@ pub(super) fn product_guard(a: &[u64], b: &[u64]) -> Option<(u128, i64, bool)> {
     let y = Prefix::new(b);
     let product = ProductPrefix::new(&x, &y);
     let digits = x.digits as i64 + y.digits as i64;
-    // H has 37 or 38 digits. At either width the next decade is on a
-    // guard boundary, and the finer guard can grow by at most one unit.
+    // Undoing normalization scales XY/B by 10^(digits-57). Each guard
+    // cell has width CELL*B in XY/B. The next decade lies on a cell
+    // edge, and E < 3B is too small to cross two edges.
     if product.high < POW10[37] {
         guard_cell::<100>(x, y, product, digits - 36)
     } else {
@@ -153,6 +164,7 @@ mod tests {
         limbs::TEN,
     };
 
+    /// Pack the input words into an independent integer representation.
     fn integer(words: &[u64]) -> BigUint {
         words
             .iter()
@@ -160,6 +172,7 @@ mod tests {
             .fold(BigUint::ZERO, |n, &word| n * BASE + word)
     }
 
+    /// Extract the exact guard, drop and sticky from the full product.
     fn exact_guard(a: &[u64], b: &[u64]) -> (u128, i64, bool) {
         let product = (integer(a) * integer(b)).to_str_radix(10);
         let (head, tail) = product.split_at(35);
