@@ -93,6 +93,29 @@ fn widths() {
     bench("short mixed exact add", || {
         c.add(black_box(&x), black_box(&y))
     });
+    for (p, coarser, finer) in [
+        (16, "9876543210987654", "1234567890123456789e-6"),
+        (
+            34,
+            "1000000000000000000000000000000000",
+            "9874351620987435162098743516209874e-4",
+        ),
+        (
+            38,
+            "76435210987643521098764352109876435210",
+            "198743516209874351620987435162098743516e-2",
+        ),
+    ] {
+        let mut c = Context::new(p).unwrap();
+        let x = coarser.parse::<Decimal>().unwrap();
+        let y = finer.parse::<Decimal>().unwrap();
+        bench(&format!("mixed-scale add p{p}"), || {
+            c.add(black_box(&x), black_box(&y))
+        });
+        bench(&format!("mixed-scale sub p{p}"), || {
+            c.sub(black_box(&x), black_box(&y))
+        });
+    }
     let mut c = Context::new(34).unwrap();
     let a = "7".repeat(34).parse::<Decimal>().unwrap();
     bench("34 × 34 digits mul", || {

@@ -337,7 +337,10 @@ impl Context {
 
     /// Round at the padded coarser exponent. The positive gap to the
     /// preferred exponent leaves at least one digit to discard.
-    fn round_mixed_inline(
+    /// When the finer coefficient exceeds the precision, a separate
+    /// specialization checks whether a single carry or borrow is enough.
+    #[inline(never)]
+    fn round_mixed_inline<const WIDE: bool>(
         &mut self,
         (a, b): (u128, u128),
         mut exp: i64,
@@ -349,8 +352,11 @@ impl Context {
         use crate::bounded::compact::POW10;
 
         let limit = *POW10.get(self.p)?;
-        if self.exact || a == 0 || b >= limit {
+        if self.exact || a == 0 {
             return None;
+        }
+        if !WIDE && b >= limit {
+            return self.round_wider_mixed_inline((a, b), exp, gap, pad, neg, sub);
         }
         // Allow one place of refinement or carry without entering the
         // subnormal, clamped or overflow range.
@@ -358,7 +364,17 @@ impl Context {
             return None;
         }
         let a = a * POW10.get(pad)?;
-        let (d, n, r) = if gap > 38 {
+        let (d, n, r) = if WIDE && gap == 39 {
+            // A borrow can reveal one extra digit. Keep the first two
+            // fractional digits and a sticky digit to preserve every tie.
+            const UNIT: u128 = 10u128.pow(37);
+            let hundredths = b / UNIT;
+            (
+                1000,
+                0,
+                hundredths * 10 + u128::from(b != hundredths * UNIT),
+            )
+        } else if gap > 38 {
             // The fraction is below 0.1. Keep its exactness and its
             // relation to 0.05 in case a borrow reveals one more digit.
             const HALF_TENTH_AT_GAP_39: u128 = 5 * 10u128.pow(37);
@@ -378,10 +394,13 @@ impl Context {
                 (d, b / d, b % d)
             }
         };
-        // The finer operand is smaller than the padded coefficient, so
-        // the result keeps the coarser sign. Two p-digit terms fit u128.
+        // The padded coefficient is below 10^38. The finer quotient is at
+        // most u128::MAX / 10, so their sum fits even for wider operands.
         let (mut q, r) = if !sub {
             (a + n, r)
+        } else if WIDE && n >= a {
+            // Cancellation to zero or a sign change needs exact alignment.
+            return None;
         } else if r == 0 {
             (a - n, 0)
         } else {
@@ -391,6 +410,10 @@ impl Context {
         let (lost, half) = if q >= limit {
             let digit = q % 10;
             q /= 10;
+            if WIDE && q >= limit - 1 {
+                // A wider sum can need more than one exponent position.
+                return None;
+            }
             exp += 1;
             crate::midpoint::with_tail(digit != 0, digit.cmp(&5), r != 0)
         } else if q < min {
@@ -400,10 +423,12 @@ impl Context {
                 // Deep cancellation can still leave a subnormal.
                 return Some(self.finish_inline::<false>(neg, q * 10 + r, exp));
             }
-            // The finer operand is below 10^(p-2) at the padded
-            // exponent, so one digit restores full precision.
             let unit = d / 10;
             q = q * 10 + r / unit;
+            if WIDE && q < min {
+                // A wider subtrahend can expose more than one digit.
+                return None;
+            }
             let r = r % unit;
             (r != 0, r.cmp(&(unit / 2)))
         } else {
@@ -419,6 +444,21 @@ impl Context {
             }
         }
         Some(Decimal::raw(neg, Small(q), exp))
+    }
+
+    /// Keep the wider-operand checks outside the common inline sum.
+    #[cold]
+    #[inline(never)]
+    fn round_wider_mixed_inline(
+        &mut self,
+        coefficients: (u128, u128),
+        exp: i64,
+        gap: u64,
+        pad: usize,
+        neg: bool,
+        sub: bool,
+    ) -> Option<Decimal> {
+        self.round_mixed_inline::<true>(coefficients, exp, gap, pad, neg, sub)
     }
 
     /// Add y, or -y when subtracting, with one rounding of the exact sum.
@@ -445,7 +485,7 @@ impl Context {
             // Keep exact alignment when it fits the requested width.
             if let Some(pad) = self.p.checked_sub(digits)
                 && (pad as u64) < gap
-                && let Some(result) = self.round_mixed_inline(
+                && let Some(result) = self.round_mixed_inline::<false>(
                     (high, low),
                     full.exp - pad as i64,
                     gap - pad as u64,
