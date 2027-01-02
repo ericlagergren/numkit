@@ -559,14 +559,17 @@ impl Context {
         // A four-limb product with a nonzero high half has at least 39 digits.
         let len = digits(m, TEN);
         let places = len - self.p;
-        if places > PAIR {
-            return None;
-        }
         let adjusted = exp + len as i64 - 1;
-        let mut exp = exp + places as i64;
-        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+        let rounded_exp = exp + places as i64;
+        if adjusted < self.emin || adjusted >= self.emax || rounded_exp >= self.etop() {
             return None;
         }
+        if places > PAIR {
+            // The wider rounding kernel can reuse the exact product.
+            let ([a, b], [c, d]) = m;
+            return self.seal(neg, ([a, b, c, d], [0; 4]), exp, false);
+        }
+        let mut exp = rounded_exp;
         let (mut q, rem, divisor) = match CUT.get(places) {
             Some(t) if self.p <= DIGITS => {
                 let (q, rem) = split(m, t);
