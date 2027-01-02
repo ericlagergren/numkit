@@ -871,6 +871,38 @@ fn leading_fma_rounds_signed_integer_intermediates() {
 }
 
 #[test]
+fn wide_fma_compares_more_than_the_matching_end_words() {
+    // At p=1217 the product uses the recursive prefix branch. The
+    // leading digits and low word can match while the middle differs.
+    let x = (false, ten(2800) / 7u8, -9);
+    let y = (false, ten(2800) / 3u8, 12);
+    let u = Decimal::from_parts(false, x.1.clone(), x.2).unwrap();
+    let v = Decimal::from_parts(false, y.1.clone(), y.2).unwrap();
+    let exact = product(&x, &y);
+    let middle = ten(5000) + ten(19);
+    let one = BigUint::from(1u8);
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    for coefficient in [
+        exact.1.clone(),
+        &exact.1 - &middle,
+        &exact.1 + &middle,
+        &exact.1 + 1u8,
+        &exact.1 - ten(5596),
+    ] {
+        let z = (true, coefficient, exact.2);
+        let w = Decimal::from_parts(z.0, z.1.clone(), z.2).unwrap();
+        for mode in MODES {
+            let (want, flags) = rounded(sum(&exact, &z, mode), &one, 1217, mode);
+            let mut cx = Context::new(1217).unwrap().with_rounding(mode);
+            cx.fma_into_with_scratch(&mut out, &u, &v, &w, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "{mode:?}");
+            assert_eq!(cx.status(), flags, "{mode:?}");
+        }
+    }
+}
+
+#[test]
 fn leading_fma_midpoints_at_exponent_limits() {
     let mut scratch = numkit::Scratch::new();
     let mut out = Decimal::ZERO;
