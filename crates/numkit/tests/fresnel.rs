@@ -3,7 +3,7 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
-type Test = Result<(), Box<dyn std::error::Error>>;
+type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -18,16 +18,21 @@ const MODES: [Rounding; 10] = [
     Rounding::ZeroFiveUp,
 ];
 
-fn row(line: &str) -> [Decimal; 5] {
+fn row(line: &str) -> Test<[Decimal; 5]> {
     let mut fields = line.split_whitespace();
-    [(); 5].map(|_| fields.next().unwrap().parse().unwrap())
+    let mut value =
+        || -> Test<Decimal> { Ok(fields.next().ok_or("missing Fresnel endpoint")?.parse()?) };
+    let row = [value()?, value()?, value()?, value()?, value()?];
+    assert!(fields.next().is_none());
+    Ok(row)
 }
 
-fn fixture(argument: &str) -> [Decimal; 5] {
-    row(include_str!("fresnel.txt")
+fn fixture(argument: &str) -> Test<[Decimal; 5]> {
+    let line = include_str!("fresnel.txt")
         .lines()
         .find(|line| line.split_whitespace().next() == Some(argument))
-        .unwrap())
+        .ok_or("missing Fresnel argument")?;
+    row(line)
 }
 
 fn compare(mut cx: Context, [x, cl, ch, sl, sh]: &[Decimal; 5]) {
@@ -56,7 +61,7 @@ fn compare(mut cx: Context, [x, cl, ch, sl, sh]: &[Decimal; 5]) {
 fn normalized_arb_intervals() -> Test {
     let mut count = 0;
     for line in include_str!("fresnel.txt").lines() {
-        let row = row(line);
+        let row = row(line)?;
         for mode in MODES {
             compare(Context::new(40)?.with_rounding(mode), &row);
         }
@@ -69,7 +74,7 @@ fn normalized_arb_intervals() -> Test {
 #[test]
 fn precision_beyond_former_limit() -> Test {
     for (argument, precision) in [("16", 512), ("16.001", 730), ("500.0001", 730)] {
-        let row = fixture(argument);
+        let row = fixture(argument)?;
         for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
             compare(Context::new(precision)?.with_rounding(mode), &row);
         }
@@ -109,7 +114,7 @@ fn tiny_corrections_and_cubed_exponent() -> Test {
 
 #[test]
 fn narrow_exponents_traps_and_sticky_flags() -> Test {
-    let [x, cl, _, sl, _] = fixture("-1");
+    let [x, cl, _, sl, _] = fixture("-1")?;
     for mode in MODES {
         let mut c = Context::new(3)?
             .with_exponents(0, 0)?
@@ -180,6 +185,7 @@ fn sparse_phase_on_an_axis() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "native timing benchmark"]
 fn native_benchmark() -> Test {
@@ -192,7 +198,7 @@ fn native_benchmark() -> Test {
         ("500.0001", 730),
         ("1e100", 40),
     ] {
-        let row = fixture(argument);
+        let row = fixture(argument)?;
         let mut c = Context::new(precision)?;
         compare(c, &row);
         let operations = [

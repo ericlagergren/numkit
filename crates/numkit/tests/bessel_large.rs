@@ -201,6 +201,7 @@ fn first_kind_directed_extremes() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "native timing benchmark"]
 fn native_benchmark() -> Test {

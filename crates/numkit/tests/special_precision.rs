@@ -1,16 +1,14 @@
 //! Independent Arb and Acb enclosures beyond the former precision and order cutoffs.
 #![cfg(feature = "special")]
 
-use std::{hint::black_box, time::Instant};
-
 use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
-fn evaluate(c: &mut Context, case: &str) -> Decimal {
+fn evaluate(c: &mut Context, case: &str) -> Result<Decimal, String> {
     let h = Decimal::new(5, 1);
     let one = Decimal::ONE;
-    match case {
+    Ok(match case {
         "K" => c.elliptic_k(&h),
         "E" => c.elliptic_e(&h),
         "Pi" => c.elliptic_pi(&h, &h),
@@ -26,8 +24,8 @@ fn evaluate(c: &mut Context, case: &str) -> Decimal {
         "Li67/0.875" => c.polylog(67, &Decimal::new(875, 3)),
         "Li3/-2" => c.polylog(3, &Decimal::from(-2)),
         "Li4/-2" => c.polylog(4, &Decimal::from(-2)),
-        _ => panic!("unknown case {case}"),
-    }
+        _ => return Err(format!("unknown case {case}")),
+    })
 }
 
 #[test]
@@ -47,7 +45,7 @@ fn independent_enclosures() -> Test {
             let flags = oracle.clear_status();
             assert!(expected.total_cmp(&oracle.round(&hi)).is_eq(), "{case}");
             assert_eq!(flags, oracle.status());
-            let got = evaluate(&mut c, case);
+            let got = evaluate(&mut c, case)?;
             assert!(
                 got.total_cmp(&expected).is_eq(),
                 "{case} {mode:?} {got} != {expected}"
@@ -60,9 +58,12 @@ fn independent_enclosures() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "run optimized on native hosts"]
 fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
     for (case, p) in [
         ("K", 34),
         ("K", 520),
@@ -76,7 +77,7 @@ fn native_benchmark() -> Test {
         let mut times = [0; 5];
         for elapsed in &mut times {
             let start = Instant::now();
-            let value = black_box(evaluate(&mut c, black_box(case)));
+            let value = black_box(evaluate(&mut c, black_box(case))?);
             *elapsed = start.elapsed().as_nanos();
             assert!(value.is_finite());
             assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);

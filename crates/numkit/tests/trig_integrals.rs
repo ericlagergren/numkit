@@ -181,6 +181,7 @@ fn sparse_sine_integral_can_skip_radian_reduction() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "native timing benchmark"]
 fn native_benchmark() -> Test {

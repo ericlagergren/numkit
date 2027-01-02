@@ -1,8 +1,6 @@
 //! Real Riemann zeta, including both sides of the pole.
 #![cfg(feature = "special")]
 
-use std::{hint::black_box, time::Instant};
-
 use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -312,9 +310,12 @@ fn reflected_values_against_arb() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "run optimized on native hosts"]
 fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
     for (s, p) in [("-1.5", 34), ("-1.5", 257), ("-1025.5", 320)] {
         let s: Decimal = s.parse()?;
         let mut c = Context::new(p)?;
