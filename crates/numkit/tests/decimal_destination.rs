@@ -131,6 +131,7 @@ fn exact_specials_cancellation_and_tiny_results() {
     ]
     .map(|s| s.parse::<Decimal>().unwrap());
     for ctx in [
+        Context::DECIMAL128,
         Context::UNLIMITED,
         Context::new(40)
             .unwrap()
@@ -212,7 +213,7 @@ fn unavailable_alignment_signals_storage_failure() -> Result<(), Box<dyn std::er
 fn transform_products_with_reused_destinations() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::new();
-    for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
+    for n in [512, 833, 863, 1024, 1025, 1086, 1281, 1280, 576, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
         let y = Decimal::from_decimal_limbs(true, &vec![7_654_321_098_765_432_109; n], 4).unwrap();
@@ -258,6 +259,118 @@ fn transform_products_with_reused_destinations() {
 }
 
 #[test]
+fn long_fma_matches_exact_sum_rounded_once() -> Result<(), Box<dyn std::error::Error>> {
+    let wide = Context::DECIMAL128;
+    let narrow = wide.with_exponents(-49, 49)?;
+    let x: Decimal = "12345678901234567890123456789012345678901234567890".parse()?;
+    let y = Decimal::from(7);
+    let one = Decimal::ONE;
+    let thousand: Decimal = "9876543210".repeat(102).parse()?;
+    let other: Decimal = "9876543201".repeat(102).parse()?;
+    let shifted: Decimal = "-98765432109876543210987654321098765432109876543210e40".parse()?;
+    let large_addend: Decimal =
+        "98765432109876543210987654321098765432109876543210e1990".parse()?;
+    let nearly_cancel: Decimal = "-12345678901234567890123456789012345678901234567889".parse()?;
+    let midpoint: Decimal = "12345678901234567890123456789012344999999999999999".parse()?;
+    let carry: Decimal = "99999999999999999999999999999999996999999999999999".parse()?;
+    let tiny: Decimal = "12345678901234567890123456789012345678901234567890e-100".parse()?;
+    let cases = [
+        (wide, &x, &y, &Decimal::from(3)),
+        (wide, &x, &y, &shifted),
+        // The aligned heads sum to 39 digits, beyond the range of i128.
+        (wide, &thousand, &other, &large_addend),
+        // Cancellation exposes the low digits of the product.
+        (wide, &x, &one, &-&x),
+        (wide, &x, &one, &nearly_cancel),
+        // Exact midpoint and a carry from 34 nines into the next decade.
+        (wide, &midpoint, &one, &one),
+        (wide, &carry, &one, &one),
+        // The carry overflows a narrower context. Tiny results take a wider cut.
+        (narrow, &carry, &one, &one),
+        (narrow, &tiny, &one, &"1e-151".parse()?),
+    ];
+    let mut scratch = Scratch::new();
+    let mut out = thousand.clone();
+    for (context, x, y, z) in cases {
+        for mode in [
+            Rounding::HalfEven,
+            Rounding::HalfUp,
+            Rounding::HalfDown,
+            Rounding::HalfCeiling,
+            Rounding::HalfFloor,
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::ZeroFiveUp,
+            Rounding::Down,
+            Rounding::Up,
+        ] {
+            let exact = Context::UNLIMITED.with_rounding(mode).fma(x, y, z);
+            let mut reference = context.with_rounding(mode);
+            reference.raise(Status::DIVISION_BY_ZERO);
+            let mut returning = reference;
+            let mut destination = reference;
+            let expected = reference.round(&exact);
+
+            assert_eq!(returning.fma(x, y, z).total_cmp(&expected), Ordering::Equal);
+            assert_eq!(
+                destination
+                    .fma_into_with_scratch(&mut out, x, y, z, &mut scratch)
+                    .total_cmp(&expected),
+                Ordering::Equal
+            );
+            assert_eq!(returning.status(), reference.status());
+            assert_eq!(destination.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn promoted_squares_with_reused_destinations() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    // Keep a large root table warm for smaller transforms, including the
+    // cyclic repair range and its boundary for the retained prefix.
+    for n in [
+        2048, 13, 14, 127, 128, 383, 384, 511, 512, 959, 960, 1024, 1025, 1280, 1281, 1284, 1285,
+    ] {
+        let mut limbs = vec![9_999_999_999_999_999_999; n];
+        for (i, word) in limbs.iter_mut().enumerate().step_by(5) {
+            *word -= i as u64 + 1;
+        }
+        let x = Decimal::from_decimal_limbs(true, &limbs, -7).unwrap();
+        let expected = Decimal::from_parts(false, x.coefficient().pow(2), -14).unwrap();
+        let mut exact = Context::UNLIMITED;
+        assert_eq!(
+            exact.mul(&x, &x).total_cmp(&expected),
+            Ordering::Equal,
+            "{n}"
+        );
+        assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        let other = x.clone();
+        for y in [&x, &other] {
+            exact.mul_into_with_scratch(&mut out, &x, y, &mut scratch);
+            assert_eq!(out.total_cmp(&expected), Ordering::Equal, "{n}");
+            assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        }
+        for p in [16, 73] {
+            let mut rounded = Context::new(p).unwrap().with_rounding(Rounding::Ceiling);
+            let mut reference = rounded;
+            let want = reference.round(&expected);
+            rounded.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "{n}, p={p}");
+            assert_eq!(rounded.status(), reference.status(), "{n}, p={p}");
+        }
+        let residual = Decimal::from_parts(false, 1u8.into(), -14).unwrap();
+        let correction = exact.sub(&residual, &expected);
+        let mut fused = Context::new(16).unwrap();
+        fused.fma_into_with_scratch(&mut out, &x, &x, &correction, &mut scratch);
+        assert_eq!(out.total_cmp(&residual), Ordering::Equal, "{n}");
+        assert_eq!(fused.status(), Status::EMPTY, "{n}");
+    }
+}
+
+#[test]
 fn exact_remainder_matches_exact_division() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::default();
@@ -295,8 +408,123 @@ fn exact_division_needs_no_padding() {
     }
 }
 
+#[test]
+fn same_exponent_sums_carry_into_third_and_fourth_words() {
+    const NINES: u64 = 9_999_999_999_999_999_999;
+    let mut ctx = Context::new(60).unwrap();
+    let mut out = Decimal::ZERO;
+    let unit = Decimal::new(1, 2);
+    for (top, words) in [(4, &[0, 0, 5][..]), (NINES, &[0, 0, 0, 1][..])] {
+        let x = Decimal::from_decimal_limbs(false, &[NINES, NINES, top], -2).unwrap();
+        let expected = Decimal::from_decimal_limbs(false, words, -2).unwrap();
+        for (a, b) in [(&x, &unit), (&unit, &x)] {
+            assert!(ctx.add_into(&mut out, a, b).total_cmp(&expected).is_eq());
+        }
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_differences_follow_magnitude_and_preserve_zero_sign() {
+    let lower = Decimal::from_decimal_limbs(false, &[1, 0, 4], -2).unwrap();
+    let higher = Decimal::from_decimal_limbs(false, &[0, 0, 5], -2).unwrap();
+    let magnitude = Decimal::new(10_i128.pow(38) - 1, 2);
+    let mut out = Decimal::ZERO;
+    for mode in [Rounding::HalfEven, Rounding::Floor] {
+        let mut ctx = Context::new(60).unwrap().with_rounding(mode);
+        assert!(
+            ctx.sub_into(&mut out, &lower, &higher)
+                .total_cmp(&-&magnitude)
+                .is_eq()
+        );
+        assert!(
+            ctx.add_into(&mut out, &-&lower, &higher)
+                .total_cmp(&magnitude)
+                .is_eq()
+        );
+        let zero = Decimal::new(0, 2).with_sign(mode == Rounding::Floor);
+        assert!(
+            ctx.sub_into(&mut out, &higher, &higher)
+                .total_cmp(&zero)
+                .is_eq()
+        );
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_sum_rounds_a_four_word_carry() {
+    let x = Decimal::from_decimal_limbs(false, &[9_999_999_999_999_999_999; 3], -2).unwrap();
+    let mut out = Decimal::ZERO;
+    let rounded = Status::ROUNDED;
+    let inexact = rounded | Status::INEXACT;
+    for (addend, mode, low, flags) in [
+        (1, Rounding::HalfEven, 0, rounded),
+        (6, Rounding::HalfEven, 0, inexact),
+        (6, Rounding::HalfUp, 1, inexact),
+    ] {
+        let mut ctx = Context::new(57).unwrap().with_rounding(mode);
+        let expected = Decimal::from_decimal_limbs(false, &[low, 0, 10u64.pow(18)], -1).unwrap();
+        ctx.add_into(&mut out, &x, &Decimal::new(addend, 2));
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(ctx.status(), flags);
+    }
+}
+
+#[test]
+fn wide_product_and_exact_quotient_cross_inline_boundary() {
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    let mut cx = Context::new(60).unwrap();
+    for coefficient in [u128::MAX, u128::MAX - 5] {
+        let input = Decimal::from(coefficient);
+        let expected_product = Decimal::from(BigUint::from(coefficient) * 2u8);
+        let mut restored = input.clone();
+        for _ in 0..3 {
+            cx.mul_into_with_scratch(&mut product, &restored, &two, &mut scratch);
+            assert_eq!(product.total_cmp(&expected_product), Ordering::Equal);
+            cx.div_into_with_scratch(&mut restored, &product, &two, &mut scratch);
+            assert_eq!(restored.total_cmp(&input), Ordering::Equal);
+            assert_eq!(cx.status(), Status::EMPTY);
+        }
+    }
+
+    // The quotient can also stay promoted after a terminating division,
+    // or require rounding when a nonzero remainder survives scaling.
+    let odd = Decimal::from(BigUint::from(u128::MAX) * 2u8 + 1u8);
+    let mut out = Decimal::ZERO;
+    for divisor in [2u64, 7, 12_345_678_901] {
+        let divisor = Decimal::from(divisor);
+        let mut reference = cx;
+        let expected = reference.div(&odd, &divisor);
+        cx.div_into_with_scratch(&mut out, &odd, &divisor, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.clear_status(), reference.status());
+    }
+}
+
+#[test]
+fn stack_quotient_removes_whole_words_of_scale() {
+    let q = BigUint::from(10u8).pow(36) + 1u8;
+    let d = BigUint::from(10u8).pow(19) + 1u8;
+    let x = Decimal::from(&q * &d);
+    let d = Decimal::from(d);
+    let expected = Decimal::from(q);
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    // The guarded quotient has 19 or 20 appended zeros in three words.
+    for precision in [54, 55] {
+        let mut cx = Context::new(precision).unwrap();
+        cx.div_into_with_scratch(&mut out, &x, &d, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+}
+
 /// A full inverse window starts at 2048 words with four quotient blocks.
-/// Change just the least significant word, then restore the previous key.
+/// Reuse a warm inverse at shorter precisions. Changing just the low
+/// word must miss, without evicting the original on a short division.
 #[test]
 fn repeated_inverse_windows() {
     let mut digits = vec![8_000_000_000_000_000_003; 2048];
@@ -306,10 +534,19 @@ fn repeated_inverse_windows() {
     #[cfg(not(has_allocator_api))]
     let mut scratch = Scratch::new();
     let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
-    for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
+    let cases = [
+        (11, 4),
+        (11, 1),
+        (13, 1),
+        (11, 2),
+        (11, 4),
+        (13, 4),
+        (11, 4),
+    ];
+    for (i, (digit, windows)) in cases.into_iter().enumerate() {
         digits[0] = digit;
         let d = Decimal::from_decimal_limbs(i % 2 == 0, &digits, i as i64).unwrap();
-        let mut c = Context::new(2048 * 19 * 4 + 7)
+        let mut c = Context::new(2048 * 19 * windows + 7)
             .unwrap()
             .with_rounding(Rounding::Ceiling);
         let mut reference = c;

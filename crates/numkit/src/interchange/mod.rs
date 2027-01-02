@@ -144,6 +144,8 @@ pub(crate) use kernel::double;
 pub(crate) use kernel::quad;
 mod means;
 mod narrow;
+#[cfg(feature = "apd")]
+pub(crate) use narrow::rounded as round_compact;
 pub(crate) use narrow::split_group;
 pub(crate) use transcendental::{InverseHyperbolic, fixed_log, fixed_logaddexp};
 mod neighbor;

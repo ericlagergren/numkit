@@ -72,7 +72,7 @@ check every pair of sets on a five-point grid with both unbounded sides.
 
 ## Decimal powers of two
 
-With `alloc`, `exp2_with` encloses 2ˣ on finite intervals, extended
+With `apd`, `exp2_with` encloses 2ˣ on finite intervals, extended
 intervals and balls with `Decimal` endpoints. The function is increasing.
 Missing lower and upper endpoints map to zero and an unbounded end.
 Capping the output decoration preserves any weaker input decoration.
@@ -105,7 +105,7 @@ endpoints, on both sides of |n| = 4p.
 
 ## Decimal powers of ten
 
-With `alloc`, `Interval<Decimal>` and `ExtendedInterval<Decimal>` support
+With `apd`, `Interval<Decimal>` and `ExtendedInterval<Decimal>` support
 `exp10_with`. A missing lower endpoint maps to zero. A missing upper
 endpoint stays unbounded. At precision four, (−∞, 0.5] maps to
 [0, 3.163] with decoration `Dac`.

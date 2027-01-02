@@ -1,31 +1,38 @@
 # Equally spaced cash flows
 
-With `alloc`, [`Context::npv` and `Decimal::irr`](../../crates/finance/src/cash_flow.rs)
-accept cash flows in time order. Receipts are positive and outlays
+Enable the `apd` feature of `numkit-finance` for
+[`npv` and `irr`](../../crates/finance/src/cash_flow.rs) and the bond APIs
+below. Import `numkit_finance::ContextFinance` for `cx.npv(...)` and
+`numkit_finance::DecimalFinance` for `Decimal::irr(...)`.
+
+Supply cash flows in time order. Receipts are positive and outlays
 negative. The first amount is due immediately. Pass a decimal rate per
-period, so 0.005 means half a percent. The caller chooses the period.
-For payments on calendar dates, use [dated flows](dated-flows.md). A zero
-rate gives the sum of all payments.
+period, so 0.005 means half a percent. For payments on calendar dates,
+use [dated flows](dated-flows.md). A zero rate gives the sum of all payments.
 
 For flows c₀ through cₙ at rate r > −1, put q = 1 + r. Then
 
     NPV = (c₀ qⁿ + c₁ qⁿ⁻¹ + … + cₙ) / qⁿ.
 
-Horner evaluation combines the signed terms exactly before division.
-This preserves small changes in the rate and cancellations between large
-payments. Only the final division rounds in the caller's context.
-Unlike the [loan example](../../crates/numkit/examples/loan.rs), this
-calculation assumes no intermediate posting to cents.
-
 A single receipt due now is independent of the rate. When exact
-alignment and the denominator power fit the direct budget (or in an
-exact context), Horner evaluation clears `(1 + rate)^n` before dividing
-once. In rounded contexts, larger alignments or period counts fall back
-to outward-rounded reverse Horner evaluation in the discount factor
-`1 / (1 + rate)` and double working precision until rounding and flags
-are decided. On allocator or exponent exhaustion NPV raises
-`INSUFFICIENT_STORAGE`. An exact context signals invalid operation for
-a nonterminating quotient.
+alignment and the denominator power fit the working budget, Horner
+evaluation combines the signed terms exactly, then divides once in
+the caller's context. This preserves small changes in the rate and
+cancellations between large payments.
+
+For a rounded context, larger alignments or period counts fall back to
+outward-rounded reverse Horner evaluation in `1 / (1 + rate)`. The solver
+increases working precision and retries exact evaluation as the budget
+grows, until rounding and flags are decided. Runs of zero payments use
+binary powering. The valuation assumes cash flows are posted at the
+provided amounts. Use the [loan example](../../crates/numkit/examples/loan.rs)
+for a schedule with intermediate amounts posted to cents.
+
+At a nonzero rate, the exact path takes the denominator exponent from
+the period count as a `u32`. An exact context requires the exact
+denominator power and signals
+`INVALID_OPERATION` for a nonterminating quotient. Exhausting working
+precision, storage or exponent capacity raises `INSUFFICIENT_STORAGE`.
 
 ## Finding a return
 
@@ -43,8 +50,23 @@ at least two finite flows with at least one nonzero entry. Unrepresentable
 exact intermediates return a range error.
 
 [Tests](../../crates/finance/tests/cash_flows.rs) compare NPV against
-individually discounted rational terms and check both roots against
-the exact factorization −100(q − 1.1)(q − 1.2).
+individually discounted rational terms, check both roots against the
+exact factorization −100(q − 1.1)(q − 1.2), and exercise fallback on
+widely separated exponents and exact midpoints after long runs of zeros.
+
+```rust
+use numkit::{Context, Decimal, RootStop};
+use numkit_finance::{irr, npv};
+
+let flows = [-100, 110].map(Decimal::from);
+let mut cx = Context::new(8)?;
+let rate = Decimal::new(1, 1);
+assert_eq!(npv(&mut cx, &rate, &flows), Decimal::ZERO);
+let root = irr(&flows, Decimal::ZERO, Decimal::new(2, 1), 10)?;
+assert_eq!(root.stop, RootStop::Exact);
+assert_eq!(root.lower, rate);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Fixed-coupon bonds on a coupon date
 

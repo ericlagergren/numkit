@@ -1,7 +1,7 @@
 //! Decimal input, rounding, enclosures and independent reference checks.
 #![cfg(feature = "apd")]
 
-use numkit::{Context, Decimal, DecimalUint, Rounding, Status};
+use numkit::{BigUint, Context, Decimal, DecimalUint, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -57,6 +57,193 @@ fn decimal_contract_grid() -> Test {
             let next = cx.round(&x);
             assert!(last <= next, "{mode:?} at {x}");
             last = next;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_exact_arithmetic_preserves_quantum_and_status() -> Test {
+    let mut cx = Context::new(2)?
+        .with_exponents(-2, 2)?
+        .with_clamp(true)
+        .with_rounding(Rounding::Floor);
+    cx.raise(Status::DIVISION_BY_ZERO);
+    let a = Decimal::new(24, 2);
+    let b = Decimal::new(12, 2);
+    for (result, expected) in [
+        (cx.add(&a, &b), Decimal::new(36, 2)),
+        (cx.sub(&a, &a), Decimal::new(0, 2).with_sign(true)),
+        (cx.mul(&a, &Decimal::from(-2)), Decimal::new(-48, 2)),
+        (
+            cx.div(&Decimal::new(120, 2), &Decimal::new(-4, 1)),
+            Decimal::new(-30, 1),
+        ),
+    ] {
+        assert!(
+            result.total_cmp(&expected).is_eq(),
+            "{result} != {expected}"
+        );
+    }
+    assert_eq!(cx.status(), Status::DIVISION_BY_ZERO);
+    Ok(())
+}
+
+#[test]
+fn inline_arithmetic_obeys_rounding_and_exponent_limits() -> Test {
+    let mut cx = Context::new(2)?.with_exponents(-2, 2)?.with_clamp(true);
+    let sum = cx.add(&Decimal::from(50), &Decimal::from(50));
+    assert!(sum.total_cmp(&Decimal::new(10, -1)).is_eq());
+    assert_eq!(cx.clear_status(), Status::ROUNDED);
+
+    let product = cx.mul(&Decimal::new(1, 3), &Decimal::from(2));
+    assert!(product.total_cmp(&Decimal::new(2, 3)).is_eq());
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+
+    let quotient = cx.div(&Decimal::new(60, -2), &Decimal::from(10));
+    assert!(quotient.total_cmp(&Decimal::new(60, -1)).is_eq());
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+
+    let quotient = cx.div(&Decimal::from(-1250), &Decimal::from(10));
+    assert!(quotient.total_cmp(&Decimal::new(-12, -1)).is_eq());
+    assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn inline_carry_rounds_once_and_preserves_flags() -> Test {
+    for precision in [1, 2, 16, 34, 37] {
+        let edge = 10u128.pow(precision as u32 + 1);
+        for sign in [false, true] {
+            for n in [edge - 10, edge - 6, edge - 5, edge - 1, edge] {
+                let exact = Decimal::from(n).with_sign(sign);
+                let a = Decimal::from(n / 2).with_sign(sign);
+                let b = Decimal::from(n - n / 2).with_sign(sign);
+                for mode in [
+                    Rounding::HalfEven,
+                    Rounding::HalfDown,
+                    Rounding::Floor,
+                    Rounding::Ceiling,
+                    Rounding::ZeroFiveUp,
+                ] {
+                    let mut cx = Context::new(precision)?.with_rounding(mode);
+                    cx.raise(Status::LOST_DIGITS);
+                    let mut reference = cx;
+                    let expected = reference.round(&exact);
+                    let sum = cx.add(&a, &b);
+                    assert!(sum.total_cmp(&expected).is_eq(), "{n} {precision} {mode:?}");
+                    assert_eq!(cx.status(), reference.status());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_inline_rounds_the_exact_sum() -> Test {
+    let modes = [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Ceiling,
+        Rounding::Floor,
+        Rounding::ZeroFiveUp,
+    ];
+    let promoted = Decimal::from(BigUint::from(10u8).pow(40));
+    for (precision, coarse, fine, subtract) in [
+        (1, "1", "0.9", true),
+        (1, "1", "0.05", true),
+        (3, "100", "99.9", true),
+        (3, "100", "0.10", true),
+        (3, "100", "0.049", true),
+        (3, "100", "0.050", true),
+        (3, "100", "0.051", true),
+        (3, "105", "0.10", true),
+        (3, "105", "0.10", false),
+        (3, "999", "5.99", false),
+        (3, "999", "6.00", false),
+        (3, "999", "6.01", false),
+        (3, "999", "0.50", false),
+        (3, "12", "0.550", false),
+        (3, "12", "0.00", false),
+        (3, "0e2", "0.010", false),
+        (3, "100e-3", "99.9e-3", true),
+        (3, "12e-4", "349e-6", false),
+        (16, "123.456", "6.54321", true),
+        (
+            38,
+            "1e37",
+            "49999999999999999999999999999999999999e-39",
+            true,
+        ),
+        (
+            38,
+            "1e37",
+            "50000000000000000000000000000000000000e-39",
+            true,
+        ),
+        (
+            38,
+            "1e37",
+            "50000000000000000000000000000000000001e-39",
+            true,
+        ),
+        (
+            38,
+            "1e37",
+            "50000000000000000000000000000000000000e-40",
+            true,
+        ),
+    ] {
+        let a: Decimal = coarse.parse()?;
+        let b: Decimal = fine.parse()?;
+        let exp = b.exponent();
+        // Use exact integer alignment followed by standalone rounding.
+        let aligned = a.coefficient() * BigUint::from(10u8).pow((a.exponent() - exp) as u32);
+        let coefficient = if subtract {
+            aligned - b.coefficient()
+        } else {
+            aligned + b.coefficient()
+        };
+        let cx = Context::new(precision)?;
+        for cx in [cx, cx.with_exponents(-2, 2)?.with_clamp(true)] {
+            for mode in modes {
+                for negative in [false, true] {
+                    let a = a.clone().with_sign(negative);
+                    let b = b.clone().with_sign(negative ^ subtract);
+                    let exact = Decimal::from_parts(negative, coefficient.clone(), exp)?;
+                    let mut cx = cx.with_rounding(mode);
+                    cx.raise(Status::LOST_DIGITS);
+                    let mut reference = cx;
+                    let expected = reference.round(&exact);
+                    for (x, y) in [(&a, &b), (&b, &a)] {
+                        let mut add = cx;
+                        let mut sub = cx;
+                        let mut fma = cx;
+                        let mut out = promoted.clone();
+                        let sum = add.add(x, y);
+                        let diff = sub.sub_into(&mut out, x, &-y);
+                        let fused = fma.fma(x, &Decimal::ONE, y);
+                        for (result, status) in [
+                            (&sum, add.status()),
+                            (diff, sub.status()),
+                            (&fused, fma.status()),
+                        ] {
+                            let case = (precision, mode, x, y, cx.etiny());
+                            assert!(
+                                result.total_cmp(&expected).is_eq(),
+                                "{case:?} {result} != {expected}"
+                            );
+                            assert_eq!(status, reference.status(), "{case:?}");
+                        }
+                    }
+                }
+            }
         }
     }
     Ok(())

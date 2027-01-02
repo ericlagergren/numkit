@@ -1,6 +1,6 @@
 # Pairwise decimal means
 
-With `alloc`, [`Context::geometric_mean` and `Context::harmonic_mean`](../../crates/numkit/src/math/means.rs)
+With `apd`, [`Context::geometric_mean` and `Context::harmonic_mean`](../../crates/numkit/src/math/means.rs)
 take two finite nonnegative operands. NaNs propagate first. Infinities
 and negative nonzero operands give a quiet NaN and `INVALID_OPERATION`.
 For valid pairs the result is positive zero if either operand is zero,
@@ -282,7 +282,7 @@ with `libmpfr.so.6` installed.
 
 ```sh
 python3 -B tools/decimal_agm.py > crates/numkit/tests/decimal_agm.txt
-cargo test --locked --features alloc --test decimal_agm
+cargo test --locked --features apd --test decimal_agm
 ```
 
 ## Arithmetic-geometric mean on BID and DPD words

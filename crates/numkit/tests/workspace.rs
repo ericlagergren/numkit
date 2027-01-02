@@ -105,6 +105,38 @@ fn decimal_alignment_reports_a_refused_initial_allocation() {
 }
 
 #[test]
+fn decimal_sum_reports_refused_result_storage() {
+    let max = Decimal::from(u128::MAX);
+    let mut ctx = Context::new(39).unwrap();
+    let mut out = Decimal::ONE;
+    ctx.traps = Status::INSUFFICIENT_STORAGE;
+    ctx.raise(Status::CLAMPED);
+    REFUSE_NEXT.set(true);
+    ctx.add_into(&mut out, &max, &Decimal::ONE);
+    assert!(!REFUSE_NEXT.replace(false));
+    assert!(out.total_cmp(&Decimal::NAN).is_eq());
+    assert_eq!(ctx.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(ctx.status(), Status::INSUFFICIENT_STORAGE | Status::CLAMPED);
+}
+
+#[test]
+fn decimal_sum_carry_reserves_only_four_words() {
+    let nines = [9_999_999_999_999_999_999; 3];
+    let x = Decimal::from_decimal_limbs(false, &nines, 0).unwrap();
+    let expected = Decimal::from_decimal_limbs(false, &[0, 0, 0, 1], 0).unwrap();
+    let mut out = x.clone();
+    let mut ctx = Context::new(60).unwrap();
+    LARGEST.set(0);
+    let bytes = 4 * size_of::<u64>();
+    LIMIT.set(bytes);
+    ctx.add_into(&mut out, &x, &Decimal::ONE);
+    LIMIT.set(usize::MAX);
+    assert_eq!(LARGEST.get(), bytes);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert!(ctx.status().is_empty());
+}
+
+#[test]
 fn decimal_ball_hull_reports_a_refused_alignment() -> Result<(), numkit::ConversionError> {
     use numkit::{Ball, ConversionError};
 
@@ -211,6 +243,53 @@ fn repeated_products_reuse_scratch() {
     }
     assert_eq!(LARGEST.get(), 0);
     assert_eq!(out, expected);
+    assert!(ctx.status().is_empty());
+}
+
+#[test]
+fn decimal_boundary_sum_and_difference_reuse_separate_destinations() {
+    let max = Decimal::from(u128::MAX);
+    let promoted = "340282366920938463463374607431768211456"
+        .parse::<Decimal>()
+        .unwrap();
+    for p in [39, 60, 71, 80] {
+        let mut ctx = Context::new(p).unwrap();
+        let mut sum = Decimal::ZERO;
+        let mut difference = Decimal::ZERO;
+        ctx.add_into(&mut sum, &max, &Decimal::ONE);
+        LARGEST.set(0);
+        for _ in 0..8 {
+            ctx.sub_into(&mut difference, &sum, &Decimal::ONE);
+            ctx.add_into(&mut sum, std::hint::black_box(&difference), &Decimal::ONE);
+        }
+        assert_eq!(LARGEST.get(), 0, "precision {p}");
+        assert!(sum.total_cmp(&promoted).is_eq());
+        assert!(difference.total_cmp(&max).is_eq());
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn decimal_boundary_product_and_quotient_reuse_warmed_storage() {
+    let mut ctx = Context::new(60).unwrap();
+    let mut scratch = numkit::Scratch::new();
+    let mut x = Decimal::from(u128::MAX);
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+
+    // Warm both the promoted product and the division workspace.
+    ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+    ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+        ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+        std::hint::black_box(&x);
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(product.mantissa(), None);
+    assert_eq!(x.mantissa(), Some(u128::MAX));
+    assert_eq!(x.exponent(), 0);
     assert!(ctx.status().is_empty());
 }
 

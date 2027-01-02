@@ -105,6 +105,6 @@ python-flint 0.9 installed, run
 ```sh
 python3 tools/gamma_strips.py --roots | diff -u crates/numkit/src/real/sets/digamma/gamma_roots.txt -
 python3 tools/gamma_strips.py | diff -u crates/numkit/tests/real/gamma_strips.txt -
-cargo test --locked -p numkit --features alloc --lib stationary_bracket
-cargo test --locked -p numkit --features alloc --test real -- gamma_strips:: complete_gamma:: digamma::
+cargo test --locked -p numkit --features real --lib stationary_bracket
+cargo test --locked -p numkit --features real,solve --test real -- gamma_strips:: complete_gamma:: digamma::
 ```

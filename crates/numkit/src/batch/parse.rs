@@ -16,15 +16,6 @@ macro_rules! parsers {
                 rows!(out; fields => s; Self::parse_exact(s))
             }
 
-            /// [Self::batch_parse_exact] in a constant expression.
-            ///
-            /// # Errors
-            ///
-            /// Rejects a length mismatch or the first error from [Self::parse_exact].
-            pub const fn const_batch_parse_exact(fields: &[&str], out: &mut [Self]) -> Result<(), BatchError> {
-                rows!(out; fields => s; Self::const_parse_exact(s))
-            }
-
             /// Parse without changing the value, exponent or sign of zero.
             ///
             /// # Errors
@@ -32,15 +23,6 @@ macro_rules! parsers {
             /// Rejects a length mismatch or the first error from [Self::parse_quantum].
             pub fn batch_parse_quantum(fields: &[&str], out: &mut [Self]) -> Result<(), BatchError> {
                 rows!(out; fields => s; Self::parse_quantum(s))
-            }
-
-            /// [Self::batch_parse_quantum] in a constant expression.
-            ///
-            /// # Errors
-            ///
-            /// Rejects a length mismatch or the first error from [Self::parse_quantum].
-            pub const fn const_batch_parse_quantum(fields: &[&str], out: &mut [Self]) -> Result<(), BatchError> {
-                rows!(out; fields => s; Self::const_parse_quantum(s))
             }
 
             parsers!(@round $kind);
@@ -61,20 +43,6 @@ macro_rules! parsers {
                 Err(_) => Err(ConversionError::Invalid),
             })
         }
-
-        /// [Self::batch_parse_round] in a constant expression.
-        ///
-        /// # Errors
-        ///
-        /// Rejects mismatched lengths and the first invalid row.
-        pub const fn const_batch_parse_round(
-            fields: &[&str], out: &mut [(Self, Status)], mode: Rounding,
-        ) -> Result<(), BatchError> {
-            rows!(out; fields => s; match Self::const_parse_round(s, mode) {
-                Ok(pair) => Ok(pair),
-                Err(_) => Err(ConversionError::Invalid),
-            })
-        }
     };
     (@round $kind:ident) => {
         /// Round each field directly to this representation.
@@ -86,17 +54,6 @@ macro_rules! parsers {
             fields: &[&str], out: &mut [Self], mode: Rounding,
         ) -> Result<(), BatchError> {
             rows!(out; fields => s; Self::parse_round(s, mode))
-        }
-
-        /// [Self::batch_parse_round] in a constant expression.
-        ///
-        /// # Errors
-        ///
-        /// Rejects a length mismatch or the first error from [Self::parse_round].
-        pub const fn const_batch_parse_round(
-            fields: &[&str], out: &mut [Self], mode: Rounding,
-        ) -> Result<(), BatchError> {
-            rows!(out; fields => s; Self::const_parse_round(s, mode))
         }
     };
 }

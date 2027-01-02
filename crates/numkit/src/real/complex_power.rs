@@ -59,7 +59,7 @@ impl<T: RealEndpoint> PowerRange<T> {
 /// # Ok::<(), numkit::real::RealError>(())
 /// ```
 pub trait ComplexBoxPower<T = Decimal> {
-    /// Enclose exp(w ln z) at 1 through 4096 significant digits, using
+    /// Enclose exp(w ln z) at the requested precision, using
     /// the principal logarithm. Boxes containing zero use a single
     /// modulus bound when every possible exponent has positive real part.
     ///
@@ -112,9 +112,6 @@ fn power<T: RealEndpoint>(
     precision: usize,
     lower: bool,
 ) -> Result<PowerRange<T>, RealError> {
-    if !(1..=4096).contains(&precision) {
-        return Err(RealError::Limit);
-    }
     let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
     if z.contains_zero() && w.re.center() <= w.re.radius() {
         return Err(RealError::Domain);
@@ -129,10 +126,8 @@ fn power<T: RealEndpoint>(
         return Ok(PowerRange::Single(rectangle(z, &mut out)?));
     }
 
-    // Leave room for the intermediate product without exceeding the
-    // precision cap of either public enclosure operation.
-    let p = (precision + 16).min(4096);
-    let mut work = T::Context::new(p).map_err(|_| RealError::Limit)?;
+    let mut work = super::complex::guarded_context::<T::Context>(precision, 16)?;
+    let p = work.precision();
     if z.contains_zero() {
         return around_zero(z, w, &mut work, &mut out);
     }

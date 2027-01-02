@@ -1,6 +1,6 @@
 # Dirichlet L-values for real characters
 
-With `alloc`, [`Context::dirichlet_l_integer(s, chi)`](../../crates/numkit/src/math/dirichlet/integer.rs)
+With `special`, [`Context::dirichlet_l_integer(s, chi)`](../../crates/numkit/src/math/dirichlet/integer.rs)
 takes an `i32` order and an `&[i8]` character table. List the residues
 χ(0), …, χ(q−1) for modulus q. Both primitive and imprimitive real
 characters are supported. The modulus is the length of the table,
@@ -162,7 +162,7 @@ invalid tables. Run from the repository root.
 
 ```sh
 python3 tools/dirichlet_l_integer.py | diff -u crates/numkit/tests/dirichlet_l_integer.txt -
-cargo test --locked -p numkit --features alloc --test dirichlet_l_integer --test dirichlet_beta --test hurwitz_zeta
+cargo test --locked -p numkit --features special --test dirichlet_l_integer --test dirichlet_beta --test hurwitz_zeta
 ```
 
 The [fractional generator](../../tools/dirichlet_l.py) produces 25
@@ -174,5 +174,5 @@ ten rounding modes.
 
 ```sh
 python3 tools/dirichlet_l.py | diff -u crates/numkit/tests/dirichlet_l.txt -
-cargo test --locked -p numkit --features alloc --test dirichlet_l
+cargo test --locked -p numkit --features special --test dirichlet_l
 ```

@@ -84,5 +84,5 @@ To reproduce with python-flint 0.9, run from the repository root.
 
 ```sh
 python3 -B tools/weierstrass_ranges.py | diff -u crates/numkit/tests/real/weierstrass_ranges.txt -
-cargo test --locked --features alloc --test real weierstrass::
+cargo test --locked --features real,solve --test real weierstrass::
 ```

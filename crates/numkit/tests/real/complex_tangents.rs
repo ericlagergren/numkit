@@ -128,7 +128,7 @@ fn zeros_conjugation_and_limits() -> Test {
     let z = rect("1.4", "0.1", "0.2", "0.5")?;
     let [tan, tanh] = images(&z, 25)?;
     assert_eq!(images(&z.conj(), 25)?, [tan.conj(), tanh.conj()]);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(zero.tan_at(p), Err(RealError::Limit));
         assert_eq!(zero.tanh_at(p), Err(RealError::Limit));
     }

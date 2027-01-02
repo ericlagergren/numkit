@@ -2,6 +2,7 @@
 //! while the result stays promoted, subject to the usual packing policy.
 
 mod columns;
+mod high;
 
 use alloc::vec::Vec;
 
@@ -134,9 +135,12 @@ fn truncate<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     places: usize,
 ) -> bool {
     let count = places / 19;
-    let mut lost = a[..count].iter().any(|&v| v != 0);
-    a.copy_within(count.., 0);
-    a.truncate(a.len() - count);
+    let mut lost = false;
+    if count != 0 {
+        lost = a[..count].iter().any(|&v| v != 0);
+        a.copy_within(count.., 0);
+        a.truncate(a.len() - count);
+    }
     if !places.is_multiple_of(19) {
         let shift = SHIFTS[places % 19];
         let mut q = shift.quotient(a[0]);
@@ -203,6 +207,41 @@ impl Coeff {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Combine coefficients of up to three words and acquire the result
+    /// buffer only if the exact magnitude cannot fit inline.
+    pub(crate) fn sum_stack_words(
+        a: &[u64],
+        b: &[u64],
+        subtract: bool,
+        destination: impl FnOnce() -> allocated!(A, Vec, u64),
+    ) -> Option<(Self, bool)> {
+        let reversed = subtract && (a.len() < b.len() || (a.len() == b.len() && super::less(a, b)));
+        let (a, b) = if reversed || a.len() < b.len() {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let mut words = [0; 4];
+        let n = a.len();
+        words[..n].copy_from_slice(a);
+        if subtract {
+            let borrow = update::<true>(&mut words[..n], b);
+            debug_assert!(!borrow);
+        } else {
+            words[n] = u64::from(update::<false>(&mut words[..n], b));
+        }
+        let words = &words[..len(&words)];
+        let result = if let Some(q) = inline_words(words) {
+            Self::Small(q)
+        } else {
+            let mut out = destination();
+            out.try_reserve_exact(words.len()).ok()?;
+            out.extend_from_slice(words);
+            Self::Large(out)
+        };
+        Some((result, reversed))
+    }
+
     /// Reserve the alignment in the result's allocator before writing words.
     pub(crate) fn try_combine_words(
         a: &mut allocated!(A, Vec, u64),
@@ -561,26 +600,49 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 
     /// Reuse a plan only for a product already eligible for the transform.
-    fn plan(&mut self, m: usize, n: usize) -> bool {
-        let m = if m == n {
-            super::ntt::prefix(m)
+    fn plan(&mut self, m: usize, n: usize, square: bool) -> bool {
+        use super::ntt::{MAX_PLAN, packed, prefix, prepare};
+
+        let balanced = m == n;
+        let n = m.min(n);
+        let native = if balanced { prefix(n) } else { n };
+        let use_transform = if square {
+            super::square::use_transform(native)
         } else {
-            m.min(n)
+            super::use_transform(n)
         };
-        if !self.retain || !super::use_transform(m) {
+        if !self.retain || !use_transform {
             return false;
         }
-        let length = super::transform_len(m);
-        if length > super::ntt::MAX_PLAN {
+        let length = if !square && balanced && packed::preferred(n, native) {
+            packed::length(n)
+        } else {
+            super::transform_len(native)
+        };
+        if length > MAX_PLAN {
             return false;
         }
         if self.roots.len() < 3 * length {
             let mut roots = vec_in!(3 * length, self.temp.allocator().clone());
             roots.resize(3 * length, 0);
-            super::ntt::prepare(&mut roots);
+            prepare(&mut roots);
             self.roots = roots;
         }
         true
+    }
+
+    /// Compute a product using only the temporary allocator.
+    fn temp_product(&mut self, a: &[u64], b: &[u64]) {
+        self.temp.clear();
+        self.temp.resize(a.len() + b.len(), 0);
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
+        super::write_planned(
+            &mut self.temp,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
     }
 
     /// Keep a product that will round inline in scratch, including one
@@ -592,16 +654,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         keep: usize,
     ) -> (u128, usize, bool) {
         debug_assert!((1..=38).contains(&keep));
-        self.temp.clear();
-        self.temp.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
-        super::write_planned(
-            &mut self.temp,
-            a,
-            b,
-            &mut self.scratch,
-            if planned { &self.roots } else { &[] },
-        );
+        self.temp_product(a, b);
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.
@@ -625,7 +678,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
         super::write_planned(
             words,
             a,
@@ -637,9 +690,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
-    /// Bound a scaled quotient using leading words only. The exact ratio
-    /// lies strictly between x/(y+1) and (x+1)/y in the truncated units.
-    /// Equal floors prove the quotient and a nonzero discarded tail.
+    /// Certify the floor and a nonzero tail with one leading division.
     pub(crate) fn inexact_prefix<#[cfg(has_allocator_api)] D: Allocator + Clone>(
         &mut self,
         out: &mut allocated!(D, Vec, u64),
@@ -655,49 +706,44 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         let shift = shift + 19 * (a.len() as i64 - b.len() as i64);
         let x = &a[a.len() - keep..];
         let y = &b[b.len() - keep..];
-        // Store both quotient bounds and the incremented divisor beside
-        // the division workspace. Keep the upper bound across the second pass.
-        for upper in [true, false] {
-            self.temp.clear();
-            self.temp.extend_from_slice(x);
-            if upper {
-                super::increment(&mut self.temp);
-            }
-            if shift >= 0 {
-                scale(&mut self.temp, shift as usize);
-            } else {
-                truncate(&mut self.temp, (-shift) as usize);
-            }
-            let k = self.temp.len().checked_sub(keep)?;
-            if k >= keep {
-                return None;
-            }
-            let n = 3 * keep + super::division_space(k, keep);
-            if self.scratch.0.len() < n {
-                self.scratch.0.resize(n, 0);
-            }
-            let (d, rest) = self.scratch.0[..n].split_at_mut(keep);
-            let (hi, rest) = rest.split_at_mut(keep);
-            let (lo, work) = rest.split_at_mut(keep);
-            d.copy_from_slice(y);
-            if !upper && update_in::<false>(d, &[], true) {
-                // The increment changed the divisor width. Use full division.
-                return None;
-            }
-            let q = if upper { &mut *hi } else { &mut *lo };
-            q.fill(0);
-            super::divide_many(&mut self.temp, d, &mut q[..=k], work);
-            if !upper && hi == lo {
-                let words = &lo[..len(lo)];
-                if let Some(v) = inline_words(words) {
-                    return Some(Coeff::Small(v));
-                }
-                out.clear();
-                out.extend_from_slice(words);
-                return Some(Coeff::pack_reusing(out));
-            }
+        self.temp.clear();
+        self.temp.extend_from_slice(x);
+        let places = shift.max(0) as usize;
+        if shift < 0 {
+            truncate(&mut self.temp, (-shift) as usize);
+        } else {
+            scale(&mut self.temp, places);
         }
-        None
+        let k = self.temp.len().checked_sub(keep)?;
+        if k >= keep {
+            return None;
+        }
+        let (q, work) = self
+            .scratch
+            .words(keep + super::division_space(k, keep))
+            .split_at_mut(keep);
+        q.fill(0);
+        super::divide_many(&mut self.temp, y, &mut q[..=k], work);
+
+        // Write the scaled ratio as (q*y + r + e)/(y + f), where
+        // 0 <= f < 1 and 0 <= e < T = 10^places. A negative shift
+        // truncates x first, so the entire numerator error is below 1.
+        // If r >= q and r + T <= y then 0 < r + e - q*f < y + f.
+        // For q = 0, positivity follows from the nonzero dividend.
+        let r = &mut self.temp[..keep];
+        if super::less(r, q)
+            || update::<false>(&mut r[places / 19..], &[TEN[places % 19]])
+            || super::less(y, r)
+        {
+            return None;
+        }
+        let words = &q[..len(q)];
+        if let Some(v) = inline_words(words) {
+            return Some(Coeff::Small(v));
+        }
+        out.clear();
+        out.extend_from_slice(words);
+        Some(Coeff::pack_reusing(out))
     }
 
     /// Scale the dividend in scratch and write a guarded quotient directly to
@@ -710,13 +756,16 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         shift: i64,
     ) -> (allocated!(D, Coeff), bool, usize) {
         self.temp.clear();
-        self.temp.extend_from_slice(a);
-        let mut sticky = false;
-        if shift < 0 {
-            sticky = truncate(&mut self.temp, (-shift) as usize);
+        let (mut sticky, discarded) = if shift < 0 {
+            let places = (-shift) as usize;
+            let (discarded, retained) = a.split_at(places / 19);
+            self.temp.extend_from_slice(retained);
+            (truncate(&mut self.temp, places % 19), discarded)
         } else {
+            self.temp.extend_from_slice(a);
             scale(&mut self.temp, shift as usize);
-        }
+            (false, &[][..])
+        };
         let k = self.temp.len() - d.len();
         let mut small = [0; 3];
         let words = if k < small.len() {
@@ -730,15 +779,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         } else {
             let m = d.len();
             let space = super::division_space(k, m);
+            // One full window can use a cached inverse. The higher
+            // threshold only pays for constructing a new one. Include
+            // every coefficient word, even low zeros, in the cache key.
+            let size = 2 * m + 2;
+            let hit = k >= m && self.prepared.len() == size && self.prepared[..m] == *d;
             if self.retain
                 && m <= (768 * 1024 / 8 - 2) / 2
-                && super::use_inverse(self.temp.len(), m)
+                && (hit || super::use_inverse(self.temp.len(), m))
             {
-                // The full coefficient (including low zero limbs) is the key.
-                // Sign, scale and precision only affect the caller's reduction.
-                let s = self.scratch.words(space - (m + 2));
-                let size = 2 * m + 2;
-                if self.prepared.len() != size || self.prepared[..m] != *d {
+                // On a hit, division_space can describe a smaller recursive
+                // workspace. The original inversion already reserved this size.
+                let s = self.scratch.words(super::inverse::space(m) - (m + 2));
+                if !hit {
                     self.prepared.clear();
                     if self.prepared.capacity() < size {
                         self.prepared = vec_in!(size, self.temp.allocator().clone());
@@ -748,11 +801,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                     self.prepared[..m].copy_from_slice(d);
                 }
                 super::inverse::windows(&mut self.temp, d, words, Some(&self.prepared[m..]), s);
+                sticky |= len(&self.temp[..m]) != 0;
             } else {
-                super::divide_many(&mut self.temp, d, words, self.scratch.words(space));
+                sticky |= super::divide_sticky(&mut self.temp, d, words, self.scratch.words(space));
             }
-            sticky |= len(&self.temp[..d.len()]) != 0;
         }
+        // The remainder of a / (d × 10^places) is the truncated
+        // dividend's remainder × 10^places plus the discarded digits.
+        sticky = sticky || discarded.iter().any(|&word| word != 0);
         if k < small.len() {
             if let Some(mut q) = inline_words(&small) {
                 let mut removed = 0;
@@ -764,8 +820,28 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 }
                 return (Coeff::Small(q), sticky, removed as usize);
             }
+            // Strip the extra scale before moving an exact quotient out of
+            // the stack buffer. Its reduced coefficient may fit inline.
+            let mut words = small.as_slice();
+            let mut removed = 0;
+            let mut reduced;
+            if !sticky && shift > 0 {
+                removed = super::trailing(words, shift as usize);
+                words = &words[removed / 19..];
+                if !removed.is_multiple_of(19) {
+                    reduced = [0; 3];
+                    SHIFTS[removed % 19].apply(words, &mut reduced);
+                    words = &reduced[..words.len()];
+                }
+                if removed != 0
+                    && let Some(q) = inline_words(words)
+                {
+                    return (Coeff::Small(q), false, removed);
+                }
+            }
             out.clear();
-            out.extend_from_slice(&small);
+            out.extend_from_slice(words);
+            return (Coeff::pack_reusing(out), sticky, removed);
         }
         if !sticky && shift > 0 {
             out.truncate(len(out));
@@ -876,16 +952,51 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) 
 #[test]
 fn plan_retention() {
     let mut s = Scratch::new();
-    assert!(!s.plan(32, 32));
+    assert!(!s.plan(32, 32, false));
     assert!(s.roots.is_empty());
-    assert!(s.plan(16384, 16384));
+    // Reuse the same stride for a packed cyclic plan and a native plan.
+    let packed = 863;
+    let native = 576;
+    assert!(super::ntt::packed::preferred(packed, packed));
+    assert!(!super::ntt::packed::preferred(native, native));
+    assert!(s.plan(packed, packed, false));
+    assert_eq!(s.roots.len(), 3 * 2048);
+    let small = s.roots.as_ptr();
+    assert!(s.plan(native, native, false));
+    assert_eq!(s.roots.as_ptr(), small);
+    assert!(s.plan(16384, 16384, false));
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let ptr = s.roots.as_ptr();
-    assert!(!s.plan(20485, 20485));
-    assert!(s.plan(1024, 3072));
+    assert!(s.plan(20485, 20485, false));
+    assert!(!s.plan(20700, 20700, false));
+    assert!(s.plan(1024, 3072, false));
+    assert!(!s.plan(20485, 20485, true));
+    assert!(s.plan(1024, 1024, true));
     assert_eq!(s.roots.as_ptr(), ptr);
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let mut once = Scratch::new().transient();
-    assert!(!once.plan(1024, 3072));
+    assert!(!once.plan(1024, 3072, false));
     assert!(once.roots.is_empty());
+}
+
+#[test]
+fn guarded_quotient_keeps_only_the_retained_dividend_words() {
+    let mut dividend = alloc::vec![0; 257];
+    let mut scratch = Scratch::new();
+    let mut out = Vec::new();
+    let shift = -(19 * 256 + 1);
+    // The three nonzero remainders occur in a discarded word, a partial
+    // word, and the retained dividend's division, respectively.
+    for (head, tail, sticky) in [
+        (200, 0, false),
+        (200, 1, true),
+        (201, 0, true),
+        (210, 0, true),
+    ] {
+        dividend[256] = head;
+        dividend[0] = tail;
+        let result = scratch.write_quotient(&mut out, &dividend, &[2], shift);
+        assert_eq!(result, (Coeff::Small(10), sticky, 0));
+        assert!(scratch.temp.capacity() < dividend.len());
+    }
 }

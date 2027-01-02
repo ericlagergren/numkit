@@ -1,6 +1,6 @@
 # Weierstrass elliptic function
 
-With `alloc`, [`Context::weierstrass_p(x, g2, g3)`](../../crates/numkit/src/math/weierstrass.rs)
+With `special`, [`Context::weierstrass_p(x, g2, g3)`](../../crates/numkit/src/math/weierstrass.rs)
 uses real invariants g₂ and g₃ and the normalization
 
 ```text
@@ -89,5 +89,5 @@ zero discriminant, overflow, traps and limits.
 
 ```sh
 python3 -B tools/weierstrass_p.py
-cargo test --locked -p numkit --features alloc --test weierstrass_p
+cargo test --locked -p numkit --features special --test weierstrass_p
 ```

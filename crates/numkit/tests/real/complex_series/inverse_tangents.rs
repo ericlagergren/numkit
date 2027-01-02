@@ -198,7 +198,7 @@ fn high_terms_and_disk_guards() -> Test {
             (65, 20),
             (usize::MAX, 1),
             (2, 0),
-            (1, 4097),
+            (1, usize::MAX),
             (0, usize::MAX),
         ] {
             assert_eq!(model(&linear, n, &zero, digits), Err(RealError::Limit));

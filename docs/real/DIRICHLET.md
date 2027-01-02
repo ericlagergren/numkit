@@ -48,4 +48,4 @@ and a [near-boundary argument](../../crates/numkit/tests/dirichlet_beta_hard.txt
 from the [generator](../../tools/dirichlet_beta.py). The last case lies
 within 10⁻²⁸⁰ of 0.75 in the output and resolves to `[0.74, 0.75]` at
 two directed digits once working precision grows past 256. Run
-`cargo test --locked --features alloc --test real dirichlet::`.
+`cargo test --locked --features real,solve --test real dirichlet::`.

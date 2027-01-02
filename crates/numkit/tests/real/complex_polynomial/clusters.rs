@@ -153,7 +153,7 @@ fn disk_and_precision_budgets_are_checked_first() -> Test {
     let limit = Err(RealError::Limit);
     assert_eq!(p.certify_root_clusters_at(&disks, 16), limit);
     assert_eq!(p.certify_root_clusters_at(&[], 0), limit);
-    assert_eq!(p.certify_root_clusters_at(&[], 4097), limit);
+    assert!(p.certify_root_clusters_at(&[], 4097)?.is_complete());
     let invalid = [(center(0, 0), D::NAN)];
     assert_eq!(
         p.certify_root_clusters_at(&invalid, 16),

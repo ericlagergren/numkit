@@ -1,6 +1,6 @@
 # Real Airy functions
 
-With `alloc`, [`Context::airy_ai(x)` and `Context::airy_bi(x)`](../../crates/numkit/src/math/airy.rs)
+With `special`, [`Context::airy_ai(x)` and `Context::airy_bi(x)`](../../crates/numkit/src/math/airy.rs)
 evaluate the standard real solutions of y′′ = xy. At positive infinity Ai
 tends to zero and Bi tends to positive infinity. Both oscillate with
 vanishing amplitude toward negative infinity. NaNs follow context rules.
@@ -207,7 +207,7 @@ Regenerate using python-flint 0.9.0, mpmath 1.3.0 and gmpy2 2.3.2 (MPFR 4.2.2).
 python3 -B tools/airy.py
 python3 -B tools/airy_positive.py
 python3 -B tools/airy_negative.py | diff -u crates/numkit/tests/airy_negative.txt -
-cargo test --locked -p numkit --features alloc --test airy --test airy_positive --test airy_negative
+cargo test --locked -p numkit --features special --test airy --test airy_positive --test airy_negative
 ```
 
 ## Negative zeros
@@ -269,6 +269,6 @@ and a representable grid value.
 
 ```sh
 python3 -B tools/airy_zeros.py | diff -u crates/numkit/tests/airy_zeros.txt -
-cargo test --locked -p numkit --features alloc --test airy_zeros --test bessel_j_zeros
-cargo test --locked -p numkit --features alloc --lib full_sign_grid
+cargo test --locked -p numkit --features special --test airy_zeros --test bessel_j_zeros
+cargo test --locked -p numkit --features special --lib full_sign_grid
 ```

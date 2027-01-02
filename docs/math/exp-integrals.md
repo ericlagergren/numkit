@@ -1,6 +1,6 @@
 # Real exponential integrals
 
-With `alloc`, [`Context::ei(x)` and `Context::expint(n, x)`](../../crates/numkit/src/math/exp_integral.rs)
+With `special`, [`Context::ei(x)` and `Context::expint(n, x)`](../../crates/numkit/src/math/exp_integral.rs)
 take decimal arguments and return a `Decimal`. The notation distinguishes
 two integrals with different limits and signs.
 
@@ -195,5 +195,5 @@ on the transformed variable y = (x+n)(t−1).
 
 ```sh
 python3 -B tools/exp_integrals.py
-cargo test --locked -p numkit --features alloc --test exp_integrals
+cargo test --locked -p numkit --features special --test exp_integrals
 ```

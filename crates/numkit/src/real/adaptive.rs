@@ -21,67 +21,32 @@ use crate::{
     },
 };
 
-/// A bound on the full width of an enclosure, with finite nonnegative
-/// tolerances. Two zero tolerances request an exact singleton.
+/// A finite, nonnegative absolute upper bound on the full width of an
+/// enclosure. Zero requests an exact singleton.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Accuracy<T = Decimal> {
-    /// Largest width accepted on its own, whatever the value.
+    /// Largest accepted width.
     absolute: T,
-    /// Largest width as a fraction of the value's magnitude.
-    relative: T,
 }
 
 impl<T: RealEndpoint> Accuracy<T> {
     /// Require width at most `tolerance`.
     pub const fn absolute(tolerance: T) -> Self {
-        Self::mixed(tolerance, T::ZERO)
+        Self {
+            absolute: tolerance,
+        }
     }
 
-    /// Require width at most `tolerance` times the least possible magnitude.
-    /// An enclosure containing zero must therefore be a singleton.
-    pub const fn relative(tolerance: T) -> Self {
-        Self::mixed(T::ZERO, tolerance)
-    }
-
-    /// Require width at most `absolute + relative * min_abs(bounds)`.
-    pub const fn mixed(absolute: T, relative: T) -> Self {
-        Self { absolute, relative }
-    }
-
-    /// Whether `bounds` is narrow enough. Rounding can only reject it.
+    /// Test an outward-rounded upper bound on the width.
     ///
     /// # Errors
     ///
     /// Rejects nonfinite or negative tolerances and arithmetic failures.
     pub fn satisfied(&self, bounds: &Bounds<T>, cx: &mut T::Context) -> Result<bool, RealError> {
-        for t in [&self.absolute, &self.relative] {
-            if !t.is_finite() || t < &T::ZERO {
-                return Err(RealError::Arithmetic(ConversionError::Invalid));
-            }
+        if !self.absolute.is_finite() || self.absolute < T::ZERO {
+            return Err(RealError::Arithmetic(ConversionError::Invalid));
         }
-        if bounds.is_singleton() {
-            return Ok(true);
-        }
-        let width = bounds.width_with(cx)?;
-        if self.relative.is_zero() || bounds.contains_zero() {
-            return Ok(width <= self.absolute);
-        }
-        // For positive bounds the lower endpoint is nearest zero. For
-        // negative bounds the upper endpoint is nearest. Both terms of the
-        // allowance are nonnegative, so rounding down twice is sufficient.
-        let (lo, hi) = bounds.as_bounds();
-        let least = if lo.is_sign_negative() {
-            hi.try_abs()?
-        } else {
-            lo.clone()
-        };
-        let mut down = cx.with_rounding(Rounding::Floor);
-        let scaled = down.mul(&self.relative, &least);
-        let allowance = down.add(&self.absolute, &scaled);
-        if !allowance.is_finite() {
-            return Err(RealError::Arithmetic(ConversionError::Range));
-        }
-        Ok(width <= allowance)
+        Ok(bounds.is_singleton() || bounds.width_with(cx)? <= self.absolute)
     }
 }
 
@@ -100,21 +65,25 @@ impl Limits {
     }
 }
 
-/// Cumulative work performed by one evaluator. These are counts, not a
-/// prediction of wall time, remaining work or memory consumption.
+/// Precision for scheduling. Unit tests also observe cost invariants.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Progress {
+pub(crate) struct Progress {
     /// Attempted passes, including inconclusive ones.
+    #[cfg(test)]
     pub passes: usize,
     /// Working precision ceiling of the latest pass, or zero before the first.
     pub precision: usize,
     /// Node evaluations started, excluding cached nodes.
+    #[cfg(test)]
     pub nodes_evaluated: usize,
     /// Visits satisfied from the node cache.
+    #[cfg(test)]
     pub cache_hits: usize,
     /// Series terms started, including omitted terms used for tail bounds.
+    #[cfg(test)]
     pub series_terms: usize,
     /// Argument halvings, rational power bits and logarithm square roots.
+    #[cfg(test)]
     pub reductions: usize,
 }
 
@@ -124,14 +93,19 @@ pub struct Meter {
     /// Working precision ceiling of the current pass.
     precision: usize,
     /// Passes attempted so far.
+    #[cfg(test)]
     passes: usize,
     /// Uncached nodes started.
+    #[cfg(test)]
     nodes: Cell<usize>,
     /// Visits satisfied from the cache.
+    #[cfg(test)]
     cache_hits: Cell<usize>,
     /// Series terms started.
+    #[cfg(test)]
     terms: Cell<usize>,
     /// Reductions started.
+    #[cfg(test)]
     reductions: Cell<usize>,
     /// Optional kernel-specific term limit.
     remaining: Cell<Option<usize>>,
@@ -167,10 +141,15 @@ impl Meter {
     fn continuing(progress: Progress) -> Self {
         Self {
             precision: progress.precision,
+            #[cfg(test)]
             passes: progress.passes,
+            #[cfg(test)]
             nodes: Cell::new(progress.nodes_evaluated),
+            #[cfg(test)]
             cache_hits: Cell::new(progress.cache_hits),
+            #[cfg(test)]
             terms: Cell::new(progress.series_terms),
+            #[cfg(test)]
             reductions: Cell::new(progress.reductions),
             ..Self::default()
         }
@@ -179,16 +158,22 @@ impl Meter {
     /// Snapshot progress without changing a counter.
     const fn progress(&self) -> Progress {
         Progress {
+            #[cfg(test)]
             passes: self.passes,
             precision: self.precision,
+            #[cfg(test)]
             nodes_evaluated: self.nodes.get(),
+            #[cfg(test)]
             cache_hits: self.cache_hits.get(),
+            #[cfg(test)]
             series_terms: self.terms.get(),
+            #[cfg(test)]
             reductions: self.reductions.get(),
         }
     }
 
     /// Record a step or cache visit.
+    #[cfg(test)]
     fn charge(counter: &Cell<usize>) -> Result<(), RealError> {
         counter.set(counter.get().checked_add(1).ok_or(RealError::Limit)?);
         Ok(())
@@ -197,7 +182,9 @@ impl Meter {
     /// Charge a reduction.
     pub(crate) async fn halving(&self) -> Result<(), RealError> {
         self.checkpoint().await;
-        Self::charge(&self.reductions)
+        #[cfg(test)]
+        Self::charge(&self.reductions)?;
+        Ok(())
     }
 
     /// Count an uncached node.
@@ -205,7 +192,9 @@ impl Meter {
         if SLICED {
             self.checkpoint().await;
         }
-        Self::charge(&self.nodes)
+        #[cfg(test)]
+        Self::charge(&self.nodes)?;
+        Ok(())
     }
 
     /// Count a series term.
@@ -215,7 +204,9 @@ impl Meter {
             self.remaining
                 .set(Some(left.checked_sub(1).ok_or(RealError::Limit)?));
         }
-        Self::charge(&self.terms)
+        #[cfg(test)]
+        Self::charge(&self.terms)?;
+        Ok(())
     }
 }
 
@@ -244,7 +235,6 @@ pub struct Evaluator<T: RealEndpoint = Decimal> {
 impl<T: RealEndpoint> core::fmt::Debug for Evaluator<T> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Evaluator")
-            .field("progress", &self.progress())
             .field("has_bounds", &self.best.is_some())
             .finish_non_exhaustive()
     }
@@ -331,7 +321,7 @@ impl<T: RealEndpoint> Evaluator<T> {
     }
 
     /// Work performed so far. Inspection does not advance the evaluator.
-    pub const fn progress(&self) -> Progress {
+    pub(crate) const fn progress(&self) -> Progress {
         self.progress
     }
 
@@ -444,7 +434,10 @@ impl<T: RealEndpoint> Evaluator<T> {
         if let Some(pass) = self.active.take() {
             self.cache = pass.into_cache();
         }
-        self.progress.passes += 1;
+        #[cfg(test)]
+        {
+            self.progress.passes += 1;
+        }
         self.progress.precision = p;
         let meter = Meter::continuing(self.progress);
         if units.is_some() {
@@ -668,6 +661,7 @@ impl<T: RealEndpoint> Node<T> {
             let key = core::ptr::from_ref(x);
             let cached = cache.get(&key);
             if cached.filter(|e| ready(key, e)).is_some() {
+                #[cfg(test)]
                 Meter::charge(&meter.cache_hits)?;
                 continue;
             }
