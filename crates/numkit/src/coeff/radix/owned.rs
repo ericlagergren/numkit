@@ -1,6 +1,8 @@
 //! Kernels that consume a promoted coefficient. Preserve the allocation
 //! while the result stays promoted, subject to the usual packing policy.
 
+mod columns;
+
 use alloc::vec::Vec;
 
 use super::{
