@@ -73,6 +73,45 @@ fn widths() {
     }
 }
 
+/// Long products with short, operand-sized and recursive-prefix outputs.
+fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (n, m, p) in [
+        (1024, 16, 16),
+        (1024, 16, 1024),
+        (1024, 1024, 16),
+        (760, 760, 760),
+        (1216, 1216, 1216),
+        (10_000, 10_000, 34),
+        (10_000, 10_000, 3072),
+    ] {
+        let a = operand(n, Some(0));
+        let b = operand(m, Some(0));
+        let mut ctx = Context::new(p).unwrap();
+        let label = format!("{n} × {m} p{p}");
+        bench(&format!("{label} mul"), || {
+            ctx.mul(black_box(&a), black_box(&b))
+        });
+        bench(&format!("{label} mul reused"), || {
+            black_box(ctx.mul_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                &mut scratch,
+            ));
+        });
+    }
+    let nines: Decimal = "9".repeat(10_000).parse().unwrap();
+    let other = nines.clone();
+    for p in [34, 3072] {
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("10000 × 10000 nines p{p}"), || {
+            ctx.mul(black_box(&nines), black_box(&other))
+        });
+    }
+}
+
 /// Functions at the precision of a word kernel and of the general one.
 fn functions() {
     for p in [16, 34, 100] {
@@ -440,6 +479,7 @@ fn main() {
             .checked_mul(black_box(a), Rounding::HalfEven)
             .unwrap()
     });
+    rounded_products(operand);
     widths();
     functions();
     postgres();
