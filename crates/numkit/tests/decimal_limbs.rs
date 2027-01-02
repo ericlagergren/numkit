@@ -563,6 +563,84 @@ fn shifted_addition_rounds_once() {
     }
 }
 
+/// Discard whole radix words, including shifts that leave no whole digits.
+#[test]
+fn shifted_addition_with_omitted_words() {
+    let one = BigUint::from(1u8);
+    let mut out = Decimal::ZERO;
+    for p in [39, 57, 100, 257] {
+        let power = ten(p);
+        let leading = &power / 10u8;
+        for gap in [20, 37, 38, 39, 57, 58, p - 1, p, p + 20] {
+            let mut pairs = vec![
+                (&leading * 5u8, BigUint::ZERO),
+                (&leading * 3u8, one.clone()),
+                (leading.clone(), &power - 1u8),
+                (&power - 1u8, &power - 1u8),
+            ];
+            if gap <= p {
+                let unit = ten(gap);
+                let half = &unit / 2u8;
+                for tail in [&half - 1u8, half.clone(), &half + 1u8] {
+                    pairs.push((&leading * 2u8, tail.clone()));
+                    if gap < p {
+                        pairs.push((&leading * 2u8, &unit + tail));
+                    }
+                }
+                if gap < p {
+                    pairs.push((&power - 1u8, unit.clone()));
+                    pairs.push((&power - 1u8, &unit + 1u8));
+                    pairs.push((&power - 2u8, &unit + half));
+                }
+            }
+            for (a, b) in pairs {
+                let x = Decimal::from_parts(false, a.clone(), 0).unwrap();
+                let y = Decimal::from_parts(false, b.clone(), -gap).unwrap();
+                let (nx, ny) = (-&x, -&y);
+                for mode in MODES {
+                    let mut cx = Context::new(p as usize).unwrap().with_rounding(mode);
+                    for (sx, sy) in [(false, false), (false, true), (true, false), (true, true)] {
+                        let exact = sum(&(sx, a.clone(), 0), &(sy, b.clone(), -gap), mode);
+                        let (want, flags) = rounded(exact, &one, p as usize, mode);
+                        cx.raise(Status::LOST_DIGITS);
+                        match (sx, sy) {
+                            (false, false) => cx.add_into(&mut out, &x, &y),
+                            (false, true) => cx.sub_into(&mut out, &x, &y),
+                            (true, false) => cx.sub_into(&mut out, &y, &x),
+                            (true, true) => cx.add_into(&mut out, &ny, &nx),
+                        };
+                        assert_eq!(
+                            out.total_cmp(&want),
+                            Ordering::Equal,
+                            "{sx} {x} {sy} {y} p={p} {mode:?}"
+                        );
+                        assert_eq!(cx.clear_status(), flags | Status::LOST_DIGITS);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shifted_addition_loses_width_at_etiny() {
+    let mut cx = Context::new(39).unwrap().with_exponents(-50, 50).unwrap();
+    let leading = ten(38);
+    let x = Decimal::from_parts(false, leading.clone(), cx.etiny()).unwrap();
+    let predecessor = Decimal::from_parts(false, leading - 1u8, cx.etiny()).unwrap();
+    let half = ten(20) / 2u8;
+    let flags = Status::SUBNORMAL | Status::UNDERFLOW | Status::ROUNDED | Status::INEXACT;
+    for (tail, want) in [
+        (&half - 1u8, &x),
+        (half.clone(), &x),
+        (half + 1u8, &predecessor),
+    ] {
+        let y = Decimal::from_parts(false, tail, cx.etiny() - 20).unwrap();
+        assert_eq!(cx.sub(&x, &y).total_cmp(want), Ordering::Equal);
+        assert_eq!(cx.clear_status(), flags);
+    }
+}
+
 #[test]
 fn shifted_rounding_promotes_inline_coefficient() {
     let mut cx = Context::new(39).unwrap();

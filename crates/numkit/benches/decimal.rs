@@ -181,6 +181,19 @@ fn main() {
             ));
         });
     }
+    let lhs = "9876543210".repeat(100).parse::<Decimal>().unwrap();
+    let digits = "1234567890".repeat(100);
+    for gap in [19, 20, 500] {
+        let rhs = format!("{digits}E-{gap}").parse::<Decimal>().unwrap();
+        let mut ctx = Context::new(1000).unwrap();
+        bench(&format!("1000 digits add gap {gap}"), || {
+            ctx.add(black_box(&lhs), black_box(&rhs))
+        });
+        let mut out = Decimal::ZERO;
+        bench(&format!("1000 digits add gap {gap} into"), || {
+            black_box(ctx.add_into(&mut out, black_box(&lhs), black_box(&rhs)));
+        });
+    }
     // Both coefficients fill the precision. Vary signs and scales so
     // the sums exercise alignment, cancellation and rounding.
     let mut seed = 72947u64;
