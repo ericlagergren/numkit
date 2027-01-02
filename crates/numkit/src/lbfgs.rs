@@ -152,13 +152,9 @@ fn norm(g: &[Decimal]) -> Decimal {
         .map_or(Decimal::ZERO, Decimal::abs)
 }
 
-/// Single-rounded inner product backed by an unbounded exact accumulator.
+/// Round the exact inner product once and reject arithmetic overflow.
 fn dot(cx: &mut Context, x: &[Decimal], y: &[Decimal]) -> Result<Decimal, ConversionError> {
-    let mut sum = DecimalDot::new();
-    for (a, b) in x.iter().zip(y) {
-        sum.add_product(a, b)?;
-    }
-    finite(sum.finish_round(cx))
+    finite(DecimalDot::round_slices(x, y, cx)?)
 }
 
 /// In-place q += a v with one rounding per component.
