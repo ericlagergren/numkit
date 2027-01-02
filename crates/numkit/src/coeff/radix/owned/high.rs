@@ -11,6 +11,8 @@ use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, len};
 use crate::coeff::radix::{B, BASE, column_split, mul};
 
+mod difference;
+
 /// Above this output width, a recursive prefix product better bounds the work.
 pub(super) const DIAGONAL_LIMIT: usize = 64;
 
