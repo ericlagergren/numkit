@@ -17,6 +17,30 @@ impl DecimalRef<'_> {
         }
     }
 
+    /// Read 20 or 38 leading digits from at most three words, padding
+    /// short coefficients on the right with zeros.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a top decimal word has 1 to 19 digits"
+    )]
+    fn leading_digits(self, digits: i64, wide: bool) -> Option<u128> {
+        use crate::limbs::TEN;
+
+        let (&top, lower) = self.limbs.split_last()?;
+        let (mid, low) = match lower {
+            [.., low, mid] => (*mid, *low),
+            &[mid] => (mid, 0),
+            [] => (0, 0),
+        };
+        let cut = digits as usize - 19 * lower.len() - 1;
+        if wide {
+            let head = u128::from(top) * u128::from(TEN[19]) + u128::from(mid);
+            Some(head * u128::from(TEN[18 - cut]) + u128::from(low / TEN[cut + 1]))
+        } else {
+            Some(u128::from(top) * u128::from(TEN[19 - cut]) + u128::from(mid / TEN[cut]))
+        }
+    }
+
     /// Supply a finite operand to the fixed-width binary kernels.
     fn inline(self) -> Option<Decimal> {
         Some(Decimal::raw(self.neg, Small(self.small?), self.exp))
@@ -26,6 +50,47 @@ impl DecimalRef<'_> {
     fn zero(self) -> bool {
         self.kind == Kind::Finite && self.small == Some(0)
     }
+}
+
+/// Prove a guarded quotient and a nonzero tail using one bounded division.
+/// The caller has already handled equal and zero coefficients.
+fn leading_quotient(
+    p: usize,
+    x: DecimalRef<'_>,
+    y: DecimalRef<'_>,
+    dx: i64,
+    dy: i64,
+) -> Option<u128> {
+    use crate::{bounded::compact::POW10, limbs};
+
+    let wide = p > 17;
+    let a = x.leading_digits(dx, wide)?;
+    let b = y.leading_digits(dy, wide)?;
+    let scale = *POW10.get(p + 1)?;
+
+    // The scaled ratio is scale * (a + alpha) / (b + beta), with both
+    // fractions in [0, 1). Equal heads put it within one unit of scale
+    // because scale < b. Compare the tails to decide the side of scale.
+    if a == b {
+        return (dx == dy).then(|| {
+            let ord = x.limbs.iter().rev().cmp(y.limbs.iter().rev());
+            scale - u128::from(ord.is_lt())
+        });
+    }
+
+    let (q, r) = if wide {
+        // The guarded quotient is below 10^(p+2), so it fits two limbs.
+        let n = limbs::mul::<2>(limbs::unpair(a), limbs::unpair(scale));
+        let z = limbs::divide(n, limbs::unpair(b));
+        (limbs::pair(z.quotient), limbs::pair(z.rem) >> z.shift)
+    } else {
+        let n = a * scale;
+        let q = n / b;
+        (q, n - q * b)
+    };
+    // The residual r + scale*alpha - q*beta is strictly positive if
+    // r >= q, and strictly below b + beta if r + scale <= b.
+    (r >= q && r + scale <= b).then_some(q)
 }
 
 impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
@@ -559,7 +624,9 @@ impl Context {
             out.coeff = Small(1);
             return self.finish_in(out, neg, exp, false);
         }
-        let shift = self.p as i64 + 1 + y.digits() - x.digits();
+        let dx = x.digits();
+        let dy = y.digits();
+        let shift = self.p as i64 + 1 + dy - dx;
         if let (Some(a), Some(b)) = (x.small, y.small) {
             if let Some((Small(q), places)) = Small(a).terminating(b) {
                 out.coeff = Small(q);
@@ -588,8 +655,14 @@ impl Context {
             {
                 return out.set_inline(q);
             }
+        } else if !self.exact
+            && self.p <= 34
+            && let Some(q) = leading_quotient(self.p, x, y, dx, dy)
+        {
+            out.coeff = Small(q);
+            return self.finish_in(out, neg, exp - shift, true);
         }
-        let bound = 4 * y.digits();
+        let bound = 4 * dy;
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
         if !self.exact
