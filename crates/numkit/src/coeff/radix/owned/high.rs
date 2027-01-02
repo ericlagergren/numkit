@@ -9,7 +9,10 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, len};
-use crate::coeff::radix::{B, BASE, column_split, mul};
+use crate::coeff::{
+    prefix,
+    radix::{B, BASE, column_split, mul},
+};
 
 /// Above this output width, a recursive prefix product better bounds the work.
 const DIAGONAL_LIMIT: usize = 64;
@@ -27,6 +30,12 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         destination: impl FnOnce() -> allocated!(D, Vec, u64),
     ) -> Option<(allocated!(D, Coeff), i64, bool)> {
         let longer = a.len().max(b.len());
+        if precision == 34
+            && longer >= 4
+            && let Some((q, drop, sticky)) = prefix::product_guard(a, b)
+        {
+            return Some((Coeff::Small(q), drop, sticky));
+        }
         let shorter = a.len().min(b.len());
         let h = precision.div_ceil(19);
         if longer < 12 || longer < h || longer + shorter < h + 8 {

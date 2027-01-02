@@ -65,6 +65,11 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     let mut scratch = numkit::Scratch::new();
     let mut out = Decimal::ZERO;
     for (n, m, p) in [
+        (57, 57, 34),
+        (58, 58, 34),
+        (228, 228, 34),
+        (1024, 34, 34),
+        (1024, 1024, 34),
         (1024, 16, 16),
         (1024, 16, 1024),
         (1024, 1024, 16),

@@ -776,39 +776,42 @@ fn leading_products_at_exponent_limits() {
     let scale = ten(300);
     let b = ten(290);
     let y = Decimal::from(b.clone());
-    // The first three magnitudes straddle or hit the midpoint between
-    // the largest subnormal and the smallest normal at precision two.
-    let midpoint = &scale * 95u8;
-    let cases = [
-        (&midpoint - 1u8, -612),
-        (midpoint.clone(), -612),
-        (&midpoint + 1u8, -612),
-        (midpoint.clone(), -617),
-        (&scale * 995u32, -572),
-        (midpoint, -570),
-    ];
-    for (a, exp) in cases {
-        for neg in [false, true] {
-            let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
-            let exact = Decimal::from_parts(neg, &a * &b, exp).unwrap();
-            for mode in MODES {
-                let mut reference = Context::new(2)
-                    .unwrap()
-                    .with_exponents(-20, 20)
-                    .unwrap()
-                    .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
-                    .with_clamp(true)
-                    .with_rounding(mode);
-                let mut cx = reference;
-                let want = reference.round(&exact);
-                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
-                assert_eq!(
-                    out.total_cmp(&want),
-                    Ordering::Equal,
-                    "{exp} {neg} {mode:?}"
-                );
-                assert_eq!(cx.status(), reference.status());
-                assert_eq!(cx.check(), reference.check());
+    for p in [2, 34] {
+        // Straddle the midpoint between the largest subnormal and the
+        // smallest normal, then check deeper underflow and overflow.
+        let exp = -610 - p as i64;
+        let midpoint = &scale * (ten(p as i64) - 5u8);
+        let cases = [
+            (&midpoint - 1u8, exp),
+            (midpoint.clone(), exp),
+            (&midpoint + 1u8, exp),
+            (midpoint.clone(), exp - 5),
+            (&scale * (ten(p as i64 + 1) - 5u8), exp + 40),
+            (midpoint, exp + 42),
+        ];
+        for (a, exp) in cases {
+            for neg in [false, true] {
+                let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
+                let exact = Decimal::from_parts(neg, &a * &b, exp).unwrap();
+                for mode in MODES {
+                    let mut reference = Context::new(p)
+                        .unwrap()
+                        .with_exponents(-20, 20)
+                        .unwrap()
+                        .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
+                        .with_clamp(true)
+                        .with_rounding(mode);
+                    let mut cx = reference;
+                    let want = reference.round(&exact);
+                    cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                    assert_eq!(
+                        out.total_cmp(&want),
+                        Ordering::Equal,
+                        "{p} {exp} {neg} {mode:?}"
+                    );
+                    assert_eq!(cx.status(), reference.status());
+                    assert_eq!(cx.check(), reference.check());
+                }
             }
         }
     }
