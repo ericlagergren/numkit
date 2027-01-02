@@ -4,12 +4,13 @@
     reason = "the input widths and diagonal budget bound every window"
 )]
 
-use super::{Scratch, column, inline_guard};
-use crate::coeff::radix::{SHIFTS, len, split, update};
-use crate::traits::number::DecimalRef;
-
 #[cfg(has_allocator_api)]
 use super::Allocator;
+use super::{Scratch, column, inline_guard};
+use crate::{
+    coeff::radix::{SHIFTS, len, split, update},
+    traits::number::DecimalRef,
+};
 
 /// Start with three diagonals, then refine by up to two additional diagonals.
 const DIAGONALS: usize = 5;
