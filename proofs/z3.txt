@@ -79,6 +79,13 @@ canonical unit twiddle 4611685941117976577
 Lucas certificate and 27 transform orders 4611685941117976577
 Montgomery cancellation 4611685941117976577
 Montgomery headroom and one reduction
+lazy Montgomery range for pointwise
+lazy Montgomery range for twiddle and final scale
+forward butterfly and inverse unit stage headroom
+forward unit sum range and congruence
+forward unit difference range and congruence
+inverse butterfly bounds after one reduction
+one correction returns a canonical residue
 DIF even and odd decomposition
 DIT conjugate-index butterfly
 geometric sum doubling
@@ -110,6 +117,13 @@ erf tail fits one working unit
 erf term monotonicity in square
 erf split staged floor
 erf split floor and upper tail allowance
+[gaussian_refinement.py]
+Gaussian initial working width fits the context
+Gaussian doubling advances to capacity
+Gaussian inverse seed capacity is exactly the forward grid capacity
+Gaussian grid offsets and coefficient width fit the target word
+Gaussian half-ratio recurrence decreases the upper integer term
+Gaussian central stop encloses the remaining geometric tail
 [log_burst.py]
 log burst nested prefix monotonicity
 log burst quotient identity
@@ -255,6 +269,12 @@ CRT range
 CRT uniqueness after coprime lifts
 decimal CRT carry accounting
 CRT splits below B squared
+packed coefficient and carry headroom
+packed CRT lifts to both primes
+packed CRT unique representative
+packed decimal shifts and final output length
+packed suffix contains every wrapped pair
+packed high window is free of cyclic aliases
 prefix reciprocal size
 signed Newton residual identity
 signed Newton residual capacity
@@ -317,6 +337,17 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[radix_truncated.py]
+normalized product decomposition
+omitted column upper bound
+zero error characterizes an exact prefix
+refinement column fits u128
+refinement error decomposition
+cross terms of the tails
+next column leaves fewer than five units
+first guard cannot carry
+refined guard remains strictly inside cell
+refined guard crosses exactly one edge
 [rectangle_isolation.py]
 rectangle candidate fraction fits widened types
 rectangle candidate fractions are distinct

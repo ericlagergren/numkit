@@ -7,6 +7,12 @@ use super::{
 
 /// Tiny rows avoid the cost of normalizing each diagonal.
 const ROW: usize = 14;
+
+/// Borrowed copies of one magnitude share the same slice, including its length.
+pub(super) fn same_operands(a: &[u64], b: &[u64]) -> bool {
+    a.len() >= ROW && core::ptr::eq(a, b)
+}
+
 /// Squares have a cheaper leaf than general products.
 const KAR: usize = 128;
 /// First square width using five evaluations instead of three.
@@ -20,17 +26,23 @@ const TRANSFORM: usize = if cfg!(target_arch = "aarch64") {
 };
 
 /// Square transforms, including the existing short high-window repair.
-const fn use_transform(n: usize) -> bool {
+pub(super) const fn use_transform(n: usize) -> bool {
     n >= TRANSFORM && n <= ntt::LIMIT
 }
 
-/// Scratch words excluding the output. Above the transform limit, a
-/// recursive child can still need the full 12-word-per-input NTT bound.
+/// Scratch words excluding the output. Above the transform limit, allow
+/// for transforms in the recursive children after Toom's evaluations.
 pub(super) const fn workspace(n: usize) -> usize {
     if n > ntt::LIMIT {
+        // With e = ceil(n/3) + 1, the evaluations need 7e words and
+        // a child needs at most 14e, even with packed spectra.
         12 * n
     } else if use_transform(n) {
-        4 * n + 2 * transform_len(n)
+        if ntt::packed::preferred(n, n) {
+            ntt::packed::workspace::<true>(n, false)
+        } else {
+            4 * n + 2 * transform_len(n)
+        }
     } else if n >= TOOM {
         7 * n
     } else if n >= KAR {
@@ -44,7 +56,11 @@ pub(super) const fn workspace(n: usize) -> usize {
 pub(super) const fn write(z: &mut [u64], a: &[u64], s: &mut [u64]) {
     let n = a.len();
     if use_transform(n) {
-        ntt::apply::<true>(z, a, a, s, transform_len(n));
+        if ntt::packed::preferred(n, n) {
+            ntt::packed::apply::<true>(z, a, a, &[], s);
+        } else {
+            ntt::apply::<true>(z, a, a, s, transform_len(n));
+        }
     } else if n >= TOOM {
         toom(z, a, s);
     } else if n >= KAR {
@@ -234,11 +250,14 @@ fn transform_squares() {
             ntt::apply::<true>(&mut z, &a, &a, &mut tmp[1..=need], len);
             assert_eq!(z, expected, "length {n}");
             assert_eq!((tmp[0], tmp[need + 1]), (u64::MAX, u64::MAX));
-            if use_transform(n) {
-                assert_eq!(workspace(n), need);
-            }
             let value = |x: &[u64]| x.iter().rev().fold(BigUint::ZERO, |v, &d| v * BASE + d);
             assert_eq!(value(&z), value(&a).pow(2));
+            let need = workspace(n);
+            let mut work = vec![u64::MAX; need + 2];
+            z.fill(u64::MAX);
+            write(&mut z, &a, &mut work[1..1 + need]);
+            assert_eq!(z, expected, "dispatched square of length {n}");
+            assert_eq!((work[0], work[need + 1]), (u64::MAX, u64::MAX));
         }
     }
 }
@@ -269,6 +288,7 @@ fn recursive_squares() {
         511,
         577,
         832,
+        3 * 960 - 1,
     ] {
         let h = n.div_ceil(3);
         let mut a = vec![BASE - 1; n];
