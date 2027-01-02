@@ -178,12 +178,27 @@ fn fused(digits: usize, p: usize, seed: &mut u64) {
     let z: Decimal = format!("{}e{exp}", &head[..p]).parse().unwrap();
     let mut ctx = Context::new(p).unwrap();
     let count = (1_000_000 / (n * n)).clamp(8, 4096);
-    for (name, addend) in [
+    let mut cases = vec![
         ("fma", z.clone()),
         ("fma_sub", z.with_sign(true)),
         ("fma_tiny", Decimal::new(-1, 10_000)),
-        ("fma_cancel", product.with_sign(true)),
-    ] {
+        ("fma_cancel", product.clone().with_sign(true)),
+    ];
+    if (digits, p) == (1024, 34) {
+        // Cancel a known prefix, including depths beyond the retry budget.
+        for (name, width) in [
+            ("fma_cancel_20", 20),
+            ("fma_cancel_34", 34),
+            ("fma_cancel_47", 47),
+            ("fma_cancel_80", 80),
+        ] {
+            let mut down = Context::new(width)
+                .unwrap()
+                .with_rounding(numkit::Rounding::Down);
+            cases.push((name, down.round(&product).with_sign(true)));
+        }
+    }
+    for (name, addend) in cases {
         let (q, t) = timed(count, || {
             ctx.fma(black_box(&x), black_box(&y), black_box(&addend))
         });
