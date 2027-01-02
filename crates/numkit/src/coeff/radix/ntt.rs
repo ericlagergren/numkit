@@ -168,10 +168,13 @@ pub(super) fn balanced(z: &mut [u64], a: &[u64], b: &[u64], roots: &[u64], s: &m
     }
 }
 
-/// Removing at most 17 words keeps the edge repair small at each split.
+/// Above a power of two N, the two repairs use (t+1)(t+2) products
+/// for t extra words. Keep t <= N/8 and cap the repair at 384 extra
+/// words. Both children still need at most half the transform length.
 pub(super) const fn middle_len(k: usize) -> usize {
     let n = k.next_power_of_two();
-    if n >= 2048 && k <= n / 2 + 16 {
+    let extra = if n >= 8192 { 384 } else { n / 16 };
+    if n >= 2048 && k <= n / 2 + extra {
         n / 2
     } else {
         n
@@ -315,14 +318,14 @@ fn middle_repairs_small_overhangs() {
     let mut roots = vec![0; 3 * 2048];
     prepare(&mut roots);
     let base = super::B as u64;
-    for extra in [0, 1, 2, 4, 8, 16, 17] {
+    for extra in [0, 1, 2, 4, 8, 16, 17, 128, 129] {
         let k = 1024usize + extra;
         let h = k.div_ceil(2);
         let a: Vec<_> = (0..h).map(|i| base - 1 - i as u64).collect();
         let d: Vec<_> = (0..=k).map(|i| base - 1 - (i as u64) * 59).collect();
         let width = k - h + 2;
         let n = middle_len(k);
-        assert_eq!(n, if extra <= 16 { 1024 } else { 2048 });
+        assert_eq!(n, if extra <= 128 { 1024 } else { 2048 });
         let mut work = vec![u64::MAX; 2 * (width + n)];
         let mut got = vec![0; width];
         middle(
@@ -395,5 +398,16 @@ fn middle_reuses_the_reversed_divisor() {
             middle(&mut got, &a, &d, &roots, &mut work, spectra);
             assert_eq!(got, expected, "k={k}, save={save}");
         }
+    }
+}
+
+#[test]
+fn middle_transform_boundaries() {
+    for (n, extra) in [(1024, 128), (2048, 256), (4096, 384), (8192, 384)] {
+        assert_eq!(middle_len(n + extra), n);
+        assert_eq!(middle_len(n + extra + 1), 2 * n);
+    }
+    for k in 2048usize..=16384 {
+        assert!(middle_len(k.div_ceil(2)) <= middle_len(k) / 2);
     }
 }
