@@ -865,19 +865,22 @@ impl Context {
             out.coeff = q;
             return self.finish_in(out, neg, x.exp, false);
         }
-        if x.exp != y.exp {
-            if long && self.p <= 37 && !self.exact {
-                // At this precision a long operand already rules out
-                // the fixed-width alignment kernels below.
-                if let Some((neg, n, exp)) = certified_sum_prefix(self.p, x, y) {
-                    out.coeff = Small(n);
-                    return self.finish_in(out, neg, exp, false);
-                }
-            } else {
-                let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
-                if self.sum_at_precision(out, a, b).is_some() {
-                    return;
-                }
+        if long && x.exp == y.exp && x.neg != y.neg && core::ptr::eq(x.limbs, y.limbs) {
+            // The same coefficient cancels exactly at the preferred exponent.
+            out.coeff = Small(0);
+            return self.finish_in(out, self.rounding == Rounding::Floor, x.exp, false);
+        }
+        if long && self.p <= 37 && !self.exact {
+            // The prefix can also round equal-exponent sums directly.
+            // Exact and deeply cancelled results use the full coefficients.
+            if let Some((neg, n, exp)) = certified_sum_prefix(self.p, x, y) {
+                out.coeff = Small(n);
+                return self.finish_in(out, neg, exp, false);
+            }
+        } else if x.exp != y.exp {
+            let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
+            if self.sum_at_precision(out, a, b).is_some() {
+                return;
             }
         }
         if !long
