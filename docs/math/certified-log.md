@@ -51,8 +51,14 @@ lower bound as follows.
    Double the sum to get the lower bound on the logarithm and add
    6(n+1) for its upper bound.
 
-Restore j ln(2) to get the mantissa logarithm. Use
-ln(10) = 3 ln(2) + ln(5/4). For ln(x), add k ln(10), exchanging
+Restore j ln(2) to get the mantissa logarithm. At working widths up to
+34,048 bits for ln(2) and 34,046 bits for ln(10), take the leading
+bits of the packed floors for ln(2) and ln(10)/4. The floor and the next
+integer enclose the constant on the working grid. A test certifies both
+full-width floors using wider integer bounds from the atanh series.
+Beyond its packed width, compute ln(2) directly from its series. For
+ln(10) beyond its packed width, use ln(10) = 3 ln(2) + ln(5/4) and
+evaluate the ln(5/4) series. For ln(x), add k ln(10), exchanging
 the constant's endpoints if k is negative. Convert to units of 1/T
 by multiplying by T and dividing by S outwards, including for negative
 values. For log10(x), add k to ln(m)/ln(10). The numerator is nonnegative
