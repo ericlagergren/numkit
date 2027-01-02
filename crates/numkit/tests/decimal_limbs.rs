@@ -108,9 +108,12 @@ fn quotient_columns_guard_carry_and_midpoints() {
                 check(&(&d - delta), &d, p as usize);
                 check(&(&d + delta), &d, p as usize);
             }
-            let exact = &d * 13u8;
-            check(&exact, &d, p as usize);
-            check(&(&exact + 1u8), &d, p as usize);
+            for t in [13u64, 9_999_999_999_999_999_999] {
+                let exact = &d * t;
+                check(&exact, &d, p as usize);
+                check(&(&exact + 1u8), &d, p as usize);
+                check(&(&exact - 1u8), &d, p as usize);
+            }
         }
     }
     // The near-one case caused a speculative increment past the most
@@ -135,7 +138,15 @@ fn columns_wider_than_the_divisor() {
 
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
-    for (width, p) in [(39, 113), (57, 114), (4096, 8192), (9723, 19456)] {
+    for (width, p) in [
+        (20, 100),
+        (39, 113),
+        (39, 1520),
+        (129, 4000),
+        (57, 114),
+        (4096, 8192),
+        (9723, 19456),
+    ] {
         let d = ten(width) * 3u8 + ten(width / 2) * 7u8 + 31u8;
         let y = Decimal::from(d.clone());
         for n in [&d / 3u8, &d * 13u8, &d + 1u8, &d * 2u8] {
@@ -168,6 +179,76 @@ fn columns_wider_than_the_divisor() {
     c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
     assert_eq!(out.total_cmp(&"0.008".parse().unwrap()), Ordering::Equal);
     assert_eq!(c.status(), Status::EMPTY);
+}
+
+#[test]
+fn column_exact_candidates_preserve_exponents() {
+    use numkit::Scratch;
+
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    let factor = ten(142) + ten(62) * 19u8 + 177u8;
+    let whole: BigUint = "628519842761590438724619371684293857164900"
+        .parse()
+        .unwrap();
+    let fractional: BigUint = "165793124295891576176341571062137548615258151732894543676"
+        .parse()
+        .unwrap();
+    let wide_factor = ten(19_456) + ten(9_385) * 19u8 + 177u8;
+    let wide: BigUint = format!("629784{}00", "2546281376849207931".repeat(598))
+        .parse()
+        .unwrap();
+
+    let cases = [
+        (114, &whole * &factor, factor.clone(), whole.clone(), -11),
+        (
+            114,
+            &fractional * &factor,
+            &factor * 125u8,
+            &fractional * 8u8,
+            -14,
+        ),
+        (
+            19_456,
+            &whole * &wide_factor,
+            wide_factor.clone(),
+            whole,
+            -11,
+        ),
+        (19_456, &wide * &wide_factor, wide_factor, wide, -11),
+    ];
+    for (precision, n, d, coefficient, exponent) in cases {
+        let y = Decimal::from_parts(false, d.clone(), 4).unwrap();
+        let exact = Decimal::from_parts(true, coefficient, exponent).unwrap();
+        for (n, expected) in [
+            (n.clone(), (exact, Status::EMPTY)),
+            (
+                &n + 1u8,
+                rounded((true, &n + 1u8, -11), &d, precision, Rounding::Down),
+            ),
+        ] {
+            let x = Decimal::from_parts(true, n, -7).unwrap();
+            let mut c = Context::new(precision)
+                .unwrap()
+                .with_rounding(Rounding::Down);
+            assert_eq!(c.div(&x, &y).total_cmp(&expected.0), Ordering::Equal);
+            assert_eq!(c.clear_status(), expected.1);
+            c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+            assert_eq!(out.total_cmp(&expected.0), Ordering::Equal);
+            assert_eq!(c.status(), expected.1);
+        }
+    }
+
+    // The value still fits exactly after removing two digits from its
+    // preferred coefficient. Decimal must report that it rounded.
+    let y = Decimal::from(factor.clone());
+    let q = ten(113) + 119u8;
+    let x = Decimal::from(&q * 100u8 * factor);
+    let want = Decimal::from_parts(false, q, 2).unwrap();
+    let mut c = Context::new(114).unwrap();
+    c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(out.total_cmp(&want), Ordering::Equal);
+    assert_eq!(c.status(), Status::ROUNDED);
 }
 
 #[test]

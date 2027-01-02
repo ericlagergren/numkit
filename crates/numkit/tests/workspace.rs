@@ -943,8 +943,9 @@ mod custom {
                 quotient.total_cmp(&control.div(&x, &y)),
                 std::cmp::Ordering::Equal
             );
-            // The two work buffers and the cached transform roots.
-            assert_eq!(alloc.live.get(), 3);
+            // The column divider writes directly into the destination.
+            // Only the shared work buffer and cached transform roots remain.
+            assert_eq!(alloc.live.get(), 2);
             let warmed = alloc.calls.get();
             ctx.mul_into_with_scratch(&mut product, &x, &y, &mut scratch);
             assert_eq!(alloc.calls.get(), warmed);

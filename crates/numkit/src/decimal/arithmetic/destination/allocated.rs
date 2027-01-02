@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, coeff::ColumnQuotient, traits::number::DecimalRef};
 
 /// The least scale that supplies the divisor's uncancelled twos and fives.
 /// The low word gives each valuation exactly below 19 because all higher
@@ -1135,17 +1135,24 @@ impl Context {
             && adjusted < self.emax
             && adjusted - self.p as i64 + 1 < self.etop()
             && exp < self.etop()
-            && let Some((less, carry)) =
-                scratch.column_quotient(&mut words, a, b, self.p, |last, half| {
+            && let Some(quotient) =
+                scratch.column_quotient(&mut words, a, b, self.p, shift, |last, half| {
                     self.rounding.increment(neg, last, half)
                 })
         {
-            self.flags |= Status::ROUNDED | Status::INEXACT;
-            out.kind = Kind::Finite;
-            out.neg = neg;
-            out.exp = adjusted - i64::from(less) - self.p as i64 + 1 + i64::from(carry);
             out.coeff = Coeff::pack_reusing(&mut words);
-            return;
+            match quotient {
+                ColumnQuotient::Rounded { less, carry } => {
+                    self.flags |= Status::ROUNDED | Status::INEXACT;
+                    out.kind = Kind::Finite;
+                    out.neg = neg;
+                    out.exp = adjusted - i64::from(less) - self.p as i64 + 1 + i64::from(carry);
+                    return;
+                }
+                ColumnQuotient::Exact { places } => {
+                    return self.finish_in(out, neg, exp - places, false);
+                }
+            }
         }
         if !self.exact
             && let Some(q) = scratch.inexact_prefix(&mut words, a, b, shift, self.p + 2)
