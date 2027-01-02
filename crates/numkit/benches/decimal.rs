@@ -49,6 +49,12 @@ fn widths() {
     bench("compare 100000 places", || {
         black_box(&Decimal::ONE) < black_box(&y)
     });
+    let mut c = Context::DEFAULT;
+    let x = Decimal::new(123456, 3);
+    let y = Decimal::new(-654321, 5);
+    bench("short mixed exact add", || {
+        c.add(black_box(&x), black_box(&y))
+    });
     let mut c = Context::new(34).unwrap();
     let a = "7".repeat(34).parse::<Decimal>().unwrap();
     bench("34 × 34 digits mul", || {
