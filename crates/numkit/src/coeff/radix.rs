@@ -570,14 +570,21 @@ fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
 ) {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let n = a.len();
-    if n < KAR {
+    if square::same_operands(a, b) {
+        if roots.is_empty() {
+            square::write(out, a, scratch.words(square::workspace(n)));
+        } else {
+            let m = ntt::prefix(n);
+            ntt::balanced::<true>(out, a, b, roots, scratch.words(4 * m + transform_len(m)));
+        }
+    } else if n < KAR {
         school(out, a, b);
     } else if n == b.len() {
         if roots.is_empty() {
             product(out, a, b, scratch.words(space(n)));
         } else {
             let m = ntt::prefix(n);
-            ntt::balanced(
+            ntt::balanced::<false>(
                 out,
                 a,
                 b,
