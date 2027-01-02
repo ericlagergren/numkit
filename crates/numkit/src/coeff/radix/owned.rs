@@ -635,9 +635,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
-    /// Bound a scaled quotient using leading words only. The exact ratio
-    /// lies strictly between x/(y+1) and (x+1)/y in the truncated units.
-    /// Equal floors prove the quotient and a nonzero discarded tail.
+    /// Certify the floor and a nonzero tail with one leading division.
     pub(crate) fn inexact_prefix<#[cfg(has_allocator_api)] D: Allocator + Clone>(
         &mut self,
         out: &mut allocated!(D, Vec, u64),
@@ -653,49 +651,44 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         let shift = shift + 19 * (a.len() as i64 - b.len() as i64);
         let x = &a[a.len() - keep..];
         let y = &b[b.len() - keep..];
-        // Store both quotient bounds and the incremented divisor beside
-        // the division workspace. Keep the upper bound across the second pass.
-        for upper in [true, false] {
-            self.temp.clear();
-            self.temp.extend_from_slice(x);
-            if upper {
-                super::increment(&mut self.temp);
-            }
-            if shift >= 0 {
-                scale(&mut self.temp, shift as usize);
-            } else {
-                truncate(&mut self.temp, (-shift) as usize);
-            }
-            let k = self.temp.len().checked_sub(keep)?;
-            if k >= keep {
-                return None;
-            }
-            let n = 3 * keep + super::division_space(k, keep);
-            if self.scratch.0.len() < n {
-                self.scratch.0.resize(n, 0);
-            }
-            let (d, rest) = self.scratch.0[..n].split_at_mut(keep);
-            let (hi, rest) = rest.split_at_mut(keep);
-            let (lo, work) = rest.split_at_mut(keep);
-            d.copy_from_slice(y);
-            if !upper && update_in::<false>(d, &[], true) {
-                // The increment changed the divisor width. Use full division.
-                return None;
-            }
-            let q = if upper { &mut *hi } else { &mut *lo };
-            q.fill(0);
-            super::divide_many(&mut self.temp, d, &mut q[..=k], work);
-            if !upper && hi == lo {
-                let words = &lo[..len(lo)];
-                if let Some(v) = inline_words(words) {
-                    return Some(Coeff::Small(v));
-                }
-                out.clear();
-                out.extend_from_slice(words);
-                return Some(Coeff::pack_reusing(out));
-            }
+        self.temp.clear();
+        self.temp.extend_from_slice(x);
+        let places = shift.max(0) as usize;
+        if shift < 0 {
+            truncate(&mut self.temp, (-shift) as usize);
+        } else {
+            scale(&mut self.temp, places);
         }
-        None
+        let k = self.temp.len().checked_sub(keep)?;
+        if k >= keep {
+            return None;
+        }
+        let (q, work) = self
+            .scratch
+            .words(keep + super::division_space(k, keep))
+            .split_at_mut(keep);
+        q.fill(0);
+        super::divide_many(&mut self.temp, y, &mut q[..=k], work);
+
+        // Write the scaled ratio as (q*y + r + e)/(y + f), where
+        // 0 <= f < 1 and 0 <= e < T = 10^places. A negative shift
+        // truncates x first, so the entire numerator error is below 1.
+        // If r >= q and r + T <= y then 0 < r + e - q*f < y + f.
+        // For q = 0, positivity follows from the nonzero dividend.
+        let r = &mut self.temp[..keep];
+        if super::less(r, q)
+            || update::<false>(&mut r[places / 19..], &[TEN[places % 19]])
+            || super::less(y, r)
+        {
+            return None;
+        }
+        let words = &q[..len(q)];
+        if let Some(v) = inline_words(words) {
+            return Some(Coeff::Small(v));
+        }
+        out.clear();
+        out.extend_from_slice(words);
+        Some(Coeff::pack_reusing(out))
     }
 
     /// Scale the dividend in scratch and write a guarded quotient directly to
@@ -728,15 +721,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         } else {
             let m = d.len();
             let space = super::division_space(k, m);
+            // One full window can use a cached inverse. The higher
+            // threshold only pays for constructing a new one. Include
+            // every coefficient word, even low zeros, in the cache key.
+            let size = 2 * m + 2;
+            let hit = k >= m && self.prepared.len() == size && self.prepared[..m] == *d;
             if self.retain
                 && m <= (768 * 1024 / 8 - 2) / 2
-                && super::use_inverse(self.temp.len(), m)
+                && (hit || super::use_inverse(self.temp.len(), m))
             {
-                // The full coefficient (including low zero limbs) is the key.
-                // Sign, scale and precision only affect the caller's reduction.
-                let s = self.scratch.words(space - (m + 2));
-                let size = 2 * m + 2;
-                if self.prepared.len() != size || self.prepared[..m] != *d {
+                // On a hit, division_space can describe a smaller recursive
+                // workspace. The original inversion already reserved this size.
+                let s = self.scratch.words(super::inverse::space(m) - (m + 2));
+                if !hit {
                     self.prepared.clear();
                     if self.prepared.capacity() < size {
                         self.prepared = vec_in!(size, self.temp.allocator().clone());

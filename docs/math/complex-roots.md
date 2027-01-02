@@ -231,13 +231,17 @@ to get the sibling's counts. When the budget expires, keep every
 remaining nonempty region, including one whose last cut met a root.
 
 A standalone count has the same input-growth caveats as a disk count.
-The subdivision API accepts degree at most 16 and a budget of at most
-128 attempted lines. It checks the reduced numerator and denominator of
-each coefficient, corner coordinate and target width against 256 bits.
-It needs at most two counts for the outer rectangle and two per attempted cut.
-Each cut multiplies a common coordinate denominator by at most 64.
-Intermediate integer polynomials can be much larger than the inputs.
+Isolation needs at most two counts for the outer rectangle and two per
+attempted cut. The caller supplies the cut budget as a `u32`. The degree
+follows the polynomial's storage width. Each cut multiplies a common
+coordinate denominator by at most 4d. Intermediate integer polynomials
+can be much larger than the inputs.
 
 [Tests](../../crates/numkit/tests/rectangle_counts.rs) exercise all five
 shear choices, irrational boundary roots, 225 rectangles with known
-multiplicities, and a cluster separated by 10⁻⁶⁰.
+multiplicities, and a cluster separated by 10⁻⁶⁰. They check the exact
+multiplicity at degree 17, root coverage with more than 128 attempted
+cuts, and coefficients, corners, and widths wider than 256 bits.
+
+Run the isolation benchmark with
+`cargo test --release --locked -p numkit --features poly --test rectangle_counts benchmark_rectangle_isolation -- --ignored --exact --nocapture`.
