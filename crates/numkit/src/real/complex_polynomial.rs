@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 pub use product::TruncatedComplexPolynomial;
 
+use super::complex::guarded_context;
 use crate::{Ball, Complex, Context, ConversionError, Decimal, real::RealError};
 
 /// Highest supported degree and series order.
@@ -13,7 +14,7 @@ const DEGREE: usize = 64;
 
 /// Check the order and precision, then make a context.
 pub(super) fn context(precision: usize, order: usize) -> Result<Context, RealError> {
-    if order > DEGREE || !(1..=4096).contains(&precision) {
+    if order > DEGREE {
         return Err(RealError::Limit);
     }
     Context::new(precision).map_err(|_| RealError::Limit)
@@ -39,7 +40,7 @@ mod roots;
 /// correlations between terms. Every result encloses all choices of
 /// coefficients and argument in the original boxes.
 ///
-/// Use 1 through 4096 significant digits. Retain the original inputs for
+/// Precision is in significant decimal digits. Retain the original inputs for
 /// a higher precision retry.
 ///
 /// ```

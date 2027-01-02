@@ -2,8 +2,8 @@
 
 `Bid32::batch_to_fixed_exact` writes `Fixed32<S>`, and
 `Bid64::batch_to_fixed_exact` writes `Fixed64<S>`. The output type sets
-the scale, including negative scales. The methods use only core, work
-in constant expressions and require no scratch storage from the caller.
+the scale, including negative scales. The methods use only core and
+require no scratch storage from the caller.
 
 ```rust
 use numkit::{Bid64, ConversionError, Fixed64, batch::BatchError};

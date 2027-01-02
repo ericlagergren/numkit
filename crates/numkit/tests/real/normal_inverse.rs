@@ -1,7 +1,7 @@
 //! Monotone inversion of Gaussian tail enclosures, including the range boundary.
 use numkit::{
     Ball, Context, Decimal as D,
-    real::{Accuracy, Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
+    real::{Bounds, DecimalReal as Real, DecimalSet as RealSet, RealError, SetImage},
 };
 
 use super::Probe;
@@ -41,7 +41,7 @@ fn independent_arb_endpoints() -> Result {
             (point.clone().normal_isf(), target.clone()),
             (point.normal_inv(), target.clone().try_neg()?),
         ] {
-            let goal = Accuracy::relative(D::new(1, 24));
+            let goal = super::Goal::relative(D::new(1, 24));
             let report = x.at_accuracy(goal, 128);
             let result = report?;
             assert!(result.encloses(y), "{p} got {result}");
@@ -137,7 +137,7 @@ fn domain_and_supported_range() -> Result {
 #[test]
 fn work_and_precision_stops() -> Result {
     let r = Real::try_from(D::new(25, 3))?.normal_inv();
-    let goal = Accuracy::absolute(D::new(1, 32));
+    let goal = super::Goal::absolute(D::new(1, 32));
     let mut eval = r.evaluator();
     eval.step()?;
     let mut cx = Context::new(128)?;

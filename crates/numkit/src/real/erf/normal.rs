@@ -21,13 +21,13 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Standard normal survival probability Φ(−x).
-    /// For a small tail, use a relative accuracy goal. Computing one
+    /// For a small tail, choose an absolute width below the tail. Computing one
     /// minus an already rounded CDF can erase all significant digits.
     ///
     /// ```
     /// use numkit::Decimal;
     /// use numkit::real::{Accuracy, DecimalReal};
-    /// let goal = Accuracy::relative(Decimal::new(1, 20));
+    /// let goal = Accuracy::absolute(Decimal::new(1, 370));
     /// let mut eval = DecimalReal::from(40).normal_sf().evaluator();
     /// let tail = loop {
     ///     eval.step()?;

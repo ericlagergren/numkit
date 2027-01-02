@@ -15,7 +15,7 @@ use numkit::{
     Decimal, Rational, binary,
     real::{Real, RealEndpoint, RealError},
 };
-use resumption::{charged, one_unit, verify_shared_cache};
+use resumption::{one_unit, verify_shared_cache};
 
 fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(), RealError> {
     let expression_bytes = counter::LIVE.load(Relaxed);
@@ -26,8 +26,6 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     let unrestricted_allocations = counter::calls() - allocs_before;
     let unrestricted_peak = counter::PEAK.load(Relaxed) - expression_bytes;
     let unrestricted_bytes = counter::LIVE.load(Relaxed) - expression_bytes;
-    let progress = reference.progress();
-    let allowance = charged(progress);
     let mut timings = [0.0; 7];
     for ns in &mut timings {
         let start = Instant::now();
@@ -46,12 +44,11 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     counter::PEAK.store(initial, Relaxed);
     let allocs_before = counter::calls();
     let mut sliced = expr.evaluator();
-    let max_paused_bytes = one_unit(label, &reference, &mut sliced, initial)?;
+    let (max_paused_bytes, allowance) = one_unit(label, &reference, &mut sliced, initial)?;
     let sliced_peak = counter::PEAK.load(Relaxed) - initial;
     let stack_bytes = size_of_val(&sliced);
     let done_bytes = counter::LIVE.load(Relaxed) - initial;
     assert_eq!(done_bytes, unrestricted_bytes, "{label} retained cache");
-    let sliced_progress = sliced.progress();
     let allocations = counter::calls() - allocs_before;
     drop(sliced);
     assert_eq!(counter::LIVE.load(Relaxed), initial);
@@ -64,10 +61,7 @@ fn probe<T: RealEndpoint>(radix: &str, label: &str, expr: Real<T>) -> Result<(),
     assert_eq!(counter::LIVE.load(Relaxed), expression_bytes);
 
     println!(
-        "{radix},{label},{allowance},true,{},{},{},{:.1},{stack_bytes},{max_paused_bytes},{done_bytes},{allocations},{unrestricted_peak},{unrestricted_bytes},{unrestricted_allocations},{sliced_peak}",
-        sliced_progress.nodes_evaluated,
-        sliced_progress.series_terms,
-        sliced_progress.reductions,
+        "{radix},{label},{allowance},true,{:.1},{stack_bytes},{max_paused_bytes},{done_bytes},{allocations},{unrestricted_peak},{unrestricted_bytes},{unrestricted_allocations},{sliced_peak}",
         timings[timings.len() / 2],
     );
     Ok(())
@@ -149,7 +143,7 @@ fn run<T: RealEndpoint>(radix: &str) -> Result<(), RealError> {
 
 fn main() -> Result<(), RealError> {
     println!(
-        "radix,case,units,sliced_completed,sliced_nodes,sliced_terms,sliced_reductions,unrestricted_ns,evaluator_bytes,max_paused_heap_bytes,completed_heap_bytes,sliced_allocations,unrestricted_peak_heap_bytes,unrestricted_completed_heap_bytes,unrestricted_allocations,sliced_peak_heap_bytes"
+        "radix,case,slices,sliced_completed,unrestricted_ns,evaluator_bytes,max_paused_heap_bytes,completed_heap_bytes,sliced_allocations,unrestricted_peak_heap_bytes,unrestricted_completed_heap_bytes,unrestricted_allocations,sliced_peak_heap_bytes"
     );
     run::<Decimal>("decimal")?;
     run::<binary::Float>("binary")

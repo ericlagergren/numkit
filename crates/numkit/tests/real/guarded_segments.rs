@@ -225,7 +225,7 @@ fn short_displacement_empty_segments_and_limits() -> Test {
         zero.integral_ln_between(&a, &b, 1, 16),
         Err(RealError::Domain)
     );
-    for (order, digits) in [(65, 16), (1, 0), (2, 4097), (usize::MAX, usize::MAX)] {
+    for (order, digits) in [(65, 16), (1, 0), (2, usize::MAX), (usize::MAX, usize::MAX)] {
         assert_eq!(
             unit.integral_recip_between(&a, &a, order, digits),
             Err(RealError::Limit)

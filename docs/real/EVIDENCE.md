@@ -25,6 +25,19 @@ u − l ≤ 2⁻ᵇ for b = 3, 53, 113 and 256. The binary tests compare the
 reference and result endpoints as exact fractions to avoid rounding
 the reference to the working precision.
 
+The [public accuracy tests](../../crates/numkit/tests/real_absolute.rs)
+bound exp(−1/3) with consecutive alternating partial sums evaluated
+as exact rationals. They check containment and full width for automatic
+enclosures and for completed one-unit refinement passes in both radices.
+They also check that a paused pass preserves the previously certified
+enclosure and that the result agrees with uninterrupted refinement.
+The [Z3 proof](../../proofs/absolute_width.py) checks the interval
+obligations assuming each completed enclosure contains the expression's
+value. Upward subtraction certifies exact width, outward grid formatting
+preserves containment when its own width passes, and intersecting a
+completed enclosure with the prior bounds preserves containment and
+tightens or retains the width.
+
 The interval column refers to uncertain inputs. A dash means this suite
 supplies no evidence for that input.
 
@@ -61,7 +74,8 @@ arctangent series and its remainder estimate apply. When |y| exceeds
 or π/2 + a for negative x. Otherwise it is a for positive x or π − a
 for negative x. Restore the sign of y. All endpoint operations round
 outward. The lazy evaluator charges the terms of each series, including
-the terms needed for π, to the same progress counter as both coordinates.
+the terms needed for π, against the same cooperative work budget as
+both coordinates.
 
 Every ray from the origin through a nonzero point of a closed rectangle
 reaches an edge at the same angle. Away from the negative-axis cut
@@ -123,7 +137,7 @@ at working precision p. The argument relies on the underlying decimal
 interval kernels rounding outward through reduction and reconstruction.
 
 The [reduction tests](../../crates/numkit/tests/real/reductions.rs)
-request a relative width of 10⁻³⁵ at 128 significant digits. All 22
+check a relative width of 10⁻³⁵ at 128 significant digits. All 22
 enclosures must contain both corresponding [Arb endpoints](../../crates/numkit/tests/real/reductions.txt).
 The tests also check upper bounds on reduction counts. For example,
 sin(±10⁴⁰) must use at most 134 reductions. Subtracting whole turns can
@@ -200,7 +214,7 @@ does not guarantee a tight enclosure at every precision.
 
 The maximum omitted index is 4p + 512 at each nonzero endpoint.
 The lazy evaluator charges the seed, each new term including the first
-omitted one, and the π series to the progress counter. Outside the
+omitted one, and the π series to the cooperative work budget. Outside the
 central range, both lazy points and measured sets use
 erfc(x) = 2 Q(√2 x) and erf(x) = 1 − erfc(x).
 
@@ -249,7 +263,7 @@ one for each backward step and one for J₀. A width below
 10^(−max(1, p − 8)) for J₀ ends refinement early. At the cap the
 current rigorous enclosure is used. Precision controls the output
 grid, without guaranteeing a tight interval. The π and exponential
-series contribute to the progress counters. Measured sets use the same
+series also consume work units during cooperative stepping. Measured sets use the same
 tail calculation with 72 extra decimal digits or 240 extra binary bits.
 For |x| ≥ 10¹⁰, Q(|x|) < exp(−x²/2) puts the tail below the smallest
 positive working value. Bound it by that value to avoid squaring x.
@@ -257,7 +271,7 @@ positive working value. Bound it by that value to avoid squaring x.
 The [tests](../../crates/numkit/tests/real/normal.rs) compare both tails at 25 inputs against
 [Arb enclosures](../../crates/numkit/tests/real/normal.txt) from direct erfc at 3840 bits,
 including both sides of the switch at ±10. The lazy evaluations
-meet relative width 10⁻⁴⁸. Measured points match the outward reference
+meet relative width 10⁻⁴⁸, checked by the test harness. Measured points match the outward reference
 grids at 1, 16 and 70 significant digits. Six intervals and matching
 balls cover both tails, zero and the interval [−64, 64]. At 64 the
 upper tail is about 2.28836 × 10⁻⁸⁹². The tests also check precision limits
@@ -305,14 +319,14 @@ probability equals its target.
 Both paths continue until the midpoint stops advancing, a probability
 comparison leaves no further contraction or the width meets the pass
 tolerance. Measured inverses use 72 extra digits or bits. Each probe
-counts toward progress. Automatic evaluation of a lazy point still
+consumes a work unit. Automatic evaluation of a lazy point still
 requires the requested accuracy or rounding decision.
 
 The [tests](../../crates/numkit/tests/real/normal_inverse.rs) compare 13 probabilities with
 [Arb bounds](../../crates/numkit/tests/real/normal_inverse.txt) using √2 erfcinv(2p) at
 4,096 bits. The cases include p = 10⁻⁸⁹¹, 1−10⁻⁴⁰, points on both
 sides of the forward switch at 10 and the exact median. Both inverse
-functions reach 24 digits of relative accuracy. Point measurements
+functions reach 24 digits of relative accuracy in the test harness. Point measurements
 match the 22-digit outward grid in these cases. Other tests include
 balls, intervals, inverse compositions at exact probes, adjacent
 probabilities around Q(64), ambiguous inputs and interrupted work.
@@ -717,8 +731,8 @@ adding each c to the constant coefficient. For degrees m and n, the
 degree after processing j ≥ 1 coefficients is at most (j − 1)n ≤ mn.
 Checking mn ≤ 64 before evaluation therefore retains all powers.
 Substituting z + s gives Taylor coefficients f⁽ᵏ⁾(s)/k! by the binomial
-theorem. The limits are 65 supplied coefficients including leading zeros,
-1 through 4096 significant digits and a maximum retained order of 64.
+theorem. Supply at most 65 coefficients including leading zeros and retain
+through order 64. Precision is in significant decimal digits.
 A full product requires the sum of degree bounds to be at most 64.
 
 ### Complex root radii
@@ -762,7 +776,7 @@ Use the smaller available bound. A scaled radius below one already
 beats Cauchy. A coefficient quotient too large for the arithmetic
 can still yield a finite scaled bound at degree gap greater than one.
 The method propagates failure if neither radius fits. Translation and
-component bounds use up to 24 extra digits capped at 4,096. The
+component bounds use 24 extra digits. The
 translation costs quadratic work in the degree and the scan takes
 linear work. Translation itself can widen boxes or exhaust arithmetic
 limits.
@@ -841,8 +855,8 @@ These bounds hold for each fixed coefficient choice, with all
 coefficient enclosure errors retained in the returned polynomial.
 
 The degree and order limits are 64, with residual terms through
-total degree 128. The methods take 1 to 4,096 digits and use outward
-interval arithmetic with 24 extra digits for the disk test and sums.
+total degree 128. Outward interval arithmetic uses 24 extra digits
+for the disk test and sums.
 Loose bounds or arithmetic limits can prevent certification.
 
 The [tests](../../crates/numkit/tests/real/complex_series/guarded.rs) expand geometric and
@@ -904,8 +918,7 @@ on any sub-box of the original domain.
 
 Input degree and order are at most 64. The sum includes all high terms
 through i+j = 128. Work is quadratic in degree plus order with linear
-storage. The precision range is 1 to 4,096 digits with 24 extra working
-digits before outward rounding. Unrepresentable intermediates propagate.
+storage. Use 24 extra working digits before outward rounding. Unrepresentable intermediates propagate.
 The [tests](../../crates/numkit/tests/real/complex_series/roots.rs) compare against exact
 Gaussian rational binomial expansions, including uncertain inputs and
 both signs across the cut. They also cover constants of order 10⁻¹⁰⁰⁰,
@@ -920,7 +933,7 @@ cargo test --locked --features real,solve --test real complex_series::roots::
 The [complex recurrences](../../crates/numkit/src/real/complex_polynomial/formal.rs) operate on
 the ordinary power coefficients of f = Σ aⱼ zʲ. Work modulo z^(n+1)
 for order n from 0 through 64. A missing term of the input is zero.
-Use up to 24 extra working digits, capped at 4096. All box operations
+Use 24 extra working digits. All box operations
 include their own rounding error, irrespective of the guard digits.
 
 The reciprocal requires a₀ ≠ 0 for every allowed input. Start with
@@ -1010,9 +1023,9 @@ original domain. A zero argument or constant polynomial has zero tail
 once its constant passes the analytic branch test.
 
 The maximum input degree and order are 64. The recurrence and log
-models use quadratic work and linear storage. For p from 1 to 4,096,
-use up to 24 extra digits for the recurrence and increase precision
-for the initial shifts of small constants, capped at 4,096. The log
+models use quadratic work and linear storage. Use 24 extra digits
+for the recurrence and increase working precision for the initial
+shifts of small constants when needed. The log
 models retain their own working limits.
 
 The [tests](../../crates/numkit/tests/real/complex_series/inverse_tangents.rs) compare with
@@ -1117,7 +1130,7 @@ contributes zero. Integrating the remaining powers gives
 
 The method shares the residual sum, certified exponential, outward
 rounding and resource limits of the exponential method. The degree
-and order limits are 64 and the precision range is 1 to 4,096 digits.
+and order limits are both 64.
 
 The [tests](../../crates/numkit/tests/real/complex_series/circular.rs) use exact Gaussian
 rational prefixes for P(z) = az² and pairs of [Acb reference boxes](../../crates/numkit/tests/real/complex_functions.txt).
@@ -1200,8 +1213,7 @@ The code accumulates the high product terms with a running sum of the
 last i weighted cosine coefficients for each tᵢ. This costs linear
 work after quadratic series arithmetic. The degree and order limits
 are 64, so the product can reach degree 128. Paired and quotient
-coefficients use up to 24 extra digits within the 4,096 digit cap
-before outward recentering. The modulus bound also uses directed interval
+coefficients use 24 extra digits before outward recentering. The modulus bound also uses directed interval
 arithmetic. Apply it to both Cartesian components on any sub-box.
 
 The [tests](../../crates/numkit/tests/real/complex_series/tangent.rs) compare against the
@@ -1356,8 +1368,8 @@ averaging on [−1, 1]. Odd powers cancel, the mean of each even power is
 Enlarge both components of the mean by M before complex multiplication by Δ.
 
 All intermediate boxes include roundoff. The computation of H and its
-exponential uses up to 24 extra significant digits, capped at the polynomial
-API limit of 4096. Final multiplication uses the requested precision.
+exponential uses 24 extra significant digits. Final multiplication uses
+the requested precision.
 The degree and order limits are each 64. Equal finite endpoints give zero
 after validation. Intermediate arithmetic or exponential certification
 can still fail, and interval dependency can widen the result.
@@ -1400,8 +1412,7 @@ contact or an inconclusive disk check gives `Unresolved`. For
 example, H(t) = 1 + it avoids zero on [−1, 1] but touches zero at
 t = i. Splitting the segment into halves allows certification. Both
 methods use one composition and one series through order 0 to 64.
-The working precision for these steps is min(p + 24, 4096) for
-requested precision p in 1 through 4096. Arithmetic limits propagate.
+The working precision for these steps is p + 24 for requested precision p. Arithmetic limits propagate.
 
 The [tests](../../crates/numkit/tests/real/guarded_segments.rs) enclose π/4 from 1/(1+z²)
 on [0, 1] and 1 − 2 ln(2) from ln(z) integrated from 2 to 1.
@@ -1440,8 +1451,7 @@ Here Δ is the signed complex displacement of the original segment.
 
 The same fixed polynomial determines both averages. Independent interval
 operations can lose correlations, so nearly cancelling exponentials can
-give a wide relative error. The guard digits are capped by the polynomial
-precision limit of 4096. Large arguments can exceed the limits of either
+give a wide relative error. Large arguments can exceed the limits of either
 exponential. Each method requires two exponential series after one affine
 composition. A zero-length path returns two zeros after validation.
 
@@ -1981,8 +1991,8 @@ on two edges still admits independent coefficient choices, so exact
 cancellation of a shared uncertain polynomial can be lost.
 
 The method checks the path shape and finiteness before integration.
-It permits 0 to 64 pieces, degree at most 64 on each edge and 1 through
-4,096 output digits. The segment evaluations and the two directed
+It permits 0 to 64 pieces and degree at most 64 on each edge. The
+segment evaluations and the two directed
 interval sums use 24 additional digits. Convert the sums to balls at
 the requested precision only at the end. The arithmetic work is linear
 in the number of vertices and total number of coefficients with
@@ -2159,7 +2169,7 @@ the roots inside with multiplicity, even if the leading coefficient
 can vanish. All coefficient choices share this certificate. The test
 returns `None` if the family admits the zero polynomial.
 
-The degree limit is 64 and precision runs from 1 to 4,096 digits.
+The degree limit is 64. The context sets the precision.
 For a shared budget of s ≤ 1,024 splits, at most 4 + 2s pieces are
 visited and at most 4 + s labels stored. The work is O((1+s)(1+d))
 interval operations for degree d, with O(1+s+d) extra storage.
@@ -2301,8 +2311,7 @@ cargo test --locked --features real,solve --test real complex_polynomial::graeff
 
 ### Direct test costs and checks
 
-The precision range is 1 to 4,096 digits and the maximum degree is
-64. The translation takes quadratic work and linear storage. The
+The maximum degree is 64. The translation takes quadratic work and linear storage. The
 dominance scan uses a linear number of operations and constant
 additional interval storage. Unrepresentable powers or intermediate
 bounds propagate arithmetic errors.
@@ -2384,8 +2393,7 @@ For m disks and degree bound n the work is O(m n² + m²) arithmetic
 operations with O(m + n) storage. The method neither chooses the disks
 nor refines them. An incomplete report leaves the caller free to adjust
 the disks or repeat with higher precision. Both input limits are 64.
-Precision ranges from 1 through 4,096 digits and the squared distances
-and radius sums must be representable.
+The squared distances and radius sums must be representable.
 
 ### Natural root clusters
 
@@ -2468,8 +2476,7 @@ box containing zero. The search never moves a center.
 With degree n and budget B, each center reuses one Taylor shift for its
 trials. The final cover check repeats the translation independently.
 The cost is O(n³ + B n²) arithmetic operations with O(n) extra storage.
-Limits are 64 centers, eight halvings per center and precision 1 through
-4096 digits. Nonfinite coordinates and arithmetic failures are errors.
+The method supports 64 centers and up to eight halvings per center. Nonfinite coordinates and arithmetic failures are errors.
 
 The [tests](../../crates/numkit/tests/real/complex_polynomial/disk.rs) include five shuffled
 centers with initial radii differing by a factor of 97. The distant
@@ -2555,8 +2562,8 @@ the exact singleton −2. U means `Unresolved` and includes time to failure.
 Peak resident memory for the whole test process reached 2,468 KiB
 (Linux `VmHWM`). The harness also measures two deliberately insufficient
 budgets. This baseline records ceilings and outcomes. For per-operation
-allocations, attempted precision, passes and exact relative widths on
-both radices, see the [adaptive refinement study](REFINEMENT-COST.md).
+allocations, historical precision and pass counts, and exact relative
+widths on both radices, see the [adaptive refinement study](REFINEMENT-COST.md).
 
 ## Measured odd functions
 

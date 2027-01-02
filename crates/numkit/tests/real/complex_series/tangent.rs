@@ -214,7 +214,7 @@ fn constants_zero_radius_and_limits() -> Test {
             (usize::MAX, 4096),
             (0, usize::MAX),
             (1, 0),
-            (3, 4097),
+            (3, usize::MAX),
         ] {
             assert_eq!(
                 method(&constant, order, &zero, digits),

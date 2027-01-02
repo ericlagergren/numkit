@@ -168,7 +168,7 @@ fn small_disk_uses_smallest_positive_real_exponent() -> Test {
 fn resource_and_reduction_limits() -> Test {
     let z = point("-1", "0")?;
     let zero = point("0", "0")?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(z.pow_at(&zero, p), Err(RealError::Limit));
         assert_eq!(zero.pow_lower_at(&z, p), Err(RealError::Limit));
     }

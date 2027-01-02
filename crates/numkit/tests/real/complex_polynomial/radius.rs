@@ -125,7 +125,7 @@ fn degree_and_input_guards() -> Test {
     assert_eq!(constant.root_radius_at(&c, 24)?, Some(D::ONE));
     let repeated = P::new(&[point(1, 0)?, point(-2, 0)?, point(1, 0)?])?;
     assert_eq!(repeated.root_radius_at(&c, 24)?, Some(D::ONE));
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(zero.root_radius_at(&c, p), Err(RealError::Limit));
     }
     for bad in [D::NAN, D::INFINITY, -D::INFINITY] {

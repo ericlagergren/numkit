@@ -4,9 +4,12 @@ The [host probe](../../tools/noalloc/examples/refinement_cost.rs)
 measures point expressions with decimal and binary endpoints. Each
 evaluation starts from the original expression and builds a fresh
 refinement cache. The probe calls [`refine_with`](../../crates/numkit/src/real/adaptive.rs)
-at each scheduled precision and checks `Accuracy::satisfied` on the
-current bounds. The CSV distinguishes a certified width from a precision
-ceiling and records node evaluations, cache hits, terms and reductions.
+at each scheduled precision and checks the relative width from the
+endpoints. The CSV distinguishes a certified width from a precision
+ceiling. The historical runs used `Accuracy::relative` and read node
+evaluations, cache hits, terms and reductions from `Evaluator::progress()`.
+Those experimental APIs were removed. The current probe computes the
+relative width directly and counts explicit refinement calls.
 
 ## Inputs and checks
 
@@ -87,9 +90,9 @@ return to the level before cloning the request.
 
 ## Measurements
 
-These historical results used the original evaluator. Its scratch and
-reduction counters differ from those of the resumable evaluator. Run
-the probe again for measurements of the current implementation.
+These historical results used the original evaluator and include its
+scratch and reduction counters. Run the probe again for timings and
+allocations from the current implementation.
 
 The run used Rust 1.94.0 (LLVM 21.1.8) on x86-64 Linux 6.18.64,
 logical CPU 3 of an AMD EPYC 9V74 guest. The guest exposed five
@@ -235,9 +238,9 @@ independent exponential witness above. It checks the width using exact
 endpoint rationals.
 
 Uniform doubling used 16, 32, 64, 128 and 256 bits on each uncertain
-node. The already exact leaves needed only the initial pass. This is the
-corresponding adaptive trace of node evaluations. A dash means the cached
-enclosure was reused.
+node. The already exact leaves needed only the initial pass. This
+historical adaptive trace gives the precision of each node evaluation.
+A dash means the cached enclosure was reused.
 
 | Pass | 1/3 | Large sum | Difference | exp(1) | First addition | Final addition |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -271,8 +274,9 @@ above, then pass `--shared` to the executable.
 
 The [resumption probe](../../tools/noalloc/examples/resumption_cost.rs)
 compares one uninterrupted pass with one-unit slices at 16 working digits
-or bits. It uses the number of charges from the uninterrupted pass as the
-number of one-unit calls allowed. The four inputs are √2 − 1, a shared
+or bits. It counts slices until `step_with_budget(1)` reports completion.
+The historical probe derived the allowed slice count from the
+uninterrupted pass's counters. The four historical inputs are √2 − 1, a shared
 argument in sin(100) + cos(100), erfc(−7) with a nested π series, and
 3 raised to −2¹⁰⁰ with 100 directed power steps.
 

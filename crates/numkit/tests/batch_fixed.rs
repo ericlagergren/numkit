@@ -3,38 +3,32 @@
 use numkit::{Bid32, Bid64, ConversionError, Convert, Fixed32, Fixed64, batch::BatchError};
 
 #[test]
-fn constant_block_tail_and_failure() {
-    const COLUMN: ([Fixed64<2>; 9], Result<(), BatchError>) = {
-        let mut input = [Bid64::from_bits((396 << 53) | 123); 9];
-        input[0] = input[0].with_sign(true);
-        input[3] = Bid64::from_bits((1 << 63) | (396 << 53));
-        input[8] = Bid64::ONE;
-        let mut out = [Fixed64::ZERO; 9];
-        let result = Bid64::batch_to_fixed_exact(&input, &mut out);
-        (out, result)
-    };
-    assert_eq!(COLUMN.1, Ok(()));
+fn block_tail_and_failure() {
+    let mut input = [Bid64::from_bits((396 << 53) | 123); 9];
+    input[0] = input[0].with_sign(true);
+    input[3] = Bid64::from_bits((1 << 63) | (396 << 53));
+    input[8] = Bid64::ONE;
+    let mut out = [Fixed64::<2>::ZERO; 9];
+    let result = Bid64::batch_to_fixed_exact(&input, &mut out);
+    assert_eq!(result, Ok(()));
     assert_eq!(
-        COLUMN.0.map(Fixed64::raw),
+        out.map(Fixed64::raw),
         [-123, 123, 123, 0, 123, 123, 123, 123, 100]
     );
 
-    const FAIL: ([Fixed32<2>; 8], Result<(), BatchError>) = {
-        let mut input = [Bid32::ONE; 8];
-        input[2] = Bid32::MIN_POSITIVE_SUBNORMAL;
-        input[3] = Bid32::SNAN;
-        let mut out = [Fixed32::from_raw(-7); 8];
-        let result = Bid32::batch_to_fixed_exact(&input, &mut out);
-        (out, result)
-    };
+    let mut input = [Bid32::ONE; 8];
+    input[2] = Bid32::MIN_POSITIVE_SUBNORMAL;
+    input[3] = Bid32::SNAN;
+    let mut out = [Fixed32::<2>::from_raw(-7); 8];
+    let result = Bid32::batch_to_fixed_exact(&input, &mut out);
     assert_eq!(
-        FAIL.1,
+        result,
         Err(BatchError::Row {
             index: 2,
             error: ConversionError::Inexact
         })
     );
-    assert_eq!(FAIL.0.map(Fixed32::raw), [100, 100, -7, -7, -7, -7, -7, -7]);
+    assert_eq!(out.map(Fixed32::raw), [100, 100, -7, -7, -7, -7, -7, -7]);
 }
 
 macro_rules! suite {
