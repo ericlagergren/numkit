@@ -131,7 +131,7 @@ limits, traps and refinement past the former working limit.
 The [large-argument tests](../../crates/numkit/tests/bessel_large.rs)
 check Y₀ and Y₁ at 96 in all modes with 39 digits, arguments on either
 side of the 31st positive zero of Y₁, and 256-digit results at both
-series limits. See the [generation commands](bessel.md#guard-digits-and-tail-size).
+series limits. See the [generation commands](bessel.md#power-series).
 
 ```sh
 python3 -B tools/bessel_second.py

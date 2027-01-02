@@ -28,6 +28,34 @@ Bessel Y small argument starting signs
 Bessel Y small argument starting magnitude
 Bessel Y small argument derivative magnitude
 Bessel Y small argument order growth
+[oscillatory_tails.py]
+oscillatory geometric remainder sign 1
+oscillatory geometric remainder step 1
+oscillatory geometric remainder sign -1
+oscillatory geometric remainder step -1
+oscillatory two-factor moment recurrence
+oscillatory tail dispatch contracts through twice the precision
+oscillatory pair contraction beats one decimal digit
+Fresnel even axis approaches both limits from below
+Fresnel odd axis gives opposite correction signs
+Fresnel coefficient square preserves the half-turn residue
+Si and Ci Taylor term ratio decreases below one
+Fresnel integrated Taylor term ratio decreases below one
+[special_precision.py]
+polylog negative integral correction
+polylog positive integral majorant
+polylog four bits per decimal digit
+polylog order shortcut below rounding grid
+polylog inversion factorial recurrence
+elliptic doubled correction contracts
+incomplete elliptic sine denominator fits u128
+[zeta_reflection.py]
+zeta reflection early Dirichlet tail
+zeta reflection Dirichlet tail exponent
+zeta reflection four bits per decimal digit
+zeta reflection remote Dirichlet tail
+zeta reflection workspace on 32-bit targets
+zeta reflection workspace on 64-bit targets
 [coeff_divide.py]
 high prefix cannot exceed D
 strict prefix division fits
@@ -166,19 +194,6 @@ odd series derivative remainder sign 1
 odd series derivative remainder sign -1
 odd series remainder below one unit
 odd series fixed-point enclosure
-[oscillatory_tails.py]
-oscillatory geometric remainder sign 1
-oscillatory geometric remainder step 1
-oscillatory geometric remainder sign -1
-oscillatory geometric remainder step -1
-oscillatory two-factor moment recurrence
-oscillatory tail dispatch contracts through twice the precision
-oscillatory pair contraction beats one decimal digit
-Fresnel even axis approaches both limits from below
-Fresnel odd axis gives opposite correction signs
-Fresnel coefficient square preserves the half-turn residue
-Si and Ci Taylor term ratio decreases below one
-Fresnel integrated Taylor term ratio decreases below one
 [radix_engine.py]
 diagonal sum and inductive carry
 two reciprocal splits recover the column
@@ -330,14 +345,6 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
-[special_precision.py]
-polylog negative integral correction
-polylog positive integral majorant
-polylog four bits per decimal digit
-polylog order shortcut below rounding grid
-polylog inversion factorial recurrence
-elliptic doubled correction contracts
-incomplete elliptic sine denominator fits u128
 [trig_burst.py]
 split application
 split associativity
@@ -360,10 +367,3 @@ sine reconstruction error
 cosine reconstruction error
 clip in the range of the functions
 later window shift capacity
-[zeta_reflection.py]
-zeta reflection early Dirichlet tail
-zeta reflection Dirichlet tail exponent
-zeta reflection four bits per decimal digit
-zeta reflection remote Dirichlet tail
-zeta reflection workspace on 32-bit targets
-zeta reflection workspace on 64-bit targets
