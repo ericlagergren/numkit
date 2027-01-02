@@ -52,16 +52,16 @@ pub(crate) enum Coeff<#[cfg(has_allocator_api)] A: Allocator = Global> {
 
 /// Completed column quotient, with its adjustment to the Decimal exponent.
 pub(crate) enum ColumnQuotient {
-    /// The normalized dividend is smaller than the divisor if `less`.
+    /// A certified inexact result after applying the context's rounding mode.
     Rounded {
-        /// Magnitude comparison after leading alignment.
+        /// The normalized dividend is smaller than the divisor.
         less: bool,
-        /// Rounding advanced the result by one decade.
+        /// Rounding increased the adjusted exponent.
         carry: bool,
     },
-    /// The integer coefficient equals the raw ratio times 10^places.
+    /// The verified coefficient at the nearest usable preferred exponent.
     Exact {
-        /// Number of fractional places beyond the preferred exponent.
+        /// The power of ten by which the raw ratio was scaled.
         places: i64,
     },
 }

@@ -108,9 +108,12 @@ fn quotient_columns_guard_carry_and_midpoints() {
                 check(&(&d - delta), &d, p as usize);
                 check(&(&d + delta), &d, p as usize);
             }
-            let exact = &d * 13u8;
-            check(&exact, &d, p as usize);
-            check(&(&exact + 1u8), &d, p as usize);
+            for t in [13u64, 9_999_999_999_999_999_999] {
+                let exact = &d * t;
+                check(&exact, &d, p as usize);
+                check(&(&exact + 1u8), &d, p as usize);
+                check(&(&exact - 1u8), &d, p as usize);
+            }
         }
     }
     // The near-one case caused a speculative increment past the most
@@ -185,10 +188,16 @@ fn column_exact_candidates_preserve_exponents() {
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
     let factor = ten(142) + ten(62) * 19u8 + 177u8;
-    let whole = (ten(39) + 119u8) * 100u8;
-    let fractional = ten(56) + 117u8;
+    let whole: BigUint = "628519842761590438724619371684293857164900"
+        .parse()
+        .unwrap();
+    let fractional: BigUint = "165793124295891576176341571062137548615258151732894543676"
+        .parse()
+        .unwrap();
     let wide_factor = ten(19_456) + ten(9_385) * 19u8 + 177u8;
-    let wide = (ten(11_365) + ten(8_500) * 39u8 + 119u8) * 100u8;
+    let wide: BigUint = format!("629784{}00", "2546281376849207931".repeat(598))
+        .parse()
+        .unwrap();
 
     let cases = [
         (114, &whole * &factor, factor.clone(), whole.clone(), -11),
