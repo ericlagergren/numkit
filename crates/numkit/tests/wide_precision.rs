@@ -103,12 +103,17 @@ fn exact_contexts_have_no_expansion_limit() -> Test {
     // The allocator cannot hold the exact sum.
     assert!(cx.add(&huge, &Decimal::ONE).is_nan());
     assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-    // Nor the digits of 3^(10^16), which this precision would keep.
-    let mut wide = Context::new(Context::MAX_PRECISION)?;
-    let n = Decimal::new(10_i128.pow(16), 0);
-    for f in [Context::pow, Context::pow_certified] {
-        assert!(f(&mut wide, &Decimal::from(3), &n).is_nan());
-        assert_eq!(wide.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // Nor the digits of 3^(10^16), which this precision would keep. On
+    // 32-bit targets the maximum is smaller and its digits do fit, so the
+    // same call would start a computation with 268 million digits.
+    #[cfg(target_pointer_width = "64")]
+    {
+        let mut wide = Context::new(Context::MAX_PRECISION)?;
+        let n = Decimal::new(10_i128.pow(16), 0);
+        for f in [Context::pow, Context::pow_certified] {
+            assert!(f(&mut wide, &Decimal::from(3), &n).is_nan());
+            assert_eq!(wide.clear_status(), Status::INSUFFICIENT_STORAGE);
+        }
     }
     Ok(())
 }
