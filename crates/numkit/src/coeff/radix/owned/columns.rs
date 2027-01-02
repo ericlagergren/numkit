@@ -643,10 +643,13 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 // The destination's ordinary scale includes at least two
                 // guard digits. Discard those and the uncomputed radix words.
                 let places = shift - 2 + i64::from(less) - 19 * skip as i64;
-                if let Some(places) = self.column_exact(out, a, b, skip, places) {
-                    return Some(ColumnQuotient::Exact { places });
+                match self.resolve_candidate(out, a, b, skip, places, top) {
+                    Some(Candidate::Exact(places)) => {
+                        return Some(ColumnQuotient::Exact { places });
+                    }
+                    Some(Candidate::Rounded(side)) => Some(side),
+                    None => None,
                 }
-                None
             }
         };
         let Some(side) = side else {
@@ -655,6 +658,87 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         };
         let carry = round_columns(out, top, side, increment);
         Some(ColumnQuotient::Rounded { less, carry })
+    }
+
+    /// Use the residual sign to distinguish a small displacement from
+    /// an exact prefix. Large products retain the existing planner.
+    #[cold]
+    fn resolve_candidate<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+        skip: usize,
+        places: i64,
+        top: usize,
+    ) -> Option<Candidate> {
+        let places = usize::try_from(places).ok()?;
+        let k = out.len();
+        if out[k - 1] == 0 {
+            return None;
+        }
+        let q = &out[skip..];
+        // A one-word prefix often represents a short terminating
+        // fraction. Compare both multiples without allocating a product.
+        if q.len() == 1 {
+            let zeros = radix::trailing(q, places);
+            let reduced = places - zeros;
+            let t = q[0] / TEN[zeros];
+            if reduced < 19 && t <= radix::BASE - TEN[reduced] {
+                if word_equal(a, b, t, TEN[reduced]) {
+                    out[0] = t;
+                    out.truncate(1);
+                    return Some(Candidate::Exact(reduced as i64));
+                }
+                return None;
+            }
+        }
+        let m = b.len();
+        if skip > m {
+            // A nonzero integer residual would move the quotient by
+            // at least one radix word. Keep the cheaper exact check.
+            return self
+                .column_exact(out, a, b, skip, places as i64)
+                .map(Candidate::Exact);
+        }
+        let low_q = &q[..q.len().min(m)];
+        let product = if m > 384 && low_q.len() >= radix::KAR {
+            let size = m + low_q.len();
+            self.temp.clear();
+            self.temp.resize(size, 0);
+            let planned = self.plan(m, low_q.len(), false);
+            radix::write_planned(
+                &mut self.temp,
+                b,
+                low_q,
+                &mut self.scratch,
+                if planned { &self.roots } else { &[] },
+            );
+            Some(&self.temp[..m])
+        } else {
+            None
+        };
+        let (sign, steps, side) = signed_tail(a, b, q, places, skip, product)?;
+        if sign == Ordering::Equal {
+            let zeros = radix::trailing(q, places);
+            super::truncate(out, 19 * skip + zeros);
+            return Some(Candidate::Exact((places - zeros) as i64));
+        }
+        out[..skip].fill(0);
+        if sign == Ordering::Less && update_in::<true>(out, &[], true) {
+            return None;
+        }
+        if steps != 0 {
+            debug_assert!(skip != 0 && steps < radix::BASE);
+            if sign == Ordering::Less {
+                out[0] -= steps;
+            } else {
+                out[0] = steps;
+            }
+        }
+        (TEN[top - 1]..TEN[top])
+            .contains(&out[k - 1])
+            .then_some(Candidate::Rounded(side))
     }
 
     /// Compare the only exact candidate with the original, untruncated inputs.
@@ -711,6 +795,35 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 }
 
+/// Certified result at a tentative quotient prefix.
+enum Candidate {
+    /// Exact coefficient and number of decimal places.
+    Exact(i64),
+    /// Inexact floor and the residual relative to the midpoint.
+    Rounded(Ordering),
+}
+
+/// Compare t*b with f*a modulo B^m, enough by the candidate bound.
+/// Let c be the carry in the difference plus f. The sum t*b_i +
+/// f*(B-1-a_i) + c must be divisible by B. Adding B-1 in place of c
+/// gives a split whose low word has to be B-1-c. Each split is independent.
+fn word_equal(a: &[u64], b: &[u64], t: u64, f: u64) -> bool {
+    let mut c = f;
+    for (i, &x) in b.iter().enumerate() {
+        let y = a.get(i).copied().unwrap_or(0);
+        let z = u128::from(t) * u128::from(x)
+            + u128::from(f) * u128::from(radix::BASE - 1 - y)
+            + radix::B
+            - 1;
+        let (hi, lo) = split(z);
+        if lo != radix::BASE - 1 - c {
+            return false;
+        }
+        c = hi;
+    }
+    true
+}
+
 /// Round a certified inexact floor. Report a carry into the exponent.
 fn round_columns(
     q: &mut [u64],
@@ -726,4 +839,265 @@ fn round_columns(
         return true;
     }
     false
+}
+
+/// Let m = b.len() and let pad be the decimal padding of its top word.
+/// At a candidate stop after t quotient words, E = a*10^places - Q*b
+/// has |E| < t*B^(m-1)/10^pad. Since 2*t < B, its low m words uniquely
+/// determine the signed difference, including the exact zero case.
+#[cold]
+fn signed_tail(
+    a: &[u64],
+    b: &[u64],
+    q: &[u64],
+    places: usize,
+    skip: usize,
+    product: Option<&[u64]>,
+) -> Option<(Ordering, u64, Ordering)> {
+    let whole = places / 19;
+    let scale = SHIFTS[19 - places % 19];
+    let mut carry = 0u128;
+    let mut high = 0;
+    let mut borrow = false;
+    let residue = (0..b.len()).map(|i| {
+        let digit = if let Some(full) = product {
+            full[i]
+        } else {
+            let mut sum = carry;
+            let mut wraps = 0;
+            for (&x, &y) in q.iter().zip(b[..=i].iter().rev()) {
+                let (n, over) = sum.overflowing_add(u128::from(x) * u128::from(y));
+                sum = n;
+                wraps += u64::from(over);
+            }
+            let (next, digit) = radix::column_split(wraps, sum);
+            carry = next;
+            digit
+        };
+        let want = if i < whole {
+            0
+        } else {
+            let x = a.get(i - whole).copied().unwrap_or(0);
+            let hi = scale.quotient(x);
+            let word = scale.join(high, x, hi);
+            high = hi;
+            word
+        };
+        let (word, under) = radix::sub(want, digit, borrow);
+        borrow = under;
+        word
+    });
+    residual_rounding(residue, b, skip)
+}
+
+/// Read E modulo B^m, using the candidate bound to recover its sign.
+fn residual_rounding(
+    mut residue: impl Iterator<Item = u64>,
+    b: &[u64],
+    skip: usize,
+) -> Option<(Ordering, u64, Ordering)> {
+    let m = b.len();
+    if skip == 0 {
+        // No missing words, so |E|/b < t/10^18.
+        let low = residue.by_ref().take(m - 1).fold(0, |acc, word| acc | word);
+        let top = residue.next()?;
+        return Some(match top {
+            0 if low == 0 => (Ordering::Equal, 0, Ordering::Equal),
+            top if top < radix::BASE / 2 => (Ordering::Greater, 0, Ordering::Less),
+            _ => (Ordering::Less, 0, Ordering::Greater),
+        });
+    }
+    let cut = m.checked_sub(skip)?;
+    // The middle word is the units position of |E|*B^skip/B^(m-1).
+    // Its lower neighbor supplies the carry from decimal normalization.
+    let low = residue
+        .by_ref()
+        .take(cut.saturating_sub(2))
+        .fold(0, |acc, word| acc | word);
+    let mut words = [0; 3];
+    for word in &mut words[2 - cut.min(2)..] {
+        *word = residue.next()?;
+    }
+    let mut top = words[2];
+    let mut high_zero = true;
+    let mut high_nines = true;
+    for word in residue {
+        high_zero &= word == 0;
+        high_nines &= word == radix::BASE - 1;
+        top = word;
+    }
+    if high_zero && words == [0; 3] && low == 0 {
+        return Some((Ordering::Equal, 0, Ordering::Equal));
+    }
+
+    let positive = top < radix::BASE / 2;
+    if positive {
+        if !high_zero {
+            return None;
+        }
+    } else {
+        // Negate the window modulo B^m. Nonzero discarded low words
+        // produce an incoming borrow, and high nines absorb it.
+        let mut borrow = low != 0;
+        for word in &mut words {
+            (*word, borrow) = radix::sub(0, *word, borrow);
+        }
+        if !high_nines || !borrow {
+            return None;
+        }
+    }
+    final_word(b, words, positive)
+}
+
+/// Bound the displacement using three aligned residual words. After
+/// decimal normalization its numerator is in [n, n+1) and the divisor
+/// in [d, d+1). The omitted low digits cannot carry into n because
+/// 10^pad divides B. Certify the floor and the side of the midpoint.
+fn final_word(
+    b: &[u64],
+    [low, middle, high]: [u64; 3],
+    positive: bool,
+) -> Option<(Ordering, u64, Ordering)> {
+    let pad = 18 - b[b.len() - 1].ilog10() as usize;
+    let mut leading = [0];
+    leading_window(b, 19, &mut leading);
+    let d = u128::from(leading[0]);
+    let n = (u128::from(high) * radix::B + u128::from(middle))
+        .checked_mul(u128::from(TEN[pad]))?
+        .checked_add(u128::from(SHIFTS[19 - pad].quotient(low)))?;
+    let (t, r) = (n / d, n % d);
+    if t >= radix::B || r < t {
+        return None;
+    }
+    let side = if 2 * (r + 1) <= d {
+        Ordering::Less
+    } else if 2 * (r - t) > d {
+        Ordering::Greater
+    } else {
+        return None;
+    };
+    Some(if positive {
+        (Ordering::Greater, t as u64, side)
+    } else {
+        (Ordering::Less, t as u64, side.reverse())
+    })
+}
+
+#[test]
+fn signed_tail_declines_halfway_inputs() {
+    let b = [0, 0, 6];
+    let q = [2];
+    // One uncomputed radix word. The displacement is exactly
+    // ±3B * B / (6B²) = ±1/2 and must remain on the general path.
+    for a in [[0, 3, 12], [0, radix::BASE - 3, 11]] {
+        assert_eq!(signed_tail(&a, &b, &q, 0, 1, None), None);
+        assert_eq!(signed_tail(&a, &b, &q, 0, 1, Some(&[0, 0, 12])), None);
+    }
+}
+
+#[test]
+fn signed_tail_rounds_on_both_sides_of_an_integer() {
+    let d = [9, 237, 4_000_000_000_000_000_000];
+    let q = [3, 123_456_789];
+    let mut a = [0; 5];
+    radix::school(&mut a, &d, &q);
+    let mut expected = q.to_vec();
+    super::scale(&mut expected, 29);
+    let mut scratch = Scratch::new();
+    let mut result = Vec::new();
+    for below in [false, true] {
+        let mut x = a;
+        if below {
+            x[0] -= 1;
+        } else {
+            x[0] += 1;
+        }
+        let status = scratch.column_quotient(&mut result, &x, &d, 57, 31, |digit, side| {
+            assert_eq!(digit, if below { 9 } else { 0 });
+            assert_eq!(
+                side,
+                if below {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                }
+            );
+            below
+        });
+        assert!(matches!(
+            status,
+            Some(ColumnQuotient::Rounded {
+                less: false,
+                carry: false
+            })
+        ));
+        assert_eq!(result, expected);
+        result.clear();
+    }
+}
+
+#[test]
+fn short_ratio_after_removing_scale_zeros() {
+    let a = [983, 593, 3_456_789_123];
+    let mut d = [0; 4];
+    radix::school(&mut d, &a, &[125]);
+    let mut scratch = Scratch::new();
+    let mut out = Vec::new();
+    let status = scratch.column_quotient(&mut out, &a, &d[..3], 57, 60, |_, _| false);
+    assert!(matches!(status, Some(ColumnQuotient::Exact { places: 3 })));
+    assert_eq!(out, [8]);
+    d[0] += 1;
+    assert!(!word_equal(&a, &d[..3], 8, 1000));
+}
+
+#[test]
+fn scaled_near_multiple_corrects_multiple_units() {
+    const WORDS: usize = 1024;
+    const PRECISION: usize = 38_912;
+    let g = vec![3_000_000_000_000_000_007; WORDS];
+    let q = vec![7_000_000_000_000_000_007; WORDS];
+    let mut d = vec![0; WORDS + 1];
+    radix::school(&mut d, &g, &[125]);
+    let mut a = vec![0; 2 * WORDS];
+    radix::school(&mut a, &g, &q);
+    // At the output scale q/125 is an integer and the perturbation is
+    // 100*B^1024/d, between 2.5 and 3 units.
+    let mut center = vec![0; WORDS + 1];
+    radix::school(&mut center, &q, &[8]);
+    super::scale(&mut center, PRECISION / 2 - 1);
+    let mut scratch = Scratch::new();
+    let mut result = Vec::new();
+    for below in [false, true] {
+        let mut x = a.clone();
+        let mut expected = center.clone();
+        if below {
+            x[0] -= 1;
+            assert!(!update::<true>(&mut expected, &[3]));
+        } else {
+            x[0] += 1;
+            assert!(!update::<false>(&mut expected, &[2]));
+        }
+        let status =
+            scratch.column_quotient(&mut result, &x, &d, PRECISION, 19_459, |digit, side| {
+                assert_eq!(digit, if below { 7 } else { 2 });
+                assert_eq!(
+                    side,
+                    if below {
+                        Ordering::Less
+                    } else {
+                        Ordering::Greater
+                    }
+                );
+                false
+            });
+        assert!(matches!(
+            status,
+            Some(ColumnQuotient::Rounded {
+                less: true,
+                carry: false
+            })
+        ));
+        assert_eq!(result, expected);
+        result.clear();
+    }
 }

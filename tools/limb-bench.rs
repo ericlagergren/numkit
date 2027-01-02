@@ -141,6 +141,17 @@ fn main() {
     ] {
         fused(digits, p, &mut seed);
     }
+    for (n, p) in [
+        (11, 22),
+        (54, 54),
+        (54, 108),
+        (264, 528),
+        (384, 384),
+        (385, 386),
+        (1024, 2048),
+    ] {
+        candidates(n, p, &mut seed);
+    }
 }
 
 /// For rounded division, n and m count input and result words respectively.
@@ -223,5 +234,45 @@ fn fused(digits: usize, p: usize, seed: &mut u64) {
             fingerprint(&q),
             ctx.clear_status()
         );
+    }
+}
+
+/// Exercise exact products and both signs of a nonzero residual. Keep p
+/// independent of n so the scaled case can straddle a radix word boundary.
+fn candidates(n: usize, p: usize, seed: &mut u64) {
+    let mut exact = Context::UNLIMITED;
+    let g: Decimal = text(n, seed).parse().unwrap();
+    let q: Decimal = text(p / 2, seed).parse().unwrap();
+    let product = exact.mul(&g, &q);
+    let above = exact.add(&product, &Decimal::ONE);
+    let below = exact.sub(&product, &Decimal::ONE);
+    let scaled = exact.mul(&g, &Decimal::from(125));
+    let mut c = Context::new(19 * p).unwrap();
+    let count = (400_000 / (n * p)).clamp(3, 1024);
+    for (op, x, y) in [
+        ("div_candidate", &product, &g),
+        ("div_add_one", &above, &g),
+        ("div_sub_one", &below, &g),
+        ("div_scaled_add", &above, &scaled),
+        ("div_scaled_sub", &below, &scaled),
+    ] {
+        let (value, ns) = timed(count, || c.div(black_box(x), black_box(y)));
+        let status = c.clear_status();
+        if op == "div_candidate" {
+            assert!(value.total_cmp(&q).is_eq());
+            assert_eq!(status, numkit::Status::EMPTY);
+        } else {
+            assert_eq!(status, numkit::Status::INEXACT | numkit::Status::ROUNDED);
+        }
+        let mut work = numkit::Scratch::new();
+        let mut out = Decimal::ZERO;
+        let (_, warm) = timed(count, || {
+            black_box(c.div_into_with_scratch(&mut out, black_box(x), black_box(y), &mut work));
+        });
+        assert!(out.total_cmp(&value).is_eq());
+        assert_eq!(c.clear_status(), status);
+        let digest = fingerprint(&value);
+        println!("{op},{n},{p},{ns:.3},{digest:x}-{status:?}");
+        println!("{op}_scratch,{n},{p},{warm:.3},{digest:x}-{status:?}");
     }
 }

@@ -101,6 +101,20 @@ fn quotient_columns_guard_carry_and_midpoints() {
             }
         }
     };
+    // A factor of 125 moves the normalized residual across a word
+    // boundary. At twice the input precision even a unit perturbation
+    // can change several units of the result's last place.
+    for n in [57, 114, 209] {
+        let g = ten(n - 1) * 3u8 + 407u16;
+        let q = ten(n - 1) * 7u8 + 127u8;
+        let product = &g * &q;
+        for d in [g.clone(), &g * 125u8] {
+            for p in [2 * n - 1, 2 * n, 2 * n + 1] {
+                check(&(&product + 1u8), &d, p as usize);
+                check(&(&product - 1u8), &d, p as usize);
+            }
+        }
+    }
     for p in [39, 57, 58, 114, 128, 500] {
         for leading in [1u8, 2, 7, 9] {
             let d = ten(p - 1) * leading + 123456789u32;

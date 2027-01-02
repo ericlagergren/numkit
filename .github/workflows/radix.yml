@@ -113,6 +113,13 @@ jobs:
             taskset -c "$cpu" python3 ../after/tools/paired.py "$SUITE" \
               ../original/target/release/examples/radix_native ../after/target/release/examples/radix_native | tee medians.csv
           fi
+      - name: Check the radix kernels and Decimal division on the benchmark host
+        if: steps.mode.outputs.focused == 'true'
+        working-directory: after
+        run: |
+          cargo test --release --locked -p numkit --features apd --lib coeff::radix
+          cargo test --release --locked -p numkit --features apd \
+            --test decimal_limbs --test decimal_destination --test exact_division
       - uses: actions/upload-artifact@v4
         with:
           name: radix-${{ matrix.arch }}
