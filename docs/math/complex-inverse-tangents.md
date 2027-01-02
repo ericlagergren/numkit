@@ -56,5 +56,5 @@ numerical comparisons. They do not establish universal correct rounding.
 
 ```sh
 python3 tools/complex_decimal_tangents.py | diff -u crates/numkit/tests/complex_decimal_tangents.txt -
-cargo test --locked --features alloc --test complex_decimal_tangents
+cargo test --locked --features apd --test complex_decimal_tangents
 ```

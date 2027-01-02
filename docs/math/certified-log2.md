@@ -1,6 +1,6 @@
 # Correct rounding of base-two decimal logarithms
 
-With `alloc`, [`Context::log2_certified`](../../crates/numkit/src/math/certified_log/base/two.rs)
+With `apd`, [`Context::log2_certified`](../../crates/numkit/src/math/certified_log/base/two.rs)
 rounds log₂(x) using the caller's precision, exponent range and mode.
 The other decimal logarithms and the fixed-base interval operations
 retain their [existing contracts](certified-log.md).
@@ -49,10 +49,10 @@ eventually fall in the same rounding region if sufficient precision
 is available.
 
 Begin with 16 more significant digits than requested and double on
-disagreement. The component logarithms keep their own working limits.
-An unresolved component or a required precision beyond
-`Context::MAX_PRECISION` gives a quiet NaN with `INSUFFICIENT_STORAGE`.
-Intermediate flags stay local.
+disagreement. The component logarithms refine within
+`Context::MAX_PRECISION` and available storage. An unresolved component
+or an out-of-range working precision gives a quiet NaN with
+`INSUFFICIENT_STORAGE`. Intermediate flags stay local.
 
 ## Checks
 
@@ -66,5 +66,5 @@ more than 4,096 coefficient digits.
 
 ```sh
 python3 -B tools/certified_log2.py
-cargo test --locked -p numkit --features alloc --test certified_log2
+cargo test --locked -p numkit --features apd --test certified_log2
 ```

@@ -57,4 +57,4 @@ near the positive zero of Ei, at large arguments and through
 order 64 and exercise the largest `u32` order. They also check negative-side reflection, both possible
 maxima at a crossing, exact and near contacts, underflow and discarded
 endpoints beyond the exponent range. Run from the repository root
-with `cargo test --locked --features alloc --test real exp_integrals::`.
+with `cargo test --locked --features real,solve --test real exp_integrals::`.

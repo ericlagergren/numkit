@@ -1,7 +1,7 @@
 # Certified Decimal inverse Gaussian functions
 
 These [Context methods](../../crates/numkit/src/math/certified_exp/gaussian/inverse.rs)
-require `apd` and work without `std`. An answer certifies its representation and status for
+require `apd`. An answer certifies its representation and status for
 the caller's precision, exponent range, clamp setting and rounding mode.
 
 | Operation | Domain | Left endpoint | Center | Right endpoint |
@@ -99,5 +99,5 @@ a 512-digit reflected pair. The [high-precision witnesses](certified-erf.md#inde
 
 ```sh
 python3 -B tools/certified_gaussian_inverse.py | cmp - crates/numkit/tests/certified_gaussian_inverse.txt
-cargo test --locked -p numkit --no-default-features --features apd --test certified_gaussian_inverse
+cargo test --locked -p numkit --features apd --test certified_gaussian_inverse
 ```

@@ -1,6 +1,6 @@
 # Sine and cosine integrals
 
-With `alloc`, call `Context::si` or `Context::ci` on a decimal operand.
+With `special`, call `Context::si` or `Context::ci` on a decimal operand.
 Both take arguments in radians and return `Decimal`.
 
 | Method | Definition | At zero | At infinity |
@@ -67,5 +67,5 @@ traps, the logarithmic singularity and unresolved bounds.
 
 ```sh
 python3 -B tools/trig_integrals.py
-cargo test --locked -p numkit --features alloc --test trig_integrals
+cargo test --locked -p numkit --features special --test trig_integrals
 ```

@@ -1,6 +1,6 @@
 # Dirichlet beta
 
-With `alloc`, [`Context::dirichlet_beta(s)`](../../crates/numkit/src/math/dirichlet.rs)
+With `special`, [`Context::dirichlet_beta(s)`](../../crates/numkit/src/math/dirichlet.rs)
 evaluates the real Dirichlet L-function for the nonprincipal character
 modulo four. For s > 0,
 
@@ -90,5 +90,5 @@ uses Newton iteration and an independent Acb enclosure to check that
 
 ```sh
 python3 -B tools/dirichlet_beta.py
-cargo test --locked -p numkit --features alloc --test dirichlet_beta
+cargo test --locked -p numkit --features special --test dirichlet_beta
 ```

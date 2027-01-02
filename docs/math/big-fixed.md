@@ -1,6 +1,6 @@
 # Fixed scale with a growing coefficient
 
-With `alloc`, [`BigFixed<S>`](../../crates/numkit/src/fixed/big.rs) stores a
+With `apd`, [`BigFixed<S>`](../../crates/numkit/src/fixed/big.rs) stores a
 signed integer n in units of 10^−S. A raw integer 123 means 1.23 at scale 2,
 123 at scale 0 and 12,300 at scale −2. The scale is a signed 16-bit type
 parameter. The implementation works without `std`.
@@ -51,20 +51,20 @@ change the answer to 0.4.
 
 ## Limits
 
-Every stored coefficient may have up to `MAX_PRECISION` digits. The
-scale determines how many of these are fractional. A short decimal
-literal with a positive exponent can require millions of digits on
-conversion. Limit input length and exponents for untrusted data.
+Every stored coefficient may have up to `Context::MAX_PRECISION` digits
+within platform and allocator capacity. The scale determines how many of
+these are fractional. At scale zero, parsing `1e10000000` requires
+10,000,001 coefficient digits. Limit input length and exponents for
+untrusted data.
 
-A product may need as many digits as the two inputs combined. The method
-rejects a product before multiplying when even its minimum digit count
-would overflow the output scale. The final range check also catches
-rounding carries. Exact conversions reject discarded nonzero digits with
-`Inexact`. Excessive growth gives `Range` and division by zero gives
-`DivisionByZero`.
+A product may need as many digits as the two inputs combined. Before
+multiplying, the method checks storage for the full product and the
+minimum coefficient width at the output scale. The final range check also
+catches rounding carries. Exact conversions reject discarded nonzero
+digits with `Inexact`. Excessive growth gives `Range` and division by
+zero gives `DivisionByZero`.
 
 The [tests](../../crates/numkit/tests/big_fixed.rs) cover the full signed
-scale span, large products and cancellation, coefficient limits and
-comparison with bounded decimal kernels. The prototype exposes checked
-methods. Arithmetic operators, the decimal trait suite and adapters are
-outside its current scope.
+scale span, arithmetic past ten million coefficient digits, cancellation,
+coefficient limits and comparison with bounded decimal kernels. The
+prototype exposes checked methods.

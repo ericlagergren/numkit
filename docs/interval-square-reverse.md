@@ -3,7 +3,7 @@
 The [reverse square methods](../crates/numkit/src/extended/reverse_square.rs)
 on `ExtendedInterval` enclose real values x whose squares belong to a
 target interval C. The optional interval X restricts x. All 21 bounded
-endpoint formats work without allocation. `Decimal` requires `alloc`.
+endpoint formats work without allocation. `Decimal` requires `apd`.
 These are the hull operations of `sqrRev` in IEEE 1788-2015 plus
 two methods that expose the components.
 
@@ -69,9 +69,9 @@ ranges need an exact product. Compute it at most once per domain
 endpoint using the unrounded product of the decimal fused arithmetic.
 This step leaves caller rounding and flags unchanged.
 
-A required exact product accepts at most `MAX_PRECISION / 2` digits
+A required exact product accepts at most `Context::MAX_PRECISION / 2` digits
 in the original coefficient, including trailing zeros. This bounds
-the temporary by `MAX_PRECISION` digits. An inconclusive comparison
+the temporary by `Context::MAX_PRECISION` digits. An inconclusive comparison
 returns `Range` and raises `INSUFFICIENT_STORAGE`.
 
 Round only the retained outer boundaries for a hull. A pair additionally
@@ -92,5 +92,5 @@ irrational clipping, rays, signed zeros, underflow and overflow.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test extended_reverse_square_bounded
-cargo test --locked -p numkit --features alloc --test extended_reverse_square
+cargo test --locked -p numkit --features apd --test extended_reverse_square
 ```

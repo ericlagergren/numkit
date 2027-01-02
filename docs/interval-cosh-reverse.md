@@ -67,5 +67,5 @@ clipping, signed zero, rays, exact contexts, status propagation,
 high-precision enclosures and tight comparisons near one.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test extended_reverse_cosh
+cargo test --locked -p numkit --features apd --test extended_reverse_cosh
 ```

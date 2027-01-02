@@ -1,7 +1,7 @@
 # Certified Decimal error functions
 
 The [Gaussian methods](../../crates/numkit/src/math/certified_exp/gaussian.rs)
-require `apd` and work without `std`. For a finite-precision context they use its rounding mode,
+require `apd`. For a finite-precision context they use its rounding mode,
 precision, exponent range and clamp setting. A successful result certifies
 both the representation and the conditions.
 
@@ -134,7 +134,7 @@ inexact flags and extreme exponential ranges.
 ```sh
 python3 -B tools/certified_erf.py | cmp - crates/numkit/tests/certified_erf.txt
 python3 -B tools/certified_gaussian_precision.py | cmp - crates/numkit/tests/certified_gaussian_precision.txt
-cargo test --locked -p numkit --no-default-features --features apd --test certified_erf
+cargo test --locked -p numkit --features apd --test certified_erf
 ```
 
 The high-precision witnesses cover the five forward functions at 4097
@@ -144,5 +144,5 @@ The reproducible timing test reports the median nanoseconds per call of
 five runs per case. Run it in release mode on each native architecture.
 
 ```sh
-cargo test --locked -p numkit --no-default-features --features apd --release --test certified_gaussian_bench -- --ignored --nocapture
+cargo test --locked -p numkit --features apd --release --test certified_gaussian_bench -- --ignored --nocapture
 ```
