@@ -161,9 +161,12 @@ fn half_cell(
 
 #[cfg(test)]
 mod tests {
+    //! Compare adaptive certificates against independently aligned integer sums.
+
     use super::Scratch;
     use crate::{BigUint, Context, Decimal, Rounding, Status, traits::number::Operand};
 
+    /// All context rounding modes.
     const MODES: [Rounding; 10] = [
         Rounding::HalfEven,
         Rounding::HalfUp,
@@ -177,6 +180,7 @@ mod tests {
         Rounding::ZeroFiveUp,
     ];
 
+    /// Construct a power of ten in the independent integer representation.
     fn ten(places: usize) -> BigUint {
         BigUint::from(10u8).pow(places as u32)
     }
