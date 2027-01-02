@@ -179,6 +179,30 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
             });
         }
     }
+    // Time both certification and a full-product fallback.
+    let mut ctx = Context::new(34).unwrap();
+    let a = operand(1024, Some(1024));
+    let b = operand(1024, Some(1024));
+    let c = operand(34, Some(34));
+    let mut exact = Context::UNLIMITED;
+    let cancel = -exact.mul(&a, &b);
+    for (label, z) in [
+        ("1024 × 1024 p34 fma", &c),
+        ("1024 × 1024 p34 cancel", &cancel),
+    ] {
+        bench(label, || {
+            ctx.fma(black_box(&a), black_box(&b), black_box(z))
+        });
+        bench(&format!("{label} reused"), || {
+            black_box(ctx.fma_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                black_box(z),
+                &mut scratch,
+            ));
+        });
+    }
     let nines: Decimal = "9".repeat(10_000).parse().unwrap();
     let other = nines.clone();
     for p in [16, 34, 3072] {
