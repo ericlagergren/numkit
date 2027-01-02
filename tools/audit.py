@@ -54,6 +54,7 @@ def witnesses(log, root):
     # Optional timings run alone in release mode. They are
     # neither correctness witnesses nor external reference suites.
     ignored.discard("certified_gaussian_bench/gaussian_refinement_bench")
+    ignored.discard("lib/reduction::big::batch::tests::measure_inline_dot")
     ignored.discard("lib/simd::timings::batch_parse")
     ignored.discard("lib/interchange::products::paired")
     ignored.discard("lib/interchange::neon::products::paired")
