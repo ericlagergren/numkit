@@ -923,6 +923,45 @@ fn leading_fma_midpoints_at_exponent_limits() {
     }
 }
 
+#[cfg(has_allocator_api)]
+#[test]
+fn leading_fma_retries_when_staging_storage_is_unavailable() {
+    use std::{
+        alloc::{AllocError, Allocator, Layout},
+        ptr::NonNull,
+    };
+
+    struct Reject;
+
+    // SAFETY: This allocator never returns a block, so it has no valid
+    // nonempty allocations to track or deallocate.
+    #[allow(unsafe_code, reason = "test allocator always rejects allocation")]
+    unsafe impl Allocator for Reject {
+        fn allocate(&self, _: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            Err(AllocError)
+        }
+
+        unsafe fn deallocate(&self, _: NonNull<u8>, _: Layout) {}
+    }
+
+    // A certified attempt at this precision needs staging storage, but
+    // schoolbook fallback multiplication can write directly to out.
+    let a = ten(300) + 77u8;
+    let b = ten(290) + 3u8;
+    let x = Decimal::from(a.clone());
+    let y = Decimal::from(b.clone());
+    let mut scratch = numkit::Scratch::new_in(&Reject);
+    let mut out = Decimal::from(ten(620));
+    for mode in MODES {
+        let mut reference = Context::new(38).unwrap().with_rounding(mode);
+        let mut cx = reference;
+        let expected = reference.round(&Decimal::from(&a * &b + 1u8));
+        cx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.status(), reference.status());
+    }
+}
+
 #[test]
 fn long_exact_and_fused_products_keep_the_low_words() {
     let a = ten(480) + 29u8;
