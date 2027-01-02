@@ -234,6 +234,11 @@ full borrow skips one limb
 flat omitted diagonal induction
 flat carry budget fits two guard words
 flat guard equality excludes a carry
+wide split separates the low block
+wide wing covers the cutoff and higher columns
+wide omitted triangle induction
+wide guard and error fit u128 and preserve quotient
+wide low pair forces a straddle
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
@@ -343,6 +348,13 @@ next column leaves fewer than five units
 first guard cannot carry
 refined guard remains strictly inside cell
 refined guard crosses exactly one edge
+product head loses fewer than four units
+one or more decimal shifts of product and addend
+same sign enclosure fits u128
+product dominates with opposite signs
+addend dominates with opposite signs
+strict FMA cell below midpoint
+strict FMA cell above midpoint
 [rectangle_isolation.py]
 rectangle candidate fraction fits widened types
 rectangle candidate fractions are distinct

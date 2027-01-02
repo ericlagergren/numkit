@@ -58,3 +58,33 @@ prove("refined guard remains strictly inside cell", second + [r+low+5 <= width],
       z.And(0 < r+err, r+err < width))
 prove("refined guard crosses exactly one edge", second + [r+low > width],
       z.And(width < r+err, r+err < 2*width))
+
+# certified_fma_guard in decimal/arithmetic/destination/allocated.rs.
+# At the 38-digit head scale the product omits (r + E)/B.
+prove("product head loses fewer than four units",
+      [0 <= r, r < B, 0 <= err, err < 3*B], z.And(0 <= r+err, r+err < 4*B))
+s, ep, eq = z.Reals("s ep eq")
+align = [s >= 10, 0 <= r, r <= s-1, 0 <= ep, ep < 4, 0 <= eq, eq < 1]
+prove("one or more decimal shifts of product and addend", align,
+      z.And(r+ep < 2*s, r+eq < s))
+p, q, t = z.Reals("p q t")
+heads = [0 <= p, p < B**2, 0 <= q, q < B**2, 0 < t, t <= 4,
+         0 <= ep, ep < t, 0 <= eq, eq < 1]
+x, y = p+ep, q+eq
+prove("same sign enclosure fits u128", heads,
+      z.And(p+q <= x+y, x+y < p+t+q+1, p+t+q+1 < 2**128))
+prove("product dominates with opposite signs", heads + [p > q+1],
+      z.And(0 < p-(q+1), p-(q+1) < x-y, x-y < p+t-q))
+prove("addend dominates with opposite signs", heads + [q > p+t],
+      z.And(0 < q-(p+t), q-(p+t) < y-x, y-x < q+1-p))
+
+# For either parity of cell, establish a strictly nonzero remainder
+# and its position relative to the midpoint at the retained precision.
+base, unit, lo, hi, value = z.Reals("base unit lo hi value")
+for parity, label in [(0, "below"), (1, "above")]:
+    start = base + parity*5*unit
+    inside = [unit > 0, lo <= value, value <= hi,
+              lo-start > 0, (lo-start)+(hi-lo) < 5*unit]
+    rem = value-base
+    prove("strict FMA cell " + label + " midpoint", inside,
+          z.And(rem > 0, rem < 10*unit, rem > 5*unit if parity else rem < 5*unit))
