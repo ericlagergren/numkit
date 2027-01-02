@@ -1,0 +1,247 @@
+//! Certified leading products in radix 10^19.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "guards, prefixes and diagonals are bounded by the selected widths"
+)]
+
+use alloc::vec::Vec;
+
+#[cfg(has_allocator_api)]
+use super::Allocator;
+use super::{Coeff, SHIFTS, Scratch, len};
+use crate::coeff::radix::{B, BASE, column_split, mul};
+
+/// Above this output width, a recursive prefix product better bounds the work.
+const DIAGONAL_LIMIT: usize = 64;
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
+    /// Return the exact leading coefficient, the number of omitted decimal
+    /// digits and whether any of those digits are nonzero. Leave at least
+    /// one explicit guard digit for the single, contextual rounding step.
+    #[inline]
+    pub(crate) fn high_product<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        a: &[u64],
+        b: &[u64],
+        precision: usize,
+        destination: impl FnOnce() -> allocated!(D, Vec, u64),
+    ) -> Option<(allocated!(D, Coeff), i64, bool)> {
+        let longer = a.len().max(b.len());
+        let shorter = a.len().min(b.len());
+        let h = precision.div_ceil(19);
+        if longer < 12 || longer < h || longer + shorter < h + 8 {
+            return None;
+        }
+
+        // Nonzero inputs have a product of at least B^(n+m-2), so
+        // removing n+m-h-2 words leaves a coefficient of at least B^h.
+        let first = longer + shorter - h - 4;
+        let drop = 19 * (first as i64 + 2);
+        if h > DIAGONAL_LIMIT {
+            let keep = h + 3;
+            if longer / 2 < keep {
+                return None;
+            }
+            let (low_a, a) = a.split_at(a.len().saturating_sub(keep));
+            let (low_b, b) = b.split_at(b.len().saturating_sub(keep));
+            self.temp_product(a, b);
+            let t = a.len().min(b.len());
+
+            // The rescaled factors are a+alpha and b+beta, with both
+            // tails in [0, 1). Their product differs from ab by a
+            // nonnegative amount below 2 B^t. If only one tail was omitted,
+            // its opposite factor has at most t words. If both were omitted,
+            // both have t. Two spare units in word t exclude a carry into t+1.
+            if self.temp[t] > BASE - 3 {
+                return None;
+            }
+            let sticky = self.temp[..=t]
+                .iter()
+                .chain(low_a)
+                .chain(low_b)
+                .any(|&word| word != 0);
+            let mut words = destination();
+            words.extend_from_slice(&self.temp[t + 1..]);
+            return Some((Coeff::pack_reusing(&mut words), drop, sticky));
+        }
+
+        // A narrow row product is cheap. Only clip it when substantially
+        // less of the longer operand is needed.
+        if shorter <= 3 && longer < 2 * (h + 4) {
+            return None;
+        }
+        let (carry, low) = column(0, a, b, first);
+        let (carry, high) = column(carry, a, b, first + 1);
+
+        // If S is the sum of the computed columns, the missing part of
+        // XY/B^first is less than shorter * (B-1), by the geometric sum
+        // of the omitted column weights. With high < B-shorter, the
+        // missing part cannot carry past the two guard words of S.
+        if high >= BASE - shorter as u64 {
+            return None;
+        }
+        // With zero guards, a tail remains only if the lowest nonzero
+        // cross term belongs to an omitted column.
+        let sticky = low != 0 || high != 0 || first_nonzero(a) + first_nonzero(b) < first;
+        let start = first + 2;
+
+        if precision < 38 {
+            // At most four words including one possible leading zero.
+            // Reduce to p+1 digits before packing so the guard also fits inline.
+            let mut buf = [0; 4];
+            let words = &mut buf[..h + 2];
+            upper_columns(words, a, b, start, carry);
+            let (q, extra, tail) = inline_guard(words, precision + 1);
+            return Some((Coeff::Small(q), drop + extra as i64, sticky || tail));
+        }
+        let mut words = destination();
+        words.resize(h + 2, 0);
+        upper_columns(&mut words, a, b, start, carry);
+        Some((Coeff::pack_reusing(&mut words), drop, sticky))
+    }
+}
+
+/// Add the products whose indices sum to k to the carry from column k-1.
+#[inline]
+fn column(carry: u128, a: &[u64], b: &[u64], k: usize) -> (u128, u64) {
+    let start = (k + 1).saturating_sub(b.len());
+    let end = a.len().min(k + 1);
+    let left = &a[start..end];
+    let right = &b[k + 1 - end..k + 1 - start];
+    let mut low = carry;
+    let mut wraps = 0;
+    for (&x, &y) in left.iter().zip(right.iter().rev()) {
+        let (sum, over) = low.overflowing_add(mul(x, y));
+        low = sum;
+        wraps += u64::from(over);
+    }
+    column_split(wraps, low)
+}
+
+/// Write the columns above the guards, including their final carry.
+fn upper_columns(out: &mut [u64], a: &[u64], b: &[u64], start: usize, mut carry: u128) {
+    let (columns, top) = out.split_at_mut(out.len() - 1);
+    for (k, word) in (start..).zip(columns) {
+        (carry, *word) = column(carry, a, b, k);
+    }
+    debug_assert!(carry < u128::from(BASE));
+    top[0] = carry as u64;
+}
+
+/// Inputs are nonzero with a nonzero most significant word.
+fn first_nonzero(words: &[u64]) -> usize {
+    words.iter().take_while(|&&word| word == 0).count()
+}
+
+/// Keep up to 38 leading digits, including the explicit guard digit.
+fn inline_guard(words: &[u64], keep: usize) -> (u128, usize, bool) {
+    let words = &words[..len(words)];
+    let digits = 19 * (words.len() - 1) + 1 + words[words.len() - 1].ilog10() as usize;
+    let drop = digits - keep;
+    let (low, head) = words.split_at(drop / 19);
+    let mut sticky = low.iter().any(|&word| word != 0);
+    let mut shifted = [0; 3];
+    let head = if drop.is_multiple_of(19) {
+        head
+    } else {
+        // With at most 38 kept digits and at most 18 digits still to
+        // discard, the head occupies no more than three words.
+        let out = &mut shifted[..head.len()];
+        sticky |= SHIFTS[drop % 19].apply(head, out) != 0;
+        out
+    };
+    let q = head
+        .iter()
+        .rev()
+        .fold(0, |q, &word| q * B + u128::from(word));
+    (q, drop, sticky)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Compare certificates to an independent integer product.
+
+    use super::{BASE, Scratch};
+    use crate::BigUint;
+
+    /// Convert decimal words to the independent integer representation.
+    fn integer(words: &[u64]) -> BigUint {
+        words
+            .iter()
+            .rev()
+            .fold(BigUint::ZERO, |n, &word| n * BASE + word)
+    }
+
+    #[test]
+    fn leading_product_certificates() {
+        let mut scratch = Scratch::new();
+        let mut seed = 0x4601_10db_5e39_1701u64;
+        let mut words = |n| {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    1 + seed % (BASE - 1)
+                })
+                .collect::<Vec<_>>()
+        };
+        for (n, m, p) in [
+            (12, 1, 1),
+            (100, 2, 19),
+            (13, 15, 37),
+            (40, 40, 38),
+            (48, 64, 912),
+            (64, 64, 1216),
+            (140, 143, 1217),
+            (150, 27, 1280),
+        ] {
+            for _ in 0..8 {
+                let a = words(n);
+                let b = words(m);
+                let exact = integer(&a) * integer(&b);
+                let certified = scratch.high_product(&a, &b, p, Vec::new);
+                assert!(certified.is_some(), "{n} × {m}, p={p}");
+                if let Some((q, cut, sticky)) = certified {
+                    let divisor = BigUint::from(10u8).pow(cut as u32);
+                    assert!(q.digits() > p);
+                    assert_eq!(integer(q.words(&mut [0; 3])), &exact / &divisor);
+                    assert_eq!(sticky, exact % divisor != BigUint::ZERO);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn guard_failures_do_not_acquire_the_destination() {
+        let a = [BASE - 1; 140];
+        let mut scratch = Scratch::new();
+        for p in [16, 1217] {
+            let mut acquired = false;
+            assert!(
+                scratch
+                    .high_product(&a, &a, p, || {
+                        acquired = true;
+                        Vec::new()
+                    })
+                    .is_none()
+            );
+            assert!(!acquired);
+        }
+    }
+
+    #[test]
+    fn zero_guards_preserve_exactness_and_distant_sticky_bits() {
+        let mut a = [0; 140];
+        a[139] = 4;
+        let mut scratch = Scratch::new();
+        for p in [16, 1217] {
+            a[0] = 0;
+            let exact = scratch.high_product(&a, &[1], p, Vec::new);
+            assert_eq!(exact.map(|(_, _, sticky)| sticky), Some(false));
+            a[0] = 1;
+            let inexact = scratch.high_product(&a, &[1], p, Vec::new);
+            assert_eq!(inexact.map(|(_, _, sticky)| sticky), Some(true));
+        }
+    }
+}
