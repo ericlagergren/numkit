@@ -201,6 +201,41 @@ impl Coeff {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
+    /// Combine coefficients of up to three words and acquire the result
+    /// buffer only if the exact magnitude cannot fit inline.
+    pub(crate) fn sum_stack_words(
+        a: &[u64],
+        b: &[u64],
+        subtract: bool,
+        destination: impl FnOnce() -> allocated!(A, Vec, u64),
+    ) -> Option<(Self, bool)> {
+        let reversed = subtract && (a.len() < b.len() || (a.len() == b.len() && super::less(a, b)));
+        let (a, b) = if reversed || a.len() < b.len() {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let mut words = [0; 4];
+        let n = a.len();
+        words[..n].copy_from_slice(a);
+        if subtract {
+            let borrow = update::<true>(&mut words[..n], b);
+            debug_assert!(!borrow);
+        } else {
+            words[n] = u64::from(update::<false>(&mut words[..n], b));
+        }
+        let words = &words[..len(&words)];
+        let result = if let Some(q) = inline_words(words) {
+            Self::Small(q)
+        } else {
+            let mut out = destination();
+            out.try_reserve_exact(words.len()).ok()?;
+            out.extend_from_slice(words);
+            Self::Large(out)
+        };
+        Some((result, reversed))
+    }
+
     /// Reserve the alignment in the result's allocator before writing words.
     pub(crate) fn try_combine_words(
         a: &mut allocated!(A, Vec, u64),

@@ -124,6 +124,11 @@ impl Context {
         }
         let (neg, n) = if x.neg == ys {
             let Some(n) = a.checked_add(b) else {
+                // At equal exponents use the caller's storage for a sum
+                // that might need a promoted result.
+                if x.exp == y.exp && self.p > 38 {
+                    return None;
+                }
                 return self.sum_limbs(x, y, ys);
             };
             (ys, n)
@@ -426,6 +431,22 @@ impl Context {
         }
         let mut y = y;
         y.neg ^= subtract;
+        if x.exp == y.exp && x.limbs.len().max(y.limbs.len()) <= 3 {
+            let opposite = x.neg != y.neg;
+            let Some((q, reversed)) =
+                Coeff::sum_stack_words(x.limbs, y.limbs, opposite, || out.result_words())
+            else {
+                self.flags |= Status::INSUFFICIENT_STORAGE;
+                return out.special(Kind::Quiet, false);
+            };
+            let neg = if opposite && matches!(q, Small(0)) {
+                self.rounding == Rounding::Floor
+            } else {
+                x.neg ^ reversed
+            };
+            out.coeff = q;
+            return self.finish_in(out, neg, x.exp, false);
+        }
         if x.exp != y.exp {
             let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
             if self.sum_at_precision(out, a, b).is_some() {
