@@ -601,10 +601,14 @@ fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
     } else if n < KAR {
         school(out, a, b);
     } else if n == b.len() {
-        if roots.is_empty() {
+        let planned = !roots.is_empty();
+        let m = if planned { ntt::prefix(n) } else { n };
+        if use_transform(n) && ntt::packed::preferred(n, m) {
+            let work = scratch.words(ntt::packed::workspace::<false>(n, planned));
+            ntt::packed::apply::<false>(out, a, b, roots, work);
+        } else if !planned {
             product(out, a, b, scratch.words(space(n)));
         } else {
-            let m = ntt::prefix(n);
             ntt::balanced::<false>(
                 out,
                 a,
