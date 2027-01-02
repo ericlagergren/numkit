@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
-use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
+use crate::{Coeff, Kind, Operand, Status, coeff::ColumnQuotient, traits::number::DecimalRef};
 
 /// The least scale that supplies the divisor's uncancelled twos and fives.
 /// The low word gives each valuation exactly below 19 because all higher
@@ -922,6 +922,121 @@ impl Context {
         }
     }
 
+    /// Try the precision-34 certificate before dispatching a general FMA.
+    /// Only canonical nonzero finite magnitudes may enter the prefix kernel.
+    pub(super) fn fma_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+        x: DecimalRef<'_>,
+        y: DecimalRef<'_>,
+        z: DecimalRef<'_>,
+        scratch: &mut allocated!(A, Scratch),
+    ) {
+        if self.p == 34
+            && !self.exact
+            && (x.small.is_none() || y.small.is_none())
+            && x.kind == Kind::Finite
+            && y.kind == Kind::Finite
+            && z.kind == Kind::Finite
+            && !x.zero()
+            && !y.zero()
+            && let Some((neg, guard, exp)) = self.certified_fma_guard(x, y, z)
+        {
+            out.coeff = Small(guard);
+            return self.finish_in(out, neg, exp, true);
+        }
+        self.product_in(out, x, y, Some(z), scratch);
+    }
+
+    /// Certify a normal 34-digit FMA after enclosing the signed sum.
+    /// The caller has excluded nonfinite operands and zero factors.
+    fn certified_fma_guard(
+        &self,
+        x: DecimalRef<'_>,
+        y: DecimalRef<'_>,
+        z: DecimalRef<'_>,
+    ) -> Option<(bool, u128, i64)> {
+        use crate::{
+            DecimalUint,
+            bounded::compact::{POW10, compact_digits},
+            coeff::prefix::{Prefix, ProductPrefix},
+        };
+
+        if z.zero() {
+            return None;
+        }
+        let (a, b, c) = (
+            Prefix::new(x.limbs),
+            Prefix::new(y.limbs),
+            Prefix::new(z.limbs),
+        );
+        let mut product = ProductPrefix::new(&a, &b).high;
+        let mut addend = u128::from(c.high) * u128::from(DecimalUint::RADIX) + u128::from(c.low);
+        let px = x.exp + y.exp + (a.digits + b.digits) as i64 - 38;
+        let pz = z.exp + c.digits as i64 - 38;
+
+        // At their own scales the heads omit less than 4 units for the
+        // product and less than 1 for the addend. Align to the coarser
+        // scale. Flooring a shifted head adds less than one unit of error.
+        let divisor = || {
+            let gap = px.abs_diff(pz);
+            if gap < 38 {
+                POW10.get(gap as usize)
+            } else {
+                None
+            }
+        };
+        let error = if px < pz {
+            if let Some(&div) = divisor() {
+                product /= div;
+                2
+            } else {
+                // The normalized product is strictly below 10^38.
+                // A shift of at least 38 places puts it below one unit.
+                product = 0;
+                1
+            }
+        } else {
+            if px > pz {
+                addend = divisor().map_or(0, |&div| addend / div);
+            }
+            4
+        };
+
+        // Use unsigned magnitudes. The sum plus slack fits u128, while
+        // opposite signs require reversing the subtrahend's endpoints.
+        let neg = x.neg ^ y.neg;
+        let (neg, lo, hi) = if neg == z.neg {
+            (neg, product + addend, product + error + addend + 1)
+        } else if product > addend + 1 {
+            (neg, product - (addend + 1), product + error - addend)
+        } else if addend > product + error {
+            (z.neg, addend - (product + error), addend + 1 - product)
+        } else {
+            return None;
+        };
+
+        let drop = compact_digits(lo).checked_sub(35)?;
+        let exp = px.max(pz) + drop as i64;
+        // A normal 35-digit guard loses one digit, even at Emin. Leave
+        // room for a carry into the next decade.
+        if !(self.emin..self.emax).contains(&(exp + 34)) {
+            return None;
+        }
+        let half_ulp = 5 * POW10.get(drop)?;
+        let cell = lo / half_ulp;
+        let offset = lo - cell * half_ulp;
+        if offset == 0 || offset + (hi - lo) >= half_ulp {
+            return None;
+        }
+        // A strict half-ulp cell fixes the sign, decade and remainder
+        // class. Its left edge gives a guard of 0 or 5 with sticky set.
+        Some((neg, cell * 5, exp))
+    }
+
     /// For a terminating ratio the reduced denominator contains only twos
     /// and fives. Fewer than four times its decimal length places suffice.
     pub(super) fn division_in<
@@ -1020,17 +1135,24 @@ impl Context {
             && adjusted < self.emax
             && adjusted - self.p as i64 + 1 < self.etop()
             && exp < self.etop()
-            && let Some((less, carry)) =
-                scratch.column_quotient(&mut words, a, b, self.p, |last, half| {
+            && let Some(quotient) =
+                scratch.column_quotient(&mut words, a, b, self.p, shift, |last, half| {
                     self.rounding.increment(neg, last, half)
                 })
         {
-            self.flags |= Status::ROUNDED | Status::INEXACT;
-            out.kind = Kind::Finite;
-            out.neg = neg;
-            out.exp = adjusted - i64::from(less) - self.p as i64 + 1 + i64::from(carry);
             out.coeff = Coeff::pack_reusing(&mut words);
-            return;
+            match quotient {
+                ColumnQuotient::Rounded { less, carry } => {
+                    self.flags |= Status::ROUNDED | Status::INEXACT;
+                    out.kind = Kind::Finite;
+                    out.neg = neg;
+                    out.exp = adjusted - i64::from(less) - self.p as i64 + 1 + i64::from(carry);
+                    return;
+                }
+                ColumnQuotient::Exact { places } => {
+                    return self.finish_in(out, neg, exp - places, false);
+                }
+            }
         }
         if !self.exact
             && let Some(q) = scratch.inexact_prefix(&mut words, a, b, shift, self.p + 2)
@@ -1172,4 +1294,75 @@ fn low_words_certify_termination_scale() {
     ] {
         assert_eq!(minimum_termination_scale(a, b), want, "{a} / {b}");
     }
+}
+
+#[test]
+fn certified_fma_guard_encloses_signed_sum() -> Result<(), Box<dyn core::error::Error>> {
+    let cx = Context::DECIMAL128;
+    let x: Decimal = "12345678901234567890123456789012345678901234567890".parse()?;
+    let y = Decimal::from(7);
+    let mut x_buf = [0; 5];
+    let mut y_buf = [0; 5];
+    let x = x.decimal_ref(&mut x_buf);
+    let y = y.decimal_ref(&mut y_buf);
+    for (z, expected) in [
+        (
+            "3",
+            (false, 86_419_752_308_641_975_230_864_197_523_086_415, 15),
+        ),
+        (
+            "3e14",
+            (false, 86_419_752_308_641_975_230_864_197_523_086_420, 15),
+        ),
+        (
+            "-98765432109876543210987654321098765432109876543210",
+            (true, 12_345_679_801_234_567_980_123_456_798_012_345, 15),
+        ),
+        (
+            "-98765432109876543210987654321098765432109876543210e40",
+            (true, 98_765_432_109_876_543_210_987_654_321_098_765, 55),
+        ),
+        (
+            "-98765432109876543210987654321098765432109876543210e-1",
+            (false, 76_543_209_097_654_320_909_765_432_090_976_540, 15),
+        ),
+    ] {
+        let z: Decimal = z.parse()?;
+        assert_eq!(
+            cx.certified_fma_guard(x, y, z.decimal_ref(&mut [0; 5])),
+            Some(expected)
+        );
+    }
+    assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn certified_fma_guard_declines_boundaries() -> Result<(), Box<dyn core::error::Error>> {
+    let wide = Context::DECIMAL128;
+    let narrow = wide.with_exponents(-49, 49)?;
+    let one = Decimal::ONE;
+    let x: Decimal = "12345678901234567890123456789012345678901234567890".parse()?;
+    let exact: Decimal = "12345678901234567890123456789012339999999999999999".parse()?;
+    let midpoint: Decimal = "12345678901234567890123456789012344999999999999999".parse()?;
+    let tiny: Decimal = "12345678901234567890123456789012345678901234567890e-100".parse()?;
+    let mut y_buf = [0; 5];
+    let y = one.decimal_ref(&mut y_buf);
+    for (cx, x, z) in [
+        // Exact rounding boundary and midpoint.
+        (wide, &exact, &one),
+        (wide, &midpoint, &one),
+        // Zero after cancellation.
+        (wide, &x, &-&x),
+        // A rounding cell at Emax and a rounding cell below Emin.
+        (narrow, &x, &one),
+        (narrow, &tiny, &crate::dec!(1e-151)),
+    ] {
+        assert_eq!(
+            cx.certified_fma_guard(x.decimal_ref(&mut [0; 5]), y, z.decimal_ref(&mut [0; 5])),
+            None
+        );
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    Ok(())
 }

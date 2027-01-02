@@ -8,7 +8,7 @@ use std::{hint::black_box, time::Instant};
 
 use numkit::{
     Bid64, Bid128, Bid256, Context, Decimal, DotNetDecimal, Fixed64, Fixed96, Fixed128, Fixed256,
-    Rounding,
+    Interval, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -33,6 +33,44 @@ fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
     }
     ns.sort_by(f64::total_cmp);
     println!("{name:<26} {:>10.2} ns/op   (median of 9 × {n})", ns[4]);
+}
+
+/// Compare one-point and two-range corner evaluation at the same precision.
+fn interval_corners() {
+    let a = Interval::new(
+        "-1.234567890123456789012345678901234"
+            .parse::<Decimal>()
+            .unwrap(),
+        "1.345678901234567890123456789012345".parse().unwrap(),
+    )
+    .unwrap();
+    let b = Interval::new(
+        "2.345678901234567890123456789012345"
+            .parse::<Decimal>()
+            .unwrap(),
+        "3.456789012345678901234567890123456".parse().unwrap(),
+    )
+    .unwrap();
+    let a_point = Interval::singleton(a.as_bounds().0.clone()).unwrap();
+    let b_point = Interval::singleton(b.as_bounds().0.clone()).unwrap();
+    for (shape, lhs, rhs) in [
+        ("left point", &a_point, &b),
+        ("right point", &a, &b_point),
+        ("both ranges", &a, &b),
+    ] {
+        let mut cx = Context::new(34).unwrap();
+        bench(&format!("interval mul p34 {shape}"), || {
+            black_box(lhs).mul_with(black_box(rhs), &mut cx).unwrap()
+        });
+        bench(&format!("interval div p34 {shape}"), || {
+            black_box(lhs).div_with(black_box(rhs), &mut cx).unwrap()
+        });
+        bench(&format!("interval fma p34 {shape}"), || {
+            black_box(lhs)
+                .mul_add_with(black_box(rhs), black_box(&a), &mut cx)
+                .unwrap()
+        });
+    }
 }
 
 /// Coefficients around the limits of one word, two words and the inline form.
@@ -141,6 +179,30 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
             });
         }
     }
+    // Time both certification and a full-product fallback.
+    let mut ctx = Context::new(34).unwrap();
+    let a = operand(1024, Some(1024));
+    let b = operand(1024, Some(1024));
+    let c = operand(34, Some(34));
+    let mut exact = Context::UNLIMITED;
+    let cancel = -exact.mul(&a, &b);
+    for (label, z) in [
+        ("1024 × 1024 p34 fma", &c),
+        ("1024 × 1024 p34 cancel", &cancel),
+    ] {
+        bench(label, || {
+            ctx.fma(black_box(&a), black_box(&b), black_box(z))
+        });
+        bench(&format!("{label} reused"), || {
+            black_box(ctx.fma_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                black_box(z),
+                &mut scratch,
+            ));
+        });
+    }
     let nines: Decimal = "9".repeat(10_000).parse().unwrap();
     let other = nines.clone();
     for p in [16, 34, 3072] {
@@ -169,6 +231,29 @@ fn functions() {
     }
 }
 
+/// Short square roots across the one-word and two-word kernels.
+fn square_roots() {
+    let digits = "9876543210123456789098765432101234567890";
+    for p in [16, 18, 19, 20, 21, 34, 37, 38, 39] {
+        let x: Decimal = format!("{}e-3", digits.chars().take(p).collect::<String>())
+            .parse()
+            .unwrap();
+        let mut cx = Context::new(p).unwrap();
+        bench(&format!("sqrt {p} digits p{p}"), || cx.sqrt(black_box(&x)));
+    }
+    let square: Decimal = "0.0400".parse().unwrap();
+    let long: Decimal = format!("2.{}", "0123456789".repeat(102)).parse().unwrap();
+    for p in [16, 34] {
+        let mut cx = Context::new(p).unwrap();
+        bench(&format!("sqrt short square p{p}"), || {
+            cx.sqrt(black_box(&square))
+        });
+        bench(&format!("sqrt 1021 digits p{p}"), || {
+            cx.sqrt_round(black_box(&long), Rounding::Ceiling)
+        });
+    }
+}
+
 /// Binary messages of a small and of a full-width value.
 fn postgres() {
     use numkit::PostgresNumeric;
@@ -191,6 +276,10 @@ fn postgres() {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--square-roots") {
+        square_roots();
+        return;
+    }
     let zero = [Decimal::new(0, 100_000)];
     bench("mean 0e-100000", || {
         Decimal::mean(black_box(&zero)).unwrap()
@@ -542,7 +631,9 @@ fn main() {
     });
     rounded_products(operand);
     widths();
+    interval_corners();
     functions();
+    square_roots();
     postgres();
 }
 
