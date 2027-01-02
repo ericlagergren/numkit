@@ -608,6 +608,105 @@ impl Context {
         self.accumulate_in(out, y, false);
     }
 
+    /// Multiply, keeping the full product if a third operand will be added.
+    pub(super) fn product_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+        x: DecimalRef<'_>,
+        y: DecimalRef<'_>,
+        z: Option<DecimalRef<'_>>,
+        scratch: &mut allocated!(A, Scratch),
+    ) {
+        if (x.kind == Kind::Infinite && y.zero()) || (x.zero() && y.kind == Kind::Infinite) {
+            return self.invalid_in(out);
+        }
+        if self.nan_in(out, &[x, y, z.unwrap_or(y)]) {
+            return;
+        }
+        let neg = x.neg ^ y.neg;
+        let exp = x.exp + y.exp;
+        if x.kind == Kind::Infinite || y.kind == Kind::Infinite {
+            if z.is_some_and(|v| v.kind == Kind::Infinite && v.neg != neg) {
+                return self.invalid_in(out);
+            }
+            return out.special(Kind::Infinite, neg);
+        }
+        if let Some(v) = z
+            && v.kind == Kind::Infinite
+        {
+            return out.special(Kind::Infinite, v.neg);
+        }
+        out.coeff = if x.zero() || y.zero() {
+            Small(0)
+        } else if let (Some(a), Some(b)) = (x.small, y.small)
+            && let Some(n) = a.checked_mul(b)
+        {
+            Small(n)
+        } else if self.p <= 38
+            && let (Some(a), Some(b)) = (x.inline(), y.inline())
+            && let Some(result) = match z {
+                None => self.product_limbs(&a, &b),
+                Some(c) => c.inline().and_then(|c| self.fused_limbs(&a, &b, &c)),
+            }
+        {
+            return out.set_inline(result);
+        } else if z.is_none()
+            && !self.exact
+            && let Some((q, drop, sticky)) =
+                scratch.high_product(x.limbs, y.limbs, self.p, || out.result_words())
+        {
+            out.coeff = q;
+            return self.finish_in(out, neg, exp + drop, sticky);
+        } else if z.is_none() && self.p < 38 {
+            let (q, drop, sticky) = scratch.short_product(x.limbs, y.limbs, self.p + 1);
+            out.coeff = Small(q);
+            return self.finish_in(out, neg, exp + drop as i64, sticky);
+        } else {
+            let mut words = out.result_words();
+            scratch.write_mul(&mut words, x.limbs, y.limbs);
+            Coeff::pack_reusing(&mut words)
+        };
+        if let Some(v) = z {
+            out.neg = neg;
+            out.exp = exp;
+            self.accumulate_in(out, v, false);
+        } else {
+            self.finish_in(out, neg, exp, false);
+        }
+    }
+
+    /// Try the precision-34 certificate before dispatching a general FMA.
+    /// Only canonical nonzero finite magnitudes may enter the prefix kernel.
+    pub(super) fn fma_in<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+        x: DecimalRef<'_>,
+        y: DecimalRef<'_>,
+        z: DecimalRef<'_>,
+        scratch: &mut allocated!(A, Scratch),
+    ) {
+        if self.p == 34
+            && !self.exact
+            && (x.small.is_none() || y.small.is_none())
+            && x.kind == Kind::Finite
+            && y.kind == Kind::Finite
+            && z.kind == Kind::Finite
+            && !x.zero()
+            && !y.zero()
+            && let Some((neg, guard, exp)) = self.certified_fma_guard(x, y, z)
+        {
+            out.coeff = Small(guard);
+            return self.finish_in(out, neg, exp, true);
+        }
+        self.product_in(out, x, y, Some(z), scratch);
+    }
+
     /// Certify a normal 34-digit FMA after enclosing the signed sum.
     /// The caller has excluded nonfinite operands and zero factors.
     fn certified_fma_guard(
@@ -692,84 +791,6 @@ impl Context {
         // A strict half-ulp cell fixes the sign, decade and remainder
         // class. Its left edge gives a guard of 0 or 5 with sticky set.
         Some((neg, cell * 5, exp))
-    }
-
-    /// Form a product and optionally add a third operand with one rounding.
-    pub(super) fn product_in<
-        #[cfg(has_allocator_api)] D: DecimalAllocator,
-        #[cfg(has_allocator_api)] A: Allocator + Clone,
-    >(
-        &mut self,
-        out: &mut allocated!(D, Decimal),
-        x: DecimalRef<'_>,
-        y: DecimalRef<'_>,
-        z: Option<DecimalRef<'_>>,
-        scratch: &mut allocated!(A, Scratch),
-    ) {
-        if (x.kind == Kind::Infinite && y.zero()) || (x.zero() && y.kind == Kind::Infinite) {
-            return self.invalid_in(out);
-        }
-        if self.nan_in(out, &[x, y, z.unwrap_or(y)]) {
-            return;
-        }
-        let neg = x.neg ^ y.neg;
-        let exp = x.exp + y.exp;
-        if x.kind == Kind::Infinite || y.kind == Kind::Infinite {
-            if z.is_some_and(|v| v.kind == Kind::Infinite && v.neg != neg) {
-                return self.invalid_in(out);
-            }
-            return out.special(Kind::Infinite, neg);
-        }
-        if let Some(v) = z
-            && v.kind == Kind::Infinite
-        {
-            return out.special(Kind::Infinite, v.neg);
-        }
-        out.coeff = if x.zero() || y.zero() {
-            Small(0)
-        } else if let (Some(a), Some(b)) = (x.small, y.small)
-            && let Some(n) = a.checked_mul(b)
-        {
-            Small(n)
-        } else if let Some(v) = z
-            && self.p == 34
-            && !self.exact
-            && (x.small.is_none() || y.small.is_none())
-            && let Some((neg, guard, exp)) = self.certified_fma_guard(x, y, v)
-        {
-            out.coeff = Small(guard);
-            return self.finish_in(out, neg, exp, true);
-        } else if self.p <= 38
-            && let (Some(a), Some(b)) = (x.inline(), y.inline())
-            && let Some(result) = match z {
-                None => self.product_limbs(&a, &b),
-                Some(c) => c.inline().and_then(|c| self.fused_limbs(&a, &b, &c)),
-            }
-        {
-            return out.set_inline(result);
-        } else if z.is_none()
-            && !self.exact
-            && let Some((q, drop, sticky)) =
-                scratch.high_product(x.limbs, y.limbs, self.p, || out.result_words())
-        {
-            out.coeff = q;
-            return self.finish_in(out, neg, exp + drop, sticky);
-        } else if z.is_none() && self.p < 38 {
-            let (q, drop, sticky) = scratch.short_product(x.limbs, y.limbs, self.p + 1);
-            out.coeff = Small(q);
-            return self.finish_in(out, neg, exp + drop as i64, sticky);
-        } else {
-            let mut words = out.result_words();
-            scratch.write_mul(&mut words, x.limbs, y.limbs);
-            Coeff::pack_reusing(&mut words)
-        };
-        if let Some(v) = z {
-            out.neg = neg;
-            out.exp = exp;
-            self.accumulate_in(out, v, false);
-        } else {
-            self.finish_in(out, neg, exp, false);
-        }
     }
 
     /// For a terminating ratio the reduced denominator contains only twos
