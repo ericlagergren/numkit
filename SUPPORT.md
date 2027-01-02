@@ -3205,8 +3205,9 @@ Generic trait calls and mixed-encoding fused arithmetic run at runtime.
 
 ## Batch arithmetic
 
-[Batch methods](crates/numkit/src/batch.rs) write into caller-owned slices. Check lengths
-first. `BatchError::Length` leaves all output untouched. On
+[Batch methods](crates/numkit/src/batch.rs) write into caller-owned slices at runtime.
+For constant expressions, use scalar methods in a loop.
+Check lengths first. `BatchError::Length` leaves all output untouched. On
 `BatchError::Row { index, error }` only rows before `index` have changed.
 Floating-point arithmetic writes a value and flags for every row, even
 on exceptional results.
@@ -3217,12 +3218,19 @@ and `batch_mul_add`. Pass the mode last when rounding. `Fixed*` and
 `Fixed32`, `Fixed64` and `Fixed128` offer `batch_sum`, checking only
 the final total. BID and DPD arithmetic methods use the `_round` suffix.
 
+For `Fixed64` products that drop up to 18 decimal places, a row that
+overflows a signed word uses a 128-bit intermediate. Neighboring rows
+keep their own fast path. Fused multiply-add rounds only after adding
+the aligned third operand. Other scales and rounding with `ZeroFiveUp`
+use the scalar methods. Run `cargo bench -p numkit --bench batch` to
+compare short slices, ordinary products and columns with wide products.
+
 ### Batch parsing
 
 Use `batch_parse_exact`, `batch_parse_quantum` or `batch_parse_round`
 on a slice of borrowed fields. Rounded BID and DPD output uses
 `(T, Status)` rows. A malformed field gives `ConversionError::Invalid`.
-Use `const_batch_parse_*` or `const_parse_*` for compile-time input.
+Use scalar `const_parse_*` methods for compile-time input.
 
 After a failure, `error.syntax_error(&fields)` checks only the original
 `Invalid` row. Its offset is relative to that field. It returns `None`
