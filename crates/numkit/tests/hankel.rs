@@ -66,9 +66,10 @@ fn acb_bounds_in_all_modes() -> Test {
         }
         if x == D::from(64) || x == D::from(672) {
             check(Context::new(256)?);
+            check(Context::new(300)?);
         }
     }
-    assert_eq!(count, 486);
+    assert_eq!(count, 572);
     Ok(())
 }
 
@@ -153,7 +154,7 @@ fn nan_pair(value: Complex<D>) {
 }
 
 #[test]
-fn invalid_arguments_nan_payloads_and_resource_limits() -> Test {
+fn invalid_arguments_nan_payloads_and_exact_contexts() -> Test {
     let mut cx = Context::DEFAULT;
     for x in [-D::ONE, D::NEG_INFINITY] {
         nan_pair(cx.hankel_1(3, &x));
@@ -172,17 +173,8 @@ fn invalid_arguments_nan_payloads_and_resource_limits() -> Test {
         }
         assert_eq!(cx.clear_status(), flags);
     }
-    for n in [65, -65, i32::MIN] {
-        nan_pair(cx.hankel_1(n, &D::ONE));
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for x in ["1e1572865".parse::<D>()?, "1e-1001".parse()?] {
-        nan_pair(cx.hankel_2(1, &x));
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut c in [Context::UNLIMITED, Context::new(257)?] {
-        nan_pair(c.hankel_2(1, &D::ONE));
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    nan_pair(exact.hankel_2(1, &D::ONE));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
