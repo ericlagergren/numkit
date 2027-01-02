@@ -1,10 +1,44 @@
 //! Select the existing exact accumulator for each scalar family.
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+use numkit::Context;
 use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Decimal, DecimalDot,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, ExactDot, Fixed32, Fixed64, Fixed96,
     Fixed128, Fixed256, Numeric, NumericPrecision, Operand, Rational, Rational32, Rational64,
     Rational128, Rational256, RationalDot, Scaled96, Scaled128, Scaled256, SparseDot,
 };
+
+/// Select paired products when promoted inputs fit their bounded limb path.
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+#[inline]
+pub(crate) fn use_paired_rotation(
+    cx: &Context,
+    c: &Decimal,
+    s: &Decimal,
+    x: &Decimal,
+    y: &Decimal,
+) -> bool {
+    const MAX_DIGITS: usize = 70;
+    if !(39..=MAX_DIGITS).contains(&cx.precision()) {
+        return false;
+    }
+    let operands = [c, s, x, y];
+    if operands.iter().any(|v| !v.is_finite() || v.is_zero())
+        || operands.iter().all(|v| v.mantissa().is_some())
+    {
+        return false;
+    }
+    let factor = c.precision().max(s.precision());
+    let input = x.precision().max(y.precision());
+    if factor.max(input) > MAX_DIGITS {
+        return false;
+    }
+    // The two product pairs have exponent gaps |a+b| and |a-b|, where a
+    // and b are the factor and input exponent differences. Their maximum
+    // is |a|+|b|. Reserve that many places for exact alignment in either pair.
+    let gap = c.exponent().abs_diff(s.exponent()) + x.exponent().abs_diff(y.exponent());
+    gap <= (2 * MAX_DIGITS + 2 - factor - input) as u64
+}
 
 /// A finite scalar that can be represented exactly as a rational number.
 pub trait GemmElement {
