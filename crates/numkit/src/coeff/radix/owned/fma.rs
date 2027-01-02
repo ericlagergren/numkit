@@ -8,7 +8,9 @@ use crate::coeff::radix::BASE;
 /// Information about the part of the addend below the product prefix.
 #[derive(Clone, Copy)]
 enum AddendTail<'a> {
+    /// The addend lies on the product prefix's grid.
     Zero,
+    /// At least one discarded digit is nonzero.
     Nonzero,
     /// Inspect whole discarded words only if they can resolve the rounding.
     Deferred(&'a [u64]),
