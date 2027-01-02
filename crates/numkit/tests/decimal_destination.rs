@@ -295,6 +295,57 @@ fn exact_division_needs_no_padding() {
     }
 }
 
+#[test]
+fn wide_product_and_exact_quotient_cross_inline_boundary() {
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    let mut cx = Context::new(60).unwrap();
+    for coefficient in [u128::MAX, u128::MAX - 5] {
+        let input = Decimal::from(coefficient);
+        let expected_product = Decimal::from(BigUint::from(coefficient) * 2u8);
+        let mut restored = input.clone();
+        for _ in 0..3 {
+            cx.mul_into_with_scratch(&mut product, &restored, &two, &mut scratch);
+            assert_eq!(product.total_cmp(&expected_product), Ordering::Equal);
+            cx.div_into_with_scratch(&mut restored, &product, &two, &mut scratch);
+            assert_eq!(restored.total_cmp(&input), Ordering::Equal);
+            assert_eq!(cx.status(), Status::EMPTY);
+        }
+    }
+
+    // The quotient can also stay promoted after a terminating division,
+    // or require rounding when a nonzero remainder survives scaling.
+    let odd = Decimal::from(BigUint::from(u128::MAX) * 2u8 + 1u8);
+    let mut out = Decimal::ZERO;
+    for divisor in [2u64, 7, 12_345_678_901] {
+        let divisor = Decimal::from(divisor);
+        let mut reference = cx;
+        let expected = reference.div(&odd, &divisor);
+        cx.div_into_with_scratch(&mut out, &odd, &divisor, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.clear_status(), reference.status());
+    }
+}
+
+#[test]
+fn stack_quotient_removes_whole_words_of_scale() {
+    let q = BigUint::from(10u8).pow(36) + 1u8;
+    let d = BigUint::from(10u8).pow(19) + 1u8;
+    let x = Decimal::from(&q * &d);
+    let d = Decimal::from(d);
+    let expected = Decimal::from(q);
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    // The guarded quotient has 19 or 20 appended zeros in three words.
+    for precision in [54, 55] {
+        let mut cx = Context::new(precision).unwrap();
+        cx.div_into_with_scratch(&mut out, &x, &d, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+}
+
 /// A full inverse window starts at 2048 words with four quotient blocks.
 /// Change just the least significant word, then restore the previous key.
 #[test]

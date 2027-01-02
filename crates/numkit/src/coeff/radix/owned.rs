@@ -762,8 +762,28 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 }
                 return (Coeff::Small(q), sticky, removed as usize);
             }
+            // Strip the extra scale before moving an exact quotient out of
+            // the stack buffer. Its reduced coefficient may fit inline.
+            let mut words = small.as_slice();
+            let mut removed = 0;
+            let mut reduced;
+            if !sticky && shift > 0 {
+                removed = super::trailing(words, shift as usize);
+                words = &words[removed / 19..];
+                if !removed.is_multiple_of(19) {
+                    reduced = [0; 3];
+                    SHIFTS[removed % 19].apply(words, &mut reduced);
+                    words = &reduced[..words.len()];
+                }
+                if removed != 0
+                    && let Some(q) = inline_words(words)
+                {
+                    return (Coeff::Small(q), false, removed);
+                }
+            }
             out.clear();
-            out.extend_from_slice(&small);
+            out.extend_from_slice(words);
+            return (Coeff::pack_reusing(out), sticky, removed);
         }
         if !sticky && shift > 0 {
             out.truncate(len(out));

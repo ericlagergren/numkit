@@ -215,6 +215,30 @@ fn repeated_products_reuse_scratch() {
 }
 
 #[test]
+fn decimal_boundary_product_and_quotient_reuse_warmed_storage() {
+    let mut ctx = Context::new(60).unwrap();
+    let mut scratch = numkit::Scratch::new();
+    let mut x = Decimal::from(u128::MAX);
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+
+    // Warm both the promoted product and the division workspace.
+    ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+    ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+        ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+        std::hint::black_box(&x);
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(product.mantissa(), None);
+    assert_eq!(x.mantissa(), Some(u128::MAX));
+    assert_eq!(x.exponent(), 0);
+    assert!(ctx.status().is_empty());
+}
+
+#[test]
 fn clenshaw_curtis_allocates_only_for_complete_grids() {
     use numkit::ClenshawCurtisStop::{Converged, EvaluationLimit};
 
