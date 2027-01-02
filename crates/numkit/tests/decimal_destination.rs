@@ -131,6 +131,7 @@ fn exact_specials_cancellation_and_tiny_results() {
     ]
     .map(|s| s.parse::<Decimal>().unwrap());
     for ctx in [
+        Context::DECIMAL128,
         Context::UNLIMITED,
         Context::new(40)
             .unwrap()
