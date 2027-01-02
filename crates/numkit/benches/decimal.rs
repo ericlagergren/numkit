@@ -94,15 +94,24 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
             ));
         });
     }
-    // Time both certification and a full-product fallback.
+    // Compare certification, intermediate cancellation and a full-product fallback.
     let mut ctx = Context::new(34).unwrap();
     let a = operand(1024, Some(1024));
     let b = operand(1024, Some(1024));
     let c = operand(34, Some(34));
     let mut exact = Context::UNLIMITED;
     let cancel = -exact.mul(&a, &b);
+    let mut with_residual = |depth| {
+        let exponent = cancel.adjusted() - depth - 35;
+        let residual: Decimal = format!("123456789012345678901234567890123456e{exponent}")
+            .parse()
+            .unwrap();
+        exact.add(&cancel, &residual)
+    };
     for (label, z) in [
         ("1024 × 1024 p34 fma", &c),
+        ("1024 × 1024 p34 cancel 12", &with_residual(12)),
+        ("1024 × 1024 p34 cancel 22", &with_residual(22)),
         ("1024 × 1024 p34 cancel", &cancel),
     ] {
         bench(label, || {
