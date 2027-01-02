@@ -47,7 +47,6 @@ pub(super) fn verify_shared_cache<T: RealEndpoint>() -> Result<(), RealError> {
             one_unit("shared cache", &reference, &mut sliced, initial)?;
         }
 
-
         let mut cancelled = expr.evaluator();
         assert!(!cancelled.step_with_budget(12)?);
         let target = T::Context::new(32).map_err(|_| RealError::Limit)?;

@@ -79,7 +79,8 @@ fn evaluate<T: RealEndpoint>(expr: &Real<T>, goal: &T, schedule: Schedule) -> Re
             // relative error externally with a downward-rounded allowance.
             let lo = bounds.as_bounds().0;
             let mut down = cx.with_rounding(numkit::Rounding::Floor);
-            let satisfied = lo > &T::ZERO && bounds.width_with(&mut cx).unwrap() <= down.mul(lo, goal);
+            let satisfied =
+                lo > &T::ZERO && bounds.width_with(&mut cx).unwrap() <= down.mul(lo, goal);
             if satisfied || precision == schedule.cap {
                 return Report {
                     bounds: bounds.clone(),
@@ -336,8 +337,7 @@ fn shared_probe() -> Result<()> {
             let ns = total.as_nanos() as f64 / samples as f64;
             println!(
                 "{label},{trial},{},{},{ns:.1}",
-                reference.passes,
-                first.peak,
+                reference.passes, first.peak,
             );
         }
     }
