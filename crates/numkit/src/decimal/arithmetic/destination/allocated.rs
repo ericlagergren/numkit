@@ -642,10 +642,10 @@ impl Context {
             return None;
         }
         let subtract = neg != z.neg;
-        // At wide output and comparable input widths, retrying a large
-        // leading product is costly. Use leading digits to predict deep
-        // cancellation. This check only selects the exact fallback.
-        if subtract && p >= 200 && dx.min(dy) <= 2 * p as i64 {
+        // When wide output needs much of both inputs, retrying a leading
+        // product is costly. Leading digits can predict deep cancellation.
+        // This check only selects the exact fallback.
+        if subtract && p >= 200 && dx.max(dy) <= 2 * p as i64 {
             let scale = dx + dy - dz - gap;
             if (-1..=2).contains(&scale) {
                 let a = x.leading_digits(dx, false)? / 100;
