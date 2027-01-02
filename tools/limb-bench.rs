@@ -53,7 +53,22 @@ fn main() {
     ] {
         rounded(n, m, &mut seed);
     }
-    candidates(1024, 2048, &mut seed);
+    for (n, m) in [(384, 384), (385, 386), (1024, 2048)] {
+        candidates(n, m, &mut seed);
+    }
+    for m in [64, 512, 2048] {
+        let n = 2 * m;
+        let x: Decimal = text(n, &mut seed).parse().unwrap();
+        let y: Decimal = format!("1{}", "0".repeat(19 * (m - 1))).parse().unwrap();
+        let mut c = Context::new(20 * n).unwrap();
+        let ((q, r), t) = timed(1_024, || c.div_rem(black_box(&x), black_box(&y)));
+        println!(
+            "radix_power,{n},{m},{t:.3},{:x}-{:x}-{:?}",
+            fingerprint(&q),
+            fingerprint(&r),
+            c.status()
+        );
+    }
     short_answer(2048, &mut seed);
 }
 
@@ -122,7 +137,7 @@ fn candidates(n: usize, p: usize, seed: &mut u64) {
     let below = exact.sub(&product, &Decimal::ONE);
     let scaled = exact.mul(&g, &Decimal::from(125));
     let mut c = Context::new(19 * p).unwrap();
-    let count = (400_000 / (n * p)).clamp(3, 1024);
+    let count = (2_000_000 / (n * p)).clamp(8, 1024);
     for (op, x, y) in [
         ("div_candidate", &product, &g),
         ("div_add_one", &above, &g),
