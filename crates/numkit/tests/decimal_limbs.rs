@@ -777,9 +777,11 @@ fn leading_squares_round_like_exact_integers() {
     #[cfg(not(has_allocator_api))]
     let (mut out, mut scratch) = (Decimal::ZERO, numkit::Scratch::new());
     #[cfg(has_allocator_api)]
+    let allocator = std::alloc::System;
+    #[cfg(has_allocator_api)]
     let (mut out, mut scratch) = (
-        Decimal::zero_in(std::alloc::System),
-        numkit::Scratch::new_in(std::alloc::System),
+        Decimal::zero_in(&allocator),
+        numkit::Scratch::new_in(&allocator),
     );
     let cases = [
         (&midpoint - 1u8, 2),
