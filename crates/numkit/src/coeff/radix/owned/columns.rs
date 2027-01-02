@@ -701,20 +701,14 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 .column_exact(out, a, b, skip, places as i64)
                 .map(Candidate::Exact);
         }
+        let n = 1usize << m.ilog2();
         let (sign, steps, side) = if places == 0
             && (1024..=16384).contains(&m)
-            && m.is_power_of_two()
-            && (m / 3..=m).contains(&q.len())
-            && a.len() <= 2 * m
+            && m - n <= 128
+            && (m / 3..=n).contains(&q.len())
+            && a.len() <= 2 * n
         {
-            let z = radix::ntt::cyclic_difference(a, b, q, self.scratch.words(6 * m));
-            // The candidate bound gives |b*q-a| < (B^m-1)/2. The upper
-            // half of the cycle (including all nines) needs one more
-            // to represent the same signed difference modulo B^m.
-            if z[m - 1] >= radix::BASE / 2 {
-                update_in::<false>(z, &[], true);
-            }
-            // Subtract b*q-a from zero to decode the signed residual.
+            let z = cyclic_residual(a, b, q, n, self.scratch.words(6 * n));
             signed_tail(&[], b, q, 0, skip, Some(z))?
         } else {
             let low_q = &q[..q.len().min(m)];
@@ -858,6 +852,19 @@ fn round_columns(
     false
 }
 
+/// Normalize the next low product word using the preceding carry.
+#[inline]
+fn product_word(carry: u128, q: &[u64], divisor: &[u64]) -> (u128, u64) {
+    let mut sum = carry;
+    let mut wraps = 0;
+    for (&x, &y) in q.iter().zip(divisor.iter().rev()) {
+        let (next, over) = sum.overflowing_add(u128::from(x) * u128::from(y));
+        sum = next;
+        wraps += u64::from(over);
+    }
+    radix::column_split(wraps, sum)
+}
+
 /// Let m = b.len() and let pad be the decimal padding of its top word.
 /// At a candidate stop after t quotient words, E = a*10^places - Q*b
 /// has |E| < t*B^(m-1)/10^pad. Since 2*t < B, its low m words uniquely
@@ -880,14 +887,7 @@ fn signed_tail(
         let digit = if let Some(full) = product {
             full[i]
         } else {
-            let mut sum = carry;
-            let mut wraps = 0;
-            for (&x, &y) in q.iter().zip(b[..=i].iter().rev()) {
-                let (n, over) = sum.overflowing_add(u128::from(x) * u128::from(y));
-                sum = n;
-                wraps += u64::from(over);
-            }
-            let (next, digit) = radix::column_split(wraps, sum);
+            let (next, digit) = product_word(carry, q, &b[..=i]);
             carry = next;
             digit
         };
@@ -998,6 +998,58 @@ fn final_word(
     } else {
         (Ordering::Less, t as u64, side.reverse())
     })
+}
+
+/// Compute D=b*q-a modulo B^m with a length-n cycle. If m=n, the
+/// bound |2D| < B^n-1 identifies D directly. Otherwise write M=B^n-1,
+/// K=B^(m-n) and D=C+jM, with 0<=C<M and |2D|<KM. Since M=-1 mod K,
+/// the low m-n words of C-D give j mod K. The bound places j in
+/// [-K/2, K/2), so an upper-half representative must be reduced by K.
+fn cyclic_residual<'a>(
+    a: &[u64],
+    b: &[u64],
+    q: &[u64],
+    n: usize,
+    work: &'a mut [u64],
+) -> &'a [u64] {
+    let m = b.len();
+    let z = radix::ntt::cyclic_difference(a, b, q, n, work);
+    if m == n {
+        // Adding one converts a negative residue to its modulo-B^m
+        // representation. It also maps the all-nine zero to zero.
+        if z[n - 1] >= radix::BASE / 2 {
+            update_in::<false>(z, &[], true);
+        }
+        return &work[..m];
+    }
+    // Canonicalize C before extracting the low words of C-D.
+    if z.iter().all(|&x| x == radix::BASE - 1) {
+        z.fill(0);
+    }
+
+    let d = m - n;
+    let result = &mut work[..m];
+    let (low, high) = result.split_at_mut(n);
+    // Overwrite the now-dead CRT workspace with H = j mod K.
+    let mut carry = 0;
+    let mut borrow = false;
+    for i in 0..d {
+        let (next, digit) = product_word(carry, q, &b[..=i]);
+        carry = next;
+        (high[i], borrow) = radix::sub(low[i], digit, borrow);
+    }
+    update::<false>(high, &a[..d.min(a.len())]);
+
+    // B^n*H is already in place. Subtract H to obtain C+H*M.
+    let negative = high[d - 1] >= radix::BASE / 2;
+    if update::<true>(low, high) {
+        update_in::<true>(high, &[], true);
+    }
+    if negative {
+        // Subtracting K*M is equivalent to adding K modulo B^m.
+        update_in::<false>(&mut result[d..], &[], true);
+    }
+    result
 }
 
 #[test]
@@ -1116,5 +1168,44 @@ fn scaled_near_multiple_corrects_multiple_units() {
         ));
         assert_eq!(result, expected);
         result.clear();
+    }
+}
+
+#[test]
+fn cyclic_overhang_recovers_signed_residual() {
+    const N: usize = 32;
+    const NINES: u64 = radix::BASE - 1;
+    let mut work = [0; 6 * N];
+    for d in [1, 3, 7, 13] {
+        let m = N + d;
+        let b = vec![NINES; m];
+        let q = [NINES - 2; N / 2];
+        let mut a = vec![0; m + q.len()];
+        radix::school(&mut a, &b, &q);
+        assert!(
+            cyclic_residual(&a, &b, &q, N, &mut work)
+                .iter()
+                .all(|&x| x == 0)
+        );
+
+        let mut check = |delta: &[u64]| {
+            let mut below = a.clone();
+            assert!(!update::<true>(&mut below, delta));
+            assert_eq!(cyclic_residual(&below, &b, &q, N, &mut work), delta);
+            let mut above = a.clone();
+            assert!(!update::<false>(&mut above, delta));
+            let mut negative = vec![0; m];
+            update::<true>(&mut negative, delta);
+            assert_eq!(cyclic_residual(&above, &b, &q, N, &mut work), negative);
+        };
+        for i in [0, d, N - 1, N, m - 1] {
+            let mut delta = vec![0; m];
+            delta[i] = 234;
+            check(&delta);
+        }
+        // ±(B^N-1) both disappear if the verifier uses only the cycle.
+        let mut alias = vec![0; m];
+        alias[..N].fill(NINES);
+        check(&alias);
     }
 }
