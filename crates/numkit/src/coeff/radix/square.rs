@@ -109,40 +109,45 @@ const fn toom(z: &mut [u64], a: &[u64], s: &mut [u64]) {
     interpolate(z, h, odd, even, two, false);
 }
 
-/// Each column has one pair (i,j) and its mirror for i < j, plus
-/// an unpaired term for even k. Double the entire extended accumulator
-/// before adding that term and the carry, never a single u128 product.
+/// Write the full square one diagonal at a time, including the final carry.
 const fn triangle(z: &mut [u64], a: &[u64]) {
-    let n = a.len();
     let mut carry = 0u128;
     let mut k = 0;
-    while k < 2 * n - 1 {
-        let start = (k + 1).saturating_sub(n);
-        let count = k.div_ceil(2) - start;
-        let left = a.split_at(start).1.split_at(count).0;
-        let right = a.split_at(k / 2 + 1).1.split_at(count).0;
-        let mut low = 0u128;
-        let mut wraps = 0u64;
-        let mut i = 0;
-        while i < count {
-            let (v, c) = low.overflowing_add(mul(left[i], right[count - 1 - i]));
-            wraps += c as u64;
-            low = v;
-            i += 1;
-        }
-        wraps = (wraps << 1) | (low >> 127) as u64;
-        let center = if k & 1 == 0 {
-            mul(a[k / 2], a[k / 2])
-        } else {
-            0
-        };
-        // carry <= n*(B-1), so center+carry fits even for maximum digits.
-        let (v, c) = (low << 1).overflowing_add(center + carry);
-        (carry, z[k]) = column_split(wraps + c as u64, v);
+    while k < 2 * a.len() - 1 {
+        (carry, z[k]) = column(carry, a, k);
         k += 1;
     }
     debug_assert!(carry < super::B);
     z[k] = carry as u64;
+}
+
+/// Each column has one pair (i,j) and its mirror for i < j, plus
+/// an unpaired term for even k. Double the entire extended accumulator
+/// before adding that term and the carry, never a single u128 product.
+#[inline]
+pub(super) const fn column(carry: u128, a: &[u64], k: usize) -> (u128, u64) {
+    let start = (k + 1).saturating_sub(a.len());
+    let count = k.div_ceil(2) - start;
+    let left = a.split_at(start).1.split_at(count).0;
+    let right = a.split_at(k / 2 + 1).1.split_at(count).0;
+    let mut low = 0u128;
+    let mut wraps = 0u64;
+    let mut i = 0;
+    while i < count {
+        let (v, c) = low.overflowing_add(mul(left[i], right[count - 1 - i]));
+        wraps += c as u64;
+        low = v;
+        i += 1;
+    }
+    wraps = (wraps << 1) | (low >> 127) as u64;
+    let center = if k & 1 == 0 {
+        mul(a[k / 2], a[k / 2])
+    } else {
+        0
+    };
+    // carry <= n*(B-1), so center+carry fits even for maximum digits.
+    let (v, c) = (low << 1).overflowing_add(center + carry);
+    column_split(wraps + c as u64, v)
 }
 
 #[test]

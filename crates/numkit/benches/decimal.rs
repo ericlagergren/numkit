@@ -123,14 +123,31 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
                 &mut scratch,
             ));
         });
+        if n == m && p <= 1216 {
+            let label = format!("{n}-digit square p{p}");
+            bench(&label, || ctx.mul(black_box(&a), black_box(&a)));
+            bench(&format!("{label} reused"), || {
+                black_box(ctx.mul_into_with_scratch(
+                    &mut out,
+                    black_box(&a),
+                    black_box(&a),
+                    &mut scratch,
+                ));
+            });
+        }
     }
     let nines: Decimal = "9".repeat(10_000).parse().unwrap();
     let other = nines.clone();
-    for p in [34, 3072] {
+    for p in [16, 34, 3072] {
         let mut ctx = Context::new(p).unwrap();
         bench(&format!("10000 × 10000 nines p{p}"), || {
             ctx.mul(black_box(&nines), black_box(&other))
         });
+        if p <= 34 {
+            bench(&format!("10000 nines square p{p}"), || {
+                ctx.mul(black_box(&nines), black_box(&nines))
+            });
+        }
     }
 }
 
