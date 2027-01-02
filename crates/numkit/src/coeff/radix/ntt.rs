@@ -258,6 +258,33 @@ pub(super) fn middle(out: &mut [u64], a: &[u64], d: &[u64], roots: &[u64], work:
     }
 }
 
+/// A saved main spectrum can serve several products and a shorter repair
+/// stage can reuse the main root table.
+#[test]
+fn cached_spectra_with_cyclic_repair() {
+    use num_bigint::BigUint;
+
+    let base = super::BASE;
+    let value = |x: &[u64]| x.iter().rev().fold(BigUint::ZERO, |a, &b| a * base + b);
+    let a = [base - 1; 513];
+    let n = super::transform_len(a.len());
+    assert_eq!(n, 1024);
+    let mut roots = vec![0; 6 * n];
+    prepare(&mut roots);
+    let mut saved = vec![0; 3 * n];
+    spectra(&a, &roots, &mut saved);
+    let mut scratch = vec![u64::MAX; 4 * a.len() + 2 * n];
+    for pattern in [1, 17, 37] {
+        let b: Vec<_> = (0..a.len())
+            .map(|i| base - 1 - (i as u64) * pattern)
+            .collect();
+        let mut out = vec![u64::MAX; 2 * a.len()];
+        planned(&mut out, &a, &b, &roots, &saved, &mut scratch);
+        assert_eq!(value(&out), value(&a) * value(&b));
+        assert!(out.iter().all(|&v| v < base));
+    }
+}
+
 /// Compare the repaired and full-size transforms with open schoolbook columns.
 #[test]
 fn middle_repairs_small_overhangs() {
