@@ -38,3 +38,35 @@ guard = z.Real("guard")
 prove("flat guard equality excludes a carry",
       tops + [0 <= guard, guard <= B*B-bound(t), 0 <= tail, tail < bound(t)],
       guard + tail < B*B)
+
+# For the wide kernel the top block begins at 2l. The remaining pairs
+# with i < l (and symmetrically j < l) either belong to the shifted
+# child at k or are the single correction at the cut c=n-2.
+n, k, i, j = z.Ints("n k i j")
+l = n-k
+c = n-2
+split = [n > 96, z.Or(k == (60*n)/100, k == (67*n)/100)]
+prove("wide split separates the low block",
+      split, z.And(2*l <= c, l >= 2, k < n, k + (l-2) == c))
+prove("wide wing covers the cutoff and higher columns",
+      split + [0 <= i, i < l, 0 <= j, j < n],
+      (i+j >= c) == z.Or(z.And(j >= k, i+(j-k) >= l-2),
+                         z.And(i == l-1, j == k-1)))
+# Starting with E_0=0, E_c bounds the missing raw sum in units of
+# B^c. Extending the omitted region by one degree adds c+1 terms.
+error = z.Real("error")
+prove("wide omitted triangle induction", [c >= 0, 0 <= error, error <= c*B],
+      error + (c+1)*(B-1)**2 < (c+1)*B*B)
+limit = z.Int("limit")
+prove("wide guard and error fit u128 and preserve quotient",
+      [1 <= c, c <= 767, 1 <= limit, limit <= B, 0 <= guard,
+       guard < limit*B, guard+c*B <= limit*B, 0 <= error, error < c*B],
+      z.And(guard+error < limit*B, guard+c*B < 2**128))
+
+# Inputs just below multiples of the largest possible cutoff leave
+# the same remainder xy at every smaller cutoff of at least B^2.
+# Omitting just the units pair moves the lower bound below that multiple.
+x, y, unit = z.Reals("deficit_x deficit_y cut_unit")
+prove("wide low pair forces a straddle",
+      [0 < x, 0 < y, x+y < B, B*B <= unit],
+      z.And(0 < x*y, x*y < unit, x*y < (B-x)*(B-y)))

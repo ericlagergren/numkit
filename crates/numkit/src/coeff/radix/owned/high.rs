@@ -11,8 +11,10 @@ use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, len};
 use crate::coeff::radix::{B, BASE, column_split, mul, square};
 
+mod wide;
+
 /// Above this output width, a recursive prefix product better bounds the work.
-const DIAGONAL_LIMIT: usize = 64;
+pub(super) const DIAGONAL_LIMIT: usize = 64;
 /// At smaller widths the extra doubling and center checks cost more
 /// than the handful of duplicate products they avoid.
 const SQUARE_MIN: usize = 12;
@@ -49,7 +51,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if h > DIAGONAL_LIMIT {
             let keep = h + 3;
             if longer / 2 < keep {
-                return None;
+                return self.recursive_high_product(a, b, precision, destination);
             }
             let (low_a, a) = a.split_at(a.len().saturating_sub(keep));
             let (low_b, b) = b.split_at(b.len().saturating_sub(keep));
@@ -61,7 +63,9 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             // nonnegative amount below 2 B^t. If only one tail was omitted,
             // its opposite factor has at most t words. If both were omitted,
             // both have t. Two spare units in word t exclude a carry into t+1.
-            if self.temp[t] > BASE - 3 {
+            if self.temp[t] > BASE - 3
+                && !prefix_guard_fits(&self.temp[..=t], a, b, !low_a.is_empty(), !low_b.is_empty())
+            {
                 return None;
             }
             let sticky = self.temp[..=t]
@@ -116,7 +120,7 @@ fn diagonal_product<#[cfg(has_allocator_api)] D: Allocator + Clone>(
         let bound =
             (h as u128 + 2) * (B - 1) + u128::from(a[a.len() - 1]) + u128::from(b[b.len() - 1]) + 1;
         let guard = u128::from(high) * B + u128::from(low);
-        if guard > B * B - bound {
+        if guard > B * B - bound && guard >= B * B - split_carry_bound(a, b, first) {
             return None;
         }
     }
@@ -139,6 +143,56 @@ fn diagonal_product<#[cfg(has_allocator_api)] D: Allocator + Clone>(
     words.resize(h + 2, 0);
     upper_columns(&mut words, a, b, start, carry, column);
     Some((Coeff::pack_reusing(&mut words), drop, sticky))
+}
+
+/// Bound the integer carry from columns below `first`.
+fn split_carry_bound(a: &[u64], b: &[u64], first: usize) -> u128 {
+    // Split the factors at i and j with i + j = first, keeping roughly
+    // equal numbers of leading words where the operand lengths allow it.
+    let keep = a.len() + b.len() - first;
+    let keep_a = (keep / 2).clamp(keep.saturating_sub(b.len()), a.len());
+    let i = a.len() - keep_a;
+    let j = first - i;
+
+    // In units of B^first, the product of the two low parts is less than
+    // one, and all high-by-high terms are already included. For a word
+    // a[r] with i <= r < first, the omitted part of its row contains only
+    // the low first-r words of b and contributes at most a[r]. The same
+    // holds for b's high words. Taking the floor removes the extra unit
+    // from the two low parts. At most `keep` (h + 4 <= 68) words are summed.
+    a[i..a.len().min(first)]
+        .iter()
+        .chain(&b[j..b.len().min(first)])
+        .map(|&word| u128::from(word))
+        .sum()
+}
+
+/// Check the open upper endpoint of the scaled prefix product.
+fn prefix_guard_fits(
+    guards: &[u64],
+    a: &[u64],
+    b: &[u64],
+    omitted_a: bool,
+    omitted_b: bool,
+) -> bool {
+    // At least one factor was clipped. A clipped factor lies in [a, a+1)
+    // or [b, b+1), and an unclipped factor equals its prefix. Thus the
+    // increase is strictly below omitted_a*b + omitted_b*a + omitted_a*omitted_b.
+    // If the open endpoint lands on the next B^(t+1) boundary, the exact
+    // product still lies below it.
+    let add_a = if omitted_b { a } else { &[] };
+    let add_b = if omitted_a { b } else { &[] };
+    let mut carry = u128::from(omitted_a && omitted_b);
+    let mut zero = true;
+    for (i, &word) in guards.iter().enumerate() {
+        let sum = carry
+            + u128::from(word)
+            + u128::from(add_a.get(i).copied().unwrap_or(0))
+            + u128::from(add_b.get(i).copied().unwrap_or(0));
+        carry = sum / B;
+        zero &= sum % B == 0;
+    }
+    carry == 0 || (carry == 1 && zero)
 }
 
 /// Add the products whose indices sum to k to the carry from column k-1.
@@ -262,6 +316,71 @@ mod tests {
     }
 
     #[test]
+    fn near_full_guards_certify_products() {
+        let full = [BASE - 1; 140];
+        let mut partial = full;
+        partial[139] = 999_999;
+        let mut short = [BASE - 1; 27];
+        short[26] = 7;
+        let mut below_boundary = partial;
+        // Decrement the least significant retained word at precision 1217.
+        below_boundary[140 - 68] -= 1;
+        let mut narrow = [BASE - 1; 12];
+        narrow[7] -= 1;
+
+        // The dense suffixes reach one unit below the diagonal boundary
+        // and exactly the open prefix boundary. The rectangular prefix
+        // products clip only one factor. The one-word factor forces the
+        // diagonal split to keep fewer words on one side.
+        let mut scratch = Scratch::new();
+        for (a, b, p) in [
+            (&full[..], &full[..], 16),
+            (&full[..], &full[..], 1217),
+            (&partial[..], &partial[..], 16),
+            (&partial[..], &partial[..], 38),
+            (&partial[..], &partial[..], 1216),
+            (&partial[..], &partial[..], 1217),
+            (&partial[..], &short[..], 16),
+            (&partial[..], &short[..], 1217),
+            (&short[..], &partial[..], 1217),
+            (&below_boundary[..], &short[..], 1217),
+            (&narrow[..], &[7][..], 38),
+            (&[7][..], &narrow[..], 38),
+        ] {
+            let exact = integer(a) * integer(b);
+            let (q, cut, sticky) = scratch.high_product(a, b, p, Vec::new).unwrap();
+            let unit = BigUint::from(10u8).pow(cut as u32);
+            assert!(q.digits() > p);
+            assert_eq!(integer(q.words(&mut [0; 3])), &exact / &unit);
+            assert_eq!(sticky, exact % unit != BigUint::ZERO);
+        }
+    }
+
+    #[test]
+    fn ambiguous_guards_do_not_acquire_the_destination() {
+        // (2 B^139 - 1)(5 B^139 + 3) crosses 10 B^278 from below the cut.
+        let mut a = [BASE - 1; 140];
+        a[139] = 1;
+        let mut b = [0; 140];
+        b[139] = 5;
+        b[0] = 3;
+        let mut scratch = Scratch::new();
+        for p in [16, 38, 1217] {
+            let mut acquired = false;
+            assert!(
+                scratch
+                    .high_product(&a, &b, p, || {
+                        acquired = true;
+                        Vec::new()
+                    })
+                    .is_none(),
+                "p={p}"
+            );
+            assert!(!acquired);
+        }
+    }
+
+    #[test]
     fn dense_nines_certify_at_the_guard_boundary() {
         let mut a = [BASE - 1; 527];
         a[526] = 999_999; // Exactly 10,000 decimal nines.
@@ -314,7 +433,14 @@ mod tests {
 
     #[test]
     fn guard_failures_do_not_acquire_the_destination() {
-        let a = [BASE - 1; 140];
+        // All nines now certify at the open endpoint. Instead, straddle
+        // B^135 between the squares of consecutive 68-word prefixes.
+        let mut prefix = BigUint::from(BASE).pow(135).sqrt();
+        let mut a = [0; 140];
+        for word in &mut a[72..] {
+            *word = u64::try_from(&prefix % BASE).unwrap();
+            prefix /= BASE;
+        }
         let mut scratch = Scratch::new();
         let mut acquired = false;
         assert!(

@@ -218,6 +218,30 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     }
 }
 
+/// Balanced products and shared-coefficient squares at operand precision.
+fn balanced_rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
+    for p in [2432, 3040, 4096, 9728, 14_592] {
+        let a = operand(p, Some(0));
+        let b = operand(p, Some(0));
+        let mut ctx = Context::new(p).unwrap();
+        for (rhs, operation) in [(&b, "mul"), (&a, "square")] {
+            bench(&format!("{p} digits rounded {operation}"), || {
+                ctx.mul(black_box(&a), black_box(rhs))
+            });
+            let mut scratch = numkit::Scratch::new();
+            let mut out = Decimal::ZERO;
+            bench(&format!("{p} digits rounded {operation} reused"), || {
+                black_box(ctx.mul_into_with_scratch(
+                    &mut out,
+                    black_box(&a),
+                    black_box(rhs),
+                    &mut scratch,
+                ));
+            });
+        }
+    }
+}
+
 /// Functions at the precision of a word kernel and of the general one.
 fn functions() {
     for p in [16, 34, 100] {
@@ -629,6 +653,7 @@ fn main() {
             .checked_mul(black_box(a), Rounding::HalfEven)
             .unwrap()
     });
+    balanced_rounded_products(&mut operand);
     rounded_products(operand);
     widths();
     interval_corners();

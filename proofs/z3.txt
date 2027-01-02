@@ -232,10 +232,25 @@ final column permits a full radix borrow
 full borrow skips one limb
 signed dot column meets reciprocal split bounds
 signed dot carry offset cancels
+short product split fits both operands
+omitted terms have one owner
+low rectangle starts below one unit
+each omitted row increases the bound by its leading digit
+split bound protects guards and sticky
+prefix endpoint and sticky 0 1
+prefix endpoint and sticky 1 0
+prefix endpoint and sticky 1 1
+prefix guard addition fits
+prefix guard equality is safe
 [radix_high.py]
 flat omitted diagonal induction
 flat carry budget fits two guard words
 flat guard equality excludes a carry
+wide split separates the low block
+wide wing covers the cutoff and higher columns
+wide omitted triangle induction
+wide guard and error fit u128 and preserve quotient
+wide low pair forces a straddle
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
@@ -285,6 +300,10 @@ Barrett high word bound
 Barrett residual below 3D
 two corrections give the Euclidean remainder
 Barrett block quotient fits
+[radix_fma.py]
+direct fused prefix has the reported sticky bit
+fused magnitude stays strictly inside its cell
+fused witness preserves both sides of every grid boundary
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1

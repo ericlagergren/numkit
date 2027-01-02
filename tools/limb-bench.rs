@@ -130,6 +130,17 @@ fn main() {
     ] {
         rounded(n, m, &mut seed);
     }
+    for (digits, p) in [
+        (34, 34),
+        (1024, 34),
+        (512, 512),
+        (1000, 1000),
+        (1216, 1216),
+        (4096, 4096),
+        (10_000, 3072),
+    ] {
+        fused(digits, p, &mut seed);
+    }
 }
 
 /// For rounded division, n and m count input and result words respectively.
@@ -183,5 +194,34 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
                 c.clear_status()
             );
         }
+    }
+}
+
+/// Report input and output widths in decimal digits for fused products.
+fn fused(digits: usize, p: usize, seed: &mut u64) {
+    let n = digits.div_ceil(19);
+    let x: Decimal = text(n, seed)[..digits].parse().unwrap();
+    let y: Decimal = text(n, seed)[..digits].parse().unwrap();
+    let mut exact = Context::UNLIMITED;
+    let product = exact.mul(&x, &y);
+    let exp = product.precision() - p;
+    let head = text(p.div_ceil(19), seed);
+    let z: Decimal = format!("{}e{exp}", &head[..p]).parse().unwrap();
+    let mut ctx = Context::new(p).unwrap();
+    let count = (1_000_000 / (n * n)).clamp(8, 4096);
+    for (name, addend) in [
+        ("fma", z.clone()),
+        ("fma_sub", z.with_sign(true)),
+        ("fma_tiny", Decimal::new(-1, 10_000)),
+        ("fma_cancel", product.with_sign(true)),
+    ] {
+        let (q, t) = timed(count, || {
+            ctx.fma(black_box(&x), black_box(&y), black_box(&addend))
+        });
+        println!(
+            "{name},{digits},{p},{t:.3},{:x}-{:?}",
+            fingerprint(&q),
+            ctx.clear_status()
+        );
     }
 }
