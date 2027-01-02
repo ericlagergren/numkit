@@ -1,12 +1,15 @@
-//! Inexact division by columns. Each step evaluates one diagonal of
+//! Division by columns. Each step evaluates one diagonal of
 //! quotient times divisor, with no normalization pass over the tail.
-//! Uncertain digits, exact results and unresolved ties use full division.
+//! An uncertain digit can indicate an exact result on that radix grid.
 use core::cmp::Ordering;
 
 #[cfg(has_allocator_api)]
 use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, TEN, Vec, split, update, update_in};
-use crate::coeff::radix::{self, ntt::MiddleSpectra};
+use crate::coeff::{
+    ColumnQuotient,
+    radix::{self, ntt::MiddleSpectra},
+};
 
 /// Read digits from the top of a magnitude, highest word first. The first
 /// word takes `first` digits (0..=19), every other one 19.
@@ -61,6 +64,9 @@ fn aligned_word(a: &[u64], first: usize, index: usize) -> u64 {
 /// First quotient width in radix words to use a recursive middle product.
 const COLUMN_SPLIT: usize = 1024;
 
+/// Maximum divisor width for a direct quotient longer than two divisor widths.
+const SHORT_DIVISOR: usize = 768;
+
 /// Three CRT bands, two transform buffers and, if needed, one
 /// reusable table. The high child borrows the whole space. The low
 /// child skips its m+2 input words but needs at most two of the
@@ -74,6 +80,15 @@ fn split_space(k: usize, roots: &[u64]) -> usize {
     }
 }
 
+/// Reason to stop the inexact pass, with a possible exact prefix.
+#[derive(Debug, PartialEq, Eq)]
+enum ColumnStop {
+    /// The leading two words alone could not separate the operands.
+    LeadingResidual,
+    /// Number of high quotient words, including the uncertain last one.
+    Candidate(usize),
+}
+
 /// Certify every quotient word and a strictly positive residual. Only
 /// the last block needs its side of the midpoint. Inputs are most
 /// significant first, while q is least significant first. B = 10^19.
@@ -83,7 +98,7 @@ fn certified_columns(
     q: &mut [u64],
     base: usize,
     half: Option<&mut Ordering>,
-) -> Option<()> {
+) -> Result<(), ColumnStop> {
     use radix::B;
 
     use crate::limbs::{inverse_pair, three_by_two};
@@ -94,7 +109,7 @@ fn certified_columns(
     let inv = inverse_pair(normalized);
     let mut r = pair(u[0], u[1]);
     if r >= p {
-        return None;
+        return Err(ColumnStop::LeadingResidual);
     }
     // A quotient wider than the divisor still needs only one product
     // per nonzero divisor position in its column.
@@ -134,10 +149,12 @@ fn certified_columns(
         // fraction below one. The omitted numerator fraction is below one.
         // Thus r - (base+j+1)B < true residual < r + 1 <= p.
         error += B;
-        if r < error {
-            return None;
-        }
         q[index] = digit;
+        if r < error {
+            // The uncertainty is much smaller than the divisor. Only the
+            // candidate using this digit can have an exact zero residual.
+            return Err(ColumnStop::Candidate(base + j + 1));
+        }
     }
     if let Some(half) = half {
         // The actual divisor is in [p,p+1). If these bounds overlap
@@ -150,7 +167,7 @@ fn certified_columns(
             Ordering::Equal
         };
     }
-    Some(())
+    Ok(())
 }
 
 /// Per-call transform data for a split of the quotient.
@@ -173,7 +190,7 @@ fn split_columns(
     plan: MiddlePlan<'_>,
     work: &mut [u64],
     half: Option<&mut Ordering>,
-) -> Option<()> {
+) -> Result<(), ColumnStop> {
     let k = q.len();
     if k < COLUMN_SPLIT {
         return certified_columns(u, d, q, base, half);
@@ -246,9 +263,15 @@ fn column_midpoint(u: &[u64], d: &[u64], q: &[u64], u_next: u64, d_next: u64) ->
 
     let k = q.len();
     let mut sums = [(0u128, 0u64); 3];
-    let last = d[2..].iter().copied().chain(core::iter::once(d_next));
-    for ((&digit, pair), low) in q.iter().zip(d.windows(2)).zip(last) {
-        for ((sum, wraps), word) in sums.iter_mut().zip([low, pair[1], pair[0]]) {
+    let word = |i| {
+        if i == k + 1 {
+            d_next
+        } else {
+            d.get(i).copied().unwrap_or(0)
+        }
+    };
+    for (i, (&digit, &high)) in q.iter().zip(d).enumerate() {
+        for ((sum, wraps), word) in sums.iter_mut().zip([word(i + 2), word(i + 1), high]) {
             let (next, over) = sum.overflowing_add(u128::from(digit) * u128::from(word));
             *sum = next;
             *wraps += u64::from(over);
@@ -268,7 +291,7 @@ fn column_midpoint(u: &[u64], d: &[u64], q: &[u64], u_next: u64, d_next: u64) ->
 
     let p = u128::from(d[0]) * B + u128::from(d[1]);
     let (hi, mid) = split(p / 2);
-    let lo = (d[1] % 2) * (BASE / 2) + d[2] / 2;
+    let lo = (d[1] % 2) * (BASE / 2) + word(2) / 2;
     let mut half = [lo, mid, hi]; // floor((BP + d[2])/2)
     if z.iter().rev().lt(half.iter().rev()) {
         return Some(Ordering::Less);
@@ -309,6 +332,7 @@ fn projected_column_midpoint_preserves_ties() {
         assert!(!update::<false>(&mut u, &[lo, hi]));
         u.reverse();
         assert_eq!(column_midpoint(&u, &d, &q, next, 0), want);
+        assert_eq!(column_midpoint(&u, &d[..2], &q, next, 0), want);
     }
 }
 
@@ -335,7 +359,7 @@ fn column_split_accepts_a_high_midpoint() {
     let mut half = Ordering::Equal;
     assert_eq!(
         certified_columns(&u[..h + 2], &d[..h + 1], &mut q[h..], 0, Some(&mut half)),
-        Some(()),
+        Ok(()),
     );
     assert_eq!(half, Ordering::Equal);
     assert_eq!(q[h..], want[h..]);
@@ -355,10 +379,43 @@ fn column_split_accepts_a_high_midpoint() {
             &mut work,
             Some(&mut half)
         ),
-        Some(()),
+        Ok(()),
     );
     assert_eq!(q, want);
     assert_eq!(half, Ordering::Less);
+}
+
+#[test]
+fn short_divisors_preflight_before_reserving_the_quotient() {
+    let a = [234_567_890_123_456_789, 3_456_789_012_345_678_901, 54_321];
+    let mut b = [0; 4];
+    let mut out = Vec::new();
+    let mut scratch = Scratch::new();
+    let p = 19 * 2048;
+    radix::school(&mut b, &a, &[125]);
+    assert!(
+        scratch
+            .column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false)
+            .is_none()
+    );
+    let (hi, lo) = split(1u128 << 120);
+    let saturated = [lo, hi, 1];
+    assert!(
+        scratch
+            .column_quotient(&mut out, &[1], &saturated, p, p as i64 + 39, |_, _| false)
+            .is_none()
+    );
+    assert_eq!(out.capacity(), 0);
+    assert_eq!(scratch.scratch.0.capacity(), 0);
+    radix::school(&mut b, &a, &[126]);
+    assert!(matches!(
+        scratch.column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false),
+        Some(ColumnQuotient::Rounded {
+            less: true,
+            carry: false
+        })
+    ));
+    assert_eq!(out.len(), 2048);
 }
 
 impl Coeff {
@@ -427,25 +484,25 @@ fn displacement(delta: u64, less: bool, b: &[u64]) -> Option<(u64, Ordering)> {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
-    /// Try an inexact rounded quotient, returning the leading comparison
-    /// and whether a rounding carry changed the adjusted exponent.
+    /// Try a rounded quotient or verify an exact candidate by multiplication.
     pub(crate) fn column_quotient<#[cfg(has_allocator_api)] D: Allocator + Clone>(
         &mut self,
         out: &mut allocated!(D, Vec, u64),
         a: &[u64],
         b: &[u64],
         p: usize,
+        shift: i64,
         increment: impl FnOnce(u8, Ordering) -> bool,
-    ) -> Option<(bool, bool)> {
+    ) -> Option<ColumnQuotient> {
         let k = p.div_ceil(19);
-        // For longer quotients the block divider can reuse a reciprocal
-        // across more blocks. Keep the column route for at most two
-        // divisor widths, excluding the one- and two-word kernels.
+        let m = b.len();
+        // Short denominators keep each column cheap even past two
+        // divisor widths. Long ones can amortize an inverse instead.
+        let short = k > 2 * m;
         if !(3..=16384).contains(&k)
-            || b.len() < k.div_ceil(2).max(3)
-            || (k >= b.len()
-                && self.prepared.len() == 2 * b.len() + 2
-                && self.prepared[..b.len()] == *b)
+            || m < 3
+            || (short && m > SHORT_DIVISOR)
+            || (k >= m && self.prepared.len() == 2 * m + 2 && self.prepared[..m] == *b)
         {
             return None;
         }
@@ -468,7 +525,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 out[k - 1] = TEN[top - 1];
                 out[0] = t;
             }
-            return Some((less, round_columns(out, top, side, increment)));
+            let carry = round_columns(out, top, side, increment);
+            return Some(ColumnQuotient::Rounded { less, carry });
         }
         let mut head_x = [0; 2];
         let mut head_y = [0; 2];
@@ -478,58 +536,145 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             return None;
         }
         let less = head_x < head_y;
+        let first = top - usize::from(!less);
+        if short {
+            let dy = 19 * (m - 1) + b[m - 1].ilog10() as usize + 1;
+            if shift > 4 * dy as i64 {
+                // A saturated low valuation can hide a long exact
+                // fraction beyond the prefix, such as 1 / 2^120.
+                if b[0].trailing_zeros() >= 19 || b[0].is_multiple_of(TEN[19] >> 19) {
+                    return None;
+                }
+                // At the fallback's high-scale cutoff, look for a short
+                // terminating prefix before reserving the full precision.
+                // A failed digit here would also fail in the full pass.
+                let (mut u, mut d) = ([0; 4], [0; 3]);
+                leading_window(a, first, &mut u);
+                leading_window(b, 19, &mut d);
+                certified_columns(&u, &d, &mut [0; 2], 0, None).ok()?;
+            }
+        }
         let mut local = [0; 48];
         // Reuse a multiplication plan if available. Otherwise generate
         // one prime table at a time inside the temporary workspace.
-        let roots = if k >= COLUMN_SPLIT && self.roots.len() >= 3 * radix::ntt::middle_len(k) {
+        let split = !short && k >= COLUMN_SPLIT;
+        let roots = if split && self.roots.len() >= 3 * radix::ntt::middle_len(k) {
             &self.roots[..]
         } else {
             &[]
         };
-        let size = 2 * k + 3 + split_space(k, roots);
+        let divisor = if split { k + 1 } else { (k + 1).min(m + 1) };
+        let work = if split { split_space(k, roots) } else { 0 };
+        let size = k + 2 + divisor + work;
         let buf = if size <= local.len() {
             &mut local[..size]
         } else {
             self.scratch.words(size)
         };
         let (u, buf) = buf.split_at_mut(k + 2);
-        let (d, work) = buf.split_at_mut(k + 1);
-        let first = top - usize::from(!less);
+        let (d, work) = buf.split_at_mut(divisor);
         leading_window(a, first, u);
         leading_window(b, 19, d);
         // Write directly to the destination. Restore its empty invariant
         // if any digit or the midpoint needs the general divider.
         out.resize(k, 0);
         let mut side = Ordering::Equal;
-        let side = split_columns(
-            u,
-            d,
-            out,
-            0,
-            MiddlePlan {
-                roots,
-                spectra: MiddleSpectra::Transient,
-            },
-            work,
-            Some(&mut side),
-        )
-        .and_then(|()| {
-            if side != Ordering::Equal {
-                return Some(side);
-            }
-            column_midpoint(
+        let result = if split {
+            split_columns(
+                u,
+                d,
+                out,
+                0,
+                MiddlePlan {
+                    roots,
+                    spectra: MiddleSpectra::Transient,
+                },
+                work,
+                Some(&mut side),
+            )
+        } else {
+            certified_columns(u, d, out, 0, Some(&mut side))
+        };
+        let side = match result {
+            Ok(()) if side != Ordering::Equal => Some(side),
+            Ok(()) => column_midpoint(
                 u,
                 d,
                 out,
                 aligned_word(a, first, k + 2),
                 aligned_word(b, 19, k + 1),
-            )
-        });
+            ),
+            Err(ColumnStop::LeadingResidual) => None,
+            Err(ColumnStop::Candidate(count)) => {
+                let skip = k - count;
+                // The destination's ordinary scale includes at least two
+                // guard digits. Discard those and the uncomputed radix words.
+                let places = shift - 2 + i64::from(less) - 19 * skip as i64;
+                if let Some(places) = self.column_exact(out, a, b, skip, places) {
+                    return Some(ColumnQuotient::Exact { places });
+                }
+                None
+            }
+        };
         let Some(side) = side else {
             out.clear();
             return None;
         };
-        Some((less, round_columns(out, top, side, increment)))
+        let carry = round_columns(out, top, side, increment);
+        Some(ColumnQuotient::Rounded { less, carry })
+    }
+
+    /// Compare the only exact candidate with the original, untruncated inputs.
+    #[cold]
+    fn column_exact<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+        &mut self,
+        out: &mut allocated!(D, Vec, u64),
+        a: &[u64],
+        b: &[u64],
+        skip: usize,
+        places: i64,
+    ) -> Option<i64> {
+        // An exact value wider than the precision at the preferred exponent
+        // must still pass through the ordinary divider to report rounding.
+        let places = usize::try_from(places).ok()?;
+        if out.last().is_none_or(|&word| word == 0) {
+            return None;
+        }
+        let zeros = radix::trailing(&out[skip..], places);
+        let places = places - zeros;
+        super::truncate(out, 19 * skip + zeros);
+
+        let actual_low = split(u128::from(out[0]) * u128::from(b[0])).1;
+        let expected_low = if places < 19 {
+            split(u128::from(a[0]) * u128::from(TEN[places])).1
+        } else {
+            0
+        };
+        if actual_low != expected_low {
+            return None;
+        }
+        let expected_len = super::shifted_words(a, places)?;
+        let size = b.len() + out.len();
+        if !(size - 1..=size).contains(&expected_len) {
+            return None;
+        }
+        self.temp.clear();
+        self.temp.resize(size, 0);
+        let planned = self.plan(b.len(), out.len());
+        radix::write_planned(
+            &mut self.temp,
+            b,
+            out,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
+        let len = radix::len(&self.temp);
+        if len != expected_len {
+            return None;
+        }
+        self.temp.truncate(len);
+        let sticky = super::truncate(&mut self.temp, places);
+        (!sticky && self.temp == a).then_some(places as i64)
     }
 }
 

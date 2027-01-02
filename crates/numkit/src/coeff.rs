@@ -50,6 +50,22 @@ pub(crate) enum Coeff<#[cfg(has_allocator_api)] A: Allocator = Global> {
     Large(Vec<u64, A>),
 }
 
+/// Completed column quotient, with its adjustment to the Decimal exponent.
+pub(crate) enum ColumnQuotient {
+    /// The normalized dividend is smaller than the divisor if `less`.
+    Rounded {
+        /// Magnitude comparison after leading alignment.
+        less: bool,
+        /// Rounding advanced the result by one decade.
+        carry: bool,
+    },
+    /// The integer coefficient equals the raw ratio times 10^places.
+    Exact {
+        /// Number of fractional places beyond the preferred exponent.
+        places: i64,
+    },
+}
+
 /// Square-free screen for nonterminating denominators.
 const WHEEL: u64 = 3 * 7 * 11 * 13 * 17 * 19 * 23 * 29;
 
