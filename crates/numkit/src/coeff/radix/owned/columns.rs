@@ -701,15 +701,16 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 .column_exact(out, a, b, skip, places as i64)
                 .map(Candidate::Exact);
         }
-        let product = if m > 384 && q.len() >= radix::KAR {
-            let size = m + q.len();
+        let low_q = &q[..q.len().min(m)];
+        let product = if m > 384 && low_q.len() >= radix::KAR {
+            let size = m + low_q.len();
             self.temp.clear();
             self.temp.resize(size, 0);
-            let planned = self.plan(m, q.len());
+            let planned = self.plan(m, low_q.len());
             radix::write_planned(
                 &mut self.temp,
                 b,
-                q,
+                low_q,
                 &mut self.scratch,
                 if planned { &self.roots } else { &[] },
             );
