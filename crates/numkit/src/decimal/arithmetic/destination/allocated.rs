@@ -1303,9 +1303,13 @@ impl Context {
                     self.rounding.increment(neg, last, half)
                 })
         {
-            out.coeff = Coeff::pack_reusing(&mut words);
             match quotient {
+                ColumnQuotient::Scalar { word, places } => {
+                    out.coeff = Small(u128::from(word));
+                    return self.finish_in(out, neg, exp - i64::from(places), false);
+                }
                 ColumnQuotient::Rounded { less, carry } => {
+                    out.coeff = Coeff::pack_reusing(&mut words);
                     self.flags |= Status::ROUNDED | Status::INEXACT;
                     out.kind = Kind::Finite;
                     out.neg = neg;
@@ -1313,6 +1317,7 @@ impl Context {
                     return;
                 }
                 ColumnQuotient::Exact { places } => {
+                    out.coeff = Coeff::pack_reusing(&mut words);
                     return self.finish_in(out, neg, exp - places, false);
                 }
             }
