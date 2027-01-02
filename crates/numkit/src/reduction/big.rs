@@ -20,6 +20,11 @@ const WIDTH: i64 = 1024;
 mod batch;
 pub(super) mod stream;
 
+/// Center a bin on zero so that whole numbers and fractions meet.
+const fn bin_key(exp: i64) -> i64 {
+    (exp + WIDTH / 2).div_euclid(WIDTH)
+}
+
 /// Sum of the terms whose exponents fall in one interval.
 #[derive(Clone, Debug)]
 struct Bin {
@@ -177,8 +182,7 @@ impl Total {
         }
         let adjusted = x.adjusted();
         let count = self.checked_count(1, x.exp, adjusted, digits)?;
-        // Center a bin on zero so that whole numbers and fractions meet.
-        let key = (x.exp + WIDTH / 2).div_euclid(WIDTH);
+        let key = bin_key(x.exp);
         if !x.is_zero() && self.occupied() >= capacity && !self.has_bin(key) {
             return Err(ConversionError::Range);
         }
