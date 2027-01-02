@@ -70,6 +70,19 @@ fn widths() {
     bench("34 digits ab - cd near zero", || {
         c.mul_sub_mul(black_box(&x), black_box(&y), black_box(&z), black_box(&z))
     });
+    for (a, b, p) in [
+        ("1234567", "7654321", Some(16)),
+        ("1234567890123456", "9876543210987654", None),
+        ("1234567890123456", "9876543210987654", Some(16)),
+        ("1234567890123456789", "9876543210987654321", Some(16)),
+    ] {
+        let precision = p.map_or_else(|| String::from("exact"), |p| format!("p{p}"));
+        let name = format!("{} × {} digits mul {precision}", a.len(), b.len());
+        let x = a.parse::<Decimal>().unwrap();
+        let y = b.parse::<Decimal>().unwrap();
+        let mut ctx = p.map_or(Context::UNLIMITED, |p| Context::new(p).unwrap());
+        bench(&name, || ctx.mul(black_box(&x), black_box(&y)));
+    }
     for zeros in [0, 3, 30] {
         let x = Decimal::from(7 * 10u128.pow(zeros));
         bench(&format!("reduce {zeros} zeros"), || c.reduce(black_box(&x)));
@@ -318,6 +331,25 @@ fn main() {
         });
         bench(&format!("{p} digits div"), || {
             ctx.div(black_box(&a), black_box(&b))
+        });
+    }
+    // Include two cuts beyond the decimal128 table and a 39-place cut that
+    // needs the wider kernel even with a 37-digit result.
+    for (a, b, p) in [
+        (35, 35, 35),
+        (36, 36, 36),
+        (37, 37, 37),
+        (38, 38, 38),
+        (35, 36, 34),
+        (35, 37, 34),
+        (38, 16, 38),
+        (38, 38, 37),
+    ] {
+        let x = "7".repeat(a).parse::<Decimal>().unwrap();
+        let y = "8".repeat(b).parse::<Decimal>().unwrap();
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("{a} × {b} digits mul p{p}"), || {
+            ctx.mul(black_box(&x), black_box(&y))
         });
     }
 

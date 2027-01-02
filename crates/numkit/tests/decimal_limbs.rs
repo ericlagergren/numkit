@@ -163,7 +163,9 @@ fn column_windows_at_transform_edges() {
     use numkit::Scratch;
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
-    for k in [1023usize, 1024, 1025, 1040, 1041, 2048, 2049, 1024] {
+    for k in [
+        1023usize, 1024, 1025, 1040, 1041, 2048, 2049, 4096, 4097, 1024,
+    ] {
         let p = 19 * k;
         let mut state = 0x13496f0b81u64;
         let mut number = || {
@@ -208,6 +210,83 @@ fn sum(x: &Exact, y: &Exact, mode: Rounding) -> Exact {
 
 fn product(x: &Exact, y: &Exact) -> Exact {
     (x.0 != y.0, &x.1 * &y.1, x.2 + y.2)
+}
+
+#[test]
+fn products_cut_to_inline_precision() {
+    let one = BigUint::from(1u8);
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    let mut check = |a: u128, b: u128, p| {
+        let (a, b) = (BigUint::from(a), BigUint::from(b));
+        let n = &a * &b;
+        let y = Decimal::from_parts(false, b, -7).unwrap();
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), 4).unwrap();
+            for mode in MODES {
+                let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                let (want, flags) = rounded((neg, n.clone(), -3), &one, p, mode);
+                let got = cx.mul(&x, &y);
+                assert!(got.total_cmp(&want).is_eq(), "{x} * {y}, p={p}, {mode:?}");
+                assert_eq!(cx.clear_status(), flags, "{x} * {y}, p={p}, {mode:?}");
+                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                assert!(out.total_cmp(&want).is_eq(), "{x} * {y}, p={p}, {mode:?}");
+                assert_eq!(cx.status(), flags, "{x} * {y}, p={p}, {mode:?}");
+            }
+        }
+    };
+    for p in 34..=38 {
+        let limit = 10u128.pow(p as u32);
+        for k in 1..=38 {
+            let d = 10u128.pow(k);
+            // Discarding exact zeros changes the quantum and raises ROUNDED.
+            // At p=38 and k=16, the reciprocal estimate is two low.
+            check(limit - 1, d, p);
+            if k < p as u32 {
+                // The base is a multiple of d, so these products put the
+                // remainder at d/2 - 1, d/2, and d/2 + 1.
+                let base = 4 * (limit / 10);
+                check(base - 1, d / 2 + 1, p);
+                check(base + 1, d / 2, p);
+                check(base + 3, d / 2, p);
+                check(base + 11, d / 2, p);
+                check(base + 1, d / 2 + 1, p);
+            }
+        }
+        // The product is 10^(2p) - 1. Rounding up advances the decade.
+        check(limit - 1, limit + 1, p);
+        // Maximum inline operands also exercise cuts of 39 or more places.
+        check(u128::MAX, 10u128.pow(38) - 1, p);
+        check(u128::MAX, u128::MAX, p);
+    }
+}
+
+#[test]
+fn products_near_exponent_limits() {
+    let limit = 10u128.pow(38);
+    let a = BigUint::from(limit - 1);
+    let b = BigUint::from(limit + 1);
+    let n = &a * &b;
+    let y = Decimal::from(b);
+    for exp in [-157, -156, -155, 4, 5, 6] {
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
+            let exact = Decimal::from_parts(neg, n.clone(), exp).unwrap();
+            for mode in MODES {
+                let mut cx = Context::new(38)
+                    .unwrap()
+                    .with_exponents(-80, 80)
+                    .unwrap()
+                    .with_clamp(true)
+                    .with_rounding(mode);
+                let want = cx.round(&exact);
+                let flags = cx.clear_status();
+                let got = cx.mul(&x, &y);
+                assert!(got.total_cmp(&want).is_eq(), "{x} * {y}, {mode:?}");
+                assert_eq!(cx.status(), flags, "{x} * {y}, {mode:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -491,6 +570,105 @@ fn rounds_exact_intermediates_once() {
     }
     for (mode, sampled) in MODES.into_iter().zip(seen) {
         assert!(sampled, "missing {mode:?}");
+    }
+}
+
+#[test]
+fn inline_products_round_with_exact_remainders() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    let one = BigUint::from(1u8);
+    let mut check = |a: u128, b: u128, p| {
+        let n = BigUint::from(a.checked_mul(b).unwrap());
+        let y = Decimal::from_parts(false, b.into(), -6).unwrap();
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.into(), 3).unwrap();
+            for mode in MODES {
+                let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                let (want, flags) = rounded((neg, n.clone(), -3), &one, p, mode);
+                let got = cx.mul(&x, &y);
+                assert_eq!(
+                    got.total_cmp(&want),
+                    Ordering::Equal,
+                    "{x} * {y} p={p} {mode:?}"
+                );
+                assert_eq!(cx.clear_status(), flags, "{x} * {y} p={p} {mode:?}");
+                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                assert_eq!(
+                    out.total_cmp(&want),
+                    Ordering::Equal,
+                    "{x} * {y} p={p} {mode:?}"
+                );
+                assert_eq!(cx.status(), flags, "{x} * {y} p={p} {mode:?}");
+            }
+        }
+    };
+    check(1_234_567_890_123_456, 9_876_543_210_987_654, 16);
+    check(u128::MAX, 1, 16);
+    check(u128::MAX, 1, 39);
+    check(0, 7, 16);
+    // Cross the narrow and wide reciprocal bounds and the largest cut.
+    for (p, cut) in [
+        (16, 1),
+        (16, 16),
+        (16, 18),
+        (16, 19),
+        (17, 18),
+        (34, 4),
+        (4, 34),
+        (3, 35),
+    ] {
+        let scale = 10u128.pow(cut);
+        let even = 10u128.pow(p - 1);
+        for q in [even, even + 5, even * 10 - 1] {
+            let midpoint = q * scale + scale / 2;
+            for n in [q * scale, midpoint - 1, midpoint, midpoint + 1] {
+                // Factors of two give both a genuine multiply and exact ties.
+                let b = if n.is_multiple_of(2) { 2 } else { 1 };
+                check(n / b, b, p as usize);
+            }
+        }
+    }
+}
+
+#[test]
+fn inline_product_exponent_edges_match_the_finalizer() {
+    let p = 16;
+    let midpoint = 10u128.pow(32) - 5 * 10u128.pow(15);
+    let y = Decimal::from(2u8);
+    for exponent in [-125, -112, -81, -80, 48, 49, 65, 80] {
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, (midpoint / 2).into(), exponent).unwrap();
+            for mode in MODES {
+                for clamp in [false, true] {
+                    let mut cx = Context::new(p)
+                        .unwrap()
+                        .with_exponents(-80, 80)
+                        .unwrap()
+                        .with_rounding(mode)
+                        .with_clamp(clamp);
+                    let _ = cx.signal_invalid();
+                    let mut reference = cx;
+                    let want = reference.finish_coefficient(
+                        neg,
+                        BigUint::from(midpoint).into(),
+                        exponent,
+                        false,
+                    );
+                    let got = cx.mul(&x, &y);
+                    assert_eq!(
+                        got.total_cmp(&want),
+                        Ordering::Equal,
+                        "{x} * {y} {mode:?} {clamp}"
+                    );
+                    assert_eq!(
+                        cx.status(),
+                        reference.status(),
+                        "{x} * {y} {mode:?} {clamp}"
+                    );
+                }
+            }
+        }
     }
 }
 
