@@ -725,6 +725,7 @@ fn inline_quotients_round_once() {
 #[test]
 fn leading_products_round_like_exact_integers() {
     let one = BigUint::from(1u8);
+    let boundary = ten(19 * 139);
     let mut out = Decimal::ZERO;
     let mut scratch = numkit::Scratch::new();
     for p in [1, 16, 18, 19, 34, 37, 38, 39, 760, 1216, 1217, 1536] {
@@ -738,6 +739,10 @@ fn leading_products_round_like_exact_integers() {
             (tie.clone(), factor.clone()),
             (&tie + 1u8, factor.clone()),
             (dense.clone(), dense.clone()),
+            // Exercise the refined guards with partial top words and a
+            // rectangular product, then a carry that still needs the full path.
+            (ten(19 * 139 + 6) - 1u8, ten(19 * 26 + 1) - 1u8),
+            (&boundary * 2u8 - 1u8, &boundary * 5u8 + 3u8),
             (&dense + 43u8, &tie + 79u8),
             (&tie + 1u8, BigUint::from(7u8)),
             (
