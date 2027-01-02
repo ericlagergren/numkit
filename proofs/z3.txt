@@ -220,6 +220,10 @@ full borrow skips one limb
 flat omitted diagonal induction
 flat carry budget fits two guard words
 flat guard equality excludes a carry
+wide split separates the low block
+wide wing covers the cutoff and higher columns
+wide omitted triangle induction
+wide guard and error fit u128 and preserve quotient
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
