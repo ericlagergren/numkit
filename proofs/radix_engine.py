@@ -220,6 +220,19 @@ prove("final column permits a full radix borrow",
 prove("full borrow skips one limb",[0<=x,x<B,carry==B],
       x+B*extra-carry==x+B*(extra-1))
 
+# Exact dot products. After decimal alignment each signed column has
+# at most k word products. A carry offset of M keeps the splitter unsigned.
+k,t,u,v,d=z.Ints("dot_width signed_column biased_in biased_out dot_digit")
+M=k*B
+bounds=[1<=k,k<=2**60,-k*(B-1)**2<=t,t<=k*(B-1)**2,0<=u,u<=2*M]
+value=t+M*(B-1)+u
+prove("signed dot column meets reciprocal split bounds",bounds,
+      z.And(0<=value,value<(W//8)*W*W,value/B<=2*M,2*M<B*B))
+# Subtracting M from both adjacent carries recovers ordinary signed
+# division. The offset cancels across every internal column boundary.
+prove("signed dot carry offset cancels",bounds+[value==v*B+d,0<=d,d<B],
+      z.And(0<=v,v<=2*M,t+(u-M)==d+B*(v-M)))
+
 # Short products. Split the omitted triangle i+j < f into the complete
 # low rectangle and two families of rows, one from each leading prefix.
 n,m,f,i,j=z.Ints("n m cut i j")

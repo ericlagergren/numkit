@@ -230,6 +230,8 @@ fused column fits the same accumulator
 complemented subtraction recurrence
 final column permits a full radix borrow
 full borrow skips one limb
+signed dot column meets reciprocal split bounds
+signed dot carry offset cancels
 short product split fits both operands
 omitted terms have one owner
 low rectangle starts below one unit

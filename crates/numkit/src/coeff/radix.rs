@@ -380,12 +380,19 @@ pub(super) fn scale(a: &[u64], places: usize) -> Coeff {
         words.split_at_mut(count).1.copy_from_slice(a);
         return Coeff::pack(words);
     }
-    // A left shift is a whole-word shift followed by a right shift.
-    let shift = SHIFTS[19 - places % 19];
     let mut words = vec![0; count + a.len() + 1];
-    let r = shift.apply(a, &mut words[count + 1..]);
-    words[count] = r * shift.factor;
+    scale_words(a, places % 19, &mut words[count..]);
     Coeff::pack(words)
+}
+
+/// Multiply nonempty `a` by 10^places for 1..=18 places. `out` has one
+/// extra word for the carry. Split the left shift into a whole-word
+/// shift and a right shift so each output word is independent.
+#[inline]
+pub(crate) fn scale_words(a: &[u64], places: usize, out: &mut [u64]) {
+    let shift = SHIFTS[19 - places];
+    let (first, rest) = out.split_at_mut(1);
+    first[0] = shift.apply(a, rest) * shift.factor;
 }
 
 /// Remove places and classify the discarded fraction by its leading digit
@@ -814,12 +821,13 @@ const fn update_in<const SUB: bool>(a: &mut [u64], b: &[u64], mut c: bool) -> bo
 }
 
 /// Divide a wide sum S = wraps*W² + hi*W + lo by B, W = 2^64.
+/// The supported range is wraps < W/8.
 /// INV and NEXT are the fractional words of W/B. Keeping two for
 /// wraps and one for hi and lo gives an underestimate. Even after
 /// flooring, S - qB is below W (see radix_engine.py). Its low word
 /// therefore suffices, with just one possible correction.
 #[inline(always)]
-const fn column_split(wraps: u64, low: u128) -> (u128, u64) {
+pub(crate) const fn column_split(wraps: u64, low: u128) -> (u128, u64) {
     const INV: u64 = inverse(BASE);
     const NEXT: u64 = (((u128::MAX % B + 1) << 64) / B) as u64;
     let hi = (low >> 64) as u64;

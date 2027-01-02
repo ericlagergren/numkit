@@ -55,6 +55,7 @@ def witnesses(log, root):
     # neither correctness witnesses nor external reference suites.
     ignored.discard("decimal_stream/bench_streaming_dot")
     ignored.discard("certified_gaussian_bench/gaussian_refinement_bench")
+    ignored.discard("lib/reduction::big::batch::columns::tests::bench_decimal_dot_columns")
     ignored.discard("lib/reduction::big::batch::tests::measure_inline_dot")
     ignored.discard("lib/simd::timings::batch_parse")
     ignored.discard("lib/interchange::products::paired")

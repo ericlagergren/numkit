@@ -13,7 +13,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 type DotKernel = fn(&[Decimal], &[Decimal], &mut Context) -> Result<Decimal, ConversionError>;
 
 /// Every rounding mode supported by a context.
-const MODES: [Rounding; 10] = [
+pub(super) const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
     Rounding::HalfUp,
     Rounding::HalfDown,
@@ -27,7 +27,11 @@ const MODES: [Rounding; 10] = [
 ];
 
 /// The public streaming sequence that this dispatch replaces.
-fn streaming(x: &[Decimal], y: &[Decimal], cx: &mut Context) -> Result<Decimal, ConversionError> {
+pub(super) fn streaming(
+    x: &[Decimal],
+    y: &[Decimal],
+    cx: &mut Context,
+) -> Result<Decimal, ConversionError> {
     let mut dot = DecimalDot::new();
     for (a, b) in x.iter().zip(y) {
         dot.add_product(a, b)?;
@@ -36,7 +40,7 @@ fn streaming(x: &[Decimal], y: &[Decimal], cx: &mut Context) -> Result<Decimal, 
 }
 
 /// Compare the complete representation, errors and accumulated flags.
-fn compare(x: &[Decimal], y: &[Decimal], mut cx: Context) {
+pub(super) fn compare(x: &[Decimal], y: &[Decimal], mut cx: Context) {
     cx.raise(Status::DIVISION_BY_ZERO);
     let mut reference = cx;
     match (
