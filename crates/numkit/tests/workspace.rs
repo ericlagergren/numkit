@@ -749,6 +749,58 @@ mod custom {
     }
 
     #[test]
+    fn wide_product_reuses_allocators_and_can_decline_scratch_growth() {
+        let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
+        let mut a = [123_456_789_816_527_394; 216];
+        let mut b = [712_581_926_351_087_241; 216];
+        a[215] = 3;
+        b[215] = 4;
+        let x = Decimal::from_decimal_limbs_in(false, &a, 0, &inputs).unwrap();
+        let y = Decimal::from_decimal_limbs_in(true, &b, -2, &inputs).unwrap();
+        let mut out = Decimal::zero_in(&storage);
+        let mut scratch = Scratch::new_in(&temp);
+        let mut unlimited = Context::UNLIMITED;
+        unlimited.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        let mut context = Context::new(4086).unwrap();
+        let mut reference = context;
+        let expected = reference.round(&out);
+
+        // The padded high kernel needs more scratch than this exact
+        // product's workspace. An allocator that refuses the growth
+        // must still allow the exact path to reuse the existing buffer.
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        temp.refuse.set(true);
+        super::LARGEST.set(0);
+        context.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        temp.refuse.set(false);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(context.clear_status(), reference.status());
+
+        context.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert!(temp.calls.get() > calls.1);
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(context.clear_status(), reference.status());
+        let square = unlimited.mul(&x, &x);
+        reference.clear_status();
+        let square = reference.round(&square);
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        super::LARGEST.set(0);
+        context.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert!(out.total_cmp(&square).is_eq());
+        assert_eq!(context.status(), reference.status());
+    }
+
+    #[test]
     fn rounded_arithmetic_uses_only_the_selected_allocators() {
         let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
         let x = Decimal::from_decimal_limbs_in(false, &[123; 512], 0, &inputs).unwrap();
