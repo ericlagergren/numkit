@@ -154,6 +154,7 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
         let mut exact = Context::UNLIMITED;
         for (name, a) in [
             ("div_exact", exact.mul(&y, &Decimal::from(13))),
+            ("div_above", exact.add(&y, &Decimal::ONE)),
             ("div_near", exact.sub(&y, &Decimal::ONE)),
         ] {
             let (q, t) = timed(count, || c.div(black_box(&a), black_box(&y)));

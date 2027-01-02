@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 
 #[cfg(has_allocator_api)]
 use super::Allocator;
-use super::{SHIFTS, Scratch, TEN, Vec, split, update, update_in};
+use super::{Coeff, SHIFTS, Scratch, TEN, Vec, split, update, update_in};
 use crate::coeff::radix::{self, ntt::MiddleSpectra};
 
 /// Read digits from the top of a magnitude, highest word first. The first
@@ -361,6 +361,71 @@ fn column_split_accepts_a_high_midpoint() {
     assert_eq!(half, Ordering::Less);
 }
 
+impl Coeff {
+    /// Certify a one-word integer ratio by multiplying back. This also
+    /// works below the general divider's wide-context integer probe.
+    pub(crate) fn exact_word_ratio(a: &[u64], b: &[u64]) -> Option<u64> {
+        let m = b.len();
+        if m < 3 || !(m..=m + 1).contains(&a.len()) {
+            return None;
+        }
+        // Discard the same low words. For an integer ratio t the
+        // remaining tops satisfy X = tD + floor(tf), 0 <= f < 1.
+        // Thus X % D < t <= X / D. Equality was handled by the caller.
+        let d = b[m - 1];
+        let pair = |x: &[u64]| u128::from(x[x.len() - 1]) * radix::B + u128::from(x[x.len() - 2]);
+        let x = pair(a);
+        let y = if a.len() == m {
+            let h = a[m - 1];
+            if h <= d || h % d >= h / d {
+                return None;
+            }
+            pair(b)
+        } else {
+            u128::from(d)
+        };
+        let t = x / y;
+        if t >= radix::B || x % y >= t {
+            return None;
+        }
+        // A top estimate may be too large. Accept only an exact product
+        // including the final carry. All other cases use ordinary division.
+        let mut carry = 0;
+        for (&word, &want) in b.iter().zip(a) {
+            let (hi, lo) = split(u128::from(word) * t + u128::from(carry));
+            if want != lo {
+                return None;
+            }
+            carry = hi;
+        }
+        (carry == a.get(m).copied().unwrap_or(0)).then_some(t as u64)
+    }
+}
+
+/// For equal p-digit inputs differing only in their low word, the
+/// scaled coefficient is 10^(p-1) + delta*10^(p-1)/b above one and
+/// 10^p - delta*10^p/b below it. Bound just this small displacement.
+fn displacement(delta: u64, less: bool, b: &[u64]) -> Option<(u64, Ordering)> {
+    let mut leading = [0];
+    leading_window(b, 19, &mut leading);
+    let d = u128::from(leading[0]);
+    let n = u128::from(delta) * if less { radix::B } else { radix::B / 10 };
+    let (t, r) = (n / d, n % d);
+    // The scaled denominator lies in [d, d+1). Require a nonzero
+    // fractional part and prove its side of the midpoint.
+    if t >= radix::B || r <= t {
+        return None;
+    }
+    let side = if 2 * r < d {
+        Ordering::Less
+    } else if 2 * (r - t) > d + 1 {
+        Ordering::Greater
+    } else {
+        return None;
+    };
+    Some((t as u64, if less { side.reverse() } else { side }))
+}
+
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Try an inexact rounded quotient, returning the leading comparison
     /// and whether a rounding carry changed the adjusted exponent.
@@ -384,30 +449,26 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         {
             return None;
         }
-        // If a = q*b, discard the same low words on both sides. The
-        // remaining tops satisfy A = q*D + floor(q*f), 0 <= f < 1.
-        // In particular A % D < q <= A / D. Preserve the existing
-        // integer probe for plausible short quotients before reserving
-        // scratch or aligning the mantissas.
-        if p >= 128 {
-            let d = b[b.len() - 1];
-            if a.len() == b.len() {
-                let x = a[a.len() - 1];
-                if x >= d && x % d < x / d {
-                    // One leading decimal digit alone admits many
-                    // unrelated operands. Check another word as well.
-                    let x = u128::from(x) * radix::B + u128::from(a[a.len() - 2]);
-                    let d = u128::from(d) * radix::B + u128::from(b[b.len() - 2]);
-                    if x % d < x / d {
-                        return None;
-                    }
-                }
-            } else if a.len() == b.len() + 1 {
-                let x = u128::from(a[a.len() - 1]) * radix::B + u128::from(a[a.len() - 2]);
-                if x % u128::from(d) < x / u128::from(d) {
-                    return None;
-                }
+        let top = p - 19 * (k - 1);
+        if a.len() == k
+            && b.len() == k
+            && a[k - 1] == b[k - 1]
+            && b[k - 1].ilog10() as usize + 1 == top
+            && a[1..] == b[1..]
+        {
+            let less = a[0] < b[0];
+            let (t, side) = displacement(a[0].abs_diff(b[0]), less, b)?;
+            if less {
+                // floor(10^p - t - fraction) = 10^p - 1 - t.
+                out.resize(k, radix::BASE - 1);
+                out[k - 1] = TEN[top] - 1;
+                out[0] -= t;
+            } else {
+                out.resize(k, 0);
+                out[k - 1] = TEN[top - 1];
+                out[0] = t;
             }
+            return Some((less, round_columns(out, top, side, increment)));
         }
         let mut head_x = [0; 2];
         let mut head_y = [0; 2];
@@ -433,7 +494,6 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         };
         let (u, buf) = buf.split_at_mut(k + 2);
         let (d, work) = buf.split_at_mut(k + 1);
-        let top = p - 19 * (k - 1);
         let first = top - usize::from(!less);
         leading_window(a, first, u);
         leading_window(b, 19, d);
@@ -469,14 +529,23 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             out.clear();
             return None;
         };
-        let q = out.as_mut_slice();
-        let mut carry = false;
-        if increment((q[0] % 10) as u8, side) {
-            carry = update_in::<false>(q, &[], true) || q[k - 1] == TEN[top];
-            if carry {
-                q[k - 1] = TEN[top - 1];
-            }
-        }
-        Some((less, carry))
+        Some((less, round_columns(out, top, side, increment)))
     }
+}
+
+/// Round a certified inexact floor. Report a carry into the exponent.
+fn round_columns(
+    q: &mut [u64],
+    top: usize,
+    side: Ordering,
+    increment: impl FnOnce(u8, Ordering) -> bool,
+) -> bool {
+    let k = q.len();
+    if increment((q[0] % 10) as u8, side)
+        && (update_in::<false>(q, &[], true) || q[k - 1] == TEN[top])
+    {
+        q[k - 1] = TEN[top - 1];
+        return true;
+    }
+    false
 }
