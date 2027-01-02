@@ -404,9 +404,9 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
     radix::school(&mut b, &a, &[125]);
     assert!(matches!(
         scratch.column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false),
-        Some(ColumnQuotient::Exact { places: 3 })
+        Some(ColumnQuotient::Scalar { word: 8, places: 3 })
     ));
-    assert_eq!(out, [8]);
+    assert_eq!(out.capacity(), 0);
     assert_eq!(scratch.scratch.0.capacity(), 0);
     out.clear();
     radix::school(&mut b, &a, &[126]);
@@ -421,7 +421,7 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
 }
 
 #[test]
-fn terminating_scalar_preflight_uses_only_a_short_destination() {
+fn terminating_scalar_preflight_needs_no_allocation() {
     let g = [radix::BASE - 1; 64];
     let mut b = [0; 65];
     radix::school(&mut b, &g, &[125]);
@@ -436,10 +436,9 @@ fn terminating_scalar_preflight_uses_only_a_short_destination() {
             let shift = p as i64 + 1 + digits(&b) - digits(a);
             assert!(matches!(
                 scratch.column_quotient(&mut out, a, &b, p, shift, |_, _| panic!()),
-                Some(ColumnQuotient::Exact { places: 3 })
+                Some(ColumnQuotient::Scalar { word, places: 3 }) if word == t
             ));
-            assert_eq!(out, [t]);
-            assert!(out.capacity() < p.div_ceil(19));
+            assert_eq!(out.capacity(), 0);
             assert_eq!(scratch.scratch.0.capacity(), 0);
         }
     }
@@ -599,7 +598,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         let first = top - usize::from(!less);
         let high_scale =
             short && shift > 4 * (19 * (m - 1) + 1 + b[m - 1].ilog10() as usize) as i64;
-        if high_scale || (k >= 32 && a.len().abs_diff(m) <= 1) {
+        // A noninteger terminating ratio needs a factor of 2 or 5 in
+        // its divisor. The caller already tested one-word integers.
+        let can_terminate = b[0].is_multiple_of(2) || b[0].is_multiple_of(5);
+        if high_scale || (k >= 32 && a.len().abs_diff(m) <= 1 && can_terminate) {
             // A saturated low valuation can hide a long exact fraction
             // beyond the short-divisor prefix, such as 1 / 2^120.
             if high_scale && (b[0].trailing_zeros() >= 19 || b[0].is_multiple_of(TEN[19] >> 19)) {
@@ -616,8 +618,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 // same scale as the full pass, including the less bit.
                 let places = shift - 2 + i64::from(less) - 19 * (k - count) as i64;
                 if let Some((t, places)) = exact_scalar_prefix(a, b, &q[cols - count..], places) {
-                    out.push(t);
-                    return Some(ColumnQuotient::Exact { places });
+                    return Some(ColumnQuotient::Scalar { word: t, places });
                 }
             }
             if high_scale {
@@ -855,7 +856,7 @@ enum Candidate {
 
 /// Remove trailing zeros through the preferred exponent and verify any
 /// candidate that reduces to one coefficient word and one scale word.
-fn exact_scalar_prefix(a: &[u64], b: &[u64], q: &[u64], places: i64) -> Option<(u64, i64)> {
+fn exact_scalar_prefix(a: &[u64], b: &[u64], q: &[u64], places: i64) -> Option<(u64, u8)> {
     let places = usize::try_from(places).ok()?;
     let zeros = radix::trailing(q, places);
     let places = places - zeros;
@@ -869,7 +870,7 @@ fn exact_scalar_prefix(a: &[u64], b: &[u64], q: &[u64], places: i64) -> Option<(
         [lo, hi] if hi < div => lo / div + hi * TEN[19 - zeros % 19],
         _ => return None,
     };
-    (0 < t && t <= radix::BASE - f && word_equal(a, b, t, f)).then_some((t, places as i64))
+    (0 < t && t <= radix::BASE - f && word_equal(a, b, t, f)).then_some((t, places as u8))
 }
 
 /// Compare t*b with f*a. Both factors fit one word, so equal products

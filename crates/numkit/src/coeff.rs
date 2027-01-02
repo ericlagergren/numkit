@@ -59,6 +59,13 @@ pub(crate) enum ColumnQuotient {
         /// Rounding increased the adjusted exponent.
         carry: bool,
     },
+    /// A verified scalar result found before allocating the destination.
+    Scalar {
+        /// Magnitude of the exact coefficient.
+        word: u64,
+        /// Decimal places retained through the preferred exponent.
+        places: u8,
+    },
     /// The verified coefficient at the nearest usable preferred exponent.
     Exact {
         /// The power of ten by which the raw ratio was scaled.
