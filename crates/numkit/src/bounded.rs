@@ -13,6 +13,8 @@
 //! See `crates/comparison/fixed.md` for the separate allocation and timing runs.
 
 mod accumulate;
+#[cfg(kani)]
+pub(crate) mod bridge;
 pub(crate) mod compact;
 mod cut;
 mod division;
@@ -295,7 +297,7 @@ mod tests {
 
     /// Cross-check the Rust dispatch, power table boundaries and wide
     /// division against exact integers with an explicit third of a unit.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     #[test]
     fn cut_against_rationals() {
         use crate::BigUint;

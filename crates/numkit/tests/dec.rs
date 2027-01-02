@@ -41,7 +41,7 @@ fn constants() {
     assert_eq!(LIMITS, [Fixed64::MIN, Fixed64::MAX]);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;

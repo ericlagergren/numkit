@@ -34,7 +34,7 @@ fn half_turns() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 #[test]
 fn table_limits() {
     const OUTSIDE: (Dpd256, Status) = Dpd256::MAX.sin_round(Rounding::HalfEven);

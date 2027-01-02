@@ -11,7 +11,7 @@ use crate::{
     bounded::{Value, Wide, greater, product_256, root_step, scale_256},
     traits::{decompose::formats, integer::extend},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 
 /// Select the input transform, optional division, and optional square root.
@@ -212,7 +212,7 @@ macro_rules! declare {
 /// assert_eq!(Bid64::norm_l1_exact(&x)?, "7".parse::<Bid64>()?);
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalNorm: Sized {
+pub trait Norm: Sized {
     methods!(declare);
 }
 
@@ -305,7 +305,7 @@ macro_rules! bounded {
             }
             methods!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? DecimalNorm for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {methods!(forward);}
+        impl$(<$(const $s:i16),+>)? Norm for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {methods!(forward);}
     };
 }
 formats!(bounded);
@@ -318,7 +318,7 @@ macro_rules! interchange {
         /// # Errors
         ///
         /// Rejects nonfinite inputs and empty averages.
-        pub fn $name<T: crate::DecimalInterchange + DecimalNorm>(
+        pub fn $name<T: crate::DecimalInterchange + Norm>(
             &mut self,
             xs: &[T],
         ) -> Result<T, ConversionError> {
@@ -331,7 +331,7 @@ impl InterchangeContext {
 }
 
 /// Context-free arbitrary-precision calls use the same default as means.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! decimal {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$op:ident,$doc:literal) => {
         #[doc=concat!($doc,", at the default precision.")]
@@ -363,17 +363,17 @@ macro_rules! decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     methods!(decimal);
 }
-#[cfg(feature = "alloc")]
-impl DecimalNorm for Decimal {
+#[cfg(feature = "apd")]
+impl Norm for Decimal {
     methods!(forward);
 }
 
 /// Use the caller's precision, rounding and sticky flags.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! context {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$op:ident,$doc:literal) => {
         #[doc=concat!($doc,", rounding only the final value.")]
@@ -388,7 +388,7 @@ macro_rules! context {
     };
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     methods!(context);
 
@@ -416,9 +416,9 @@ impl Context {
                     largest = Some(x);
                 }
             } else if op.squares() {
-                total.push(&Decimal::raw(false, x.coeff.square(), 2 * x.exp))?;
+                total.push_sparse(&Decimal::raw(false, x.coeff.square(), 2 * x.exp))?;
             } else {
-                total.push(&x.abs())?;
+                total.push_sparse(&x.abs())?;
             }
         }
         let count = if op.average() { xs.len() as u128 } else { 1 };
@@ -428,7 +428,7 @@ impl Context {
         let sum = if let Some(x) = largest {
             x.abs()
         } else if self.exact {
-            total.finish(self.rounding)
+            total.dense(self.rounding)?
         } else {
             total.leading(keep, self.rounding)
         };

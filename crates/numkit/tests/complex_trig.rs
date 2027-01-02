@@ -1,6 +1,6 @@
 //! Complex tangent and direct hyperbolic functions, including range limits.
 
-use numkit::{Complex, ConversionError, DecimalFloat, Dpd32, Dpd128, d32, d64, dec};
+use numkit::{Complex, ConversionError, Dpd32, Dpd128, Neighbors, d32, d64, dec};
 
 type Result = core::result::Result<(), ConversionError>;
 
@@ -8,7 +8,7 @@ type Result = core::result::Result<(), ConversionError>;
 // strings, then mp.tan, mp.sinh, mp.cosh or mp.tanh. Allow a few steps
 // around the nearest decimal for rounding in the intermediate operations.
 #[track_caller]
-fn check<T: DecimalFloat + core::fmt::Debug>(actual: Complex<T>, re: T, im: T) {
+fn check<T: Neighbors + core::fmt::Debug>(actual: Complex<T>, re: T, im: T) {
     for (v, expected) in [(actual.re, re), (actual.im, im)] {
         let mut lo = expected.next_down();
         let mut hi = expected.next_up();
@@ -116,7 +116,7 @@ fn other_interchange_widths() -> core::result::Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 #[test]
 fn propagate_angle_reduction_limit() -> Result {
     use numkit::Bid256;
@@ -258,7 +258,7 @@ fn nonfinite_arguments() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_working_precision_and_exponent_gaps()
 -> core::result::Result<(), Box<dyn std::error::Error>> {
@@ -293,7 +293,7 @@ fn decimal_working_precision_and_exponent_gaps()
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn overflowing_third_argument() -> core::result::Result<(), Box<dyn std::error::Error>> {
     use numkit::{Decimal, MAX_EXPONENT};

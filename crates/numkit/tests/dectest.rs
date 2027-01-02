@@ -1,11 +1,11 @@
 //! Run with DEC_TEST_DIR pointing at the extracted GDA test archive.
 #![cfg(test)]
 
-use std::{collections::BTreeMap, env, fmt, fs, ops::Neg};
+use std::{borrow::Cow, collections::BTreeMap, env, fmt, fs, ops::Neg};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalDivRem,
-    DecimalExpRound, DecimalInterchange, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Bits96, Bits256, Context, Decimal, DecimalExpRound,
+    DecimalInterchange, DivRem, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
     MAX_PRECISION, Rounding, Status,
 };
 
@@ -347,18 +347,31 @@ fn deliver(c: &mut Context, z: Decimal, op: &str, want: &str) -> Option<String> 
     Some(z.to_string())
 }
 
-fn fields(line: &str) -> Vec<&str> {
+fn fields(line: &str) -> Vec<Cow<'_, str>> {
     let mut s = line.trim();
     let mut v = vec![];
     while !s.is_empty() && !s.starts_with("--") {
         if let Some(q) = s.chars().next().filter(|q| matches!(q, '\'' | '"')) {
             s = &s[1..];
-            let i = s.find(q).unwrap_or(s.len());
-            v.push(&s[..i]);
-            s = s.get(i + 1..).unwrap_or("").trim_start()
+            // A doubled delimiter represents one literal quote in the operand.
+            let mut i = s.find(q).expect("unterminated quoted field");
+            let mut field = Cow::Borrowed(&s[..i]);
+            while s[i + 1..].starts_with(q) {
+                s = &s[i + 2..];
+                i = s.find(q).expect("unterminated quoted field");
+                field.to_mut().push(q);
+                field.to_mut().push_str(&s[..i]);
+            }
+            v.push(field);
+            s = &s[i + 1..];
+            assert!(
+                s.is_empty() || s.starts_with(char::is_whitespace) || s.starts_with("--"),
+                "missing field separator: {line}"
+            );
+            s = s.trim_start()
         } else {
             let i = s.find(char::is_whitespace).unwrap_or(s.len());
-            v.push(&s[..i]);
+            v.push(Cow::Borrowed(&s[..i]));
             s = s[i..].trim_start()
         }
     }
@@ -416,7 +429,13 @@ fn archive_precision_preserves_power_limits() {
         clamp: false,
         extended: false,
     };
-    assert!(case.context(false).is_err());
+    // The declared precision exceeds the smaller limit of 32-bit targets.
+    let direct = case.context(false).map(|cx| cx.inner.precision());
+    if case.precision <= Context::MAX_PRECISION {
+        assert_eq!(direct.ok(), Some(case.precision));
+    } else {
+        assert!(direct.is_err());
+    }
     // Both contexts have the same working precision. Only the declared
     // precision determines whether the three extra power digits fit.
     for (want, flags) in [("4096", Status::EMPTY), ("NaN", Status::OVERFLOW)] {
@@ -485,64 +504,201 @@ fn visit(mut f: impl FnMut(&Case<'_>)) -> usize {
         .collect::<Vec<_>>();
     files.sort();
     for path in &files {
-        let (mut p, mut min, mut max, mut r, mut clamp, mut ext) =
-            (9, -999999999, 999999999, Rounding::HalfUp, false, true);
-        for line in String::from_utf8_lossy(&fs::read(path).unwrap()).lines() {
-            let v = fields(line);
-            if v.len() < 2 {
-                continue;
-            }
-            let arg = v[1].to_ascii_lowercase();
-            if v[0].ends_with(':') {
-                match v[0].to_ascii_lowercase().as_str() {
-                    "precision:" => p = arg.parse().unwrap(),
-                    "maxexponent:" => max = arg.parse().unwrap(),
-                    "minexponent:" => min = arg.parse().unwrap(),
-                    "extended:" => ext = arg == "1",
-                    "clamp:" => clamp = arg == "1",
-                    "rounding:" => {
-                        r = match arg.as_str() {
-                            "half_up" => Rounding::HalfUp,
-                            "half_even" => Rounding::HalfEven,
-                            "half_down" => Rounding::HalfDown,
-                            "up" => Rounding::Up,
-                            "down" => Rounding::Down,
-                            "floor" => Rounding::Floor,
-                            "ceiling" => Rounding::Ceiling,
-                            "05up" => Rounding::ZeroFiveUp,
-                            _ => panic!("{arg}"),
-                        }
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-            let Some(i) = v.iter().position(|s| *s == "->") else {
-                continue;
-            };
-            f(&Case {
-                line,
-                id: v[0],
-                // CPython's additional vectors spell two names differently.
-                op: match arg.as_str() {
-                    "max_mag" => "maxmag".into(),
-                    "min_mag" => "minmag".into(),
-                    _ => arg,
-                },
-                args: &v[2..i],
-                want: v[i + 1],
-                flags: v[i + 2..]
-                    .iter()
-                    .fold(Status::EMPTY, |a, s| a | condition(s)),
-                precision: p,
-                exponents: (min, max),
-                rounding: r,
-                clamp,
-                extended: ext,
-            });
-        }
+        parse(&String::from_utf8_lossy(&fs::read(path).unwrap()), &mut f);
     }
     files.len()
+}
+
+fn binary(s: &str) -> bool {
+    match s {
+        "1" => true,
+        "0" => false,
+        _ => panic!("expected 0 or 1, got {s}"),
+    }
+}
+
+fn parse(text: &str, mut f: impl FnMut(&Case<'_>)) {
+    let (mut p, mut min, mut max, mut r, mut clamp, mut ext) =
+        (9, -999999999, 999999999, Rounding::HalfUp, false, true);
+    let mut seen = std::collections::HashSet::new();
+    for line in text.lines() {
+        let v = fields(line);
+        if v.is_empty() {
+            continue;
+        }
+        assert!(v.len() >= 2, "incomplete directive or vector: {line}");
+        let arg = v[1].to_ascii_lowercase();
+        if v[0].ends_with(':') {
+            assert_eq!(v.len(), 2, "malformed directive: {line}");
+            match v[0].to_ascii_lowercase().as_str() {
+                "precision:" => p = arg.parse().unwrap(),
+                "maxexponent:" => max = arg.parse().unwrap(),
+                "minexponent:" => min = arg.parse().unwrap(),
+                "extended:" => ext = binary(&arg),
+                "clamp:" => clamp = binary(&arg),
+                "rounding:" => {
+                    r = match arg.as_str() {
+                        "half_up" => Rounding::HalfUp,
+                        "half_even" => Rounding::HalfEven,
+                        "half_down" => Rounding::HalfDown,
+                        "up" => Rounding::Up,
+                        "down" => Rounding::Down,
+                        "floor" => Rounding::Floor,
+                        "ceiling" => Rounding::Ceiling,
+                        "05up" => Rounding::ZeroFiveUp,
+                        _ => panic!("{arg}"),
+                    }
+                }
+                "version:" | "dectest:" => {}
+                _ => panic!("unknown directive: {line}"),
+            }
+            continue;
+        }
+        // CPython's additional vectors spell two names differently.
+        let op = match arg.as_str() {
+            "max_mag" => "maxmag".into(),
+            "min_mag" => "minmag".into(),
+            _ => arg,
+        };
+        // The runner pads unused slots with zeros. Never let that supply a
+        // missing operand or let a unary operation ignore an extra argument.
+        let arity = match op.as_str() {
+            "fma" => 3,
+            "add" | "and" | "compare" | "comparesig" | "comparetotal" | "comparetotmag"
+            | "copysign" | "divide" | "divideint" | "max" | "maxmag" | "min" | "minmag"
+            | "multiply" | "nexttoward" | "or" | "power" | "quantize" | "remainder"
+            | "remaindernear" | "rescale" | "rotate" | "samequantum" | "scaleb" | "shift"
+            | "subtract" | "xor" => 2,
+            "abs" | "apply" | "canonical" | "class" | "copy" | "copyabs" | "copynegate" | "exp"
+            | "invert" | "iscanonical" | "isfinite" | "isinfinite" | "isnan" | "isnormal"
+            | "isqnan" | "issigned" | "issnan" | "issubnormal" | "iszero" | "ln" | "log10"
+            | "logb" | "minus" | "nextminus" | "nextplus" | "plus" | "reduce" | "squareroot"
+            | "toeng" | "tointegral" | "tointegralx" | "tosci" | "trim" => 1,
+            _ => panic!("unknown operation: {line}"),
+        };
+        let i = 2 + arity;
+        assert!(i + 1 < v.len() && v[i] == "->", "malformed vector: {line}");
+        assert!(seen.insert(v[0].clone()), "duplicate case ID: {line}");
+        let mut args = [""; 3];
+        for (slot, value) in args.iter_mut().zip(&v[2..i]) {
+            *slot = value;
+        }
+        f(&Case {
+            line,
+            id: &v[0],
+            op,
+            args: &args[..arity],
+            want: &v[i + 1],
+            flags: v[i + 2..]
+                .iter()
+                .fold(Status::EMPTY, |a, s| a | condition(s)),
+            precision: p,
+            exponents: (min, max),
+            rounding: r,
+            clamp,
+            extended: ext,
+        });
+    }
+}
+
+#[test]
+fn malformed_vectors_fail() {
+    for text in [
+        "precision:",
+        "precison: 9",
+        "clamp: 2",
+        "extended: 1 0",
+        "x add 1 2 3",
+        "x add 1 2 ->",
+        "x add 1 -> 1",
+        "x add 1 2 3 -> 3",
+        "x fma 2 3 -> 6",
+        "x plus 1 2 -> 1",
+        "x plus -> 0",
+        "x unknown 1 -> 1",
+        "x add '1'2 -> 3",
+        "x toSci '1E'' -> NaN Conversion_syntax",
+        "x plus '1 -> 1",
+        "x plus 1 -> 1 bogus",
+        "x plus 1 -> 1\nx plus 2 -> 2",
+    ] {
+        assert!(
+            std::panic::catch_unwind(|| parse(text, |_| {})).is_err(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn quoted_operands_and_aliases() {
+    let mut seen = 0;
+    parse(
+        r#"x toSci '1E''1' -> NaN Conversion_syntax
+y toSci "1E""""" -> NaN Conversion_syntax
+z min_mag 2 3 -> 2"#,
+        |case| {
+            match case.id {
+                "x" => assert_eq!(case.args, ["1E'1"]),
+                "y" => assert_eq!(case.args, ["1E\"\""]),
+                "z" => {
+                    assert_eq!(case.op, "minmag");
+                    assert_eq!(case.args, ["2", "3"]);
+                }
+                _ => panic!(),
+            }
+            seen += 1;
+        },
+    );
+    assert_eq!(seen, 3);
+}
+
+#[test]
+fn directives_and_exact_conditions() {
+    let mut seen = 0;
+    parse(
+        "version: 2.62\n-- comment\nprecision: 2\nrounding: half_even\nx plus '1.20' -> 1.2 Rounded\ny plus 1.21 -> 1.2 Rounded Inexact",
+        |case| {
+            let mut c = case.context(false).unwrap();
+            let got = run(&mut c, &case.op, case.args, case.want, case.extended);
+            assert_eq!(got.as_deref(), Some(case.want));
+            assert_eq!(c.inner.status(), case.flags);
+            seen += 1;
+        },
+    );
+    assert_eq!(seen, 2);
+}
+
+fn subset_erratum(case: &Case<'_>) -> bool {
+    !case.extended
+        && !case.clamp
+        && case.id == "ln116"
+        && case.op == "ln"
+        && case.precision == 17
+        && case.rounding == Rounding::HalfUp
+        && case.exponents == (-383, 384)
+        && case.args == ["0.99999991000000405"]
+        && case.want == "-8.9999999999999879E-8"
+        && case.flags == Status::INEXACT | Status::ROUNDED
+}
+
+#[test]
+fn correction_is_scoped_to_the_subset_input() {
+    let input = "extended: 0\nprecision: 17\nminexponent: -383\nmaxexponent: 384\nln116 ln 0.99999991000000405 -> -8.9999999999999879E-8 Inexact Rounded";
+    for (old, new) in [
+        ("ln116", "ln116"),
+        ("405", "406"),
+        ("9879", "9878"),
+        ("17", "16"),
+        ("extended: 0", "extended: 1"),
+        ("384", "385"),
+        ("Inexact", ""),
+    ] {
+        let mut results = Vec::new();
+        parse(&input.replace(old, new), |case| {
+            results.push(subset_erratum(case))
+        });
+        assert_eq!(results, [old == new]);
+    }
 }
 
 /// Count failures by operation and print the first few of each.
@@ -571,9 +727,15 @@ fn dectest() {
     let mut rejected = 0;
     let mut tested = 0;
     let mut conditions_only = 0;
+    let mut groups = std::collections::BTreeSet::new();
     let mut errata = 0;
     let mut failed = Failures::default();
     let file_count = visit(|case| {
+        groups.insert((
+            case.precision,
+            case.op.clone(),
+            format!("{:?}", case.rounding),
+        ));
         let expected = case.want;
         let normalized = if expected.contains('#') && !expected.starts_with('#') {
             operand(expected).map(|d| format!("{}#{d}", expected.split_once('#').unwrap().0))
@@ -599,14 +761,7 @@ fn dectest() {
         conditions_only += usize::from(want == "?");
         // The two archives disagree. Only accept the corrected reference
         // on the hash-pinned subset suite, after checking the full input.
-        let want = if env::var_os("PINNED_SUBSET").is_some()
-            && !case.extended
-            && case.id == "ln116"
-            && case.op == "ln"
-            && case.precision == 17
-            && case.args == ["0.99999991000000405"]
-            && want == "-8.9999999999999879E-8"
-        {
+        let want = if env::var_os("PINNED_SUBSET").is_some() && subset_erratum(case) {
             errata += 1;
             eprintln!("ln116: subset reference {want}, extended lnx116 -8.9999999999999878E-8");
             "-8.9999999999999878E-8"
@@ -634,6 +789,14 @@ fn dectest() {
             (32, 16164, 1361, 1)
         );
         assert_eq!((rejected, oversized), (11, 10));
+    }
+    if let Ok(suite) = env::var("PINNED_LIBMPDEC") {
+        let expected = match suite.as_str() {
+            "words" => (200_000, 1800),
+            "varied" => (199_375, 2512),
+            _ => panic!("unknown generated corpus {suite}"),
+        };
+        assert_eq!((tested, groups.len()), expected, "{suite}");
     }
     assert!(tested > 0);
     assert!(failed.is_empty());
@@ -679,7 +842,7 @@ no_word!(Bits96, Bits256);
 /// Everything the vectors need from an interchange type. Two methods are
 /// inherent, so that generic code has to name them.
 trait Format:
-    DecimalInterchange + DecimalDivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
+    DecimalInterchange + DivRem + DecimalExpRound + fmt::Display + Neg<Output = Self>
 {
     fn power(self, y: Self, mode: Rounding) -> (Self, Status);
     fn engineer(self) -> String;
@@ -1361,6 +1524,7 @@ fn native_words() {
     let (mut direct, mut wide) = (0, 0);
     let mut missing = BTreeMap::<Missing, Vec<String>>::new();
     let mut vectors = 0;
+    let mut counts = BTreeMap::new();
     visit(|case| {
         // The formats implement no simplified arithmetic.
         if !case.extended {
@@ -1379,6 +1543,7 @@ fn native_words() {
                 };
                 // Only the DPD word itself keeps redundant declets.
                 let dpd = exact.is_some() && <$t>::ONE.to_bits() == <$t>::ONE.to_dpd_bits();
+                let exact_format = exact.is_some();
                 let result = match exact {
                     Some(z) => {
                         direct += 1;
@@ -1386,6 +1551,14 @@ fn native_words() {
                     }
                     None => widened::<$t>(case).inspect(|_| wide += 1),
                 };
+                let row = counts.entry((stringify!($t), case.op.clone())).or_insert([0usize; 5]);
+                row[match &result {
+                    Ok(_) if exact_format => 0,
+                    Ok(_) => 1,
+                    Err(Missing::Narrow) => 2,
+                    Err(Missing::Forbidden) => 3,
+                    Err(Missing::Absent) => 4,
+                }] += 1;
                 match result {
                     Ok((got, flags)) => {
                         ran = true;
@@ -1446,4 +1619,66 @@ fn native_words() {
     }
     assert!(direct > 0);
     assert!(failed.0.is_empty());
+    assert_eq!(counts.values().flatten().sum::<usize>(), 10 * vectors);
+    assert_eq!(counts.values().map(|r| r[0]).sum::<usize>(), direct);
+    assert_eq!(counts.values().map(|r| r[1]).sum::<usize>(), wide);
+    let manifest = match env::var("PINNED_LIBMPDEC").as_deref() {
+        Ok("words") => include_str!("support/words.txt"),
+        Ok("varied") => include_str!("support/varied.txt"),
+        Ok(other) => panic!("unknown generated corpus {other}"),
+        Err(_) if env::var_os("PINNED_DEC_TEST").is_some() => include_str!("support/cases.txt"),
+        Err(_) => return,
+    };
+    for line in manifest.lines().skip(1) {
+        let mut fields = line.split_whitespace();
+        let name = fields.next().unwrap();
+        let op = fields.next().unwrap();
+        let expected = std::array::from_fn(|_| fields.next().unwrap().parse::<usize>().unwrap());
+        assert!(fields.next().is_none());
+        assert_eq!(
+            counts.remove(&(name, op.to_owned())),
+            Some(expected),
+            "native coverage changed for {name} {op}"
+        );
+    }
+    assert!(counts.is_empty(), "unexpected native groups: {counts:?}");
+}
+
+/// Replay the adjudicated results without the C oracle, network or MPFR.
+#[test]
+fn reviewed_stress_cases() {
+    let mut count = 0;
+    for row in include_str!("support/stress.tsv").lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [
+            id,
+            op,
+            p,
+            max,
+            min,
+            mode,
+            clamp,
+            inputs,
+            answer,
+            _,
+            _,
+            _,
+            _,
+            _,
+        ] = fields[..]
+        else {
+            panic!("malformed stress row {row}");
+        };
+        let vector = format!(
+            "precision: {p}\nmaxexponent: {max}\nminexponent: {min}\nrounding: {mode}\nclamp: {clamp}\n{id} {op} {inputs} -> {answer}"
+        );
+        parse(&vector, |case| {
+            let mut cx = case.context(false).unwrap();
+            let got = run(&mut cx, &case.op, case.args, case.want, case.extended);
+            assert_eq!(got.as_deref(), Some(case.want), "{id}");
+            assert_eq!(cx.inner.status(), case.flags, "{id}");
+            count += 1;
+        });
+    }
+    assert_eq!(count, 751);
 }

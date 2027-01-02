@@ -5,7 +5,7 @@
 //! zero, the exponent and NaN diagnostics where the type supports them.
 //! Unquoted JSON numbers use a separate opt-in adapter.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use alloc::vec::Vec;
 use core::{fmt, marker::PhantomData, str::FromStr};
 
@@ -160,24 +160,38 @@ fn write_coefficient<S: Serializer>(
     s.serialize_bytes(bytes.ok_or_else(|| serde::ser::Error::custom(ConversionError::Range))?)
 }
 
-/// Read a finite number. No fixed-point type has a scale outside `i32`, and
-/// the bound keeps the later scale arithmetic far from overflow.
+/// Read a finite number, keeping later scale arithmetic in range.
 fn read_value(bytes: &[u8]) -> Result<Value, ConversionError> {
     let (header, coefficient) = Header::read(bytes)?;
     if header.kind != Kind::Finite {
         return Err(ConversionError::NonFinite);
     }
-    if coefficient.len() > COEFFICIENT || header.exp.unsigned_abs() > 1 << 31 {
+    if coefficient.len() > COEFFICIENT {
         return Err(ConversionError::Range);
     }
     let m = Wide::try_from_be_slice(coefficient).ok_or(ConversionError::Range)?;
-    Ok(Value::new(header.neg, m, header.exp))
+    if header.exp.unsigned_abs() <= 1 << 31 {
+        return Ok(Value::new(header.neg, m, header.exp));
+    }
+    // Keep rejecting out-of-range zero quanta. For a nonzero Decimal
+    // the coefficient can absorb a shift at either runtime scale limit.
+    if m.is_zero() {
+        return Err(ConversionError::Range);
+    }
+    let e = header.exp.clamp(-i64::from(i32::MAX), -i64::from(i32::MIN));
+    // The clamped exponent has the same sign and smaller magnitude, so
+    // this difference fits even for i64::MIN. Exact rescaling uses four
+    // limbs and rejects shifts beyond the table before any narrowing.
+    let [a, b, c, d, ..] = m.into_limbs();
+    let [a, b, c, d] = crate::fixed::rescaled(header.neg, [a, b, c, d], e - header.exp, None)?;
+    let scaled = Wide::from_limbs([a, b, c, d, 0, 0, 0, 0]);
+    Ok(Value::new(header.neg, scaled, e))
 }
 
 /// Accepts either representation. Buffered input, such as a flattened or
 /// untagged field, claims to be human-readable whatever format it came from.
 #[derive(Debug)]
-struct DecimalVisitor<T>(PhantomData<T>);
+struct DecimalVisitor<T: FromStr>(fn(&str) -> Result<T, T::Err>);
 
 impl<'de, T: FromStr + Binary> de::Visitor<'de> for DecimalVisitor<T>
 where
@@ -190,7 +204,7 @@ where
     }
 
     fn visit_str<E: de::Error>(self, s: &str) -> Result<T, E> {
-        s.parse().map_err(E::custom)
+        self.0(s).map_err(E::custom)
     }
 
     fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<T, E> {
@@ -285,18 +299,26 @@ scaled!(Scaled96, wide);
 scaled!(Scaled128, wide);
 scaled!(Scaled256);
 
-/// A decimal digit takes log2(10) < 3.3219281 bits. Round up to whole
-/// bytes and do the multiplication in u64 even on 32-bit targets.
-#[cfg(feature = "alloc")]
-const DECIMAL_BYTES: usize =
-    (crate::MAX_PRECISION as u64 * 33_219_281).div_ceil(80_000_000) as usize;
-
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Binary for Decimal {
     fn write<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.precision() > crate::MAX_PRECISION {
-            return Err(serde::ser::Error::custom(ConversionError::Range));
-        }
+        self.serialize_binary(s)
+    }
+
+    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+        Self::read_binary(bytes)
+    }
+}
+
+#[cfg(feature = "apd")]
+impl Decimal {
+    /// Serialize the binary Decimal payload. Always requests a byte string,
+    /// even from human-readable serializers.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the serializer fails.
+    pub fn serialize_binary<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let header = Header {
             neg: self.neg,
             kind: self.kind,
@@ -317,24 +339,50 @@ impl Binary for Decimal {
         s.serialize_bytes(&out)
     }
 
-    fn read(bytes: &[u8]) -> Result<Self, ConversionError> {
+    /// Read a binary Decimal payload. Bound the message size of untrusted
+    /// input in the underlying format.
+    ///
+    /// # Errors
+    ///
+    /// Fails for invalid payloads or errors in the deserializer.
+    pub fn deserialize_binary<'de, D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Payload;
+        impl<'de> de::Visitor<'de> for Payload {
+            type Value = Decimal;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a binary decimal")
+            }
+            fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Decimal, E> {
+                Decimal::read_binary(bytes).map_err(E::custom)
+            }
+            // JSON represents serialize_bytes as a sequence of octets.
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Decimal, A::Error> {
+                let mut bytes = Vec::new();
+                while let Some(b) = seq.next_element::<u8>()? {
+                    bytes.push(b);
+                }
+                self.visit_bytes(&bytes)
+            }
+        }
+        d.deserialize_bytes(Payload)
+    }
+
+    /// Decode a borrowed slice.
+    fn read_binary(bytes: &[u8]) -> Result<Self, ConversionError> {
         let (header, coefficient) = Header::read(bytes)?;
-        // Check the borrowed slice before allocating a binary integer or
-        // converting it to decimal limbs. This also covers NaN diagnostics.
-        if coefficient.len() > DECIMAL_BYTES {
-            return Err(ConversionError::Range);
-        }
-        Self::check_exponent(header.exp)?;
-        let x = Self {
-            neg: header.neg,
-            kind: header.kind,
-            exp: header.exp,
-            coeff: crate::BigUint::from_bytes_be(coefficient).into(),
-        };
-        // The last allowed byte can encode a few extra decimal digits.
-        if x.precision() > crate::MAX_PRECISION {
-            return Err(ConversionError::Range);
-        }
+        Self::check_wide_exponent(header.exp)?;
+        Ok(Self::from_fields(
+            header.neg,
+            crate::BigUint::from_bytes_be(coefficient).into(),
+            header.exp,
+            header.kind,
+        ))
+    }
+
+    /// Decode exact text with the same exponent range as the binary payload.
+    fn read_text(s: &str) -> Result<Self, crate::ParseError> {
+        let x = Self::scan(s)?;
+        Self::check_wide_exponent(x.exp).map_err(|_| crate::ParseError)?;
         Ok(x)
     }
 }
@@ -342,6 +390,9 @@ impl Binary for Decimal {
 /// Choose between text and bytes in the same way for every type.
 macro_rules! decimal {
     ($ty:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
+        decimal!($ty $(<$($s),+>)? $(where $prec)?, str::parse);
+    };
+    ($ty:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $parse:path) => {
         impl$(<$(const $s: i16),+>)? Serialize for $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn serialize<T: Serializer>(&self, s: T) -> Result<T::Ok, T::Error> {
                 if s.is_human_readable() {
@@ -354,7 +405,7 @@ macro_rules! decimal {
 
         impl<'de $( $(, const $s: i16)+ )?> Deserialize<'de> for $ty$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                deserialize(d, DecimalVisitor(PhantomData))
+                deserialize(d, DecimalVisitor($parse))
             }
         }
     };
@@ -379,15 +430,17 @@ decimal!(Fixed128<S>);
 decimal!(Fixed256<S>);
 decimal!(Numeric<P,S> where P);
 decimal!(DotNetDecimal);
-#[cfg(feature = "alloc")]
-use crate::{Decimal, Rational};
-#[cfg(feature = "alloc")]
-decimal!(Decimal);
+#[cfg(feature = "apd")]
+use crate::Decimal;
+#[cfg(feature = "apr")]
+use crate::Rational;
+#[cfg(feature = "apd")]
+decimal!(Decimal, Decimal::read_text);
 decimal!(Rational32);
 decimal!(Rational64);
 decimal!(Rational128);
 decimal!(Rational256);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 decimal!(Rational);
 
 /// Use `#[serde(deserialize_with = "numkit::deserialize_exact")]` on

@@ -6,9 +6,11 @@
 //! denominators is below 2^1024. Division by a third bounded component
 //! only requires three factors. No signed negation or carry is lost.
 
+mod sum;
 use core::cmp::Ordering;
 
 use ruint::aliases::U1024;
+pub use sum::BoundedRationalSum;
 
 use super::{Parts, RationalContext, Wide, approx};
 use crate::{ConversionError, Status};
@@ -191,10 +193,10 @@ bounded!(super::Rational64, 64);
 bounded!(super::Rational128, 128);
 bounded!(super::Rational256, 256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use super::Rational;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl Rational {
     /// Compute `self * b + c` exactly.
     pub fn mul_add(&self, b: &Self, c: &Self) -> Self {
@@ -226,7 +228,7 @@ impl Rational {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl RationalContext {
     /// Compute `a * b + c` exactly, then apply the budget once.
     ///

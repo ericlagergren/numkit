@@ -2,14 +2,13 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalMath,
-    DecimalPolynomial, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64,
-    Fixed96, Fixed128, Fixed256, InterchangeContext, Numeric, Rounding, Scaled96, Scaled128,
-    Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math,
+    Numeric, PolynomialEval, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
-fn check<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn check<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let x = "1.5".parse::<T>()?;
     let c = ["2".parse()?, "-3".parse()?, "1".parse()?];
     assert_eq!(x.try_polyval(&c)?, "1".parse()?);
@@ -34,7 +33,7 @@ fn all_formats() -> Result {
     cases!(Bid32,Bid64,Bid96,Bid128,Bid256,Dpd32,Dpd64,Dpd96,Dpd128,Dpd256,
         Fixed32<2>,Fixed64<2>,Fixed96<2>,Fixed128<2>,Fixed256<2>,Numeric<9,2>,
         Compact64,Scaled96,Scaled128,Scaled256,DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>()?;
     Ok(())
 }
@@ -79,7 +78,7 @@ fn ieee_flags_and_constants() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_rounds_constants_but_keeps_unrounded_lead_for_fma() -> Result {
     use numkit::{Context, Decimal};
@@ -124,7 +123,7 @@ fn nan_arguments_of_constants() -> Result {
             }
             check!(InterchangeContext::default(), Bid64, s.parse::<Bid64>()?);
             check!(InterchangeContext::default(), Dpd64, s.parse::<Dpd64>()?);
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             check!(
                 numkit::Context::DEFAULT,
                 numkit::Decimal,

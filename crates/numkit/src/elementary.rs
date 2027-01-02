@@ -15,6 +15,8 @@ mod stirling;
 pub(crate) use compact::{try_sin_cos, try_trig};
 pub(crate) use gamma::gamma;
 pub(crate) use gaussian::{const_erf, const_erfc, erf, erfc};
+/// Magnitudes of the Stirling coefficients shared by the directed kernels.
+pub(crate) const STIRLING: &[(u128, u64)] = &stirling::COEFFICIENTS;
 
 /// Function evaluation with an error bound and a rounding test.
 pub(crate) mod approx;
@@ -124,11 +126,8 @@ impl Input {
 
     /// Only reached beyond the reciprocal table. Keep fixed operands in
     /// their native representation until the large integer multiply.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     pub(crate) fn large(self, precision: usize) -> Option<crate::math::Reduced> {
-        if self.wide().adjusted() > crate::Bid256::EMAX {
-            return None;
-        }
         let m = crate::BigUint::from_bytes_le(&self.coeff.to_le_bytes::<64>());
         crate::math::Reduced::new(self.neg, &m, self.exp, precision)
     }
@@ -527,7 +526,7 @@ const fn multiplied(x: &Input, y: &Input, digits: u64) -> Option<Value> {
     clippy::indexing_slicing,
     reason = "at most 99 zeros are restored, within the table"
 )]
-const fn integer_power(x: &Input, n: u32, invert: bool, neg: bool) -> Option<Value> {
+pub(crate) const fn integer_power(x: &Input, n: u32, invert: bool, neg: bool) -> Option<Value> {
     use crate::bounded::{POWERS, digits};
     let mut v = Value::new(neg, x.coeff, x.exp);
     v.strip(COEFFICIENT);
@@ -947,6 +946,32 @@ const fn remove(mut m: Wide, factor: u64, limit: i64) -> (Wide, i64) {
     (m, count)
 }
 
+/// The real n-th root of a finite nonzero number if it is rational. The
+/// result has the exponent of the operand divided by n and rounded down.
+///
+/// Without trailing zeros the coefficient lacks the factor two or five, so
+/// that the exponent alone counts one of them. It has to be a multiple of n,
+/// and then the coefficient has to be a perfect power.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "no root has more than the 78 digits of the operand, one for n = 1"
+)]
+pub(crate) const fn rational_root(x: &Input, n: u32) -> Option<Value> {
+    let n = n as i64;
+    let mut v = Value::new(x.neg, x.coeff, x.exp);
+    v.strip(COEFFICIENT);
+    if v.e % n != 0 {
+        return None;
+    }
+    let Some(m) = exact_root(v.m, n) else {
+        return None;
+    };
+    let e = x.exp.div_euclid(n);
+    v.m = m.wrapping_mul(crate::bounded::POWERS[(v.e / n - e) as usize]);
+    v.e = e;
+    Some(v)
+}
+
 /// The n-th root of a nonzero integer below 2^256 if it is an integer.
 const fn exact_root(mut m: Wide, mut n: i64) -> Option<Wide> {
     while n % 2 == 0 && !m.const_eq(&Wide::ONE) {
@@ -957,24 +982,30 @@ const fn exact_root(mut m: Wide, mut n: i64) -> Option<Wide> {
         m = z;
         n /= 2;
     }
-    // Only factors of five are left. Find each fifth root bit by bit.
-    while n > 1 && !m.const_eq(&Wide::ONE) {
-        let mut z = Wide::ZERO;
-        let mut bit = m.bit_len().div_ceil(5);
-        while bit > 0 {
-            bit -= 1;
-            let next = z.wrapping_add(Wide::ONE.wrapping_shl(bit));
-            if !crate::bounded::greater(raise::<8>(next, 5), m) {
-                z = next;
-            }
-        }
-        if !raise::<8>(z, 5).const_eq(&m) {
-            return None;
-        }
-        m = z;
-        n /= 5;
+    if n == 1 || m.const_eq(&Wide::ONE) {
+        return Some(m);
     }
-    Some(m)
+    // Two to the n-th power is already above m.
+    if n >= m.bit_len() as i64 {
+        return None;
+    }
+    // Find an odd root bit by bit. The power of a trial root is below
+    // 2^(bits + n - 1), which fits twice the width of m.
+    let n = n as u32;
+    let mut z = Wide::ZERO;
+    let mut bit = m.bit_len().div_ceil(n as usize);
+    while bit > 0 {
+        bit -= 1;
+        let next = z.wrapping_add(Wide::ONE.wrapping_shl(bit));
+        if !crate::bounded::greater(raise::<8>(next, n), m) {
+            z = next;
+        }
+    }
+    if raise::<8>(z, n).const_eq(&m) {
+        Some(z)
+    } else {
+        None
+    }
 }
 
 /// Extend an exact result with zeros beyond the digits of every format. A
@@ -1366,7 +1397,7 @@ pub(crate) const fn turn_offset(n: Int) -> Offset {
 
 /// Scaled formats take at most 77 digits. Preserve 100 truncated digits
 /// and a sticky bit for their existing coefficient and scale rounding.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn large_output(pair: &crate::math::Reduced, op: Trig) -> Output {
     let Ok(cx) = crate::Context::new(100) else {
         return Output::Range;
@@ -1731,7 +1762,7 @@ pub(crate) const fn log10(x: Input) -> Output {
 }
 
 /// Runtime scales can require a heap-backed reduction beyond the table.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) fn extended_trig(op: Trig, x: Input) -> Output {
     if matches!(x.kind, Kind::Finite)
         && !x.coeff.const_is_zero()
@@ -2112,7 +2143,7 @@ pub(crate) const fn sin_cos(x: Input) -> (Output, Output) {
 }
 
 /// Share the large reduction across both components.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) fn extended_sin_cos(x: Input) -> (Output, Output) {
     if matches!(x.kind, Kind::Finite)
         && !x.coeff.const_is_zero()

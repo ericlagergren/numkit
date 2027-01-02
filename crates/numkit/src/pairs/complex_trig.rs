@@ -1,13 +1,8 @@
 //! Complex tangent and hyperbolic functions on decimal floats.
 
-use crate::{
-    Complex, ConversionError, DecimalArithmetic, DecimalExp, DecimalFloat, DecimalHyperbolic,
-    DecimalTrig, PairScalar,
-};
+use crate::{Arithmetic, Complex, ConversionError, Exp, Hyperbolic, Neighbors, PairScalar, Trig};
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalHyperbolic + DecimalFloat>
-    Complex<T>
-{
+impl<T: PairScalar + Arithmetic + Trig + Hyperbolic + Neighbors> Complex<T> {
     /// Tangent in radians. On the real axis use the scalar tangent and
     /// preserve the imaginary zero. For a finite angle and infinite
     /// imaginary part, the result is a signed zero plus ±i.
@@ -87,7 +82,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalHyperbolic + Decim
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig + DecimalHyperbolic + DecimalExp> Complex<T> {
+impl<T: PairScalar + Arithmetic + Trig + Hyperbolic + Exp> Complex<T> {
     /// Hyperbolic sine, `sinh(x) cos(y) + i cosh(x) sin(y)`.
     /// Products round in stages and may overflow independently.
     ///

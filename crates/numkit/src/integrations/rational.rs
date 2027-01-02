@@ -3,7 +3,7 @@
 
 use ruint::aliases::U256;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::{BigInt, BigUint, Rational};
 use crate::{Fixed256, Rational32, Rational64, Rational128, Rational256};
 
@@ -138,10 +138,10 @@ fn wide((n, d): Pair<32>) -> Rational256 {
 generators!(Rational256, 32, wide);
 
 /// Limit generated components to 512 bits, including the sign bit.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 fn big((n, d): Pair<64>) -> Rational {
     Rational::from_ratio(BigInt::from_signed_bytes_le(&n), BigUint::from_bytes_le(&d))
         .unwrap_or(Rational::ZERO)
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 generators!(Rational, 64, big);

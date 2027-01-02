@@ -2,14 +2,14 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256,
-    InterchangeContext, Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math,
+    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 type Checked<T> = core::result::Result<T, ConversionError>;
 
-fn common<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn common<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let xs = ["-3".parse::<T>()?, "4".parse()?];
     assert_eq!(T::try_norm_l1_exact(&xs)?, "7".parse()?);
     assert_eq!(T::try_norm_l2_exact(&xs)?, "5".parse()?);
@@ -49,7 +49,7 @@ fn parity() -> Result {
         })+ };
     }
     check!(Bid32,Bid64,Bid96,Bid128,Bid256,Dpd32,Dpd64,Dpd96,Dpd128,Dpd256,Fixed32<2>,Fixed64<2>,Fixed96<2>,Fixed128<2>,Fixed256<2>,Numeric<5,2>,Compact64,Scaled96,Scaled128,Scaled256,DotNetDecimal);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>()?;
     Ok(())
 }
@@ -115,7 +115,7 @@ fn tie_modes() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn wide_rms_against_integer_inequalities() -> Result {
     use numkit::BigUint;
@@ -156,7 +156,7 @@ fn wide_rms_against_integer_inequalities() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn custom_context() -> Result {
     use numkit::{Context, Decimal};

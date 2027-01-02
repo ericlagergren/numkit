@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 bigdecimal = { version = "=0.4.11", default-features = false }
-numkit = { path = "../numkit", features = ["alloc"] }
+numkit = { path = "../numkit", features = ["apd"] }
 rust_decimal = { version = "=1.43.0", default-features = false }
 
 [lints]

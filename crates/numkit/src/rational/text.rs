@@ -6,12 +6,12 @@ use crate::ConversionError;
 
 /// Validate digits consistently across primitive and arbitrary precision parsers.
 fn split(s: &str) -> Result<(bool, &str, &str), ConversionError> {
-    let (n, d) = s.split_once('/').unwrap_or((s, "1"));
-    let a = n.strip_prefix(['+', '-']).unwrap_or(n);
+    let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
+    let (a, d) = unsigned.split_once('/').unwrap_or((unsigned, "1"));
     if a.is_empty() || d.is_empty() || !a.bytes().chain(d.bytes()).all(|c| c.is_ascii_digit()) {
         return Err(ConversionError::Invalid);
     }
-    Ok((n.starts_with('-'), a, d))
+    Ok((s.starts_with('-'), a, d))
 }
 
 /// Parse up to 512 bits before reduction and destination checks.
@@ -29,35 +29,29 @@ fn read(s: &str) -> Result<Parts, ConversionError> {
 macro_rules! text {
     ($name:ident) => {
         impl $name {
-            /// Parse an exact decimal without allocation. An optional sign,
-            /// point, repeating block after the point and signed exponent
-            /// are accepted. For example, `-0.1(6)` represents −1/6.
+            /// Parse an exact decimal. An optional sign, point, repeating
+            /// block after the point and signed exponent are accepted. For
+            /// example, `-0.1(6)` represents −1/6.
+            ///
+            /// The fixed workspace holds 154 digits. It limits both the count
+            /// of all written digits and the mantissa digits plus the absolute
+            /// exponent. With `alloc`, longer inputs are reduced exactly
+            /// before narrowing.
             ///
             /// # Errors
             ///
             /// Returns [`ConversionError::Invalid`] for malformed input and
             /// [`ConversionError::Range`] for values outside the reduced
-            /// component range or the 154-digit work budget described by
-            /// [`Self::parse_decimal_with_limit`].
+            /// component range or, without `alloc`, the workspace. The length
+            /// check can precede the validation of the syntax.
             pub fn parse_decimal(s: &str) -> Result<Self, ConversionError> {
-                Self::parse_decimal_with_limit(s, parse::LIMIT)
-            }
-
-            /// Parse a decimal with a work limit capped at 154 digits.
-            /// Both the total count of digits (including leading zeros,
-            /// repeating block and exponent digits) and the mantissa
-            /// digit count plus the absolute exponent must fit the limit.
-            /// Reduction uses 512-bit intermediates before narrowing.
-            ///
-            /// # Errors
-            ///
-            /// As for [`Self::parse_decimal`]. A length check can reject
-            /// oversized input before validating its syntax.
-            pub fn parse_decimal_with_limit(
-                s: &str,
-                max_digits: usize,
-            ) -> Result<Self, ConversionError> {
-                Self::fit(parse::bounded(s, max_digits)?)
+                match parse::bounded(s) {
+                    #[cfg(feature = "apr")]
+                    Err(ConversionError::Range) => {
+                        Self::try_from(super::Rational::parse_narrow(s)?)
+                    }
+                    result => Self::fit(result?),
+                }
             }
         }
         impl fmt::Display for $name {
@@ -75,8 +69,22 @@ macro_rules! text {
         }
         impl FromStr for $name {
             type Err = ConversionError;
+            /// Parse a signed integer or a fraction such as `-3/5`. The
+            /// denominator must be unsigned.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`ConversionError::Range`] for a component magnitude
+            /// exceeding 512 bits without `alloc`, or a reduced value outside
+            /// the destination range. Malformed syntax gives
+            /// [`ConversionError::Invalid`] and a zero denominator gives
+            /// [`ConversionError::DivisionByZero`].
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                Self::fit(read(s)?)
+                match read(s) {
+                    #[cfg(feature = "apr")]
+                    Err(ConversionError::Range) => Self::try_from(s.parse::<super::Rational>()?),
+                    result => Self::fit(result?),
+                }
             }
         }
     };
@@ -86,7 +94,7 @@ text!(Rational64);
 text!(Rational128);
 text!(Rational256);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl fmt::Display for super::Rational {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.numerator())?;
@@ -100,16 +108,29 @@ impl fmt::Display for super::Rational {
 /// Read decimal digits of any length. The parser of `BigUint` takes
 /// quadratic time, but grouping digits and joining the groups in halves
 /// follows the cost of multiplication.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 fn integer(digits: &str) -> Result<crate::BigUint, ConversionError> {
     crate::Coeff::from_text(digits.as_bytes(), digits.len())
         .map(|n| n.big())
         .ok_or(ConversionError::Invalid)
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl FromStr for super::Rational {
     type Err = ConversionError;
+    /// Parse a signed integer or a fraction with an unsigned denominator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::Invalid`] for malformed syntax and
+    /// [`ConversionError::DivisionByZero`] for a zero denominator.
+    ///
+    /// ```
+    /// use numkit::Rational;
+    ///
+    /// assert_eq!("-006/012".parse::<Rational>()?, Rational::new(-1, 2)?);
+    /// # Ok::<(), numkit::ConversionError>(())
+    /// ```
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (neg, a, b) = split(s)?;
         let n = crate::BigInt::from(integer(a)?);
@@ -118,7 +139,7 @@ impl FromStr for super::Rational {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod decimal;
 
 mod format;

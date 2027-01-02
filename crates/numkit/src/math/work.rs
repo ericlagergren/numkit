@@ -2,8 +2,8 @@
 //!
 //! One unit is 2^-bits, so products need a shift instead of a division.
 //! Series use rectangular splitting: about 2 sqrt(n) full products for n
-//! terms, and word-sized multipliers for the rest. Logarithms and
-//! arctangents invert the exponential and the sine with a third-order
+//! terms, and word-sized multipliers for the rest. Logarithms
+//! invert the exponential with a third-order
 //! Newton step, starting from a result of the word kernel.
 //! See Smith, "Efficient multiple-precision evaluation of elementary
 //! functions" (1989), and Brent and Zimmermann, "Modern Computer
@@ -17,7 +17,7 @@
 use alloc::vec::Vec;
 
 use num_integer::Integer;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, ToPrimitive};
 
 use crate::{
     BigInt, BigUint, Decimal, MAX_EXPONENT,
@@ -32,11 +32,12 @@ const PACKED: usize = 34048;
 #[derive(Clone, Copy, Debug)]
 enum Constant {
     /// ln(2)
-    Ln2,
+    #[cfg(test)]
+    Ln2 = 0,
     /// ln(10) / 4
-    Ln10,
+    Ln10 = 1,
     /// pi / 4
-    Pi,
+    Pi = 2,
 }
 
 /// Leading bits of a packed constant.
@@ -52,24 +53,77 @@ fn packed(which: Constant, bits: usize) -> Option<BigUint> {
 }
 
 /// Sum of 1 / ((2k+1) q^(2k+1)) over [lo, hi) as (b, p, t) with value
-/// t / (b p), relative to the preceding power of q.
-fn atanh_split(q: u64, lo: u64, hi: u64) -> (BigUint, BigUint, BigUint) {
+/// t / (b p), relative to the preceding power of q. For atan alternate
+/// signs starting with a positive term.
+fn odd_split(q: u64, lo: u64, hi: u64, alternating: bool) -> (BigUint, BigUint, BigUint) {
     if hi - lo == 1 {
         let p = if lo == 0 { q } else { q * q };
         return ((2 * lo + 1).into(), p.into(), BigUint::one());
     }
     let mid = lo.midpoint(hi);
-    let (b, p, t) = atanh_split(q, lo, mid);
-    let (c, r, u) = atanh_split(q, mid, hi);
-    let t = t * &c * &r + &b * u;
+    let (b, p, t) = odd_split(q, lo, mid, alternating);
+    let (c, r, u) = odd_split(q, mid, hi, alternating);
+    // Each block starts with a positive term. If the left block
+    // has odd length the right block begins with a minus sign.
+    let left = t * &c * &r;
+    let right = &b * u;
+    let t = if alternating && (mid - lo) % 2 == 1 {
+        left - right
+    } else {
+        left + right
+    };
     (b * c, p * r, t)
+}
+
+/// For an exact reciprocal with a small denominator binary splitting
+/// avoids a full-width multiplication per term. Both tails are below
+/// one binary unit, and rounding the sum down loses less than one more.
+pub(super) fn reciprocal_series(
+    n: &BigUint,
+    d: &BigUint,
+    bits: usize,
+    alternating: bool,
+) -> Option<(BigUint, BigUint)> {
+    if bits < 4096 || *n == BigUint::ZERO {
+        return None;
+    }
+    let (q, rem) = d.div_rem(n);
+    let q = u64::from(u32::try_from(q).ok()?);
+    if q < 2 || rem != BigUint::ZERO {
+        return None;
+    }
+    let count = bits as u64 / (2 * u64::from(q.ilog2())) + 1;
+    let (b, p, t) = odd_split(q, 0, count, alternating);
+    let floor = (t << bits) / (b * p);
+    Some((&floor - 1u8, floor + 2u8))
 }
 
 /// atanh(1/q) in units of 2^-bits.
 fn atanh_inverse(q: u64, bits: usize) -> BigUint {
     let n = bits as u64 / (2 * u64::from(q.ilog2())) + 1;
-    let (b, p, t) = atanh_split(q, 0, n);
+    let (b, p, t) = odd_split(q, 0, n, false);
     (t << bits) / (b * p)
+}
+
+/// Enclose atanh(1/q) in units of 2^-bits, for q > 1.
+pub(super) fn atanh_bounds(q: u64, bits: usize) -> (BigUint, BigUint) {
+    // The n terms leave a tail below q^-(2n+1) / (1 - q^-2) with
+    // q^(2n) > 2^bits. That is less than one unit, as is the rounding.
+    let lo = atanh_inverse(q, bits);
+    let hi = &lo + 2u8;
+    (lo, hi)
+}
+
+/// Enclose pi in units of 2^-bits.
+pub(crate) fn pi_bounds(bits: usize) -> (BigUint, BigUint) {
+    // Truncating the series changes Q/T by a relative 2^-(bits+64) at
+    // most, less than a unit of the result. The first two alternating
+    // terms give T/Q > 13,500,000, so a unit of the root contributes less
+    // than 1/31. The final division loses less than one unit.
+    let (q, t) = super::phase::chudnovsky(bits);
+    let (root, _) = root(&(BigUint::from(10005u32) << (2 * bits)));
+    let mid = root * 426_880u32 * q / t;
+    (&mid - 3u8, mid + 3u8)
 }
 
 /// Evaluate a constant beyond the packed precision.
@@ -78,6 +132,7 @@ fn computed(which: Constant, bits: usize) -> BigUint {
     // smooth denominators. Sixteen guard bits absorb the multipliers.
     let wide = bits + 16;
     let z = match which {
+        #[cfg(test)]
         Constant::Ln2 => {
             atanh_inverse(26, wide) * 18u8 + atanh_inverse(8749, wide) * 8u8
                 - atanh_inverse(4801, wide) * 2u8
@@ -100,9 +155,9 @@ fn computed(which: Constant, bits: usize) -> BigUint {
 /// Integer fixed-point workspace. One unit is 2^-bits. Only the final
 /// conversion back to Decimal uses the caller's exponent limits or flags.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Work {
+pub(crate) struct Work {
     /// Fractional decimal digits promised to the caller.
-    pub(super) places: usize,
+    pub(crate) places: usize,
     /// Fractional bits carried by every scaled integer. There are at least
     /// 64 more than the decimal places need.
     bits: usize,
@@ -110,10 +165,10 @@ pub(super) struct Work {
 
 impl Work {
     /// Choose a common scale once for all intermediate results.
-    pub(super) const fn new(places: usize) -> Self {
+    pub(crate) const fn new(places: usize) -> Self {
         Self {
             // 3402/1024 exceeds log2(10).
-            bits: places * 3402 / 1024 + 65,
+            bits: (places as u128 * 3402 / 1024) as usize + 65,
             places,
         }
     }
@@ -124,12 +179,12 @@ impl Work {
     }
 
     /// Fractional bits of the scale.
-    pub(super) const fn bits(&self) -> usize {
+    pub(crate) const fn bits(&self) -> usize {
         self.bits
     }
 
     /// Unit value one.
-    pub(super) fn one(&self) -> BigInt {
+    pub(crate) fn one(&self) -> BigInt {
         BigInt::one() << self.bits
     }
 
@@ -141,7 +196,7 @@ impl Work {
             // Digits after this many places are worth less than one unit,
             // because 309/1024 exceeds log10(2). Drop them first, so that the
             // power of five follows the workspace instead of the exponent.
-            let places = (self.bits * 309 / 1024 + 1) as i64;
+            let places = (self.bits as u128 * 309 / 1024 + 1) as i64;
             let n = (-x.exp).min(places);
             let m = x.coeff.discard(-x.exp - n, false).0.big();
             // Cancel the factor of two in the power of ten.
@@ -175,11 +230,11 @@ impl Work {
     /// Whether |v| is certainly below 10^-n.
     pub(super) fn below(&self, v: &BigInt, n: usize) -> bool {
         // 3402/1024 exceeds log2(10).
-        v.bits() + (n * 3402 / 1024 + 1) as u64 <= self.bits as u64
+        v.bits() + (n as u128 * 3402 / 1024 + 1) as u64 <= self.bits as u64
     }
 
     /// Multiply two scaled integers and restore the original scale.
-    pub(super) fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    pub(crate) fn mul(&self, a: &BigInt, b: &BigInt) -> BigInt {
         self.rescale(a * b)
     }
 
@@ -189,12 +244,12 @@ impl Work {
     }
 
     /// Divide by a nonzero scaled integer, truncating toward zero.
-    pub(super) fn div(&self, a: &BigInt, b: &BigInt) -> BigInt {
+    pub(crate) fn div(&self, a: &BigInt, b: &BigInt) -> BigInt {
         (a << self.bits) / b
     }
 
     /// Compute the nonnegative root of a nonnegative scaled integer.
-    pub(super) fn sqrt(&self, a: &BigInt) -> BigInt {
+    pub(crate) fn sqrt(&self, a: &BigInt) -> BigInt {
         root(&(a.magnitude() << self.bits)).0.into()
     }
 
@@ -207,17 +262,12 @@ impl Work {
     }
 
     /// Natural logarithm of ten.
-    pub(super) fn ln10(&self) -> BigInt {
+    pub(crate) fn ln10(&self) -> BigInt {
         self.constant(Constant::Ln10, 2)
     }
 
-    /// Natural logarithm of two.
-    pub(super) fn ln2(&self) -> BigInt {
-        self.constant(Constant::Ln2, 0)
-    }
-
     /// Circle constant.
-    pub(super) fn pi(&self) -> BigInt {
+    pub(crate) fn pi(&self) -> BigInt {
         self.constant(Constant::Pi, 2)
     }
 
@@ -244,7 +294,9 @@ impl Work {
         let m = (n.isqrt().max(1)) as usize;
         let mut powers = Vec::with_capacity(m + 1);
         powers.push(self.one());
-        for i in 0..m {
+        // Multiplication by the exact fixed-point unit just copies z.
+        powers.push(z.clone());
+        for i in 1..m {
             let next = powers.get(i).map(|p| self.mul(p, z)).unwrap_or_default();
             powers.push(next);
         }
@@ -281,7 +333,7 @@ impl Work {
     }
 
     /// exp(r) - 1 for 0 <= r < 4.
-    fn exp_m1(&self, r: &BigInt) -> BigInt {
+    pub(crate) fn exp_m1(&self, r: &BigInt) -> BigInt {
         // u -> u (2 + u) doubles the argument of exp - 1 and at most
         // doubles its relative error. Sixteen bits cover the series.
         let k = self.halvings();
@@ -290,7 +342,9 @@ impl Work {
         let sum = w.series(&t, false, |j| j);
         let mut u = sum - w.one();
         for _ in 0..k {
-            u = (&u << 1usize) + w.mul(&u, &u);
+            let square = w.mul(&u, &u);
+            u <<= 1usize;
+            u += square;
         }
         u >> (k + 16)
     }
@@ -364,7 +418,7 @@ impl Work {
     ///
     /// With E = exp(y), y + 2 (m - E)/(m + E) leaves a twelfth of the
     /// cubed error, so each step triples the number of correct bits.
-    pub(super) fn ln_mantissa(&self, m: &BigInt) -> BigInt {
+    pub(crate) fn ln_mantissa(&self, m: &BigInt) -> BigInt {
         let (lead, e) = self.lead(m);
         let mut y = self.plant(seed::ln(lead, e));
         for bits in self.schedule().into_iter().rev() {
@@ -419,7 +473,7 @@ impl Work {
 
     /// Evaluate both functions at a reduced angle |r| < 1 and restore the
     /// quadrant.
-    pub(super) fn quadrant(&self, r: &BigInt, quadrant: u8) -> (BigInt, BigInt) {
+    pub(crate) fn quadrant(&self, r: &BigInt, quadrant: u8) -> (BigInt, BigInt) {
         let (s, c) = self.sin_cos_fraction(&r.abs());
         let s = if r.is_negative() { -s } else { s };
         match quadrant {
@@ -428,39 +482,6 @@ impl Work {
             2 => (-s, -c),
             _ => (-c, s),
         }
-    }
-
-    /// Compute both functions after a single quadrant reduction.
-    pub(super) fn sin_cos(&self, x: &BigInt) -> (BigInt, BigInt) {
-        let half = self.pi() >> 1usize;
-        // Choose the nearest multiple of pi/2. Keep the quotient as a
-        // BigInt until the quadrant is known, even for large arguments.
-        let q = (x + (&half >> 1usize)).div_floor(&half);
-        let r = x - &q * &half;
-        self.quadrant(&r, q.mod_floor(&BigInt::from(4)).to_u8().unwrap_or(3))
-    }
-
-    /// Arctangent of a nonnegative argument.
-    ///
-    /// For an estimate y with sine s and cosine c, the remaining angle has
-    /// tangent (z c - s) / (c + z s). Its cube is the error of one step.
-    pub(super) fn atan_pos(&self, z: &BigInt) -> BigInt {
-        if z.is_zero() {
-            return BigInt::ZERO;
-        }
-        let invert = *z > self.one();
-        let z = if invert { &self.div(&self.one(), z) } else { z };
-        let (lead, e) = self.lead(z);
-        let mut y = self.plant(seed::atan(lead, e));
-        for bits in self.schedule().into_iter().rev() {
-            let w = self.at(bits);
-            let drop = self.bits - bits;
-            let a = z >> drop;
-            let (s, c) = w.sin_cos_fraction(&(&y >> drop).max(BigInt::ZERO));
-            let step = w.div(&(w.mul(&a, &c) - &s), &(c + w.mul(&a, &s)));
-            y += step << drop;
-        }
-        if invert { (self.pi() >> 1usize) - y } else { y }
     }
 }
 
@@ -482,13 +503,12 @@ mod tests {
     use super::{BigInt, Constant, PACKED, Work, computed, packed};
     use crate::Decimal;
 
-    /// The logarithm and the arctangent stay within a few units at every
+    /// The logarithm stays within a few units at every
     /// width. The first Newton step depends on the width, so that a seed with
     /// fewer correct bits than assumed shows only at some of them.
     #[test]
-    fn inverse_functions_at_every_width() {
+    fn logarithm_at_every_width() {
         let args = ["1.21", "6.4", "9.99"].map(|x| x.parse::<Decimal>().unwrap());
-        let ratios = ["0.93", "0.37", "0.011"].map(|x| x.parse::<Decimal>().unwrap());
         // The seed is too short if repeated division by three ends just above
         // the limit of the schedule. That happens around 210, 670, 2050 and
         // 6200 places. Test all widths at the first of these, from the 32
@@ -501,15 +521,11 @@ mod tests {
             let drop = v.bits - w.bits;
             let check = |x: &Decimal, f: fn(&Work, &BigInt) -> BigInt| {
                 let error = (f(&v, &v.fixed(x)) >> drop) - f(&w, &w.fixed(x));
-                // The largest error found is 3 units. The rounding test
-                // of the context allows for 10^12.
+                // This checks the seed quality only.
                 assert!(error.abs() <= BigInt::from(8), "{x} {places}: {error}");
             };
             for x in &args {
                 check(x, Work::ln_mantissa);
-            }
-            for x in &ratios {
-                check(x, Work::atan_pos);
             }
         }
     }

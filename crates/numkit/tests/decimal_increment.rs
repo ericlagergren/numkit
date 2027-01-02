@@ -4,7 +4,7 @@ use numkit::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, InterchangeContext,
     Rounding, Status,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use numkit::{Context, Decimal};
 
 #[test]
@@ -107,7 +107,7 @@ fn diagnostics_and_nested_traps() {
     assert_eq!(ctx.clear_status(), Status::INVALID_OPERATION);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_and_words_agree() {
     for mode in [
@@ -147,7 +147,7 @@ fn context_and_words_agree() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_and_exponent_limits() {
     let mut ctx = Context::new(4).unwrap();
@@ -191,5 +191,28 @@ fn arbitrary_precision_and_exponent_limits() {
             ctx.checked(|c| c.round_to_increment(&Decimal::ONE, &hundred)),
             Err(Status::INEXACT)
         );
+    }
+}
+
+#[cfg(all(feature = "apd", target_pointer_width = "64"))]
+#[test]
+fn scaled_ratios_needing_unavailable_storage() {
+    let mut ctx = Context::UNLIMITED;
+    let width = ctx.precision();
+    // Only exercise refusal on machines that cannot reserve the result.
+    if Vec::<u64>::new().try_reserve_exact(width / 19).is_ok() {
+        return;
+    }
+    assert!(
+        ctx.div_to_scale(&Decimal::ONE, &Decimal::ONE, (width - 1) as i64)
+            .is_nan()
+    );
+    assert_eq!(ctx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // The first step needs a dense dividend. The second takes the
+    // divisibility shortcut but still needs to pad to the context width.
+    for gap in [width - 1, width + 1] {
+        let step = format!("1e-{gap}").parse::<Decimal>().unwrap();
+        assert!(ctx.round_to_increment(&Decimal::ONE, &step).is_nan());
+        assert_eq!(ctx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
 }

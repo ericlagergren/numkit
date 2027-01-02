@@ -4,16 +4,18 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Compact64, ConversionError, DecimalArithmetic, DecimalConvert, DecimalMath, DotNetDecimal, Dpd,
-    Dpd32, Dpd64, Dpd96, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96,
-    Scaled128, Scaled256, d32, d64, d96, d128,
+    Arithmetic, Compact64, ConversionError, Convert, DotNetDecimal, Dpd, Dpd32, Dpd64, Dpd96,
+    Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Scaled96, Scaled128, Scaled256,
+    d32, d64, d96, d128, prelude::Math,
 };
-#[cfg(feature = "alloc")]
-use numkit::{Context, Decimal, Rounding, Status};
+#[cfg(feature = "apd")]
+use numkit::{Context, Decimal};
+#[cfg(feature = "apb")]
+use numkit::{Rounding, Status};
 
 fn arithmetic<T>()
 where
-    T: DecimalMath + FromStr + Debug,
+    T: Math + FromStr + Debug,
     T::Err: Debug,
 {
     let n = |s: &str| s.parse::<T>().unwrap();
@@ -45,9 +47,30 @@ where
 }
 
 #[test]
+fn shared_trait_imports() {
+    fn diagonal<T: numkit::Roots>(x: &T, y: &T) -> Result<T, ConversionError> {
+        x.try_hypot(y)
+    }
+
+    fn length<T: Math>(x: &T, y: &T) -> Result<T, ConversionError> {
+        diagonal(x, y)
+    }
+
+    assert_eq!(length(&d64::ONE, &d64::ZERO), Ok(d64::ONE));
+    #[cfg(feature = "apb")]
+    {
+        use numkit::binary::Float;
+        assert_eq!(length(&Float::from(3), &Float::from(4)), Ok(Float::from(5)));
+    }
+}
+
+#[test]
 fn same_type_math() {
-    #[cfg(feature = "alloc")]
-    arithmetic::<Decimal>();
+    #[cfg(feature = "apb")]
+    {
+        arithmetic::<Decimal>();
+        arithmetic::<numkit::binary::Float>();
+    }
     arithmetic::<d32>();
     arithmetic::<d64>();
     arithmetic::<d96>();
@@ -71,7 +94,7 @@ fn same_type_math() {
     arithmetic::<DotNetDecimal>();
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn mixed_operands() {
     let mut ctx = Context::DECIMAL128;
@@ -156,7 +179,7 @@ fn floating_operators() {
             assert_eq!(core::iter::empty::<$t>().sum::<$t>(), <$t>::ZERO);
         }};
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check!(Decimal);
     check!(d32);
     check!(d64);
@@ -174,17 +197,17 @@ fn floating_operators() {
 fn const_interchange_and_fixed() {
     const RAW: Dpd<u64> = Dpd::<u64>::from_bits(0x77ffff3fcff3fcff);
     const BID: d64 = RAW.decode();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     const VALUE: Decimal = BID.to_decimal();
     const CANONICAL: u64 = RAW.canonical().to_bits();
     const SUM: Result<Fixed64<2>, ConversionError> =
         Fixed64::from_raw(2).checked_add(Fixed64::from_raw(5));
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     const CTX: Result<Context, numkit::InvalidContext> = Context::new(17);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(CTX.unwrap().precision(), 17);
     assert_eq!(SUM.unwrap().raw(), 7);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(VALUE, BID.to_decimal());
     assert_eq!(CANONICAL, 0x77fcff3fcff3fcff);
     assert!(!RAW.is_canonical());
@@ -197,7 +220,7 @@ fn const_interchange_and_fixed() {
     let n = d32::from_bits(0x6fff_ffff);
     assert!(!n.is_canonical());
     assert!(n.is_zero());
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         n.canonical().to_decimal().exponent(),
         n.to_decimal().exponent()
@@ -205,11 +228,11 @@ fn const_interchange_and_fixed() {
     assert!(d128::SNAN.is_signaling());
     assert!(!d128::NAN.is_signaling());
     assert_eq!(d32::ONE.copy_sign(d32::NEG_INFINITY), -d32::ONE);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apb")]
     let mut ctx = Context::DEFAULT.with_rounding(Rounding::Floor);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apb")]
     ctx.raise(Status::ROUNDED);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apb")]
     assert_eq!(ctx.clear_status(), Status::ROUNDED);
 }
 
@@ -220,7 +243,7 @@ fn cross_format_conversion() {
     assert_eq!(d32::try_from_exact(&x), Err(ConversionError::Inexact));
     let y = d64::try_from_exact(&x).unwrap();
     let bits = Dpd::<u64>::from_bid(y);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         Decimal::try_from_exact(&bits).unwrap().to_string(),
         "1234567.89"

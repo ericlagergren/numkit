@@ -1,10 +1,39 @@
 //! Regularized incomplete beta tails, exact cases and guarded references.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 const HALF: Decimal = Decimal::new(5, 1);
+
+#[test]
+fn exact_unit_shape_with_a_compact_extreme_power() -> Test {
+    let x = Decimal::new(1, 200_000_000);
+    let expected = Decimal::new(1, 400_000_000);
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(
+        cx.regularized_beta(&x, &Decimal::from(2), &Decimal::ONE),
+        expected
+    );
+    assert_eq!(cx.status(), Status::EMPTY);
+    assert_eq!(
+        cx.regularized_beta(&x, &HALF, &Decimal::ONE),
+        Decimal::new(1, 100_000_000)
+    );
+    assert_eq!(cx.status(), Status::EMPTY);
+    assert!(
+        cx.regularized_beta(&Decimal::new(1, 200_000_001), &HALF, &Decimal::ONE)
+            .is_nan()
+    );
+    assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut rounded = Context::new(6)?.with_rounding(Rounding::Floor);
+    assert_eq!(
+        rounded.regularized_beta_complement(&x, &Decimal::from(2), &Decimal::ONE),
+        Decimal::new(999999, 6)
+    );
+    assert_eq!(rounded.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
 
 #[test]
 fn mpmath_references() -> Test {
@@ -30,6 +59,40 @@ fn mpmath_references() -> Test {
             cx.status()
         );
         assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    Ok(())
+}
+
+#[test]
+fn normalization_with_a_shape_sum_wider_than_working_precision() -> Test {
+    let x = Decimal::new(25, 2);
+    let reflected = Decimal::new(75, 2);
+    let tiny = Decimal::new(1, 60);
+    // mpmath at 120 digits. The shapes make a+b inexact in the first
+    // pass, on both sides of the log-gamma recurrence threshold at two.
+    for (shape, expected) in [
+        (
+            Decimal::new(75, 2),
+            "5.31787756698311368330289471711597e-61",
+        ),
+        (
+            Decimal::new(8125, 3),
+            "2.03334651175622905007639074198802e-66",
+        ),
+    ] {
+        let expected: Decimal = expected.parse()?;
+        for mode in [Rounding::Floor, Rounding::Ceiling] {
+            let mut cx = Context::new(12)?.with_rounding(mode);
+            let tail = cx.round(&expected);
+            cx.clear_status();
+            assert_eq!(cx.regularized_beta(&x, &shape, &tiny), tail);
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+            assert_eq!(
+                cx.regularized_beta_complement(&reflected, &tiny, &shape),
+                tail
+            );
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     Ok(())
 }
@@ -80,6 +143,32 @@ fn directed_square() -> Test {
     let z = cx.regularized_beta_complement(&x, &HALF, &Decimal::ONE);
     assert_eq!((y, z), (HALF, HALF));
     assert_eq!(cx.status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn exact_fourth_root_and_reflection() -> Test {
+    let (x, rest) = (Decimal::new(625, 4), Decimal::new(9375, 4));
+    let shape = Decimal::new(25, 2);
+    for mut cx in [Context::UNLIMITED, Context::new(6)?] {
+        for (b, lower, upper) in [
+            (Decimal::ONE, HALF, HALF),
+            (
+                Decimal::from(2),
+                Decimal::new(6171875, 7),
+                Decimal::new(3828125, 7),
+            ),
+        ] {
+            let mut oracle = cx;
+            let p = oracle.round(&lower);
+            let q = oracle.round(&upper);
+            for (t, a, b, p, q) in [(&x, &shape, &b, &p, &q), (&rest, &b, &shape, &q, &p)] {
+                assert_eq!(cx.regularized_beta(t, a, b), *p);
+                assert_eq!(cx.regularized_beta_complement(t, a, b), *q);
+                assert_eq!(cx.clear_status(), oracle.status());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -184,38 +273,35 @@ fn domain_and_exhaustion() -> Test {
     let mut large = Context::new(129)?;
     large.traps = Status::INSUFFICIENT_STORAGE;
     large.raise(Status::OVERFLOW);
-    for _ in 0..2 {
-        assert_eq!(
-            large.checked(|c| c.regularized_beta(&HALF, &HALF, &Decimal::ONE)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-    }
+    let y = large
+        .checked(|c| c.regularized_beta(&HALF, &HALF, &Decimal::ONE))
+        .map_err(|_| "wide beta")?;
+    assert_eq!(y, large.sqrt(&HALF));
     assert_eq!(
         large.status(),
-        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
     );
     let mut exact = Context::UNLIMITED;
     assert!(exact.regularized_beta(&HALF, &HALF, &Decimal::ONE).is_nan());
     assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
     for shape in [Decimal::new(1, -7), Decimal::new(1, 17)] {
-        assert!(cx.regularized_beta(&HALF, &shape, &HALF).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let y = cx.regularized_beta(&HALF, &shape, &HALF);
+        assert!(y > Decimal::ZERO && y <= Decimal::ONE);
+        assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
     }
-    assert!(
-        cx.regularized_beta(&Decimal::new(1, 1_000_001), &HALF, &HALF)
-            .is_nan()
-    );
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    let tiny = cx.regularized_beta(&Decimal::new(1, 1_000_001), &HALF, &HALF);
+    assert_eq!(tiny.adjusted(), -500001);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 
 #[test]
-fn continued_fraction_limit() -> Test {
-    // Very large, nearly central shapes need more than 1024 pairs.
+fn large_central_shapes() -> Test {
     let shape = Decimal::from(9_000_000);
     let x = Decimal::new(4_999_999_999, 10);
     let mut cx = Context::new(16)?;
-    assert!(cx.regularized_beta(&x, &shape, &shape).is_nan());
-    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    let lower = cx.regularized_beta(&x, &shape, &shape);
+    assert!(lower > Decimal::new(49999, 5) && lower < HALF);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }

@@ -1,9 +1,9 @@
 # Exact decimal text for SQLite
 
 `numkit-sqlite` provides `SqliteDecimal` with independent `rusqlite` and
-`sqlx` features. The adapter lives outside the core workspace. It writes
-SQLite **TEXT** using numkit's exact decimal display and reads the
-[decimal syntax](../../SUPPORT.md) without a rounding context.
+`sqlx` features. The adapter writes SQLite **TEXT** using numkit's exact
+decimal display and reads the [decimal syntax](../../SUPPORT.md) without
+a rounding context.
 
 Declare a TEXT column. A column declared DECIMAL or NUMERIC can turn
 `123.45000000000000000001` into a binary float at insertion. SQLite can
@@ -50,11 +50,10 @@ async fn example(db: &mut SqliteConnection) -> Result<(), Box<dyn std::error::Er
   `Decimal::total_cmp` to check representations.
 - Both drivers reject INTEGER, REAL, BLOB, invalid UTF-8 and malformed
   decimals. Use `Option<SqliteDecimal>` for SQL NULL.
-- The text reader accepts at most `MAX_PRECISION + 32` bytes, allowing
-  for punctuation, sign and exponent. The coefficient or NaN payload
-  must fit `MAX_PRECISION` digits. Apply additional application limits
-  when appropriate. The database or driver may already have buffered
-  the full field.
+- The text reader has no digit limit of its own. SQLite limits a field
+  to `SQLITE_MAX_LENGTH` bytes, one billion by default. Apply smaller
+  application limits when appropriate. The database or driver may
+  already have buffered the full field.
 - SQLite orders these values as text. Distinct scales can compare
   unequal. Use numkit for numeric sorting, aggregation and arithmetic.
   SQLite's numeric casts and built-in arithmetic can round the values.
@@ -64,6 +63,11 @@ async fn example(db: &mut SqliteConnection) -> Result<(), Box<dyn std::error::Er
 The [tests](tests/storage.rs) run each driver against SQLite in memory
 and cross-read both directions in a temporary shared database. The two
 driver versions in the lockfile use a single bundled SQLite library.
+[Shared cases](../../crates/numkit/tests/support/database_cases.rs) compare
+stored UTF-8 bytes against literal expectations and read a separate TEXT
+column supplied as bytes. For example, `-0.0000` keeps its sign and scale,
+and `NaN0007` becomes `NaN7`. Both readers reject embedded NULs and
+invalid UTF-8.
 
 ```sh
 cargo test --locked

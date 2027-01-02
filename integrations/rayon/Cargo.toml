@@ -1,21 +1,15 @@
-[workspace]
-
 [package]
 name = "numkit-rayon"
 version = "0.1.0"
-description = "Parallel exact slice sums and dot products with numkit"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+description = "Parallel decimal batches, exact slice reductions and statistics with numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd", "apr"] }
 rayon = "=1.12.0"
-
-[lints.rust]
-missing_docs = "deny"
-unsafe_code = "deny"
-
-[lints.clippy]
-wildcard_imports = "deny"

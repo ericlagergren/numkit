@@ -39,7 +39,7 @@ fn all_widths_and_kinds() -> Result<(), ConversionError> {
                         Status::EMPTY
                     }
                 );
-                #[cfg(feature = "alloc")]
+                #[cfg(feature = "apd")]
                 assert_eq!(
                     full.to_decimal().payload().unwrap().to_string(),
                     "9".repeat(<$t>::DIGITS - 1)

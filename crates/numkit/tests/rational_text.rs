@@ -1,10 +1,10 @@
 //! Exact decimal conversion, repeating cycles and explicit work limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{
     BigInt, BigUint,
     ConversionError::{self, Invalid, Range},
-    MAX_PRECISION, Rational as R,
+    Rational as R,
 };
 
 #[test]
@@ -81,28 +81,17 @@ fn malformed() {
 }
 
 #[test]
-fn limits() -> Result<(), ConversionError> {
+fn long_input() -> Result<(), ConversionError> {
+    // The allocator cannot hold these.
     for s in [
-        "1e10000000",
-        "0e-10000001",
-        "1e2147483647",
-        "1e-2147483648",
-        "1e+2147483648",
+        "1e9223372036854775807",
         "-1.2(3)E-123456789123456789123456789",
     ] {
-        assert_eq!(
-            R::parse_decimal_with_limit(s, usize::MAX),
-            Err(Range),
-            "{s}"
-        );
+        assert_eq!(R::parse_decimal(s), Err(Range), "{s}");
     }
-    let too_long = "0".repeat(MAX_PRECISION + 7);
-    assert_eq!(R::parse_decimal(&too_long), Err(Range));
-    assert_eq!(R::parse_decimal_with_limit("0", 0), Err(Range));
-    assert_eq!(R::parse_decimal_with_limit("0.1(6)", 2), Err(Range));
-    assert_eq!(R::parse_decimal_with_limit("1e0000", 4), Err(Range));
-    assert_eq!(R::parse_decimal_with_limit("1e-3", 3), Err(Range));
-    assert_eq!(R::parse_decimal_with_limit("1e-3", 4)?, R::new(1, 1000)?);
+    assert_eq!(R::parse_decimal("0e-10000001")?, R::ZERO);
+    assert_eq!(R::parse_decimal(&"0".repeat(10_000_007))?, R::ZERO);
+    assert_eq!(R::parse_decimal("1e-3")?, R::new(1, 1000)?);
     let huge = R::from_ratio(BigInt::from(1) << 8192usize, BigUint::from(3u8))?;
     assert_eq!(huge.to_repeating_decimal(8), Err(Range));
     Ok(())

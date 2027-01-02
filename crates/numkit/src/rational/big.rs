@@ -1,6 +1,7 @@
 //! Allocation-backed rationals with inline pairs through 256 bits.
 mod components;
 mod moments;
+pub use moments::RationalWeightedMoments;
 mod reductions;
 use alloc::{borrow::Cow, boxed::Box};
 use core::{
@@ -8,7 +9,7 @@ use core::{
     ops::{Add, AddAssign, Bound, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
-pub use moments::{RationalRegression, RationalVariance};
+pub use moments::{RationalHigherMoments, RationalRegression, RationalVariance};
 use num_bigint::Sign;
 pub use reductions::{RationalDot, RationalProduct, RationalSum};
 
@@ -248,14 +249,20 @@ impl Rational {
             return Err(ConversionError::NonFinite);
         }
         let (m, e) = crate::binary::finite_parts(x);
-        let neg = x.is_sign_negative();
-        // A positive shift retains the full 53-bit significand. For
-        // negative shifts the reduced denominator is exactly 2^(-e).
-        if (-255..=256 - 53).contains(&e) {
+        Ok(Self::from_reduced_dyadic(x.is_sign_negative(), m, e))
+    }
+
+    /// Construct ±m·2^e for a finite binary value or a rounding
+    /// midpoint. For e < 0 the caller has removed all factors of two.
+    pub(crate) fn from_reduced_dyadic(neg: bool, m: u64, e: i32) -> Self {
+        debug_assert!(e >= 0 || m & 1 != 0);
+        // A midpoint can use one more bit than a binary64 significand.
+        let width = (u64::BITS - m.leading_zeros()) as i32;
+        if e >= -255 && e <= 256 - width {
             use crate::limbs::{shift_left, word};
             let n = shift_left(word(m), e.max(0) as u32);
             let d = shift_left(word(1), (-e).max(0) as u32);
-            return Ok(Self::inline(neg, n, d));
+            return Self::inline(neg, n, d);
         }
         let (n, d) = if e < 0 {
             (
@@ -265,7 +272,7 @@ impl Rational {
         } else {
             ((BigUint::from(m) << e as usize).into(), Small(1))
         };
-        Ok(Self::reduced(neg, n, d))
+        Self::reduced(neg, n, d)
     }
 
     /// Round to the nearest binary32 value, breaking ties to even.
@@ -858,12 +865,14 @@ impl MulAssign for Rational {
     }
 }
 
+#[cfg(feature = "apd")]
 impl crate::Decimal {
     /// Exact numerical value without a quantum or signed zero.
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite values and expansions beyond the decimal limit.
+    /// Rejects nonfinite values. Returns [`ConversionError::Range`] if the
+    /// allocator refuses the space for the expanded power of ten.
     pub fn to_rational(&self) -> Result<Rational, ConversionError> {
         if !self.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -872,7 +881,7 @@ impl crate::Decimal {
             return Ok(Rational::ZERO);
         }
         if self.exp >= 0 {
-            if self.exp > crate::MAX_PRECISION as i64 {
+            if !crate::coeff::fits(self.exp as u64) {
                 return Err(ConversionError::Range);
             }
             return Ok(Rational::reduced(
@@ -893,6 +902,7 @@ impl crate::Decimal {
     }
 }
 
+#[cfg(feature = "apd")]
 impl Rational {
     /// Integers for direct division, retaining inline magnitudes.
     pub(super) fn operands(&self) -> (crate::Decimal, crate::Decimal) {
@@ -1201,27 +1211,22 @@ impl Rational {
     /// use numkit::{ConversionError, Rational};
     /// let x = Rational::new(-3, 2)?;
     /// assert_eq!(x.checked_powi(-3)?, Rational::new(-8, 27)?);
-    /// assert_eq!(x.checked_powi(i32::MAX), Err(ConversionError::Range));
+    /// assert_eq!(Rational::ZERO.checked_powi(-1), Err(ConversionError::DivisionByZero));
     /// # Ok::<(), ConversionError>(())
     /// ```
     ///
     /// # Errors
     ///
     /// Rejects negative powers of zero. Returns [`ConversionError::Range`]
-    /// instead of a numerator or denominator that is certain to exceed
-    /// [`MAX_PRECISION`](crate::MAX_PRECISION) digits. The bound uses bit
-    /// lengths, so a power of a small number can be up to 1.6 times as long.
+    /// if the allocator refuses the space for the result.
     pub fn checked_powi(&self, k: i32) -> Result<Self, ConversionError> {
-        /// Bits of the longest component. 3402/1024 exceeds log2(10).
-        const LIMIT: u64 = crate::MAX_PRECISION as u64 * 3402 / 1024;
         if self.zero() && k < 0 {
             return Err(ConversionError::DivisionByZero);
         }
         match k {
             0 => return Ok(Self::ONE),
-            // The general representation still needs the size check below.
-            1 if self.bounded().is_some() => return Ok(self.clone()),
-            -1 if self.bounded().is_some() => return self.checked_recip(),
+            1 => return Ok(self.clone()),
+            -1 => return self.checked_recip(),
             _ => {}
         }
         let e = k.unsigned_abs();
@@ -1236,10 +1241,9 @@ impl Rational {
             }
         }
         let p = self.parts();
-        // x >= 2^(bits - 1), so this never rejects a shorter result.
+        // Three bits hold less than one digit.
         let bits = p.n.as_big().bits().max(p.d.as_big().bits());
-        let bits = bits.saturating_sub(1);
-        if bits.saturating_mul(e.into()) > LIMIT {
+        if !crate::coeff::fits(bits.saturating_mul(e.into()) / 3) {
             return Err(ConversionError::Range);
         }
         // Powers of coprime components stay coprime.

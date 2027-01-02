@@ -9,14 +9,14 @@
 use core::fmt;
 
 use crate::{
-    Bid32, ConversionError, DecimalArithmetic, DecimalConvert, DecimalExpRound, DecimalInterchange,
-    DecimalMean, DecimalOperand, Rounding,
+    Arithmetic, Bid32, ConversionError, Convert, DecimalExpRound, DecimalInterchange, Mean,
+    Operand, Rounding,
     Rounding::{Ceiling, Floor},
     Status,
     operators::{accumulate, check, negate, operators},
 };
-#[cfg(feature = "alloc")]
-use crate::{Context, Decimal};
+#[cfg(feature = "apd")]
+use crate::{Classify, Context, Decimal, FloatContext};
 
 /// A pair of ordered, finite endpoints. Both endpoints are included.
 ///
@@ -54,7 +54,7 @@ negate!([T: IntervalEndpoint] Interval<T>, []; |a| check(a.try_neg()));
 accumulate!([T: IntervalEndpoint] Interval<T>, []; check(Self::singleton(T::ORIGIN)), check(Self::enclose(&Bid32::ONE)));
 
 // Sums and products are exact. Quotients use the default precision.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 operators! {
     [] Interval<Decimal>, [];
     + |a, b| check(a.add_with(b, &mut { Context::UNLIMITED }));
@@ -62,15 +62,15 @@ operators! {
     * |a, b| check(a.mul_with(b, &mut { Context::UNLIMITED }));
     / |a, b| check(a.div_with(b, &mut { Context::DEFAULT }));
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 negate!([] Interval<Decimal>, []; |a| check(a.clone().try_neg()));
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 accumulate!([] Interval<Decimal>, []; check(Self::singleton(Decimal::ZERO)), check(Self::singleton(Decimal::ONE)));
 
 /// Types with directed arithmetic suitable for interval endpoints.
 /// Implemented by the fixed-width numeric types, including runtime scales.
-pub trait IntervalEndpoint: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed {}
-impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEndpoint for T {}
+pub trait IntervalEndpoint: Arithmetic + Convert + Copy + sealed::Directed {}
+impl<T: Arithmetic + Convert + Copy + sealed::Directed> IntervalEndpoint for T {}
 
 /// A destination with monotone numerical rounding for [`Interval::try_round_to`].
 ///
@@ -80,40 +80,76 @@ impl<T: DecimalArithmetic + DecimalConvert + Copy + sealed::Directed> IntervalEn
 pub trait IntervalTarget: IntervalEndpoint + sealed::Round {}
 impl<T: IntervalEndpoint + sealed::Round> IntervalTarget for T {}
 
+/// Decimal places for a positive point within half the first rounding gap.
+#[cfg(any(feature = "apb", feature = "real"))]
+pub(crate) const fn rounding_proxy_scale<D: IntervalTarget>() -> i64 {
+    // One fractional place also suffices when the quantum is an integer.
+    let scale = 1 - D::MIN_QUANTUM_EXPONENT;
+    if scale < 1 { 1 } else { scale }
+}
+
+#[cfg(feature = "apd")]
+mod atan;
 mod cancel;
 mod functions;
+mod overlap;
 pub(crate) use functions::reciprocal;
+pub use overlap::Overlap;
 mod powers;
+#[cfg(feature = "apd")]
+mod queries;
 mod relations;
+#[cfg(feature = "apd")]
+mod roots;
 mod text;
 mod trig;
 
 /// Keep all outward rounding in the existing decimal kernels.
 mod sealed {
     use crate::{
-        Compact64, ConversionError, DecimalConvert, DecimalFixed, DecimalInterchange,
-        DecimalOperand, DotNetDecimal, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric,
-        Rounding, Scaled96, Scaled128, Scaled256,
+        Compact64, ConversionError, Convert, DecimalFixed, DecimalInterchange, DotNetDecimal,
+        Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Numeric, Operand, Rounding, Scaled96,
+        Scaled128, Scaled256,
     };
 
     /// Reject overflow even if the requested mode saturates to a finite word.
-    pub trait Round: DecimalConvert {
+    pub trait Round: Convert {
+        /// Exponent of the gap between zero and the least positive value.
+        const MIN_QUANTUM_EXPONENT: i64;
+
         /// Round an endpoint onto the destination grid.
-        fn round_bound(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError> {
+        fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             Self::try_from_rounded(x, mode)
         }
     }
     impl<T: DecimalInterchange> Round for T {
-        fn round_bound(x: &impl DecimalOperand, mode: Rounding) -> Result<Self, ConversionError> {
+        const MIN_QUANTUM_EXPONENT: i64 = T::EMIN - T::DIGITS as i64 + 1;
+
+        fn round_bound(x: &impl Operand, mode: Rounding) -> Result<Self, ConversionError> {
             super::finite(Self::try_from_with_status(x, mode)?)
         }
     }
-    impl<const S: i16> Round for Fixed32<S> {}
-    impl<const S: i16> Round for Fixed64<S> {}
-    impl<const S: i16> Round for Fixed96<S> {}
-    impl<const S: i16> Round for Fixed128<S> {}
-    impl<const S: i16> Round for Fixed256<S> {}
-    impl<const P: i16, const S: i16> Round for Numeric<P, S> where (): crate::NumericPrecision<P> {}
+    impl<const S: i16> Round for Fixed32<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed64<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed96<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed128<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const S: i16> Round for Fixed256<S> {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
+    impl<const P: i16, const S: i16> Round for Numeric<P, S>
+    where
+        (): crate::NumericPrecision<P>,
+    {
+        const MIN_QUANTUM_EXPONENT: i64 = -(S as i64);
+    }
 
     /// Endpoints are finite and all operations are fallible.
     pub trait Directed: Sized {
@@ -232,7 +268,7 @@ mod sealed {
 
 /// Preserve directed underflow. A saturated endpoint on overflow or
 /// an undecided elementary result cannot certify a finite interval.
-fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionError> {
+pub(crate) fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionError> {
     if f.contains(Status::OVERFLOW) || f.contains(Status::INSUFFICIENT_STORAGE) {
         return Err(ConversionError::Range);
     }
@@ -242,11 +278,14 @@ fn finite<T: DecimalInterchange>((x, f): (T, Status)) -> Result<T, ConversionErr
     Ok(x)
 }
 
+#[cfg(feature = "apd")]
+mod hyperbolic;
 mod inverse;
+mod logarithm;
 
 /// Opposite zeros compare equal numerically, but a rounding decision
 /// needs both signs. Keep the first quantum on all other ties.
-pub(crate) fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
+pub(crate) fn min<T: Arithmetic>(a: T, b: T) -> T {
     if b < a || (a.is_zero() && b.is_zero() && !a.is_sign_negative() && b.is_sign_negative()) {
         b
     } else {
@@ -255,7 +294,7 @@ pub(crate) fn min<T: DecimalArithmetic>(a: T, b: T) -> T {
 }
 
 /// Prefer positive zero for the upper bound when both signs occur.
-pub(crate) fn max<T: DecimalArithmetic>(a: T, b: T) -> T {
+pub(crate) fn max<T: Arithmetic>(a: T, b: T) -> T {
     if b > a || (a.is_zero() && b.is_zero() && a.is_sign_negative() && !b.is_sign_negative()) {
         b
     } else {
@@ -263,7 +302,7 @@ pub(crate) fn max<T: DecimalArithmetic>(a: T, b: T) -> T {
     }
 }
 
-impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Construct a closed interval, retaining the supplied endpoint quanta.
     ///
     /// # Errors
@@ -296,7 +335,7 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
     /// # Errors
     ///
     /// Both endpoints must fit and be finite.
-    pub fn enclose(x: &impl DecimalOperand) -> Result<Self, ConversionError> {
+    pub fn enclose(x: &impl Operand) -> Result<Self, ConversionError> {
         Self::new(
             T::try_from_rounded(x, Floor)?,
             T::try_from_rounded(x, Ceiling)?,
@@ -352,6 +391,24 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
         Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
     }
 
+    /// Check whether all values round to the same finite value in the
+    /// endpoints' own radix. Both endpoints must agree on the sign of zero.
+    /// The target's status is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Rejects overflow, including saturation, or exhausted context limits.
+    #[cfg(feature = "apd")]
+    pub fn try_round_in<C: FloatContext<Value = T>>(
+        &self,
+        cx: &C,
+    ) -> Result<Option<T>, ConversionError> {
+        let mut work = *cx;
+        let lo = directed(&mut work, cx.rounding(), |c| c.round(&self.lo))?;
+        let hi = directed(&mut work, cx.rounding(), |c| c.round(&self.hi))?;
+        Ok((lo == hi && lo.is_sign_negative() == hi.is_sign_negative()).then_some(lo))
+    }
+
     /// Check whether every value rounds to one finite decimal in `cx`.
     ///
     /// As with [`Self::try_round_to`], the endpoints must agree in value and
@@ -365,14 +422,16 @@ impl<T: DecimalArithmetic + DecimalConvert> Interval<T> {
     /// Rejects overflow, including saturation, or exhausted context limits.
     ///
     /// ```
+    /// # #[cfg(feature = "apr")] {
     /// use numkit::{Context, Decimal, Interval, Rational};
     /// let mut work = Context::new(5)?;
     /// let x = Interval::from_rational(&Rational::new(1, 3)?, &mut work)?;
     /// let target = Context::new(2)?;
     /// assert_eq!(x.try_round_with(&target)?, Some(Decimal::new(33, 2)));
+    /// # }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     pub fn try_round_with(&self, cx: &Context) -> Result<Option<Decimal>, ConversionError> {
         let mut work = *cx;
         let lo = directed(&mut work, cx.rounding, |c| c.round(&self.lo.as_decimal()))?;
@@ -604,7 +663,7 @@ impl<T: IntervalEndpoint> Interval<T> {
     }
 }
 
-impl<T: IntervalEndpoint + DecimalMean> Interval<T> {
+impl<T: IntervalEndpoint + Mean> Interval<T> {
     /// Arithmetic midpoint with a single round to nearest, ties to even.
     ///
     /// The mean kernel accumulates the endpoints exactly before dividing
@@ -719,12 +778,12 @@ impl<T: fmt::Display> fmt::Display for Interval<T> {
 
 /// Evaluate one endpoint with fresh flags. Merge into the caller, but never
 /// mistake an earlier overflow for a failure of this operation.
-#[cfg(feature = "alloc")]
-pub(crate) fn directed(
-    cx: &mut Context,
+#[cfg(feature = "apd")]
+pub(crate) fn directed<C: FloatContext>(
+    cx: &mut C,
     rounding: Rounding,
-    op: impl FnOnce(&mut Context) -> Decimal,
-) -> Result<Decimal, ConversionError> {
+    op: impl FnOnce(&mut C) -> C::Value,
+) -> Result<C::Value, ConversionError> {
     let mut work = cx.with_rounding(rounding);
     work.clear_status();
     let x = op(&mut work);
@@ -752,17 +811,21 @@ pub(crate) fn directed(
 /// assert_eq!(root.to_string(), "[1.4142, 1.4143]");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[cfg(feature = "alloc")]
-impl Interval<Decimal> {
+#[cfg(feature = "apd")]
+impl<T: Arithmetic + Convert> Interval<T> {
     /// Enclose a rational with one division per endpoint.
     ///
     /// # Errors
     ///
     /// Both bounds must fit the context.
-    pub fn from_rational(x: &crate::Rational, cx: &mut Context) -> Result<Self, ConversionError> {
+    #[cfg(feature = "apr")]
+    pub fn from_rational(
+        x: &crate::Rational,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Self::new(
-            directed(cx, Floor, |c| x.to_decimal(c))?,
-            directed(cx, Ceiling, |c| x.to_decimal(c))?,
+            directed(cx, Floor, |c| c.rational(x))?,
+            directed(cx, Ceiling, |c| c.rational(x))?,
         )
     }
 
@@ -771,11 +834,179 @@ impl Interval<Decimal> {
     /// # Errors
     ///
     /// Both bounds must fit the context.
-    pub fn round_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+    pub fn round_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
         Self::new(
             directed(cx, Floor, |c| c.round(&self.lo))?,
             directed(cx, Ceiling, |c| c.round(&self.hi))?,
         )
+    }
+
+    /// Upper bound on the distance between the endpoints.
+    ///
+    /// # Errors
+    ///
+    /// The width must fit the context.
+    pub fn width_with(&self, cx: &mut impl FloatContext<Value = T>) -> Result<T, ConversionError> {
+        directed(cx, Ceiling, |c| c.sub(&self.hi, &self.lo))
+    }
+
+    /// Enclose the sum.
+    ///
+    /// # Errors
+    ///
+    /// Both bounds must fit the context.
+    pub fn add_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.add(&self.lo, &b.lo))?,
+            directed(cx, Ceiling, |c| c.add(&self.hi, &b.hi))?,
+        )
+    }
+
+    /// Enclose the difference.
+    ///
+    /// # Errors
+    ///
+    /// Both bounds must fit the context.
+    pub fn sub_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.sub(&self.lo, &b.hi))?,
+            directed(cx, Ceiling, |c| c.sub(&self.hi, &b.lo))?,
+        )
+    }
+
+    /// Enclose products of two independent values.
+    ///
+    /// # Errors
+    ///
+    /// Both bounds must fit the context.
+    pub fn mul_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        self.corners(b, |x, y, r| directed(cx, r, |c| c.mul(x, y)))
+    }
+
+    /// Enclose `self * b + addend` with one rounding at each corner.
+    ///
+    /// # Errors
+    ///
+    /// Both final bounds must fit the context.
+    pub fn mul_add_with(
+        &self,
+        b: &Self,
+        addend: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        self.corners(b, |x, y, r| {
+            let z = if r == Floor { &addend.lo } else { &addend.hi };
+            directed(cx, r, |c| c.fma(x, y, z))
+        })
+    }
+
+    /// Enclose quotients over a strictly positive or negative divisor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::DivisionByZero`] if the divisor contains
+    /// zero. Both bounds must fit the context.
+    pub fn div_with(
+        &self,
+        b: &Self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        if b.contains_zero() {
+            return Err(ConversionError::DivisionByZero);
+        }
+        self.corners(b, |x, y, r| directed(cx, r, |c| c.div(x, y)))
+    }
+
+    /// Enclose squares of a single variable.
+    ///
+    /// # Errors
+    ///
+    /// Both bounds must fit the context.
+    pub fn square_with<C: FloatContext<Value = T>>(
+        &self,
+        cx: &mut C,
+    ) -> Result<Self, ConversionError> {
+        let (a, b) = if self.lo.total_cmp_abs(&self.hi).is_gt() {
+            (&self.hi, &self.lo)
+        } else {
+            (&self.lo, &self.hi)
+        };
+        Self::new(
+            if self.contains_zero() {
+                directed(cx, Floor, |c| c.round(&C::ZERO))?
+            } else {
+                directed(cx, Floor, |c| c.mul(a, a))?
+            },
+            directed(cx, Ceiling, |c| c.mul(b, b))?,
+        )
+    }
+
+    /// Enclose square roots, overriding the ordinary nearest-even rule.
+    ///
+    /// # Errors
+    ///
+    /// Rejects any negative part of the domain or unrepresentable bounds.
+    pub fn sqrt_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Self, ConversionError> {
+        if self.lo.is_sign_negative() && !self.lo.is_zero() {
+            return Err(ConversionError::Invalid);
+        }
+        Self::new(
+            directed(cx, Floor, |c| c.sqrt_round(&self.lo, Floor))?,
+            directed(cx, Ceiling, |c| c.sqrt_round(&self.hi, Ceiling))?,
+        )
+    }
+}
+
+#[cfg(feature = "apd")]
+impl Interval<Decimal> {
+    /// The closed probability domain.
+    #[cfg(feature = "special")]
+    pub(crate) const UNIT: Self = Self {
+        lo: Decimal::ZERO,
+        hi: Decimal::ONE,
+    };
+
+    /// An exact constant given by a decimal coefficient and scale.
+    pub(crate) const fn decimal_point(value: i128, scale: i32) -> Self {
+        Self {
+            lo: Decimal::new(value, scale),
+            hi: Decimal::new(value, scale),
+        }
+    }
+
+    /// Lift a decimal whose finiteness has already been established.
+    pub(crate) fn finite_point(x: Decimal) -> Self {
+        debug_assert!(x.is_finite());
+        Self {
+            lo: x.clone(),
+            hi: x,
+        }
+    }
+
+    /// Decimal endpoints support exact negation without a range limit.
+    pub(crate) fn reflected(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
     }
 
     /// Enclose the natural logarithm on a strictly positive interval.
@@ -805,99 +1036,6 @@ impl Interval<Decimal> {
         )
     }
 
-    /// Upper bound on the distance between the endpoints.
-    ///
-    /// # Errors
-    ///
-    /// The width must fit the context.
-    pub fn width_with(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
-        directed(cx, Ceiling, |c| c.sub(&self.hi, &self.lo))
-    }
-
-    /// Enclose the sum.
-    ///
-    /// # Errors
-    ///
-    /// Both bounds must fit the context.
-    pub fn add_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::new(
-            directed(cx, Floor, |c| c.add(&self.lo, &b.lo))?,
-            directed(cx, Ceiling, |c| c.add(&self.hi, &b.hi))?,
-        )
-    }
-
-    /// Enclose the difference.
-    ///
-    /// # Errors
-    ///
-    /// Both bounds must fit the context.
-    pub fn sub_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        Self::new(
-            directed(cx, Floor, |c| c.sub(&self.lo, &b.hi))?,
-            directed(cx, Ceiling, |c| c.sub(&self.hi, &b.lo))?,
-        )
-    }
-
-    /// Enclose products of two independent values.
-    ///
-    /// # Errors
-    ///
-    /// Both bounds must fit the context.
-    pub fn mul_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        self.corners(b, |x, y, r| directed(cx, r, |c| c.mul(x, y)))
-    }
-
-    /// Enclose `self * b + addend` with one rounding at each corner.
-    ///
-    /// # Errors
-    ///
-    /// Both final bounds must fit the context.
-    pub fn mul_add_with(
-        &self,
-        b: &Self,
-        addend: &Self,
-        cx: &mut Context,
-    ) -> Result<Self, ConversionError> {
-        self.corners(b, |x, y, r| {
-            let z = if r == Floor { &addend.lo } else { &addend.hi };
-            directed(cx, r, |c| c.fma(x, y, z))
-        })
-    }
-
-    /// Enclose quotients over a strictly positive or negative divisor.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ConversionError::DivisionByZero`] if the divisor contains
-    /// zero. Both bounds must fit the context.
-    pub fn div_with(&self, b: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
-        if b.contains_zero() {
-            return Err(ConversionError::DivisionByZero);
-        }
-        self.corners(b, |x, y, r| directed(cx, r, |c| c.div(x, y)))
-    }
-
-    /// Enclose squares of a single variable.
-    ///
-    /// # Errors
-    ///
-    /// Both bounds must fit the context.
-    pub fn square_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
-        let (a, b) = if self.lo.total_cmp_abs(&self.hi).is_gt() {
-            (&self.hi, &self.lo)
-        } else {
-            (&self.lo, &self.hi)
-        };
-        Self::new(
-            if self.contains_zero() {
-                directed(cx, Floor, |c| c.round(&Decimal::ZERO))?
-            } else {
-                directed(cx, Floor, |c| c.mul(a, a))?
-            },
-            directed(cx, Ceiling, |c| c.mul(b, b))?,
-        )
-    }
-
     /// Enclose the natural exponential. Since it is increasing, round
     /// the exponential of the lower endpoint down and the upper one up
     /// using [`Context::exp_certified`].
@@ -921,18 +1059,41 @@ impl Interval<Decimal> {
         )
     }
 
-    /// Enclose square roots, overriding the ordinary nearest-even rule.
+    /// Enclose two raised to each value. Small integer powers round
+    /// once from an exact decimal coefficient. Other inputs use directed
+    /// logarithms and exponentials and can give a wider enclosure.
+    ///
+    /// ```
+    /// use numkit::{Context, Decimal, Interval};
+    /// let x = Interval::new(Decimal::from(-3), Decimal::new(5, 1))?;
+    /// let y = x.exp2_with(&mut Context::new(4)?)?;
+    /// assert_eq!(y.into_bounds(), (Decimal::new(125, 3), Decimal::new(1415, 3)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
-    /// Rejects any negative part of the domain or unrepresentable bounds.
-    pub fn sqrt_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
-        if self.lo < Decimal::ZERO {
-            return Err(ConversionError::Invalid);
-        }
+    /// Rejects overflow and results that exceed memory. An exact context
+    /// accepts only integer exponents.
+    pub fn exp2_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
         Self::new(
-            directed(cx, Floor, |c| c.sqrt_round(&self.lo, Floor))?,
-            directed(cx, Ceiling, |c| c.sqrt_round(&self.hi, Ceiling))?,
+            directed(cx, Floor, |c| c.exp2_bound(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp2_bound(&self.hi))?,
+        )
+    }
+
+    /// Enclose ten raised to each value. Integer exponents use a decimal
+    /// shift. For fractional inputs outward estimates of x·ln(10) followed
+    /// by [`Context::exp_certified`] can widen the enclosure.
+    ///
+    /// # Errors
+    ///
+    /// Rejects finite overflow and results that exceed memory. An exact
+    /// context accepts only integer exponents.
+    pub fn exp10_with(&self, cx: &mut Context) -> Result<Self, ConversionError> {
+        Self::new(
+            directed(cx, Floor, |c| c.exp10_bound(&self.lo))?,
+            directed(cx, Ceiling, |c| c.exp10_bound(&self.hi))?,
         )
     }
 }

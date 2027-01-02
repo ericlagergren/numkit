@@ -1,16 +1,17 @@
-[workspace]
-
 [package]
 name = "numkit-schemars"
 version = "0.1.0"
 description = "JSON Schemas for numkit's decimal and rational strings"
-edition = "2024"
-rust-version = "1.94"
-license = "BSD-3-Clause"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
-numkit = { path = "../../crates/numkit", default-features = false, features = ["alloc", "serde"] }
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd", "apr", "serde"] }
 schemars = { version = "1.2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 
@@ -18,10 +19,3 @@ serde = { version = "1", features = ["derive"] }
 schemars = "1.2"
 serde_json = "1"
 jsonschema = { version = "0.67", default-features = false }
-
-[lints.rust]
-missing_docs = "deny"
-unsafe_code = "deny"
-
-[lints.clippy]
-wildcard_imports = "deny"

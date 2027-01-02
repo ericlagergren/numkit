@@ -2,14 +2,14 @@
 use core::{fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalMath, DotNetDecimal, Dpd32, Dpd64,
-    Dpd128, ExactSum, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Rounding,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128,
+    ExactSum, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext, Math, Rounding,
     Scaled96, Scaled128, Scaled256, Status,
 };
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 type Checked<T> = core::result::Result<T, ConversionError>;
 
-fn common<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn common<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let xs = ["1.00".parse::<T>()?, "0".parse()?, "0".parse()?];
     assert_eq!(T::try_mean_exact(&xs), Err(ConversionError::Inexact));
     let (n, s) = T::try_mean_round(&xs, Rounding::HalfEven)?;
@@ -60,7 +60,7 @@ fn parity() -> Result {
         Scaled256,
         DotNetDecimal
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     common::<numkit::Decimal>()?;
     Ok(())
 }
@@ -102,7 +102,7 @@ fn signs_and_ties() -> Result {
     assert!(cx.status().contains(Status::UNDERFLOW | Status::INEXACT));
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn zero_keeps_sign_and_preferred_scale() -> Result {
     use numkit::Decimal;
@@ -145,7 +145,7 @@ fn sparse_cancellation_and_merge() -> Result {
     assert_eq!(sum.mean_round(Rounding::HalfEven)?.0, Fixed256::MIN);
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn against_exact_integer_sum() -> Result {
     use numkit::{Context, Decimal};
@@ -172,7 +172,7 @@ fn against_exact_integer_sum() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn wide_means_match_streaming_in_every_order() -> Result {
     use numkit::Bid256 as B;

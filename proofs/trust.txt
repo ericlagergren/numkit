@@ -1,0 +1,18 @@
+proofs/limb_steps.rs kani:limbs::steps::proofs::wrapped_words pub assume_specification [u64::overflowing_add] (x: u64, y: u64) -> (z: (u64, bool)) ensures x+y == z.0+bit(z.1)*18446744073709551616;
+proofs/limb_steps.rs kani:limbs::steps::proofs::wrapped_words pub assume_specification [u64::overflowing_sub] (x: u64, y: u64) -> (z: (u64, bool)) ensures x-y == z.0-bit(z.1)*18446744073709551616;
+proofs/limb_steps.rs kani:limbs::steps::proofs::wrapped_pairs pub assume_specification [u128::overflowing_add] (x: u128, y: u128) -> (z: (u128, bool)) ensures x+y == z.0+bit(z.1)*340282366920938463463374607431768211456;
+proofs/limb_steps.rs kani:limbs::steps::proofs::wrapped_pairs pub assume_specification [u128::overflowing_sub] (x: u128, y: u128) -> (z: (u128, bool)) ensures x-y == z.0-bit(z.1)*340282366920938463463374607431768211456;
+proofs/limb_loops.rs kani:limbs::steps::proofs::rounded_up pub assume_specification [u32::div_ceil] (x: u32, y: u32) -> (z: u32) requires y == 64, ensures z == (x+63)/64;
+proofs/limb_sums.rs kani:limbs::steps::proofs::powers_of_ten pub assume_specification [u64::pow] (x: u64, n: u32) -> (z: u64) requires x == 10, n <= 19, ensures z == pow(10,n as nat);
+proofs/limb_layouts.rs entries_are_sound pub(crate) axiom fn entries_32() ensures entries::<K32,1>(16,7,39);
+proofs/limb_layouts.rs entries_are_sound pub(crate) axiom fn entries_64() ensures entries::<K64,1>(16,7,39);
+proofs/limb_layouts.rs entries_are_sound pub(crate) axiom fn entries_96() ensures entries::<K96,2>(34,25,78);
+proofs/limb_layouts.rs entries_are_sound pub(crate) axiom fn entries_128() ensures entries::<K128,2>(34,25,78);
+proofs/limb_layouts.rs entries_are_sound pub(crate) axiom fn entries_256() ensures entries::<K256,4>(70,70,155);
+crates/numkit/src/interchange/kernel/layout.rs entries_are_sound const TEN: &'static [$crate::limbs::Pair<$n>] = TEN;
+crates/numkit/src/interchange/kernel/layout.rs entries_are_sound const CUT: &'static [$crate::limbs::Reciprocal<$n>] = &CUT;
+crates/numkit/src/interchange/kernel/layout.rs entries_are_sound const FAR: &'static [$crate::limbs::Far<$n>] = &FAR;
+crates/numkit/src/interchange/kernel/layout.rs entries_are_sound const LIMIT: [u64; $n] = TEN[Self::P].0;
+crates/numkit/src/interchange/kernel/layout.rs entries_are_sound const DECADE: [u64; $n] = TEN[Self::P - 1].0;
+crates/numkit/src/limbs/cuts.rs entries_are_sound #[cfg_attr(verus_keep_ghost, verus_spec(ensures ok))] const fn check(ok: bool) { assert!(ok); }
+crates/numkit/src/limbs/long_division.rs verus:long_division::divide const fn native() -> bool { cfg!(target_arch = "x86_64") }

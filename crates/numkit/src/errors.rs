@@ -52,7 +52,7 @@ impl fmt::Display for ParseError {
 impl core::error::Error for ParseError {}
 
 /// Reason that two arbitrary-precision decimals have no available exact quotient.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExactDivisionError {
     /// At least one input is an infinity or NaN.
@@ -65,7 +65,7 @@ pub enum ExactDivisionError {
     Limit,
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl fmt::Display for ExactDivisionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -77,5 +77,5 @@ impl fmt::Display for ExactDivisionError {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl core::error::Error for ExactDivisionError {}

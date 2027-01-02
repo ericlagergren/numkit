@@ -3,7 +3,7 @@
 use core::ops::Bound;
 
 use super::{Wide, divide, greater};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::BigUint;
 
 /// Operations on the bounded recurrence. An open interval can require
@@ -38,7 +38,7 @@ mod fixed {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 /// Exact arbitrary-precision recurrence operations.
 mod big {
     use num_integer::Integer;
@@ -114,7 +114,7 @@ macro_rules! simplest {
     };
 }
 simplest!(interval, fixed, Wide, Wide::ONE, Wide::ZERO, const);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 simplest!(
     big_interval,
     big,
@@ -199,7 +199,7 @@ macro_rules! bounds {
     };
 }
 bounds!(bounded, fixed, Wide, Wide::ONE, Wide::ZERO, const);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 bounds!(big_bounded, big, BigUint, BigUint::from(1u8), BigUint::ZERO,);
 
 /// The same budget recurrence for the full numerator and denominator

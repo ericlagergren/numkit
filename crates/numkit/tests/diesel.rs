@@ -5,7 +5,9 @@ use diesel::{
     ExpressionMethods, Insertable, QueryDsl, Queryable, Selectable, debug_query,
     deserialize::FromStaticSqlRow, pg::Pg, sql_types,
 };
-use numkit::{Bid128, Decimal, Fixed64, Numeric, Scaled128};
+#[cfg(feature = "apd")]
+use numkit::Decimal;
+use numkit::{Bid128, Fixed64, Numeric, Scaled128};
 
 diesel::table! {
     prices (id) {
@@ -31,11 +33,15 @@ const fn loads<T: FromStaticSqlRow<sql_types::Numeric, Pg>>() {}
 #[test]
 fn queries() {
     const {
+        #[cfg(feature = "apd")]
         loads::<Decimal>();
         loads::<Scaled128>();
         loads::<Numeric<38, 9>>();
     }
+    #[cfg(feature = "apd")]
     let limit: Decimal = "10.50".parse().unwrap();
+    #[cfg(not(feature = "apd"))]
+    let limit = Fixed64::<2>::from_raw(1050);
     let query = prices::table
         .filter(prices::amount.gt(&limit))
         .filter(prices::tip.eq(Scaled128::new(-15, 1)));

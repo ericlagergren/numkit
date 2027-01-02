@@ -1,5 +1,5 @@
 //! Real Riemann zeta, including both sides of the pole.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -13,7 +13,8 @@ fn independent_mpmath_values() -> Test {
         let s: Decimal = input.parse()?;
         let expected: Decimal = reference.parse()?;
         for r in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
-            let mut cx = Context::new(40)?.with_rounding(r);
+            let precision = if input == "-1025" { 256 } else { 40 };
+            let mut cx = Context::new(precision)?.with_rounding(r);
             let mut exact = cx;
             assert_eq!(
                 cx.zeta(&s),
@@ -25,7 +26,7 @@ fn independent_mpmath_values() -> Test {
         }
         count += 1;
     }
-    assert_eq!(count, 25);
+    assert_eq!(count, 34);
     Ok(())
 }
 
@@ -89,14 +90,165 @@ fn special_cases_and_limits() -> Test {
     assert!(c.zeta(&Decimal::NEG_INFINITY).is_nan());
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     for mut c in [Context::UNLIMITED, Context::new(129)?] {
-        assert!(c.zeta(&Decimal::from(3)).is_nan());
+        let y = c.zeta(&Decimal::from(3));
+        if numkit::FloatContext::is_unlimited(&c) {
+            assert!(y.is_nan());
+            assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(y.is_finite() && y.precision() == 129);
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+    }
+    for mut c in [Context::UNLIMITED, Context::new(257)?] {
+        assert!(c.zeta(&Decimal::new(-15, 1)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    let mut c = Context::new(20)?;
-    for s in [Decimal::from(-1025), Decimal::new(-15, 1)] {
-        assert!(c.zeta(&s).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut c = Context::UNLIMITED;
+    assert!(c.zeta(&Decimal::from(-1025)).is_nan());
+    assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
+    Ok(())
+}
+
+#[test]
+fn reflection_range_and_rounding() -> Test {
+    let flags = Status::OVERFLOW | Status::INEXACT | Status::ROUNDED;
+    let mut c = Context::new(12)?.with_exponents(-2, 2)?;
+    let largest: Decimal = "999.999999999".parse()?;
+    for (s, negative) in [
+        ("-1025", true),
+        ("-1027", false),
+        ("-9223372036854775809", true),
+        ("-9223372036854775811", false),
+    ] {
+        let s: Decimal = s.parse()?;
+        c.rounding = Rounding::HalfEven;
+        assert_eq!(c.zeta(&s), Decimal::INFINITY.with_sign(negative));
+        assert_eq!(c.clear_status(), flags);
+        c.rounding = Rounding::Down;
+        assert_eq!(c.zeta(&s), largest.clone().with_sign(negative));
+        assert_eq!(c.clear_status(), flags);
     }
+
+    let tiny: Decimal = "-1e-999999999999999999".parse()?;
+    let half = Decimal::new(-5, 1);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.zeta(&tiny), c.next_plus(&half));
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    c.rounding = Rounding::Floor;
+    assert_eq!(c.zeta(&tiny), half);
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn negative_odd_beyond_historical_limit() -> Test {
+    // Adjacent 50-digit bounds from FLINT's exact -B_1026 / 1026.
+    for (mode, expected) in [
+        (
+            Rounding::Floor,
+            "-12974490468739322867304423000893702133243984595432e1775",
+        ),
+        (
+            Rounding::Ceiling,
+            "-12974490468739322867304423000893702133243984595431e1775",
+        ),
+    ] {
+        let mut c = Context::new(50)?.with_rounding(mode);
+        assert_eq!(c.zeta(&Decimal::from(-1025)), expected.parse::<Decimal>()?);
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn reflection_near_a_rounding_midpoint() -> Test {
+    // At 120 digits, mpmath places the preimage of −1/4 between
+    // these inputs. The first two images differ from −1/4 by less
+    // than 5e−44, on opposite sides of the one-digit rounding tie.
+    let mut c = Context::new(1)?;
+    for (input, expected) in [
+        (
+            "-0.3933994350022391901258261224682596937245001424201985679058700927041483536825744",
+            Decimal::new(-3, 1),
+        ),
+        (
+            "-0.3933994350022391901258261224682596937245003424201985679058700927041483536825744",
+            Decimal::new(-2, 1),
+        ),
+    ] {
+        assert_eq!(c.zeta(&input.parse::<Decimal>()?), expected);
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    let closer: Decimal =
+        "-0.3933994350022391901258261224682596937245002424201985679058699927041483536825744"
+            .parse()?;
+    // If the work limit prevents resolving the closer case, signal it
+    // explicitly. A finite result must round below the midpoint.
+    let result = c.zeta(&closer);
+    if result.is_nan() {
+        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    } else {
+        assert_eq!(result, Decimal::new(-3, 1));
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn reflection_overflow_before_large_argument_shortcut() -> Test {
+    // |ζ(−m)| = 2 Γ(m + 1) ζ(m + 1) / (2π)^(m+1) for odd m.
+    // For these inputs Stirling's lower bound exceeds the default range.
+    // The sign is positive for m ≡ 3 (mod 4) and negative for m ≡ 1.
+    let mut c = Context::new(12)?;
+    for (s, expected) in [
+        (Decimal::from(-99_999_999_999_999_999i64), Decimal::INFINITY),
+        (
+            Decimal::from(-99_999_999_999_999_997i64),
+            Decimal::NEG_INFINITY,
+        ),
+    ] {
+        assert_eq!(c.zeta(&s), expected);
+        assert_eq!(
+            c.clear_status(),
+            Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn reflected_trivial_zero_with_narrow_exponents() -> Test {
+    // ζ′(−2) = −ζ(3)/(4π²). The two arguments give opposite signs
+    // with magnitudes smaller than the least destination subnormal.
+    let below: Decimal = "-2.00000000000000000000000000000001".parse()?;
+    let above: Decimal = "-1.99999999999999999999999999999999".parse()?;
+    let mut c = Context::new(4)?.with_exponents(-2, 2)?;
+    let tiny = Decimal::new(1, 5);
+    let zero = Decimal::new(0, 5);
+    let flags = Status::INEXACT | Status::ROUNDED | Status::SUBNORMAL | Status::UNDERFLOW;
+    for (s, rounding, expected) in [
+        (&below, Rounding::Floor, zero.clone()),
+        (&below, Rounding::Ceiling, tiny.clone()),
+        (&above, Rounding::Floor, -tiny),
+        (&above, Rounding::Ceiling, -zero),
+    ] {
+        c.rounding = rounding;
+        assert!(c.zeta(s).total_cmp(&expected).is_eq());
+        let expected_flags = if expected.is_zero() {
+            flags | Status::CLAMPED
+        } else {
+            flags
+        };
+        assert_eq!(c.clear_status(), expected_flags);
+    }
+    Ok(())
+}
+
+#[test]
+fn excessive_zeta_workspace_signals_storage() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION - 64)?;
+    assert!(c.zeta(&Decimal::from(2)).is_nan());
+    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 

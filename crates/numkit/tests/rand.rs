@@ -185,7 +185,7 @@ fn rational_grids() {
     check::<Rational64>(64);
     check::<Rational128>(128);
     check::<Rational256>(256);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     check::<numkit::Rational>(512);
     // Count exact eighths on the unit grid after reduction.
     let mut counts = [0u32; 8];

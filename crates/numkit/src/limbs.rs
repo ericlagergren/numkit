@@ -21,7 +21,7 @@ mod sums;
 mod tables;
 
 pub(crate) use align::{accumulate, append, combine, multiply, sum};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) use cuts::unscale;
 pub(crate) use cuts::{
     Far, Reciprocal, TEN, cut18, digits, far, is_zero, less, mul_wide, powers, reciprocals, select,

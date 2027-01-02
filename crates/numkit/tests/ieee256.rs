@@ -1,12 +1,12 @@
 //! Full-width, mixed-encoding and range boundaries for decimal256.
 use numkit::{
-    Bid256 as B, Bits256 as U, ConversionError, DecimalConvert, Dpd, Dpd256 as D, Fixed256,
+    Bid256 as B, Bits256 as U, ConversionError, Convert, Dpd, Dpd256 as D, Fixed256,
     Rounding::{Ceiling, Floor, HalfEven},
     Status,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use numkit::{ExactDot, ExactSum};
-#[cfg(not(feature = "alloc"))]
+#[cfg(not(feature = "apd"))]
 use numkit::{SparseDot as ExactDot, SparseSum as ExactSum};
 
 #[test]
@@ -151,7 +151,7 @@ fn elementary() {
         D::ONE.sin_round(HalfEven).0.to_string(),
         "0.8414709848078965066525023216302989996225630607983710656727517099919104"
     );
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     assert_eq!(D::MAX.sin_round(Floor).1, Status::INSUFFICIENT_STORAGE);
     assert_eq!(B::MAX.cos_pi_round(HalfEven).0, B::ONE);
     assert!(
@@ -260,7 +260,7 @@ fn local_accumulators() {
     });
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_with_arbitrary_precision() {
     use numkit::{Context, Rounding};
@@ -343,7 +343,7 @@ fn wide_products_and_spacing() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn small_stack_merge_and_spill() {
     const EMPTY_SUM: ExactSum<D> = ExactSum::new();
@@ -388,7 +388,7 @@ fn small_stack_merge_and_spill() {
         .unwrap();
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn growth_and_zero_quantum() {
     let mut sum = ExactSum::<B>::new();
@@ -418,7 +418,7 @@ fn growth_and_zero_quantum() {
     assert_eq!(f, flags);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn streaming_mean_tracks_window_origin() {
     macro_rules! check {

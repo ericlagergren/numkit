@@ -1,9 +1,10 @@
 //! Serial equivalence and failure order across chunk boundaries and thread pools.
 use numkit::{
-    Bid64, Context, ConversionError, Decimal, DecimalDot, DecimalSum, Dpd128, ExactDot, ExactSum,
-    Fixed32, MAX_PRECISION, Rational, Rational32, Rounding, Scaled128, Status,
+    Bid64, Context, ConversionError, Decimal, DecimalDot, DecimalSum, Dpd128, ExactCovariance,
+    ExactDot, ExactHigherMoments, ExactRegression, ExactSum, ExactVariance, Fixed32, Population,
+    Rational, Rational32, Rounding, Scaled128, Status,
 };
-use numkit_rayon::{Error, ParallelReduce};
+use numkit_rayon::{Error, ParallelMoments, ParallelReduce};
 use rayon::ThreadPoolBuilder;
 
 type Test = Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -163,24 +164,19 @@ fn failures_follow_logical_order_across_chunks() -> Test {
         index,
         source: ConversionError::NonFinite,
     };
-    // For chunk size two the second chunk sees a local NaN. Its first
-    // element already exceeds the allowed span relative to the first chunk.
+    // No span between decimal terms is too long, so only the NaN fails.
     let values = [
         Decimal::ONE,
         Decimal::ONE,
-        Decimal::new(1, MAX_PRECISION as i32),
+        Decimal::new(1, i32::MAX),
         Decimal::NAN,
     ];
     let ones = [const { Decimal::ONE }; 4];
-    let span = Error::Element {
-        index: 2,
-        source: ConversionError::Range,
-    };
     partitioned(|chunk| {
         assert_eq!(x.par_exact_sum(chunk).unwrap_err(), bad(73));
         assert_eq!(x.par_exact_dot(&y, chunk).unwrap_err(), bad(54));
-        assert_eq!(values.par_exact_sum(chunk).unwrap_err(), span);
-        assert_eq!(ones.par_exact_dot(&values, chunk).unwrap_err(), span);
+        assert_eq!(values.par_exact_sum(chunk).unwrap_err(), bad(3));
+        assert_eq!(ones.par_exact_dot(&values, chunk).unwrap_err(), bad(3));
         Ok(())
     })
 }
@@ -220,5 +216,130 @@ fn shape_and_empty_inputs() -> Test {
             Error::Length { left: 0, right: 1 }
         );
     }
+    Ok(())
+}
+
+#[test]
+fn parallel_statistics_preserve_bits_flags_and_quantum() -> Test {
+    let x = [
+        "10000000000000.1",
+        "10000000000000.2",
+        "9999999999999.98",
+        "10000000000000.0",
+    ]
+    .map(|s| s.parse::<Bid64>().unwrap())
+    .repeat(17);
+    let y = ["-0.00", "2", "3.001", "4.50"]
+        .map(|s| s.parse::<Bid64>().unwrap())
+        .repeat(17);
+    let mut v = ExactVariance::<Bid64>::new();
+    let mut c = ExactCovariance::<Bid64>::new();
+    let mut h = ExactHigherMoments::<Bid64>::new();
+    let mut fit = ExactRegression::<Bid64>::new();
+    for (&a, &b) in x.iter().zip(&y) {
+        v.push(a)?;
+        c.push(a, b)?;
+        h.push(a)?;
+        fit.push(a, b)?;
+    }
+    partitioned(|chunk| {
+        let pv = x.par_exact_variance(chunk)?;
+        let pc = x.par_exact_covariance(&y, chunk)?;
+        let ph = x.par_exact_higher_moments(chunk)?;
+        let pf = x.par_exact_regression(&y, chunk)?;
+        for n in [pv.len(), pc.len(), ph.len(), pf.len()] {
+            assert_eq!(n, x.len() as u64);
+        }
+        for mode in [Rounding::HalfEven, Rounding::Ceiling, Rounding::Floor] {
+            let bits = |(value, flags): (Bid64, Status)| (value.to_bits(), flags);
+            for pop in [Population::Entire, Population::Sample] {
+                assert_eq!(
+                    bits(pv.variance_round(pop, mode)?),
+                    bits(v.variance_round(pop, mode)?)
+                );
+                assert_eq!(
+                    bits(pc.covariance_round(pop, mode)?),
+                    bits(c.covariance_round(pop, mode)?)
+                );
+            }
+            assert_eq!(bits(ph.third_round(mode)?), bits(h.third_round(mode)?));
+            assert_eq!(bits(ph.fourth_round(mode)?), bits(h.fourth_round(mode)?));
+            assert_eq!(bits(pf.slope_round(mode)?), bits(fit.slope_round(mode)?));
+            assert_eq!(
+                bits(pf.intercept_round(mode)?),
+                bits(fit.intercept_round(mode)?)
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn moments_replay_capacity_and_nonfinite_failures_in_input_order() -> Test {
+    let x = (0..66)
+        .map(|i| Scaled128::new(1, 36 * i))
+        .collect::<Vec<_>>();
+    let y = [Scaled128::new(1, 0); 66];
+    let mut wide = [Bid64::ONE; 18];
+    for (i, z) in wide.iter_mut().take(17).enumerate() {
+        *z = format!("1e{}", (i as i32 - 8) * 36).parse()?;
+    }
+    wide[17] = Bid64::NAN;
+    let mut response = [Bid64::ONE; 18];
+    response[11] = Bid64::NAN;
+    let range = |index| Error::Element {
+        index,
+        source: ConversionError::Range,
+    };
+    let invalid = Error::Element {
+        index: 11,
+        source: ConversionError::NonFinite,
+    };
+    partitioned(|chunk| {
+        assert_eq!(x.par_exact_variance(chunk).unwrap_err(), range(16));
+        assert_eq!(x.par_exact_covariance(&y, chunk).unwrap_err(), range(16));
+        assert_eq!(x.par_exact_regression(&y, chunk).unwrap_err(), range(16));
+        assert_eq!(x.par_exact_higher_moments(chunk).unwrap_err(), range(64));
+        assert_eq!(wide.par_exact_variance(chunk).unwrap_err(), range(16));
+        assert_eq!(
+            wide.par_exact_regression(&response, chunk).unwrap_err(),
+            invalid
+        );
+        assert_eq!(
+            wide.par_exact_covariance(&response, chunk).unwrap_err(),
+            invalid
+        );
+        assert_eq!(
+            response.par_exact_higher_moments(chunk).unwrap_err(),
+            invalid
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn moment_shape_empty_and_continuation() -> Test {
+    type T = Fixed32<0>;
+    let empty: [T; 0] = [];
+    let x = [T::from_raw(1), T::from_raw(1)];
+    let mismatch = Error::Length { left: 2, right: 0 };
+    assert_eq!(x.par_exact_regression(&empty, 0).unwrap_err(), mismatch);
+    assert_eq!(x.par_exact_covariance(&empty, 0).unwrap_err(), mismatch);
+    assert_eq!(x.par_exact_variance(0).unwrap_err(), Error::ZeroChunkSize);
+    assert_eq!(
+        x.par_exact_higher_moments(0).unwrap_err(),
+        Error::ZeroChunkSize
+    );
+    assert!(empty.par_exact_regression(&empty, 1)?.is_empty());
+    assert!(empty.par_exact_covariance(&empty, 1)?.is_empty());
+    assert!(empty.par_exact_variance(1)?.is_empty());
+    assert!(empty.par_exact_higher_moments(1)?.is_empty());
+    let mut h = x.par_exact_higher_moments(1)?;
+    h.push(T::from_raw(4))?;
+    assert_eq!(h.fourth_exact()?.raw(), 6);
+    let mut f = x.par_exact_regression(&x, 1)?;
+    assert!(f.slope_exact().is_err());
+    f.push(T::from_raw(4), T::from_raw(7))?;
+    assert_eq!(f.slope_exact()?.raw(), 2);
     Ok(())
 }

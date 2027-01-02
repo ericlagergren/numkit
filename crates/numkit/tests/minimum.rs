@@ -1,9 +1,7 @@
 //! Objective values, search intervals and evaluation budgets for Brent minimization.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
-use numkit::{
-    Context, ConversionError, Decimal as D, Interval, MAX_PRECISION, MinimumStop, Rounding, Status,
-};
+use numkit::{Context, ConversionError, Decimal as D, Interval, MinimumStop, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -147,7 +145,7 @@ fn invalid_inputs_and_callback_errors() {
         (D::ONE, D::ZERO, 20, D::ZERO, Invalid),
         (D::ZERO, D::ONE, 20, -D::ONE, Invalid),
         (D::ZERO, D::ONE, 0, D::ZERO, Range),
-        (D::ZERO, D::ONE, MAX_PRECISION + 1, D::ZERO, Range),
+        (D::ZERO, D::ONE, Context::MAX_PRECISION + 1, D::ZERO, Range),
         (D::NAN, D::ONE, 20, D::ZERO, NonFinite),
         (D::ZERO, D::INFINITY, 20, D::ZERO, NonFinite),
         (D::ZERO, D::ONE, 20, D::NAN, NonFinite),

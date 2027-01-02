@@ -128,6 +128,12 @@ fn integer_oracle() {
             let x: Interval<Fixed32<1>> = format!("[{}, {}]", text(a), text(b)).parse().unwrap();
             let want = (a.div_euclid(100), -(-b).div_euclid(100));
             assert_eq!((x.lower().raw(), x.upper().raw()), want);
+
+            // Reading integers into hundreds has the same raw bounds.
+            let y: Interval<Fixed64<-2>> = format!("[{a}, {b}]").parse().unwrap();
+            assert_eq!(y.lower().raw(), i64::from(want.0));
+            assert_eq!(y.upper().raw(), i64::from(want.1));
+            round_trip(y);
         }
     }
 }
@@ -136,6 +142,29 @@ fn integer_oracle() {
 fn extremes() {
     macro_rules! words {
         ($($t:ident),+) => {$(
+            // Straddle a decade boundary with changes beyond the scanner's
+            // window. The step below the boundary is ten times smaller.
+            let p = <$t as numkit::DecimalInterchange>::DIGITS;
+            for e in [-5, 0, 9] {
+                let a = format!("0.{}e{e}", "9".repeat(151));
+                let b = format!("1.{}1e{e}", "0".repeat(150));
+                let c = format!("1.{}2e{e}", "0".repeat(150));
+                let lo = format!("0.{}e{e}", "9".repeat(p)).parse::<$t>().unwrap();
+                let hi = format!("1.{}1e{e}", "0".repeat(p - 2)).parse::<$t>().unwrap();
+                let read = |s: &str| s.parse::<Interval<$t>>();
+                let x = read(&format!("[{a}, {b}]")).unwrap();
+                let y = read(&format!("[-{b}, -{a}]")).unwrap();
+                assert_eq!(x.bounds(), (lo, hi));
+                assert_eq!(y.bounds(), (-hi, -lo));
+                round_trip(x);
+                round_trip(y);
+                let invalid = Err(ConversionError::Invalid);
+                assert_eq!(read(&format!("[{b}, {a}]")), invalid);
+                assert_eq!(read(&format!("[-{a}, -{b}]")), invalid);
+                // These share every retained digit and the same sticky bit.
+                assert_eq!(read(&format!("[{c}, {b}]")), invalid);
+                assert_eq!(read(&format!("[-{b}, -{c}]")), invalid);
+            }
             let tiny = $t::MIN_POSITIVE_SUBNORMAL;
             for x in [
                 Interval::new($t::MIN, $t::MAX),
@@ -182,7 +211,7 @@ fn extremes() {
     assert_eq!(x.to_string(), "[1.000000, 1.000002]");
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;

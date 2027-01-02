@@ -1,7 +1,5 @@
 //! Negative and extreme fixed scales.
-use numkit::{
-    ConversionError, DecimalArithmetic, DecimalConvert, Fixed64, Fixed96, Fixed128, Rounding,
-};
+use numkit::{Arithmetic, ConversionError, Convert, Fixed64, Fixed96, Fixed128, Rounding};
 
 #[test]
 fn thousands() -> Result<(), ConversionError> {
@@ -42,7 +40,7 @@ fn endpoints() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_round_trip() -> Result<(), ConversionError> {
     use numkit::Decimal;

@@ -1,5 +1,5 @@
 //! Exact corner checks for direct reciprocal, division and roots.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Ball, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, Rounding, Status};
 

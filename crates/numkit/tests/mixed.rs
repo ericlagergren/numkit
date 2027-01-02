@@ -1,8 +1,8 @@
 //! Cross-encoding arithmetic, storage and single-rounding conversions.
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, DecimalConvert, DecimalEncoding, DecimalInterchange,
-    Dpd32, Dpd64, Dpd128, Fixed64, Fixed256, Rounding, Status,
+    Bid32, Bid64, Bid128, ConversionError, Convert, DecimalEncoding, DecimalInterchange, Dpd32,
+    Dpd64, Dpd128, Fixed64, Fixed256, Rounding, Status,
 };
 
 const MODES: [Rounding; 10] = [
@@ -138,7 +138,7 @@ fn rounded_destinations() {
     assert_eq!(status, Status::OVERFLOW | Status::INEXACT | Status::ROUNDED);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_with_context() {
     use numkit::Decimal;

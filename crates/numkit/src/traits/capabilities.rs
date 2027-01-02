@@ -3,16 +3,16 @@
 use core::cmp::Ordering;
 
 use crate::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalArithmetic,
-    DecimalConvert, DecimalOperand, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32,
-    Fixed64, Fixed96, Fixed128, Fixed256, Kind, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
-    Status, bounded::Value, interchange::Decoded,
+    Arithmetic, Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, Convert,
+    DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
+    Fixed256, Kind, Numeric, Operand, Rounding, Scaled96, Scaled128, Scaled256, Status,
+    bounded::Value, interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Inspect a number without changing its precision.
-pub trait DecimalClassify: DecimalOperand + PartialOrd + Sized {
+pub trait Classify: Operand + PartialOrd + Sized {
     /// True for negative values, including negative zero where supported.
     fn is_sign_negative(&self) -> bool;
     /// True for numbers other than infinities and NaNs.
@@ -27,7 +27,7 @@ pub trait DecimalClassify: DecimalOperand + PartialOrd + Sized {
     fn is_zero(&self) -> bool;
     /// True for finite numbers with no fractional part.
     fn is_integer(&self) -> bool;
-    /// Decimal exponent of the least significant stored digit of a finite number.
+    /// Exponent of the least significant stored digit in the native radix.
     fn exponent(&self) -> i64;
     /// Number of coefficient digits, counting zero as one digit.
     fn precision(&self) -> usize;
@@ -51,10 +51,10 @@ pub trait DecimalClassify: DecimalOperand + PartialOrd + Sized {
     fn total_cmp_abs(&self, other: &Self) -> Ordering;
 }
 
-/// Rounding to a decimal place or to a whole number.
-pub trait DecimalRound: DecimalClassify {
-    /// Round to `scale` fractional places. Negative scales select tens,
-    /// hundreds and so on. A fixed scale retains its storage quantum,
+/// Rounding in the native radix or to a whole number.
+pub trait Round: Classify {
+    /// Round to `scale` fractional places. Negative scales select positive
+    /// powers of the radix. A fixed scale retains its storage quantum,
     /// so rounding to whole units can still leave fractional zeros.
     ///
     /// # Errors
@@ -63,16 +63,16 @@ pub trait DecimalRound: DecimalClassify {
     /// Floating formats return NaN for an impossible quantum.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let amount = dec!(12.55 as Fixed64<2>);
-    /// let whole = DecimalRound::try_quantize(&amount, 0, Rounding::HalfEven)?;
+    /// let whole = Round::try_quantize(&amount, 0, Rounding::HalfEven)?;
     /// assert_eq!(whole.to_string(), "13.00");
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError>;
 
-    /// Multiply by `10^power`, rounding only at the destination.
+    /// Multiply by `radix^power`, rounding only at the destination.
     /// A negative power moves the point left and can put significant
     /// digits below the smallest unit of a fixed scale.
     ///
@@ -81,10 +81,10 @@ pub trait DecimalRound: DecimalClassify {
     /// Fixed-point results must fit the coefficient and storage scale.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let x = dec!(1.25 as Fixed64<2>);
-    /// let tenth = DecimalRound::try_scaleb(&x, -1, Rounding::HalfEven)?;
+    /// let tenth = Round::try_scaleb(&x, -1, Rounding::HalfEven)?;
     /// assert_eq!(tenth.raw(), 12);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -98,11 +98,11 @@ pub trait DecimalRound: DecimalClassify {
     /// The rounded integer may exceed the fixed-point range.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, Rounding, dec};
+    /// use numkit::{Round, Fixed64, Rounding, dec};
     ///
     /// let x = dec!(-2.50 as Fixed64<2>);
-    /// assert_eq!(DecimalRound::try_round_to_int(&x, Rounding::HalfEven)?.raw(), -200);
-    /// assert_eq!(DecimalRound::try_round_to_int(&x, Rounding::HalfUp)?.raw(), -300);
+    /// assert_eq!(Round::try_round_to_int(&x, Rounding::HalfEven)?.raw(), -200);
+    /// assert_eq!(Round::try_round_to_int(&x, Rounding::HalfUp)?.raw(), -300);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_round_to_int(&self, mode: Rounding) -> Result<Self, ConversionError>;
@@ -115,11 +115,11 @@ pub trait DecimalRound: DecimalClassify {
     /// The integer may be below the fixed-point minimum.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// let x = dec!(-1.25 as Fixed64<2>);
-    /// assert_eq!(DecimalRound::try_floor(&x)?.raw(), -200);
-    /// assert_eq!(DecimalRound::try_trunc(&x)?.raw(), -100);
+    /// assert_eq!(Round::try_floor(&x)?.raw(), -200);
+    /// assert_eq!(Round::try_trunc(&x)?.raw(), -100);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_floor(&self) -> Result<Self, ConversionError> {
@@ -134,11 +134,11 @@ pub trait DecimalRound: DecimalClassify {
     /// The integer may exceed the fixed-point maximum.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// let x = dec!(1.25 as Fixed64<2>);
-    /// assert_eq!(DecimalRound::try_ceil(&x)?.raw(), 200);
-    /// assert_eq!(DecimalRound::try_ceil(&dec!(-1.25 as Fixed64<2>))?.raw(), -100);
+    /// assert_eq!(Round::try_ceil(&x)?.raw(), 200);
+    /// assert_eq!(Round::try_ceil(&dec!(-1.25 as Fixed64<2>))?.raw(), -100);
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
     fn try_ceil(&self) -> Result<Self, ConversionError> {
@@ -154,10 +154,10 @@ pub trait DecimalRound: DecimalClassify {
     /// Propagates errors from the destination's integral conversion.
     ///
     /// ```
-    /// use numkit::{DecimalRound, Fixed64, dec};
+    /// use numkit::{Round, Fixed64, dec};
     ///
     /// for x in [dec!(-1.99 as Fixed64<2>), dec!(1.99 as Fixed64<2>)] {
-    ///     assert_eq!(DecimalRound::try_trunc(&x)?.raw(), x.raw().signum() * 100);
+    ///     assert_eq!(Round::try_trunc(&x)?.raw(), x.raw().signum() * 100);
     /// }
     /// # Ok::<(), numkit::ConversionError>(())
     /// ```
@@ -168,7 +168,7 @@ pub trait DecimalRound: DecimalClassify {
 
 /// Adjacent representable floating-point numbers. Arbitrary precision
 /// uses the default context. Use a context directly for other precisions.
-pub trait DecimalFloat: DecimalRound {
+pub trait Neighbors: Round {
     /// Next value toward positive infinity.
     fn next_up(&self) -> Self;
     /// Next value toward negative infinity.
@@ -236,7 +236,7 @@ pub trait DecimalEncoding: crate::interchange::Sealed + Copy {
 /// assert_eq!(flags, Status::DIVISION_BY_ZERO);
 /// ```
 pub trait DecimalInterchange:
-    DecimalFloat + DecimalArithmetic + DecimalConvert + DecimalEncoding + crate::DecimalFused
+    Neighbors + Arithmetic + Convert + DecimalEncoding + crate::Fused
 {
     /// Number of significant decimal digits.
     const DIGITS: usize;
@@ -332,7 +332,7 @@ pub trait DecimalInterchange:
     ///
     /// Rejects an operand with no usable representation.
     fn try_from_with_status(
-        x: &impl DecimalOperand,
+        x: &impl Operand,
         mode: Rounding,
     ) -> Result<(Self, Status), ConversionError>;
     /// Parse with an explicit rounding mode and observable flags.
@@ -407,6 +407,48 @@ pub trait DecimalInterchange:
     }
     /// Square root with rounding and flags.
     fn sqrt_round(self, mode: Rounding) -> (Self, Status);
+    /// Lower regularized beta tail at self with flags. Requires self
+    /// in `[0, 1]` and finite positive shapes. Outside exact paths, both
+    /// shapes must be between 10⁻¹⁶ and 64 inclusive.
+    fn regularized_beta_round(
+        self,
+        a: impl DecimalEncoding<Bits = Self::Bits>,
+        b: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
+    /// Upper regularized beta tail at self with flags. Requires self
+    /// in `[0, 1]` and finite positive shapes. Outside exact paths, both
+    /// shapes must be between 10⁻¹⁶ and 64 inclusive.
+    fn regularized_beta_complement_round(
+        self,
+        a: impl DecimalEncoding<Bits = Self::Bits>,
+        b: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
+    /// Lower regularized incomplete gamma P(self, x) with flags.
+    /// Shape must be finite and positive, and x nonnegative. At finite
+    /// positive x, shape outside 10⁻¹⁶ through 256 or unresolved rounding
+    /// gives a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+    fn gamma_p_round(
+        self,
+        x: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
+    /// Upper regularized incomplete gamma Q(self, x) with flags.
+    /// The domain and shape limit match [`Self::gamma_p_round`].
+    fn gamma_q_round(
+        self,
+        x: impl DecimalEncoding<Bits = Self::Bits>,
+        mode: Rounding,
+    ) -> (Self, Status);
+    /// Return Γ′(x)/Γ(x) with directed rounding and status.
+    /// Signed zeros signal division by zero. Negative integers and
+    /// negative infinity are invalid.
+    fn digamma_round(self, mode: Rounding) -> (Self, Status);
+    /// Return (ln|Γ(x)|, sign Γ(x)) with directed rounding and status.
+    /// The sign is zero only for a NaN. Signed zeros signal division by
+    /// zero. Negative integers and negative infinity are invalid.
+    fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status);
     /// General Decimal Arithmetic power with either encoding of the exponent.
     fn pow_round(
         self,
@@ -420,6 +462,18 @@ pub trait DecimalInterchange:
         y: impl DecimalEncoding<Bits = Self::Bits>,
         mode: Rounding,
     ) -> (Self, Status);
+    /// Real rational power, rounded once. Negative nonzero bases require
+    /// an odd reduced denominator. A zero denominator and 0^0 are invalid.
+    fn pow_ratio_round(self, numerator: i32, denominator: u32, mode: Rounding) -> (Self, Status);
+    /// Real nth root with rounding and flags. Degree zero and even roots of
+    /// negative nonzero numbers signal invalid operation.
+    fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
+    /// Reciprocal of the real nth root, rounded once.
+    fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status);
+    /// IEEE 754 compound, (1 + self)^n. Rates below −1 signal invalid operation.
+    fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status);
+    /// Compound increment (1 + self)^n − 1 with one rounding and flags.
+    fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status);
     /// Fused multiply-add with rounding and flags.
     fn mul_add_round(
         self,
@@ -451,10 +505,28 @@ pub trait DecimalInterchange:
     fn round_to_int(self, mode: Rounding) -> (Self, Status);
 }
 
+/// Internal argument for the sealed destination kernel.
+#[derive(Debug)]
+pub struct FixedInput(pub(crate) Value);
+
+/// Keep the bounded intermediate private while dispatching on the result type.
+pub trait FixedDestination: Sized {
+    /// Apply the destination's scale and coefficient limits exactly once.
+    fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError>;
+
+    /// Most formats keep all digits of an inexact quotient. DotNetDecimal
+    /// also strips trailing zeros beyond the preferred scale.
+    fn fit_fixed_quotient(
+        input: FixedInput,
+        _preferred: i64,
+        mode: Rounding,
+    ) -> Result<Self, ConversionError> {
+        Self::fit_fixed(input, mode)
+    }
+}
+
 /// Operations for finite fixed-point numbers, including variable scale.
-pub trait DecimalFixed:
-    DecimalRound + DecimalArithmetic + crate::DecimalFused + Ord + Copy
-{
+pub trait DecimalFixed: Round + Arithmetic + crate::Fused + Ord + Copy + FixedDestination {
     /// Number of fractional decimal places in this representation.
     fn scale(&self) -> i32;
 
@@ -537,7 +609,7 @@ macro_rules! classify {
             /// Whether this value is finite with no fractional part.
             pub const fn is_integer(&self) -> bool { self.fields().integer() }
         }
-        impl$(<const $s: i16>)? DecimalClassify for $t$(<$s>)? {
+        impl$(<const $s: i16>)? Classify for $t$(<$s>)? {
             fn is_sign_negative(&self) -> bool {
                 self.fields().neg
             }
@@ -669,7 +741,7 @@ macro_rules! floating {
             }
 
             fn try_from_with_status(
-                x: &impl DecimalOperand,
+                x: &impl Operand,
                 mode: Rounding,
             ) -> Result<(Self, Status), ConversionError> {
                 Self::try_from_with_status(x, mode)
@@ -750,8 +822,83 @@ macro_rules! floating {
                 self.powr_round(Self::from_bid_bits(y.to_bid_bits()), mode)
             }
 
+            fn regularized_beta_round(
+                self,
+                a: impl DecimalEncoding<Bits = Self::Bits>,
+                b: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.regularized_beta_round(
+                    Self::from_bid_bits(a.to_bid_bits()),
+                    Self::from_bid_bits(b.to_bid_bits()),
+                    mode,
+                )
+            }
+
+            fn regularized_beta_complement_round(
+                self,
+                a: impl DecimalEncoding<Bits = Self::Bits>,
+                b: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.regularized_beta_complement_round(
+                    Self::from_bid_bits(a.to_bid_bits()),
+                    Self::from_bid_bits(b.to_bid_bits()),
+                    mode,
+                )
+            }
+
+            fn gamma_p_round(
+                self,
+                x: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.gamma_p_round(Self::from_bid_bits(x.to_bid_bits()), mode)
+            }
+
+            fn gamma_q_round(
+                self,
+                x: impl DecimalEncoding<Bits = Self::Bits>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.gamma_q_round(Self::from_bid_bits(x.to_bid_bits()), mode)
+            }
+
+            fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                self.digamma_round(mode)
+            }
+
+            fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status) {
+                self.log_gamma_round(mode)
+            }
+
             fn sqrt_round(self, mode: Rounding) -> (Self, Status) {
                 self.sqrt_round(mode)
+            }
+
+            fn pow_ratio_round(
+                self,
+                numerator: i32,
+                denominator: u32,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                self.pow_ratio_round(numerator, denominator, mode)
+            }
+
+            fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.nth_root_round(n, mode)
+            }
+
+            fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.recip_nth_root_round(n, mode)
+            }
+
+            fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                self.compound_round(n, mode)
+            }
+
+            fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                self.compound_m1_round(n, mode)
             }
 
             fn mul_add_round(
@@ -795,7 +942,7 @@ macro_rules! floating {
                 self.round_to_int(mode)
             }
         }
-        impl DecimalFloat for $t {
+        impl Neighbors for $t {
             fn next_up(&self) -> Self {
                 Self::next_up(*self)
             }
@@ -824,7 +971,7 @@ floating!(Dpd256, crate::Bits256);
 
 /// Classification and checked operations on compact fixed-point types.
 macro_rules! fixed {
-    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident) => {
+    ($t:ident $(<$s:ident>)?, $mul:ident, $div:ident $(, $trim:ident)?) => {
         classify!($t$(<$s>)?);
         impl$(<const $s: i16>)? $t$(<$s>)? {
             /// Square root, rounded to nearest with ties to even.
@@ -845,6 +992,22 @@ macro_rules! fixed {
             pub const fn try_sqrt_round(&self, mode: Rounding) -> Result<Self, ConversionError> {
                 self.rounded_root(mode)
             }
+        }
+
+        impl$(<const $s: i16>)? FixedDestination for $t$(<$s>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
+            }
+
+            $(
+                fn fit_fixed_quotient(
+                    input: FixedInput,
+                    preferred: i64,
+                    mode: Rounding,
+                ) -> Result<Self, ConversionError> {
+                    Self::fit_fixed(input, mode)?.$trim(preferred)
+                }
+            )?
         }
 
         impl$(<const $s: i16>)? DecimalFixed for $t$(<$s>)? {
@@ -883,66 +1046,87 @@ fixed!(Compact64, checked_mul, checked_div);
 fixed!(Fixed64<S>, checked_mul, checked_div);
 fixed!(Fixed96<S>, checked_mul, checked_div);
 fixed!(Fixed128<S>, checked_mul, checked_div);
-fixed!(DotNetDecimal, checked_mul_round, checked_div_round);
+fixed!(
+    DotNetDecimal,
+    checked_mul_round,
+    checked_div_round,
+    trim_quotient
+);
 
-#[cfg(feature = "alloc")]
-impl DecimalClassify for Decimal {
-    fn is_sign_negative(&self) -> bool {
-        self.neg
-    }
+/// Delegate inspection to each arbitrary-precision representation.
+#[cfg(feature = "apd")]
+macro_rules! classify {
+    ($t:ty) => {
+        impl Classify for $t {
+            fn is_sign_negative(&self) -> bool {
+                self.is_sign_negative()
+            }
 
-    fn is_finite(&self) -> bool {
-        self.is_finite()
-    }
+            fn is_finite(&self) -> bool {
+                self.is_finite()
+            }
 
-    fn is_infinite(&self) -> bool {
-        self.is_infinite()
-    }
+            fn is_infinite(&self) -> bool {
+                self.is_infinite()
+            }
 
-    fn is_nan(&self) -> bool {
-        self.is_nan()
-    }
+            fn is_nan(&self) -> bool {
+                self.is_nan()
+            }
 
-    fn is_signaling(&self) -> bool {
-        self.is_signaling()
-    }
+            fn is_signaling(&self) -> bool {
+                self.is_signaling()
+            }
 
-    fn is_zero(&self) -> bool {
-        self.is_zero()
-    }
+            fn is_zero(&self) -> bool {
+                self.is_zero()
+            }
 
-    fn is_integer(&self) -> bool {
-        self.is_integer()
-    }
+            fn is_integer(&self) -> bool {
+                self.is_integer()
+            }
 
-    fn exponent(&self) -> i64 {
-        self.exp
-    }
+            fn exponent(&self) -> i64 {
+                self.exponent()
+            }
 
-    fn precision(&self) -> usize {
-        self.precision()
-    }
+            fn precision(&self) -> usize {
+                self.precision()
+            }
 
-    fn total_cmp(&self, other: &Self) -> Ordering {
-        self.total_cmp(other)
-    }
+            fn adjusted(&self) -> i64 {
+                self.adjusted()
+            }
 
-    fn total_cmp_abs(&self, other: &Self) -> Ordering {
-        self.total_cmp_abs(other)
-    }
+            fn total_cmp(&self, other: &Self) -> Ordering {
+                self.total_cmp(other)
+            }
+
+            fn total_cmp_abs(&self, other: &Self) -> Ordering {
+                self.total_cmp_abs(other)
+            }
+        }
+    };
 }
+#[cfg(feature = "apd")]
+classify!(Decimal);
+#[cfg(feature = "apb")]
+classify!(crate::binary::Float);
 
-#[cfg(feature = "alloc")]
-impl DecimalRound for Decimal {
+#[cfg(feature = "apd")]
+impl Round for Decimal {
     fn try_scaleb(&self, power: i32, mode: Rounding) -> Result<Self, ConversionError> {
         let mut ctx = Context::UNLIMITED.with_rounding(mode);
         Ok(ctx.scaleb(self, &Decimal::from(power)))
     }
 
     fn try_quantize(&self, scale: i64, mode: Rounding) -> Result<Self, ConversionError> {
-        let mut ctx = Context::DEFAULT.with_rounding(mode);
-        ctx.p = crate::MAX_PRECISION;
-        Ok(ctx.quantize(self, scale))
+        let mut ctx = Context::UNLIMITED.with_rounding(mode);
+        let value = ctx.quantize(self, scale);
+        if self.is_finite() && !value.is_finite() {
+            return Err(ConversionError::Range);
+        }
+        Ok(value)
     }
 
     fn try_round_to_int(&self, mode: Rounding) -> Result<Self, ConversionError> {
@@ -950,8 +1134,8 @@ impl DecimalRound for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
-impl DecimalFloat for Decimal {
+#[cfg(feature = "apd")]
+impl Neighbors for Decimal {
     fn next_up(&self) -> Self {
         let mut ctx = Context::DEFAULT;
         ctx.next_plus(self)
@@ -988,7 +1172,7 @@ macro_rules! wide_fixed {
                 v.e >= 0 || !v.cut(-v.e).1
             }
         }
-        impl$(<$(const $s: i16),+>)? DecimalClassify for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? Classify for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn is_sign_negative(&self) -> bool {
                 Self::is_sign_negative(*self)
             }
@@ -1054,6 +1238,12 @@ macro_rules! wide_fixed {
             /// Rejects negative values and unrepresentable results.
             pub const fn try_sqrt_round(&self, mode: Rounding) -> Result<Self, ConversionError> {
                 self.rounded_root(mode)
+            }
+        }
+
+        impl$(<$(const $s: i16),+>)? FixedDestination for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+            fn fit_fixed(input: FixedInput, mode: Rounding) -> Result<Self, ConversionError> {
+                Self::fit(input.0, Some(mode))
             }
         }
 

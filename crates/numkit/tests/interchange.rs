@@ -1,8 +1,8 @@
 //! The two encodings must agree on the value, quantum and diagnostics.
 
 use numkit::{
-    Bid32, Bid64, Bid128, ConversionError, DecimalConvert, Dpd, Dpd32, Dpd64, Dpd128, Fixed64,
-    Rounding, Status,
+    Bid32, Bid64, Bid128, ConversionError, Convert, Dpd, Dpd32, Dpd64, Dpd128, Fixed64, Rounding,
+    Status,
 };
 
 #[test]
@@ -107,7 +107,7 @@ fn literal_boundaries() {
         assert!(s.parse::<Bid64>().is_err(), "{s}");
         assert!(s.parse::<Dpd64>().is_err(), "{s}");
         assert!(s.parse::<Fixed64<2>>().is_err(), "{s}");
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         assert!(s.parse::<numkit::Decimal>().is_err(), "{s}");
     }
     assert_eq!("-SnAn001".parse::<Dpd64>().unwrap().to_string(), "-sNaN1");
@@ -140,6 +140,6 @@ fn decimal_strings() {
     check::<Dpd32>();
     check::<Dpd64>();
     check::<Dpd128>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     check::<numkit::Decimal>();
 }

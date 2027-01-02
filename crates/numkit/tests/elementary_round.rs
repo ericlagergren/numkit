@@ -54,7 +54,7 @@ fn tiny_corrections() -> Result<(), ConversionError> {
 /// See tools/check_atan2.py for exact bounds on these rounding decisions.
 #[test]
 fn atan2_inexact_tiny_quotients() -> Result<(), ConversionError> {
-    use numkit::{DecimalArithmetic, Scaled256 as T};
+    use numkit::{Arithmetic, Scaled256 as T};
 
     let x: T = format!("1{}3e-76", "0".repeat(75)).parse()?;
     for (scale, last) in [(122, 3), (153, 4), (1076, 4)] {
@@ -153,7 +153,7 @@ fn binary_powers() -> Result<(), ConversionError> {
 }
 
 /// Runtime scales beyond the short table still use the extended reduction.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn extended_reduction() -> Result<(), ConversionError> {
     let x = Scaled128::new(7, -40_000);
@@ -204,7 +204,7 @@ fn pair_matches_components() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// A context rounds the pair like separate calls, with the same conditions.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn context_pair_matches_components() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal};

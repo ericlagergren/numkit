@@ -15,6 +15,9 @@ fn bounded_pairs() -> Result<(), ConversionError> {
                 <$small>::from_integer(<$i>::MIN),
             ] {
                 let (n, d) = x.into_parts();
+                let next = x.widen();
+                assert_eq!(<$small>::try_from(next), Ok(x));
+                assert_eq!(Rational256::from(next), Rational256::from(x));
                 $(
                     let y = <$large>::from(x);
                     assert_eq!(y, <$large>::new(n.into(), d.into())?);
@@ -31,6 +34,29 @@ fn bounded_pairs() -> Result<(), ConversionError> {
     pairs!(Rational32, i32, u32 => Rational64, Rational128);
     pairs!(Rational64, i64, u64 => Rational128);
     pairs!(Rational128, i128, u128 =>);
+    Ok(())
+}
+
+#[test]
+fn const_widening_doubles_component_width() {
+    const A: Rational32 = numkit::rat!(-2_147_483_648 / 4_294_967_295 as Rational32);
+    const B: Rational64 = A.widen();
+    const C: Rational128 = B.widen();
+    const D: Rational256 = C.widen();
+    assert_eq!(B, Rational64::from(A));
+    assert_eq!(C, Rational128::from(A));
+    assert_eq!(D, Rational256::from(A));
+}
+
+#[test]
+fn widened_product() -> Result<(), ConversionError> {
+    let x = Rational64::new(i64::MIN, u64::MAX)?;
+    assert_eq!(x.checked_mul(x), Err(ConversionError::Range));
+    let y = x.widen();
+    let square = y.checked_mul(y)?;
+    assert_eq!(square.into_parts(), (1 << 126, u128::from(u64::MAX).pow(2)));
+    let wide = Rational256::from(x);
+    assert_eq!(square.widen(), wide.checked_mul(wide)?);
     Ok(())
 }
 
@@ -76,7 +102,7 @@ fn checked_narrowing() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 mod arbitrary {
     use numkit::{BigInt, BigUint, Rational};
 
@@ -138,7 +164,7 @@ mod arbitrary {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn common_denominator_order() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

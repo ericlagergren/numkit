@@ -1,0 +1,37 @@
+[package]
+name = "numkit-capi"
+version = "0.1.0"
+description = "C interface to the decimal types in numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# Count allocations in a single-threaded client of the exported functions.
+[[test]]
+name = "noalloc"
+harness = false
+
+[features]
+default = ["decimal"]
+decimal = ["numkit/special"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+
+[lints.rust]
+improper_ctypes_definitions = "deny"
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+expect_used = "deny"
+indexing_slicing = "deny"
+missing_safety_doc = "deny"
+panic = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+wildcard_imports = "deny"

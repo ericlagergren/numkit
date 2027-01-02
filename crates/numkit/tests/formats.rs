@@ -2,7 +2,7 @@
 
 use core::mem::size_of;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use numkit::Decimal;
 use numkit::{
     Bid32, Bid64, Bid128, ConversionError, DotNetDecimal, Dpd, Fixed64, Fixed96, Fixed128,
@@ -103,7 +103,7 @@ fn net_layout_and_scale() {
     );
     assert_eq!(max.checked_div(max).unwrap().to_string(), "1");
     assert_eq!(max.checked_mul("0.1".parse().unwrap()).unwrap().scale(), 1);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         DotNetDecimal::round_from(&"1.5e-28".parse().unwrap(), Rounding::HalfEven)
             .unwrap()
@@ -168,7 +168,7 @@ fn decimal_rounding() {
     let (z, f) = max.add_round(max, Rounding::Down);
     assert_eq!(z, max);
     assert_eq!(f, Status::OVERFLOW | Status::INEXACT | Status::ROUNDED);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(
         Bid32::try_from(&Decimal::from(12345678)),
         Err(ConversionError::Inexact)

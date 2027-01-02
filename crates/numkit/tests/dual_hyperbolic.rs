@@ -164,7 +164,7 @@ fn infinities_and_nans() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_extremes() -> core::result::Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;
@@ -185,7 +185,7 @@ fn decimal_extremes() -> core::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn overflowing_quarter_argument() -> core::result::Result<(), Box<dyn std::error::Error>> {
     use numkit::{Decimal, MAX_EXPONENT};

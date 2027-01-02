@@ -1,8 +1,6 @@
 //! Compare direct roots at the destination quantum with the wide backend.
 
-use numkit::{
-    ConversionError, DecimalConvert, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding,
-};
+use numkit::{ConversionError, Convert, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Rounding};
 
 #[test]
 fn compact_roots() -> Result<(), ConversionError> {
@@ -96,7 +94,7 @@ fn constants() {
             const ROOT: Result<$t, ConversionError> = <$t>::MAX.try_sqrt();
             const FLOOR: Result<$t, ConversionError> = <$t>::MAX.try_sqrt_round(Rounding::Floor);
             assert!(ROOT.is_ok());
-            assert_eq!(ROOT, numkit::DecimalRoots::try_sqrt(&<$t>::MAX));
+            assert_eq!(ROOT, numkit::Roots::try_sqrt(&<$t>::MAX));
             assert_eq!(FLOOR, numkit::DecimalFixed::try_sqrt_round(&<$t>::MAX,Rounding::Floor));
         })*};
     }
@@ -106,7 +104,7 @@ fn constants() {
     assert_eq!(NEG, Err(ConversionError::NonFinite));
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn full_width_integer_oracle() -> Result<(), ConversionError> {
     use numkit::BigUint;
@@ -174,7 +172,7 @@ fn cube_roots() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 fn cube_integer_oracle() -> Result<(), ConversionError> {
     use numkit::BigUint;
     for s in 0..255 {

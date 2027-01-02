@@ -1,4 +1,4 @@
-//! A Borsh `Vec<u8>` field with an enforced type-specific length limit.
+//! A Borsh `Vec<u8>` field with bounded widths enforced before reading.
 use borsh::{
     BorshDeserialize, BorshSerialize,
     io::{self, Read, Write},
@@ -19,13 +19,14 @@ impl<T: Number> BorshSerialize for Num<T> {
 impl<T: Number> BorshDeserialize for Num<T> {
     fn deserialize_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
         let len = u32::deserialize_reader(reader)?;
-        if u64::from(len) > T::MAX_BYTES as u64 {
+        if T::MAX_BYTES.is_some_and(|max| u64::from(len) > max as u64) {
             return Err(invalid("number exceeds archive size limit"));
         }
+        let expected = usize::try_from(len).map_err(invalid)?;
         // Avoid reserving the declared size from an untrusted header.
         let mut bytes = Vec::new();
         reader.take(u64::from(len)).read_to_end(&mut bytes)?;
-        if bytes.len() != len as usize {
+        if bytes.len() != expected {
             return Err(invalid("truncated numeric payload"));
         }
         Self::from_bytes(&bytes).map_err(invalid)

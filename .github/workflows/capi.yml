@@ -1,0 +1,97 @@
+name: C interface
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/capi.yml"
+      - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/capi.yml"
+      - "integrations/capi/**"
+      - "tools/noalloc/src/counter.rs"
+      - "crates/numkit/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  capi:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/capi
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check i686 layouts without a target runtime
+        run: |
+          cc -m32 -ffreestanding -std=c11 -x c -Iinclude -fsyntax-only tests/c/layout.h
+          c++ -m32 -ffreestanding -std=c++17 -x c++ -Iinclude -fsyntax-only tests/c/layout.h
+      - name: Exercise explicit target and output paths
+        run: >-
+          cargo test --locked --no-default-features
+          --target "$(rustc --print host-tuple)" --target-dir "$RUNNER_TEMP/C API,target"
+      - run: cargo test --locked
+      - name: Find the libraries with current Cargo and no rustc cache
+        env:
+          CARGO_CACHE_RUSTC_INFO: "0"
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable test --locked --test c --target-dir "$RUNNER_TEMP/stable C API,target"
+      - run: rustup component add clippy
+      # numkit shares the workspace. tools/lint.sh lints it with its own toolchain.
+      - run: cargo clippy --locked --all-targets --no-deps -- -D warnings
+      - run: cargo build --locked
+      - run: python3 tests/bindings.py ../../target/debug/libnumkit_capi.so
+      - run: cargo test --locked --release
+        env:
+          CC: clang
+          CXX: clang++
+      - name: Check the C code with sanitizers
+        run: cargo test --locked
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Check both sides of the boundary with valgrind
+        run: cargo test --locked
+        env:
+          NUMKIT_CAPI_RUNNER: valgrind -q --leak-check=full --error-exitcode=1
+      - run: python3 -m pip install mpmath==1.3.0
+      - name: Compare the vectors with their generator
+        run: python3 tests/c/vectors.py --check
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: integrations/capi
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --no-default-features
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - run: python3 tests/bindings.py ../../target/release/libnumkit_capi.so
+      - run: cargo install cbindgen --version 0.29.4 --locked
+      - name: Compare the header with the source
+        run: |
+          cbindgen --output "$RUNNER_TEMP/numkit.h"
+          diff -u include/numkit.h "$RUNNER_TEMP/numkit.h"
+        env:
+          RUSTC_BOOTSTRAP: "1"

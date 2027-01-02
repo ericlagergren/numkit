@@ -3,8 +3,7 @@ use core::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 
 use numkit::{
-    ConversionError as Error, DecimalConvert, Fixed256, Rounding::HalfEven, Scaled128,
-    Scaled256 as D,
+    ConversionError as Error, Convert, Fixed256, Rounding::HalfEven, Scaled128, Scaled256 as D,
 };
 
 fn hash(x: D) -> u64 {
@@ -84,7 +83,7 @@ fn mixed_quantum() -> Result<(), Error> {
     let y = D::try_from_exact(&x)?;
     assert_eq!(Fixed256::<5>::try_from_exact(&y)?, x);
     assert_eq!(D::try_from_exact(&D::MAX)?, D::MAX);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     assert_eq!(D::try_from(&numkit::Decimal::from(y))?, y);
     Ok(())
 }

@@ -1,5 +1,5 @@
 //! Unique rounding and containment with arbitrary-precision endpoints.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Context, ConversionError, Decimal, Fixed32, Interval, Rational, Rounding, Status};
 
@@ -78,7 +78,7 @@ fn limits_and_signed_zero() -> Test {
     );
     assert!(cx.status().is_empty());
     let mut exact = Context::UNLIMITED;
-    let a = Interval::singleton(Decimal::new(1, -100_000_000))?;
+    let a = Interval::singleton("1e999999999999999".parse()?)?;
     let b = Interval::singleton(Decimal::ONE)?;
     assert_eq!(a.add_with(&b, &mut exact), Err(ConversionError::Range));
     assert!(exact.status().contains(Status::INSUFFICIENT_STORAGE));
@@ -86,8 +86,8 @@ fn limits_and_signed_zero() -> Test {
     assert_eq!(
         sum.into_bounds(),
         (
-            Decimal::new(1, -100_000_000),
-            Decimal::new(101, -99_999_998)
+            "1e999999999999999".parse()?,
+            "1.01e999999999999999".parse()?
         )
     );
     Ok(())

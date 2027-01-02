@@ -200,6 +200,22 @@ macro_rules! allocation {
                 weights: &[W],
                 out: &mut [Self],
             ) -> Result<(), ConversionError> {
+                self.allocate_mapped(weights, out, core::convert::identity)
+            }
+
+            /// Preserve a caller's currency tag without a temporary slice.
+            ///
+            /// # Errors
+            ///
+            /// Rejects negative weights, a total weight of zero and slices
+            /// of different lengths, leaving `out` unchanged.
+            #[doc(hidden)]
+            pub fn allocate_mapped<W: AllocationWeight, T>(
+                self,
+                weights: &[W],
+                out: &mut [T],
+                map: impl Fn(Self) -> T,
+            ) -> Result<(), ConversionError> {
                 if weights.len() != out.len() {
                     return Err(ConversionError::Invalid);
                 }
@@ -207,7 +223,7 @@ macro_rules! allocation {
                 allocate(x.m, weights, |i, m| {
                     // A share is never larger than the amount, so it fits.
                     if let (Some(dst), Ok(y)) = (out.get_mut(i), Self::fit(Value { m, ..x }, None)) {
-                        *dst = y;
+                        *dst = map(y);
                     }
                 })
             }

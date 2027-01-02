@@ -2,7 +2,7 @@
 
 use core::ops::Bound::{Excluded, Included, Unbounded};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use numkit::{BigInt, BigUint, Rational};
 use numkit::{
     ConversionError::{self, Invalid, Range},
@@ -37,7 +37,7 @@ fn exhaustive_intervals() -> Result<(), ConversionError> {
                         expected,
                         "{lo:?}..{hi:?}"
                     );
-                    #[cfg(feature = "alloc")]
+                    #[cfg(feature = "apr")]
                     {
                         let (lo, hi) = (lo.map(Rational::from), hi.map(Rational::from));
                         assert_eq!(
@@ -80,7 +80,7 @@ fn endpoint_limits() -> Result<(), ConversionError> {
         Rational256::simplest_between_bounds(Excluded(Rational256::ZERO), Excluded(x)),
         Err(Range)
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         let x = Rational::from(x);
         let y = Rational::simplest_between_bounds(Excluded(&Rational::ZERO), Excluded(&x))?;
@@ -92,7 +92,7 @@ fn endpoint_limits() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exhaustive_caps() -> Result<(), ConversionError> {
     use numkit::RationalRounding::{Ceiling, Floor, Nearest};
@@ -131,7 +131,7 @@ fn exhaustive_caps() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn large_caps() -> Result<(), ConversionError> {
     assert_eq!(
@@ -152,7 +152,7 @@ fn large_caps() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn already_within_component_caps() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::RationalRounding;

@@ -1,5 +1,5 @@
 //! Single-rounding display adapters for exact fractions.
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apr", feature = "apd"))]
 use alloc::string::String;
 use core::{fmt, fmt::Write};
 
@@ -128,14 +128,14 @@ impl Parts {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apr", feature = "apd"))]
 impl fmt::Display for Rounded<String> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.render(f, &self.coefficient)
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apr", feature = "apd"))]
 impl crate::Rational {
     /// Use the same one-step division as the scale and precision APIs.
     fn formatted(
@@ -144,7 +144,7 @@ impl crate::Rational {
         mode: Rounding,
         mut style: Style,
     ) -> Result<Rounded<String>, ConversionError> {
-        if places > crate::MAX_PRECISION {
+        if places >= crate::Context::MAX_PRECISION {
             return Err(Range);
         }
         let x = match style {
@@ -237,9 +237,9 @@ bounded!(crate::Rational32);
 bounded!(crate::Rational64);
 bounded!(crate::Rational128);
 bounded!(crate::Rational256);
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apr", feature = "apd"))]
 adapters!(
     crate::Rational,
     core::convert::identity,
-    "Returns [`ConversionError::Range`] if the required scale (including two extra places for percent), scientific precision or coefficient length exceeds [`crate::MAX_PRECISION`]."
+    "Returns [`ConversionError::Range`] if the required scale (including two extra places for percent), scientific precision or coefficient length exceeds [`crate::Context::MAX_PRECISION`]."
 );

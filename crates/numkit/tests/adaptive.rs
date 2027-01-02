@@ -1,5 +1,5 @@
 //! Analytic integral enclosures, callback contracts and stopping reasons.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{Ball, Context, ConversionError, Decimal, IntegralStop, Interval};
 

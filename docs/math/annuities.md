@@ -1,7 +1,9 @@
 # Ordinary annuities and annuities due
 
-The [Context methods](../../crates/numkit/src/math/compound/annuity.rs)
-take a rate per period, a `u32` count n and an amount. An ordinary
+Enable `numkit-finance` with the `apd` feature. Import `ContextFinance`
+for the methods on `numkit::Context`, or call the [free functions](../../crates/finance/src/annuity.rs)
+with a mutable context as their first argument. Each takes a rate per
+period, a `u32` count n and an amount. An ordinary
 annuity pays in arrears at times 1 through n. An annuity due pays in
 advance at times 0 through n−1. Both use equal payments and value them
 at the same dates. For an annuity due the last payment earns interest
@@ -25,6 +27,18 @@ requires end-of-month payments of 169.60 or start-of-month payments
 of 168.75 at five significant digits. Dividing the already rounded
 169.60 by 1.005 gives 168.76, a cent too high.
 
+```rust
+use numkit::{Context, Decimal};
+use numkit_finance::ContextFinance;
+
+let mut cx = Context::new(5)?;
+let rate = Decimal::new(5, 3);
+let principal = Decimal::from(1_000);
+assert_eq!(cx.payment(&rate, 6, &principal), Decimal::new(16960, 2));
+assert_eq!(cx.payment_due(&rate, 6, &principal), Decimal::new(16875, 2));
+# Ok::<(), numkit::InvalidContext>(())
+```
+
 The [loan example](../../crates/numkit/examples/loan.rs)
 uses a different schedule with payments of up to 175 and interest
 posted to cents each month. The annuity functions round only the
@@ -39,9 +53,10 @@ to find the payment. Moving payments one period earlier multiplies both
 F and P by B.
 For either sign of zero rate all four multipliers equal n.
 
-For nonzero r compute V = B^n using the [exact compound path](compound.md)
-when it fits. Then F = (V−1)/r and P = (V−1)/(rV). For an annuity due,
-replace V−1 in both formulas with B(V−1). Form products before the one
+For nonzero r compute V = B^n exactly when aligning 1 + r and raising
+it to the nth power fit the working budget. Then F = (V−1)/r and
+P = (V−1)/(rV). For an annuity
+due, replace V−1 in both formulas with B(V−1). Form products before the one
 final division. None of the intermediate powers or differences have to
 fit the destination exponent range. For one period the ordinary future
 value is the payment and a principal L requires payment Lr+L. With an
@@ -50,9 +65,8 @@ is Lr+L. Use one fused multiply-add in either case.
 
 ## Long schedules
 
-Use outward geometric sums when the exact power exceeds the work budget.
-The coordinates of a block are its sum S and growth G. Start with the
-following one-period blocks.
+Use outward geometric sums when the exact power is longer. The coordinates of a
+block are its sum S and growth G. Start with the following one-period blocks.
 
 | Timing | Future value | Present value or payment |
 | --- | --- | --- |
@@ -125,23 +139,62 @@ subtraction. If e ≥ f and |z−t|/z < 1/2, the same argument gives
 with the original sign. It has the same inexactness, tininess and
 destination as the true answer, even when z itself is a midpoint.
 
-## Resources and tests
+## Refinement and termination
 
-The combined operand digit count, finite precision and adaptive working
-width are each capped at 100,000. Adaptive sums start at p+18 digits
-and double up to that cap. Exact products, rational proxies, final
-division and arithmetic scratch require additional digits. Exhaustion
-returns a quiet NaN with `INSUFFICIENT_STORAGE`. Exact contexts also
-report exhaustion outside the exact paths and reject repeating exact
-quotients with `INVALID_OPERATION`.
+Adaptive sums start at p+18 digits and double until the result is decided.
+As for [compound growth](compound.md#termination), a result other than a
+decimal of at most p+1 digits is decided eventually. Suppose now that the
+result is such a boundary t.
 
-[Tests](../../crates/numkit/tests/annuity.rs) sum individual payments
-as exact rationals. [Reference vectors](../../crates/numkit/tests/annuity.txt)
+A future value multiplier is a finite sum of powers of B and terminates.
+Its bounds meet once the working precision holds it. A present value
+multiplier can repeat although t terminates, and then the bounds never
+meet. Rearranging the four formulas gives V = X/Y with Y = X − Z and
+
+| Result | X | Z |
+| --- | --- | --- |
+| Present value of A, ordinary | A | t r |
+| Present value of A, due | A B | t r |
+| Payment for L, ordinary | t | L r |
+| Payment for L, due | t B | L r |
+
+This bounds the length of V. Let r have no trailing zeros, let d be the
+total digit count of rate and amount, and let c be the number of integer
+digits of r, at least one, plus its fractional digits. X and Z have at most p +
+d + c + 2 digits. If B has s > 0 fractional digits, V has exactly ns and ends
+in a nonzero digit. So a prime q, either 2 or 5, divides V exactly −ns times,
+and it divides Y exactly ns times more often than X.
+
+- **Positive rate.** Then X > Z > 0 and Z/X ≥ r/B. Write X and Z with their
+  finer common exponent. The integer for Y is a multiple of q^(ns) and has
+  at most p + d + 2c + 5 digits, so ns is at most log₂ 10 times that. The
+  tail test above has already excluded V > 10^(p + d + c + 20).
+- **Negative rate.** Then Z < 0. If the exponent of Z is the finer one, Y
+  has at most one digit more than Z and the same argument applies.
+  Otherwise let g ≥ 0 be the difference of the exponents and x the
+  coefficient of X. If q divided x fewer than g times, it would divide the
+  integers for X and Y equally often. So g ≤ log₂ x, and the integer for Y
+  has at most g + 1 digits more than Z.
+
+In both cases n times the larger of the digit count and the exponent of B
+is at most 16(p + d + c + 32). After one undecided attempt, evaluate the
+exact formula if V fits this bound. Otherwise the result is no boundary and
+the refinement ends.
+
+Exact products, rational proxies, final division and arithmetic scratch
+require additional digits. If the allocator refuses the space, the result
+is a quiet NaN with `INSUFFICIENT_STORAGE`. Exact contexts reject repeating
+exact quotients with `INVALID_OPERATION`.
+
+## Tests
+
+[Tests](../../crates/finance/tests/annuity.rs) sum individual payments
+as exact rationals. [Reference vectors](../../crates/finance/tests/annuity.txt)
 use directed MPFR 4.2 powers and exact fraction transformations for all
 ten rounding modes. [The generator](../../tools/decimal_annuity.py)
 requires agreement on each destination before emitting it.
 
 ```sh
-python3 -B tools/decimal_annuity.py > crates/numkit/tests/annuity.txt
-cargo test --locked --features alloc --test annuity
+python3 -B tools/decimal_annuity.py > crates/finance/tests/annuity.txt
+cargo test --locked -p numkit-finance --features apd --test annuity
 ```

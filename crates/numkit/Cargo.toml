@@ -30,13 +30,42 @@ default = []
 # Spend an additional 8 KiB on decode tables for DPD64, DPD96, DPD128 and DPD256.
 large-dpd-tables = []
 
-# Enable Decimal, Context and their arbitrary-precision dependencies.
-alloc = [
+# Heap-backed operations on fixed-width and IEEE types without arbitrary-precision dependencies.
+alloc = ["serde?/alloc"]
+
+# Arbitrary-precision decimals (Decimal, Context, BigFixed, DecimalUint and elementary Context math).
+apd = [
+	"alloc",
 	"dep:num-bigint",
 	"dep:num-integer",
 	"dep:num-traits",
-	"serde?/alloc",
 ]
+
+# Arbitrary-precision rationals, quadratic/biquadratic surds, quaternions and octonions.
+apr = [
+	"alloc",
+	"dep:num-bigint",
+	"dep:num-integer",
+	"dep:num-traits",
+]
+
+# Arbitrary-precision binary floating-point (binary::Float, binary::Context, FloatContext).
+apb = ["apd", "apr"]
+
+# Higher special functions and certified numerical quadrature on Context.
+special = ["apd", "apr"]
+
+# Rational polynomials, algebraic reals and real/complex polynomial root isolation.
+poly = ["apd", "apr"]
+
+# Numerical solvers: root finding, minimization, L-BFGS, ODEs, quadrature, orthogonal polynomials and splines.
+solve = ["apd", "apr"]
+
+# Discrete distributions, rank statistics, statistical inference, Kalman filtering and continuous sampling.
+stats = ["special"]
+
+# Certified constructively-refinable real arithmetic, rigorous enclosures, Taylor models and cubature.
+real = ["apb", "special", "stats"]
 
 # Implement ToSql and FromSql for NUMERIC. The driver requires std.
 postgres-types = [
@@ -134,7 +163,15 @@ serde_json = "1"
 name = "amount"
 test = true
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
+
+[[example]]
+name = "balance"
+required-features = ["real"]
+
+[[example]]
+name = "cable_sag"
+test = true
 
 [[example]]
 name = "calibration"
@@ -144,13 +181,17 @@ harness = false
 [[example]]
 name = "clock_drift"
 test = true
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[example]]
 name = "decimal_context"
 test = true
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
+
+[[example]]
+name = "deep_zoom"
+test = true
 
 [[example]]
 name = "dotnet"
@@ -158,14 +199,28 @@ test = true
 harness = false
 
 [[example]]
+name = "implied_vol"
+test = true
+required-features = ["solve"]
+
+[[example]]
 name = "fx_close"
+test = true
+
+[[example]]
+name = "impedance"
 test = true
 
 [[example]]
 name = "json_import"
 test = true
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
+
+[[example]]
+name = "latency_report"
+test = true
+required-features = ["stats"]
 
 [[example]]
 name = "loan"
@@ -173,10 +228,16 @@ test = true
 harness = false
 
 [[example]]
+name = "recurrence"
+test = true
+harness = false
+required-features = ["apd", "apr"]
+
+[[example]]
 name = "rotation"
 test = true
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[example]]
 name = "rounding"
@@ -189,14 +250,22 @@ test = true
 harness = false
 
 [[example]]
+name = "taylor_gaussian"
+required-features = ["real"]
+
+[[example]]
 name = "toolpath"
 test = true
 harness = false
 
 [[example]]
+name = "transmission_line"
+test = true
+
+[[example]]
 name = "treasury_bills"
 test = true
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[example]]
 name = "usage_invoice"
@@ -207,8 +276,21 @@ name = "vwap"
 test = true
 harness = false
 
+[[example]]
+name = "wilkinson"
+test = true
+required-features = ["poly"]
+
+[[example]]
+name = "witness"
+required-features = ["real"]
+
 [[bench]]
 name = "batch"
+harness = false
+
+[[bench]]
+name = "batch_convert"
 harness = false
 
 [[bench]]
@@ -222,16 +304,26 @@ harness = false
 [[bench]]
 name = "decimal"
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[bench]]
 name = "elementary"
 harness = false
 
 [[bench]]
+name = "enclosures"
+harness = false
+required-features = ["real"]
+
+[[bench]]
 name = "fast_elementary"
 harness = false
-required-features = ["alloc"]
+required-features = ["apd"]
+
+[[bench]]
+name = "trig_units"
+harness = false
+required-features = ["apd"]
 
 [[bench]]
 name = "fixed"
@@ -264,67 +356,83 @@ harness = false
 [[bench]]
 name = "rational"
 harness = false
+required-features = ["apr", "apd"]
+
+[[bench]]
+name = "sampling"
+harness = false
+required-features = ["stats"]
+
+[[bench]]
+name = "workloads"
+harness = false
+required-features = ["apd"]
+
+[[bench]]
+name = "isolation"
+harness = false
+required-features = ["poly"]
 
 [[bench]]
 name = "rational_polynomial"
 harness = false
-required-features = ["alloc"]
+required-features = ["poly"]
 
 [[test]]
 name = "bounded"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "core"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "decimal_assign"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "decimal_destination"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "decimal_limbs"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "dectest"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "differential"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "exact_division"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "expression"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "fast_elementary"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "gda_model"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "gda_native"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "gda_spec"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "rational_small"
-required-features = ["alloc"]
+required-features = ["apr"]
 
 [[test]]
 name = "rational_num_traits"
@@ -332,11 +440,11 @@ required-features = ["num-traits"]
 
 [[test]]
 name = "review_regressions"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "slow_inputs"
-required-features = ["alloc"]
+required-features = ["apd"]
 
 [[test]]
 name = "bytemuck_traits"
@@ -375,12 +483,20 @@ name = "serialization"
 required-features = ["serde"]
 
 [[test]]
+name = "serde_compat"
+required-features = ["apd", "apr", "serde"]
+
+[[test]]
 name = "sqlx"
 required-features = ["sqlx"]
 
 [[test]]
+name = "real"
+required-features = ["real", "solve"]
+
+[[test]]
 name = "workspace"
-required-features = ["alloc"]
+required-features = ["apb", "special", "solve", "poly"]
 
 [[test]]
 name = "zeroize_traits"

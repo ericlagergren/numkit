@@ -9,7 +9,7 @@ use crate::{
     bounded::{Value, greater, product_256},
     interchange::Decoded,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
 
 /// Two products with a single rounding or an exact comparison.
@@ -19,14 +19,14 @@ use crate::{Context, Decimal};
 /// Use a context for a specific precision or to inspect flags.
 ///
 /// ```
-/// use numkit::{DecimalFused, Fixed64};
+/// use numkit::{Fused, Fixed64};
 /// type Cents = Fixed64<2>;
 /// let x = Cents::from_raw(5);
 /// let y = Cents::from_raw(10);
 /// assert_eq!(x.try_mul_add_mul(&y, &x, &y)?.raw(), 1);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalFused: Sized {
+pub trait Fused: Sized {
     /// Compare `self * b` with `c * d` exactly, even outside the result range.
     /// Returns None for NaNs and zero times infinity.
     fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering>;
@@ -79,7 +79,7 @@ pub trait DecimalFused: Sized {
 /// Share the native condition-reporting implementation.
 macro_rules! ieee {
     ($($t:ident),*) => {$(
-        impl DecimalFused for $t {
+        impl Fused for $t {
             fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
                 self.cmp_products(b, c, d)
             }
@@ -182,7 +182,7 @@ macro_rules! fixed {
             }
         }
 
-        impl$(<$(const $s: i16),+>)? DecimalFused for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s: i16),+>)? Fused for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
                 self.const_cmp_products(*b, *c, *d)
             }
@@ -213,37 +213,46 @@ fixed!(Scaled128, compact);
 fixed!(Scaled256, wide);
 fixed!(DotNetDecimal, compact);
 
-#[cfg(feature = "alloc")]
-impl DecimalFused for Decimal {
-    fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
-        if [self, b, c, d].iter().any(|x| x.is_nan()) {
-            return None;
+/// Both variable-width types can compare the unrounded products.
+#[cfg(feature = "apd")]
+macro_rules! arbitrary_fused {
+    ($t:ty,$cx:ty) => {
+        impl Fused for $t {
+            fn cmp_products(&self, b: &Self, c: &Self, d: &Self) -> Option<Ordering> {
+                if [self, b, c, d].iter().any(|x| x.is_nan()) {
+                    return None;
+                }
+                let mut cx = <$cx>::UNLIMITED;
+                cx.product(self, b).partial_cmp(&cx.product(c, d))
+            }
+
+            fn try_mul_add_mul_round(
+                &self,
+                b: &Self,
+                c: &Self,
+                d: &Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                Ok(<$cx>::UNLIMITED
+                    .with_rounding(mode)
+                    .mul_add_mul(self, b, c, d))
+            }
+
+            fn try_mul_sub_mul_round(
+                &self,
+                b: &Self,
+                c: &Self,
+                d: &Self,
+                mode: Rounding,
+            ) -> Result<Self, ConversionError> {
+                Ok(<$cx>::UNLIMITED
+                    .with_rounding(mode)
+                    .mul_sub_mul(self, b, c, d))
+            }
         }
-        let mut cx = Context::UNLIMITED;
-        cx.product(self, b).partial_cmp(&cx.product(c, d))
-    }
-
-    fn try_mul_add_mul_round(
-        &self,
-        b: &Self,
-        c: &Self,
-        d: &Self,
-        mode: Rounding,
-    ) -> Result<Self, ConversionError> {
-        Ok(Context::UNLIMITED
-            .with_rounding(mode)
-            .mul_add_mul(self, b, c, d))
-    }
-
-    fn try_mul_sub_mul_round(
-        &self,
-        b: &Self,
-        c: &Self,
-        d: &Self,
-        mode: Rounding,
-    ) -> Result<Self, ConversionError> {
-        Ok(Context::UNLIMITED
-            .with_rounding(mode)
-            .mul_sub_mul(self, b, c, d))
-    }
+    };
 }
+#[cfg(feature = "apd")]
+arbitrary_fused!(Decimal, Context);
+#[cfg(feature = "apb")]
+arbitrary_fused!(crate::binary::Float, crate::binary::Context);

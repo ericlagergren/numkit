@@ -4,13 +4,7 @@ use apache_avro::{
     Schema,
     schema::{DecimalSchema, InnerDecimalSchema},
 };
-use numkit::{
-    BigInt, Context, ConversionError, Decimal, DecimalConvert, DecimalOperand, MAX_PRECISION,
-    Rounding, Status,
-};
-
-/// Bytes that hold every signed coefficient of [`MAX_PRECISION`] digits.
-const MAX_SIZE: usize = 4_152_411;
+use numkit::{BigInt, Context, ConversionError, Convert, Decimal, Operand, Rounding, Status};
 
 /// The declared precision, scale and storage of an Avro decimal field.
 ///
@@ -42,9 +36,9 @@ impl AvroDecimal {
     /// # Errors
     ///
     /// Returns [`ConversionError::Invalid`] unless the precision is between
-    /// 1 and [`MAX_PRECISION`] and the scale is at most the precision.
+    /// 1 and [`Context::MAX_PRECISION`] and the scale is at most the precision.
     pub const fn bytes(precision: usize, scale: usize) -> Result<Self, ConversionError> {
-        if precision == 0 || precision > MAX_PRECISION || scale > precision {
+        if precision == 0 || precision > Context::MAX_PRECISION || scale > precision {
             return Err(ConversionError::Invalid);
         }
         Ok(Self {
@@ -60,13 +54,13 @@ impl AvroDecimal {
     /// # Errors
     ///
     /// Also rejects a width that cannot hold every coefficient of the
-    /// declared precision, or that exceeds 4,152,411 bytes.
+    /// declared precision.
     pub const fn fixed(
         size: usize,
         precision: usize,
         scale: usize,
     ) -> Result<Self, ConversionError> {
-        if size > MAX_SIZE || precision > digits(size) {
+        if precision > digits(size) {
             return Err(ConversionError::Invalid);
         }
         match Self::bytes(precision, scale) {
@@ -127,10 +121,11 @@ impl AvroDecimal {
     ///
     /// # Errors
     ///
-    /// Rejects infinities, NaNs and coefficients with more digits than the
-    /// precision. Returns [`ConversionError::Inexact`] for nonzero digits
-    /// below the scale unless you chose a rounding mode.
-    pub fn write(&self, value: &impl DecimalOperand) -> Result<Vec<u8>, ConversionError> {
+    /// Rejects infinities, NaNs, coefficients with more digits than the
+    /// precision and a `fixed` width that memory cannot hold. Returns
+    /// [`ConversionError::Inexact`] for nonzero digits below the scale
+    /// unless you chose a rounding mode.
+    pub fn write(&self, value: &impl Operand) -> Result<Vec<u8>, ConversionError> {
         let value = value.as_decimal();
         if !value.is_finite() {
             return Err(ConversionError::NonFinite);
@@ -160,7 +155,10 @@ impl AvroDecimal {
         let padding = size
             .checked_sub(bytes.len())
             .ok_or(ConversionError::Range)?;
-        let mut out = vec![if n < BigInt::ZERO { 0xff } else { 0 }; padding];
+        let mut out = Vec::new();
+        out.try_reserve_exact(size)
+            .map_err(|_| ConversionError::Range)?;
+        out.resize(padding, if n < BigInt::ZERO { 0xff } else { 0 });
         out.extend(bytes);
         Ok(out)
     }
@@ -174,7 +172,7 @@ impl AvroDecimal {
     /// differs from the `fixed` width, and [`ConversionError::Range`] for
     /// more digits than the declared precision. Also rejects values that do
     /// not fit T exactly.
-    pub fn read<T: DecimalConvert>(&self, bytes: &[u8]) -> Result<T, ConversionError> {
+    pub fn read<T: Convert>(&self, bytes: &[u8]) -> Result<T, ConversionError> {
         if self.size.is_some_and(|n| n != bytes.len()) {
             return Err(ConversionError::Invalid);
         }
@@ -187,10 +185,7 @@ impl AvroDecimal {
     /// # Errors
     ///
     /// See [`Self::write`].
-    pub fn to_avro(
-        &self,
-        value: &impl DecimalOperand,
-    ) -> Result<apache_avro::Decimal, ConversionError> {
+    pub fn to_avro(&self, value: &impl Operand) -> Result<apache_avro::Decimal, ConversionError> {
         apache_avro::Decimal::new(self.write(value)?).map_err(|_| ConversionError::Invalid)
     }
 
@@ -204,14 +199,14 @@ impl AvroDecimal {
     ///
     /// Rejects more digits than the declared precision and values that do
     /// not fit T exactly.
-    pub fn from_avro<T: DecimalConvert>(
+    pub fn from_avro<T: Convert>(
         &self,
         value: &apache_avro::Decimal,
     ) -> Result<T, ConversionError> {
         self.number(&Vec::try_from(value).map_err(|_| ConversionError::Invalid)?)
     }
 
-    fn number<T: DecimalConvert>(&self, mut bytes: &[u8]) -> Result<T, ConversionError> {
+    fn number<T: Convert>(&self, mut bytes: &[u8]) -> Result<T, ConversionError> {
         if bytes.is_empty() {
             return Err(ConversionError::Invalid);
         }
@@ -236,26 +231,37 @@ impl AvroDecimal {
     }
 }
 
-/// Largest P for which 10^P ≤ 2^(8 size − 1), so every P-digit integer fits.
+/// Largest usize P for which 10^P ≤ 2^(8 size − 1), so every P-digit integer fits.
 const fn digits(size: usize) -> usize {
-    /// The first 30 decimal places of log10 2. Rounding down is safe since
-    /// no product below 2^25 comes this close to an integer.
-    const LOG10_2: u128 = 301_029_995_663_981_195_213_738_894_724;
+    /// The first 180 bits of log10 2 in words of 60 bits, least significant
+    /// first. For a factor below 2^67 the error of the product is below
+    /// 2^-113. By the continued fraction of log10 2 no such product exceeds
+    /// an integer by less than 2^-68, so rounding down is safe.
+    const LOG10_2: [u128; 3] = [
+        0x0bc1_3569_862a_1e8f,
+        0x0c47_c4ac_d605_be48,
+        0x04d1_04d4_27de_7fbc,
+    ];
     if size == 0 {
         return 0;
     }
-    if size > MAX_SIZE {
-        return usize::MAX;
-    }
     let bits = 8 * size as u128 - 1;
-    (bits * LOG10_2 / 10u128.pow(30)) as usize
+    let [a, b, c] = LOG10_2;
+    let n = (bits * a) >> 60;
+    let n = (n + bits * b) >> 60;
+    let n = (n + bits * c) >> 60;
+    if n > usize::MAX as u128 {
+        usize::MAX
+    } else {
+        n as usize
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use numkit::BigUint;
 
-    use super::{MAX_PRECISION, MAX_SIZE, digits};
+    use super::digits;
 
     #[test]
     fn count_digits_that_fit() {
@@ -270,7 +276,11 @@ mod tests {
             }
             assert_eq!(digits(size), p, "{size}");
         }
-        assert!(digits(MAX_SIZE) >= MAX_PRECISION);
-        assert!(digits(MAX_SIZE - 1) < MAX_PRECISION);
+        // floor((8 size - 1) log10 2) with 60 digits of the logarithm.
+        assert_eq!(digits(4_152_410), 9_999_999);
+        assert_eq!(digits(4_152_411), 10_000_001);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(digits(1 << 60), 2_776_511_644_261_678_565);
+        assert_eq!(digits(usize::MAX), usize::MAX);
     }
 }

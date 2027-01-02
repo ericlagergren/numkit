@@ -1038,9 +1038,9 @@ fn exceptional_conditions() {
         ("1.00000000E+999".into(), Status::CLAMPED)
     );
     // Insufficient storage may be reported apart from invalid operation.
-    let huge = Context::new(200_000).unwrap();
+    let exact = Context::UNLIMITED;
     assert_eq!(
-        case(huge, "exp 1"),
+        case(exact, "exp 1"),
         ("NaN".into(), Status::INSUFFICIENT_STORAGE)
     );
     // Wide exponent bounds by themselves do not exhaust the workspace.
@@ -1414,4 +1414,62 @@ fn subset() {
             .1
             .contains(Status::INVALID_OPERATION)
     );
+}
+
+/// Minimized from decNumber stress seed 7219, including f2680 and f4600.
+/// At p=1 Etiny is Emin. The only step toward zero from the least
+/// positive normal is zero at Etiny, with the sign of the source.
+#[test]
+fn one_digit_next_toward_zero() {
+    for clamp in [false, true] {
+        for mode in MODES {
+            let mut c = Context::new(1)
+                .unwrap()
+                .with_exponents(-8, 9)
+                .unwrap()
+                .with_rounding(mode)
+                .with_clamp(clamp);
+            for sign in ["", "-"] {
+                let x = d(&format!("{sign}1E-8"));
+                let y = c.next_toward(&x, &Decimal::ZERO);
+                assert_eq!(y.to_string(), format!("{sign}0E-8"));
+                assert_eq!(
+                    c.clear_status(),
+                    Status::CLAMPED
+                        | Status::UNDERFLOW
+                        | Status::SUBNORMAL
+                        | Status::INEXACT
+                        | Status::ROUNDED
+                );
+                // Equal operands select the target sign without a step.
+                let equal = c.next_toward(&y, &Decimal::ZERO);
+                assert_eq!(equal.to_string(), "0E-8");
+                assert_eq!(c.clear_status(), Status::EMPTY);
+            }
+        }
+    }
+}
+
+/// f1296 and f3888. Although non-integral power signals Inexact and
+/// Rounded, an exactly representable root must not drift by one ulp.
+#[test]
+fn directed_half_powers_of_squares() {
+    for (p, x, expected, r) in [
+        (1, "9", "3", Rounding::Down),
+        (7, "9E-14", "3.000000E-7", Rounding::Ceiling),
+        (2, "10E-385", "1.0E-192", Rounding::Down),
+    ] {
+        let mut c = Context::new(p)
+            .unwrap()
+            .with_exponents(-383, 384)
+            .unwrap()
+            .with_clamp(true)
+            .with_rounding(r);
+        let z = c.pow(&d(x), &d("0.5"));
+        assert_eq!(z.to_string(), expected);
+        assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+        let mut exact = Context::new(2 * p).unwrap();
+        assert_eq!(exact.mul(&z, &z), d(x));
+        assert_eq!(exact.status(), Status::EMPTY);
+    }
 }

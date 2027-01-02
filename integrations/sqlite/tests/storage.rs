@@ -1,5 +1,8 @@
 //! Storage-class and representation checks against SQLite itself.
 
+#[path = "../../../crates/numkit/tests/support/database_cases.rs"]
+mod golden;
+
 use numkit::{Decimal, Fixed64};
 use numkit_sqlite::SqliteDecimal as D;
 
@@ -24,6 +27,9 @@ const VALUES: &[&str] = &[
 
 #[test]
 fn exact_decimal_text() -> Test {
+    for &(input, text, _) in golden::CASES {
+        assert_eq!(input.parse::<D>()?.to_string(), text, "{input}");
+    }
     assert_eq!(D::new(&Fixed64::<3>::from_raw(1240))?.to_string(), "1.240");
     for text in VALUES {
         let raw = text.parse::<Decimal>()?;
@@ -152,5 +158,75 @@ async fn both_drivers_share_a_database() -> Test {
         assert!(from_sqlx.as_decimal().total_cmp(x.as_decimal()).is_eq());
     }
     other.close().await?;
+    Ok(())
+}
+
+#[cfg(any(feature = "rusqlite", feature = "sqlx"))]
+const CREATE_SAMPLES: &str = "CREATE TABLE samples (bound TEXT, external TEXT) STRICT";
+#[cfg(any(feature = "rusqlite", feature = "sqlx"))]
+const INSERT_SAMPLE: &str = "INSERT INTO samples VALUES (?, CAST(? AS TEXT))
+                             RETURNING CAST(bound AS BLOB), external";
+#[cfg(any(feature = "rusqlite", feature = "sqlx"))]
+const INVALID_TEXT: &[&[u8]] = &[b"1\0", b"12\0.30", b"\xff", b"1e+", b"-sNaN!"];
+
+#[cfg(feature = "rusqlite")]
+#[test]
+fn rusqlite_golden_text() -> Test {
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch(CREATE_SAMPLES)?;
+    let mut insert = db.prepare(INSERT_SAMPLE)?;
+    for &(input, text, _) in golden::CASES {
+        let value: D = input.parse()?;
+        let (bytes, decoded): (Vec<u8>, D) = insert
+            .query_row(rusqlite::params![&value, text.as_bytes()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+        assert_eq!(bytes, text.as_bytes(), "{input}");
+        assert!(
+            decoded.as_decimal().total_cmp(value.as_decimal()).is_eq(),
+            "{input}"
+        );
+    }
+    for &bytes in INVALID_TEXT {
+        let result = db.query_row("SELECT CAST(? AS TEXT)", [bytes], |r| r.get::<_, D>(0));
+        let rejected = match result {
+            Err(rusqlite::Error::Utf8Error(..)) => str::from_utf8(bytes).is_err(),
+            Err(rusqlite::Error::FromSqlConversionFailure(..)) => str::from_utf8(bytes).is_ok(),
+            _ => false,
+        };
+        assert!(rejected, "{bytes:?}: {result:?}");
+    }
+    Ok(())
+}
+
+#[cfg(feature = "sqlx")]
+#[tokio::test]
+async fn sqlx_golden_text() -> Test {
+    use sqlx::{Connection, SqliteConnection};
+    let mut db = SqliteConnection::connect("sqlite::memory:").await?;
+    sqlx::query(CREATE_SAMPLES).execute(&mut db).await?;
+    for &(input, text, _) in golden::CASES {
+        let value: D = input.parse()?;
+        let (bytes, decoded): (Vec<u8>, D) = sqlx::query_as(INSERT_SAMPLE)
+            .bind(&value)
+            .bind(text.as_bytes())
+            .fetch_one(&mut db)
+            .await?;
+        assert_eq!(bytes, text.as_bytes(), "{input}");
+        assert!(
+            decoded.as_decimal().total_cmp(value.as_decimal()).is_eq(),
+            "{input}"
+        );
+    }
+    for &bytes in INVALID_TEXT {
+        let row = sqlx::query_scalar::<_, D>("SELECT CAST(? AS TEXT)")
+            .bind(bytes)
+            .fetch_one(&mut db)
+            .await;
+        assert!(
+            matches!(row, Err(sqlx::Error::ColumnDecode { .. })),
+            "{bytes:?}: {row:?}"
+        );
+    }
     Ok(())
 }

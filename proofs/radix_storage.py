@@ -154,7 +154,7 @@ prove("rectangular carry bound",
       [L>=1,H>=2,T>=H,digit(Q,L),digit(X,H),digit(E,T)],
       z.And(Q*E+X*E*L==(Q+L*X)*E,Q*E+X*E*L<L*H*T))
 
-# Scratch::reduce strips "skip" low zero words from the modulus. The
+# LimbScratch::reduce strips "skip" low zero words from the modulus. The
 # divider overwrites the high dividend with its remainder. The untouched
 # low words complete the original remainder, including a one-word divisor.
 U,D,Q,R,L,T=z.Reals("U D Q R L T")

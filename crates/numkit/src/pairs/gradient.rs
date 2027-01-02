@@ -3,10 +3,10 @@
 use core::{array, ops::Div};
 
 use super::{Dual, PairScalar, quotient_slope};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 use crate::Rational;
 use crate::{
-    ConversionError, DecimalArithmetic, DecimalExp, DecimalFloat, DecimalRoots, DecimalTrig,
+    Arithmetic, ConversionError, Exp, Neighbors, Roots, Trig,
     operators::{accumulate, negate, operators},
 };
 
@@ -139,7 +139,7 @@ accumulate! {
     Self::constant(T::PAIR_ZERO), Self::constant(T::PAIR_ONE)
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 impl<const N: usize> DualN<Rational, N> {
     /// Exact division using the quotient rule in each direction.
     ///
@@ -161,7 +161,7 @@ impl<const N: usize> DualN<Rational, N> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic, const N: usize> DualN<T, N> {
     /// Whether both the value and every derivative are finite.
     pub fn is_finite(&self) -> bool {
         self.value.is_finite() && self.gradient.iter().all(|d| d.is_finite())
@@ -224,7 +224,7 @@ impl<T: PairScalar + DecimalArithmetic, const N: usize> DualN<T, N> {
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + Div<Output = T>, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic + Div<Output = T>, const N: usize> DualN<T, N> {
     /// Divide finite operands, checking the value and all derivatives.
     ///
     /// # Errors
@@ -239,7 +239,7 @@ impl<T: PairScalar + DecimalArithmetic + Div<Output = T>, const N: usize> DualN<
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalExp, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic + Exp, const N: usize> DualN<T, N> {
     /// Natural exponential with derivatives `exp(x) x′`.
     ///
     /// # Errors
@@ -263,7 +263,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalExp, const N: usize> DualN<T, N>
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalRoots, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic + Roots, const N: usize> DualN<T, N> {
     /// Square root with derivatives `x′ / (2 √x)`. At positive zero
     /// a nonzero seed produces signed infinity and a zero seed produces NaN.
     ///
@@ -278,7 +278,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalRoots, const N: usize> DualN<T, 
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalTrig, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic + Trig, const N: usize> DualN<T, N> {
     /// Sine in radians with derivatives `cos(x) x′`.
     ///
     /// # Errors
@@ -301,7 +301,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalTrig, const N: usize> DualN<T, N
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig, const N: usize> DualN<T, N> {
+impl<T: PairScalar + Arithmetic + Neighbors + Trig, const N: usize> DualN<T, N> {
     /// Tangent in radians with derivatives `x′ (1 + tan²(x))`.
     ///
     /// # Errors
@@ -332,9 +332,7 @@ impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig, const N: us
     }
 }
 
-impl<T: PairScalar + DecimalArithmetic + DecimalFloat + DecimalTrig + DecimalRoots, const N: usize>
-    DualN<T, N>
-{
+impl<T: PairScalar + Arithmetic + Neighbors + Trig + Roots, const N: usize> DualN<T, N> {
     /// Divide by the same fused square-root factor in every direction.
     fn asin_gradient(&self, value: &T) -> Result<[T; N], ConversionError> {
         if value.is_nan() {

@@ -5,8 +5,8 @@ use core::fmt;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, Conversion, ConversionError, DotNetDecimal,
     Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, Kind,
-    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64, UFixed128, binary,
-    fixed::rescaled, interchange::Decoded, limbs, literal,
+    Numeric, Rounding, Scaled96, Scaled128, Scaled256, Status, UFixed64, UFixed128, UFixed256,
+    binary, fixed::rescaled, interchange::Decoded, limbs, literal,
 };
 
 impl crate::bounded::Value {
@@ -133,6 +133,20 @@ macro_rules! primitives {
                 }
             }
 
+            /// Round once to the requested 16-bit layout with ties to even.
+            /// Signed zeros and infinities are exact. NaNs retain only their sign.
+            pub const fn to_half_bits(&self, format: crate::HalfFormat) -> Conversion<u16> {
+                binary::signed16(self.is_sign_negative(), self.binary(format.layout()))
+            }
+
+            /// Round directly to binary16 or bfloat16 and compare the signed
+            /// result with this decimal. NaNs have no ordering. See
+            /// [`Self::to_f32_round`] for the rounding conventions.
+            pub const fn to_half_bits_round(&self, format: crate::HalfFormat, mode: Rounding) -> (u16, Option<core::cmp::Ordering>) {
+                let (bits, order) = self.binary_round(format.layout(), mode);
+                (binary::signed16(self.is_sign_negative(), bits).value(), order)
+            }
+
             /// Round to the nearest binary32 value, breaking ties to even.
             /// Signed zeros and infinities are exact. NaNs, overflow and
             /// nonzero values rounded to zero are inexact.
@@ -205,6 +219,18 @@ macro_rules! primitives {
     (@fit_shortest ieee, $input:ident) => { Self::reduction_round($input, Rounding::HalfEven) };
     (@fit_shortest fixed, $input:ident) => { Self::finish_reduction($input, Rounding::HalfEven)? };
     (@from_float ieee) => {
+        /// Convert an exact 16-bit binary input with ties to even.
+        /// NaNs retain only their sign and are inexact.
+        pub const fn from_half_bits(bits: u16, format: crate::HalfFormat) -> Conversion<Self> {
+            Self::from_f32(format.to_f32(bits))
+        }
+
+        /// Round an exact 16-bit binary input once with the selected mode.
+        /// NaNs retain only their sign and are inexact.
+        pub const fn from_half_bits_round(bits: u16, format: crate::HalfFormat, mode: Rounding) -> Conversion<Self> {
+            Self::from_f32_round(format.to_f32(bits), mode)
+        }
+
         /// Round the exact binary32 value to nearest, breaking ties to even.
         /// Infinities and signed zeros are exact. NaNs retain only their sign.
         pub const fn from_f32(x: f32) -> Conversion<Self> {
@@ -242,6 +268,22 @@ macro_rules! primitives {
         }
     };
     (@from_float fixed) => {
+        /// Convert an exact 16-bit binary input with ties to even.
+        ///
+        /// # Errors
+        /// Rejects nonfinite inputs and values outside the destination range.
+        pub const fn from_half_bits(bits: u16, format: crate::HalfFormat) -> Result<Conversion<Self>, ConversionError> {
+            Self::from_f32(format.to_f32(bits))
+        }
+
+        /// Round an exact 16-bit binary input once with the selected mode.
+        ///
+        /// # Errors
+        /// Rejects nonfinite inputs and values outside the destination range.
+        pub const fn from_half_bits_round(bits: u16, format: crate::HalfFormat, mode: Rounding) -> Result<Conversion<Self>, ConversionError> {
+            Self::from_f32_round(format.to_f32(bits), mode)
+        }
+
         /// Round the exact binary32 value to nearest, breaking ties to even.
         ///
         /// # Errors
@@ -349,5 +391,10 @@ primitives!(Fixed128<S>, fixed);
 primitives!(Fixed256<S>, fixed);
 primitives!(Numeric<P,S> where P, fixed);
 primitives!(DotNetDecimal, fixed);
+// Unsigned types accept mathematical integer inputs through their sign checks.
+use crate::UScaled128;
+
+primitives!(@integers UScaled128);
 primitives!(@integers UFixed64<S>);
 primitives!(@integers UFixed128<S>);
+primitives!(@integers UFixed256<S>);

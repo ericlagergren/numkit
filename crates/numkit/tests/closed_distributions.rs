@@ -1,5 +1,5 @@
 //! Interior references, endpoints and small tails of positive distributions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -92,9 +92,16 @@ fn support_and_limits() -> Test {
         assert_eq!(cx.lognormal_inv(&one, &zero, &one), Decimal::INFINITY);
         assert_eq!(cx.weibull_isf(&zero, &one, &one), Decimal::INFINITY);
         assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
-        assert!(cx.lognormal_pdf(&one, &zero, &one).is_nan());
-        assert!(cx.weibull_inv(&half, &two, &one).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        let peak = cx.lognormal_pdf(&one, &zero, &one);
+        let median = cx.weibull_inv(&half, &two, &one);
+        if numkit::FloatContext::is_unlimited(&cx) {
+            assert!(peak.is_nan() && median.is_nan());
+            assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
+        } else {
+            assert!(peak > Decimal::new(39, 2) && peak < Decimal::new(40, 2));
+            assert!(median > Decimal::new(83, 2) && median < Decimal::new(84, 2));
+            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
     }
     Ok(())
 }

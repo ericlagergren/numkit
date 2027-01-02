@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(G, Wide::ONE);
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     #[test]
     fn against_unbounded_gcd() {
         use num_integer::Integer;

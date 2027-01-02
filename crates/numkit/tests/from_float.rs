@@ -24,7 +24,7 @@ fn decimal_formats() {
     floating!(
         Bid32, Bid64, Bid96, Bid128, Bid256, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256
     );
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     floating!(numkit::Decimal);
 
     macro_rules! fixed {
@@ -92,7 +92,7 @@ fn reduced_fractions() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn arbitrary_precision() {
     use numkit::{Decimal, DecimalUint, QuadraticSurd, Rational};
@@ -118,7 +118,7 @@ fn arbitrary_precision() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn exact_coefficients_across_binary_exponents() {
     use numkit::{BigUint, Decimal, DecimalUint, Rational};
@@ -243,7 +243,7 @@ fn shortest_round_trips() {
     ] {
         let d = Bid128::from_f64_shortest(x).unwrap();
         assert_eq!(d.to_f64().value().to_bits(), x.to_bits());
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             let decimal = numkit::Decimal::from_f64_shortest(x).unwrap();
             assert_eq!(decimal.to_f64().value().to_bits(), x.to_bits());
@@ -252,7 +252,7 @@ fn shortest_round_trips() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn modes_match_the_exact_big_coefficient() {
     use numkit::{Decimal, Rounding, Status};

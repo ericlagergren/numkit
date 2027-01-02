@@ -82,7 +82,7 @@ fn carry_to_twice_a_power_of_ten() {
     all_widths!(check);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn rational_reconstruction() {
     use numkit::{Decimal, Rounding};

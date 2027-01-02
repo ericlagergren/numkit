@@ -1,5 +1,5 @@
 //! Independent Arb enclosures for precision-controlled constants.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -90,7 +90,7 @@ fn restricted_exponents_and_sticky_flags() -> Test {
 }
 
 #[test]
-fn work_limits() -> Test {
+fn exact_contexts() -> Test {
     for (name, op) in CONSTANTS {
         let mut exact = Context::UNLIMITED;
         assert!(op(&mut exact).is_nan(), "{name}");
@@ -98,10 +98,19 @@ fn work_limits() -> Test {
             assert_eq!(exact.status(), Status::INVALID_OPERATION);
         } else {
             assert_eq!(exact.status(), Status::INSUFFICIENT_STORAGE);
-            let mut high = Context::new(100_001)?;
-            assert!(op(&mut high).is_nan(), "{name}");
-            assert_eq!(high.status(), Status::INSUFFICIENT_STORAGE);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn e_uses_the_exponential_rounding_rule() -> Test {
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Floor);
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    assert_eq!(cx.e(), Decimal::new(272, 2));
+    assert_eq!(cx.clear_status(), inexact);
+    assert_eq!(cx.rounding, Rounding::Floor);
+    assert_eq!(cx.exp_certified(&Decimal::ONE), Decimal::new(271, 2));
+    assert_eq!(cx.clear_status(), inexact);
     Ok(())
 }

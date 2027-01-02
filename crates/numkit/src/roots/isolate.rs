@@ -1,8 +1,11 @@
-//! Isolate simple roots by proving monotonicity on closed subintervals.
+//! Isolate simple roots by sign variations or interval monotonicity.
+
+mod descartes;
 
 use alloc::{collections::VecDeque, vec::Vec};
 use core::cmp::Ordering;
 
+use self::descartes::Descartes;
 use super::exact_sign;
 use crate::{Context, ConversionError, Decimal, Interval, Polynomial, Status};
 
@@ -39,9 +42,13 @@ pub struct RootIsolation {
 impl Polynomial<'_, Decimal> {
     /// Cover all roots on a closed domain, with at most `limit` bisections.
     ///
-    /// Exact interval Horner bounds exclude root-free regions. Where the
-    /// derivative excludes zero, strict monotonicity and exact endpoint signs
-    /// certify zero or one simple root. Use [`Self::root`] to narrow a bracket.
+    /// Descartes' rule of signs certifies zero or one interior root. Exact
+    /// endpoint roots are tested separately for simplicity. Multiple roots
+    /// remain unresolved. Use [`Self::root`] to narrow a simple bracket.
+    /// For singleton domains or transforms that exceed available storage,
+    /// exact interval Horner bounds and derivative signs provide the
+    /// certificates instead.
+    ///
     /// Inconclusive regions are split breadth first. Both lists are in
     /// discovery order. Only [`IsolationStop::Complete`] certifies a full count.
     ///
@@ -66,7 +73,7 @@ impl Polynomial<'_, Decimal> {
         domain: Interval<Decimal>,
         limit: u32,
     ) -> Result<RootIsolation, ConversionError> {
-        let c = self.coefficients();
+        let mut c = self.coefficients();
         if c.iter().any(|a| !a.is_finite()) {
             return Err(ConversionError::NonFinite);
         }
@@ -76,31 +83,35 @@ impl Polynomial<'_, Decimal> {
             splits: 0,
             stop: IsolationStop::Complete,
         };
-        if self.degree().is_none() {
+        while let [head, tail @ ..] = c
+            && head.is_zero()
+        {
+            c = tail;
+        }
+        if c.is_empty() {
             result.stop = IsolationStop::Everywhere;
             result.unresolved.push(domain);
             return Ok(result);
         }
-        let mut pending = VecDeque::from([domain]);
-        while let Some(x) = pending.pop_front() {
-            let (value, slope) = bounds(c, &x)?;
-            if !value.contains_zero() {
-                continue;
-            }
-            let (lo, hi) = x.as_bounds();
-            if !slope.contains_zero() {
-                let left = exact_sign(c, lo)?;
-                let right = exact_sign(c, hi)?;
-                if left == Ordering::Equal || right == Ordering::Equal {
-                    let root = if left == Ordering::Equal { lo } else { hi };
-                    // A split point belongs to both children.
-                    if !result.simple.iter().any(|r| r.as_bounds().0 == root) {
-                        result.simple.push(Interval::singleton(root.clone())?);
-                    }
-                } else if left != right {
+        if c.len() == 1 {
+            return Ok(result);
+        }
+        let initial = Descartes::new(c, &domain);
+        let mut pending = VecDeque::from([(domain, initial)]);
+        while let Some((x, test)) = pending.pop_front() {
+            let decision = match &test {
+                Some(q) => q.classify(&x, &mut result)?,
+                None => horner(c, &x, &mut result)?,
+            };
+            match decision {
+                Decision::Done => continue,
+                Decision::Bracket => {
                     result.simple.push(x);
+                    continue;
                 }
-            } else if x.is_singleton() {
+                Decision::Split => {}
+            }
+            if x.is_singleton() {
                 result.stop = IsolationStop::Multiple;
                 result.unresolved.push(x);
             } else if result.splits == limit {
@@ -114,13 +125,60 @@ impl Polynomial<'_, Decimal> {
                 if mid <= lo || mid >= hi {
                     return Err(ConversionError::Range);
                 }
-                pending.push_back(Interval::new(lo, mid.clone())?);
-                pending.push_back(Interval::new(mid, hi)?);
+                let (left, right) = test.map(Descartes::split).unwrap_or_default();
+                pending.push_back((Interval::new(lo, mid.clone())?, left));
+                pending.push_back((Interval::new(mid, hi)?, right));
                 result.splits += 1;
             }
         }
         Ok(result)
     }
+}
+
+/// Action after recording any certified endpoint roots.
+enum Decision {
+    /// All roots in the region have been accounted for.
+    Done,
+    /// The closed region isolates one simple interior root.
+    Bracket,
+    /// Further subdivision is needed.
+    Split,
+}
+
+impl RootIsolation {
+    /// Emit a singleton once, even at a shared boundary.
+    fn endpoint(&mut self, root: &Decimal) -> Result<(), ConversionError> {
+        if !self.simple.iter().any(|r| r.as_bounds().0 == root) {
+            self.simple.push(Interval::singleton(root.clone())?);
+        }
+        Ok(())
+    }
+}
+
+/// Certify exclusion or strict monotonicity using interval arithmetic.
+fn horner(
+    c: &[Decimal],
+    x: &Interval<Decimal>,
+    result: &mut RootIsolation,
+) -> Result<Decision, ConversionError> {
+    let (value, slope) = bounds(c, x)?;
+    if !value.contains_zero() {
+        return Ok(Decision::Done);
+    }
+    if slope.contains_zero() {
+        return Ok(Decision::Split);
+    }
+    let (lo, hi) = x.as_bounds();
+    let left = exact_sign(c, lo)?;
+    let right = exact_sign(c, hi)?;
+    if left == Ordering::Equal {
+        result.endpoint(lo)?;
+    } else if right == Ordering::Equal {
+        result.endpoint(hi)?;
+    } else if left != right {
+        return Ok(Decision::Bracket);
+    }
+    Ok(Decision::Done)
 }
 
 /// If the next partial polynomial is x*p+a, its derivative is x*p'+p.

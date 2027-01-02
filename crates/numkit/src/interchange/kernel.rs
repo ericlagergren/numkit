@@ -56,9 +56,10 @@ impl<T: Layout<N>, const N: usize> Limited<N> for T {}
 
 /// Tables of the 256-bit formats, for other types with coefficients of at
 /// most 70 digits.
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 pub(crate) mod quad {
     use super::{K256, Layout, Pair};
+    #[cfg(feature = "apd")]
     use crate::{
         Rounding,
         limbs::{Far, Reciprocal},
@@ -67,14 +68,18 @@ pub(crate) mod quad {
     /// Powers of ten through 10^143.
     pub(crate) const TEN: &[Pair<4>] = <K256 as Layout<4>>::TEN;
     /// Reciprocals for cuts of at most 72 digits.
+    #[cfg(feature = "apd")]
     pub(crate) const CUT: &[Reciprocal<4>] = <K256 as Layout<4>>::CUT;
     /// Reciprocals for cuts from [`FIRST`] to 139 digits.
+    #[cfg(feature = "apd")]
     pub(crate) const FAR: &[Far<4>] = <K256 as Layout<4>>::FAR;
     /// Smallest cut in [`FAR`].
+    #[cfg(feature = "apd")]
     pub(crate) const FIRST: usize = <K256 as Layout<4>>::FIRST;
 
     /// Whether an inexact quotient rounds away from zero. The discarded part
     /// is below half a unit, half a unit or above it.
+    #[cfg(feature = "apd")]
     #[cfg_attr(not(debug_assertions), inline(always))]
     pub(crate) const fn increments(
         neg: bool,
@@ -88,7 +93,7 @@ pub(crate) mod quad {
 }
 
 /// Tables of the 128-bit formats.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) mod double {
     use super::{K128, Layout, Pair};
     use crate::limbs::Reciprocal;
@@ -96,6 +101,15 @@ pub(crate) mod double {
     pub(crate) const TEN: &[Pair<2>] = <K128 as Layout<2>>::TEN;
     /// Reciprocals for cuts of at most 36 digits.
     pub(crate) const CUT: &[Reciprocal<2>] = <K128 as Layout<2>>::CUT;
+    /// Longest coefficient that [`strip`] accepts.
+    pub(crate) const DIGITS: usize = <K128 as Layout<2>>::P;
+
+    /// Remove at most the given number of trailing zeros from a nonzero
+    /// coefficient and return their count.
+    #[cfg_attr(not(debug_assertions), inline(always))]
+    pub(crate) const fn strip(q: [u64; 2], most: i64) -> ([u64; 2], i64) {
+        super::strip::<K128, 2>(q, most)
+    }
 }
 
 /// The exact rounded exponent exceeds the highest representable quantum.

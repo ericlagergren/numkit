@@ -1,7 +1,9 @@
 //! Parameters carry the unchanged NUMERIC field. Reading a row needs a server.
 #![cfg(test)]
 
-use numkit::{Bid64, Decimal, Fixed64, Numeric, Scaled128};
+#[cfg(feature = "apd")]
+use numkit::Decimal;
+use numkit::{Bid64, Fixed64, Numeric, Scaled128};
 use sqlx::{
     Decode, Encode, Postgres, Type, TypeInfo,
     postgres::{PgArgumentBuffer, PgHasArrayType, PgTypeInfo},
@@ -31,8 +33,11 @@ fn numeric_parameters() {
     check(&Numeric::<4, 2>::from_i128(-1234).unwrap(), &field);
     check(&Scaled128::new(-1234, 2), &field);
     check(&"-12.34".parse::<Bid64>().unwrap(), &field);
-    check(&"-12.34".parse::<Decimal>().unwrap(), &field);
-    let huge: Decimal = "1E+200000".parse().unwrap();
-    let mut out = PgArgumentBuffer::default();
-    assert!(huge.encode_by_ref(&mut out).is_err());
+    #[cfg(feature = "apd")]
+    {
+        check(&"-12.34".parse::<Decimal>().unwrap(), &field);
+        let huge: Decimal = "1E+200000".parse().unwrap();
+        let mut out = PgArgumentBuffer::default();
+        assert!(huge.encode_by_ref(&mut out).is_err());
+    }
 }

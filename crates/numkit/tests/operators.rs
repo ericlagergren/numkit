@@ -154,7 +154,7 @@ fn bounded_rationals() {
 fn enclosures() {
     fn check<T>(text: [&str; 4])
     where
-        T: numkit::IntervalEndpoint + numkit::DecimalMean + core::str::FromStr + Debug + PartialEq,
+        T: numkit::IntervalEndpoint + numkit::Mean + core::str::FromStr + Debug + PartialEq,
         T::Err: Debug,
     {
         let [a, b, c, d] = text.map(|s| s.parse::<T>().unwrap());
@@ -321,11 +321,11 @@ fn generic_arithmetic() {
         )+};
     }
     check!(Fixed32<1>, Fixed256<1>, Numeric<9, 1>, Compact64, Scaled256, DotNetDecimal, d64, Rational32, Rational256);
-    #[cfg(feature = "alloc")]
+    #[cfg(all(feature = "apd", feature = "apr"))]
     check!(numkit::Decimal, numkit::Rational);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod alloc {
     use numkit::{Context, Decimal, DecimalUint, QuadraticSurd, Rational};
 

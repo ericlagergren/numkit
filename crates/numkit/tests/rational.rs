@@ -12,7 +12,7 @@ fn default_is_zero() {
     zero::<Rational128>();
     zero::<Rational256>();
     assert_eq!(Rational256::default(), Rational256::ZERO);
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     {
         zero::<numkit::Rational>();
         assert_eq!(numkit::Rational::default(), numkit::Rational::ZERO);
@@ -111,7 +111,7 @@ fn all_words() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promotion() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational as R};
@@ -142,7 +142,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     type Cents = Fixed64<2>;
     const X: Result<Rational256, ConversionError> = Cents::from_raw(-125).to_rational();
     assert_eq!(Cents::from_rational_exact(X?)?.raw(), -125);
-    let third = Rational64::new(1, 3)?.widen();
+    let third = Rational256::from(Rational64::new(1, 3)?);
     assert_eq!(
         Cents::from_rational_exact(third),
         Err(ConversionError::Inexact)
@@ -152,7 +152,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     assert!(status.contains(Status::INEXACT));
     assert_eq!(d64::from_rational_exact(X?)?.to_rational()?, X?);
     assert_eq!(d64::NAN.to_rational(), Err(ConversionError::NonFinite));
-    let half = Rational32::new(1, 8)?.widen();
+    let half = Rational256::from(Rational32::new(1, 8)?);
     assert_eq!(
         Cents::from_rational_round(half, Rounding::HalfEven)?
             .0
@@ -168,7 +168,7 @@ fn decimal_roundtrip() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn repeating() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal, ExactDivisionError, Rational, Status};
@@ -215,7 +215,7 @@ fn closed_intervals() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn recover_third() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -265,12 +265,12 @@ fn bounded_oracle() -> Result<(), ConversionError> {
     assert_eq!(tiny.limit_denominator(u64::MAX)?, Rational256::ZERO);
     assert_eq!(
         tiny.limit_denominator_round(3, Floor)?,
-        Rational32::new(-1, 3)?.widen()
+        Rational256::from(Rational32::new(-1, 3)?)
     );
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn big_bounds() -> Result<(), ConversionError> {
     use numkit::{
@@ -314,7 +314,7 @@ fn powers_and_rounding() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn large_roots() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -325,7 +325,7 @@ fn large_roots() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn large_powers() -> Result<(), ConversionError> {
     use numkit::Rational as R;
@@ -341,7 +341,7 @@ fn large_powers() -> Result<(), ConversionError> {
         }
     }
 
-    // The length of the result is bounded, not the exponent.
+    // Only memory bounds the length of the result.
     for x in [R::ONE, -R::ONE] {
         assert_eq!(x.checked_powi(i32::MIN)?, R::ONE);
         assert_eq!(x.checked_powi(i32::MAX)?, x);
@@ -352,18 +352,15 @@ fn large_powers() -> Result<(), ConversionError> {
         R::ZERO.checked_powi(i32::MIN),
         Err(ConversionError::DivisionByZero)
     );
-    for x in [R::new(3, 2)?, R::new(1, 2)?, R::from_integer(i128::MIN)] {
+    for (n, d) in [(3, 2), (1, 2), (i128::MIN, 1)] {
+        let x = R::new(n, d)?.checked_powi(100_000)?;
         for k in [i32::MIN, i32::MAX] {
-            assert_eq!(x.checked_powi(k), Err(ConversionError::Range), "{x}^{k}");
+            assert_eq!(x.checked_powi(k), Err(ConversionError::Range), "{k}");
         }
     }
-    // 10,000,000 digits is 33,222,656 bits after rounding up.
-    let long = R::new(1, 2)?.checked_powi(33_222_656)?;
-    assert_eq!(long.denominator().bits(), 33_222_657);
-    assert_eq!(
-        R::new(1, 2)?.checked_powi(33_222_657),
-        Err(ConversionError::Range)
-    );
+    // 33,222,656 bits are ten million digits.
+    let long = R::new(1, 2)?.checked_powi(33_222_657)?;
+    assert_eq!(long.denominator().bits(), 33_222_658);
     Ok(())
 }
 
@@ -375,7 +372,7 @@ fn text_roundtrip() -> Result<(), ConversionError> {
     for bad in ["", "/", "-", "-/3", "1/", "1/0", "2/-4", "3/4/5", " 2"] {
         assert!(bad.parse::<Rational64>().is_err());
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apr")]
     assert_eq!("-42/7".parse::<numkit::Rational>()?.to_string(), "-6");
     Ok(())
 }
@@ -409,7 +406,7 @@ fn bounded_context() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn full_context() -> Result<(), ConversionError> {
     use numkit::{
@@ -438,7 +435,7 @@ fn full_context() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn wide_gcd_oracle() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -476,7 +473,7 @@ fn wide_common_power() -> Result<(), ConversionError> {
     let a = Fixed256::from_raw([0, 0, 0, 3 << 50]);
     assert_eq!(
         Rational256::new(a, [0, 0, 0, 5 << 50])?,
-        Rational32::new(3, 5)?.widen()
+        Rational256::from(Rational32::new(3, 5)?)
     );
     assert_eq!(
         Rational256::new(Fixed256::ZERO, [u64::MAX; 4])?,
@@ -525,11 +522,13 @@ fn native_products_match_wide() -> Result<(), ConversionError> {
             assert_eq!(a.checked_mul($r::ZERO)?, $r::ZERO);
             for x in [a, b, c, d] {
                 for y in [a, b, c, d] {
+                    // Keep the four-word kernel as the reference for every width.
+                    let (wx, wy) = (Rational256::from(x), Rational256::from(y));
                     if let Ok(p) = x.checked_mul(y) {
-                        assert_eq!(p.widen(), x.widen().checked_mul(y.widen())?);
+                        assert_eq!(Rational256::from(p), wx.checked_mul(wy)?);
                     }
                     if let Ok(q) = x.checked_div(y) {
-                        assert_eq!(q.widen(), x.widen().checked_div(y.widen())?);
+                        assert_eq!(Rational256::from(q), wx.checked_div(wy)?);
                     }
                 }
             }
@@ -541,7 +540,7 @@ fn native_products_match_wide() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_assignment() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -588,7 +587,7 @@ fn decimal_denominators() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn decimal_ratio_oracle() -> Result<(), ConversionError> {
     use numkit::{Decimal, Rational};
@@ -599,15 +598,15 @@ fn decimal_ratio_oracle() -> Result<(), ConversionError> {
             assert_eq!(x.to_rational()?, Rational::from_ratio(a, b)?);
         }
     }
-    assert_eq!(
-        Decimal::new(1, i32::MIN).to_rational(),
-        Err(ConversionError::Range)
-    );
+    let vast: Decimal = "1e999999999999999"
+        .parse()
+        .map_err(|_| ConversionError::Invalid)?;
+    assert_eq!(vast.to_rational(), Err(ConversionError::Range));
     assert_eq!(Decimal::new(0, i32::MAX).to_rational()?, Rational::ZERO);
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_exact_cofactors() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -625,7 +624,7 @@ fn promoted_exact_cofactors() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn shared_components_after_reciprocal() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -646,7 +645,7 @@ fn shared_components_after_reciprocal() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn matched_crosses() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -676,7 +675,7 @@ fn matched_crosses() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_shared_products() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -699,7 +698,7 @@ fn inline_shared_products() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_common_denominator_products() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -718,7 +717,7 @@ fn promoted_common_denominator_products() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn promoted_product_edges() -> Result<(), ConversionError> {
     use numkit::{BigInt, BigUint, Rational};
@@ -737,7 +736,7 @@ fn promoted_product_edges() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn paired_product_and_general_constructor_agree() -> Result<(), ConversionError> {
     use std::collections::HashSet;
@@ -766,7 +765,7 @@ fn paired_product_and_general_constructor_agree() -> Result<(), ConversionError>
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_pair_boundaries() -> Result<(), ConversionError> {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -804,7 +803,7 @@ fn inline_pair_boundaries() -> Result<(), ConversionError> {
 
 /// Exercise both directions of the binary/decimal boundary, including
 /// internally zero words, a promoted denominator and inline cancellation.
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn promoted_decimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigUint, Decimal, Rational};
@@ -824,7 +823,7 @@ fn promoted_decimal_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn identity_exponents() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

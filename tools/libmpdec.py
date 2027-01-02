@@ -106,6 +106,7 @@ def conditions(op, v, c):
 
 
 previous = None
+emitted = omitted_next = 0
 for i in range(count):
     op = pick(list(OPS))
     if words:
@@ -118,6 +119,7 @@ for i in range(count):
     # At one digit libmpdec omits the flags of an underflow to zero, which
     # the specification describes as adding an infinitesimal.
     if op == "nexttoward" and p == 1:
+        omitted_next += 1
         continue
     mode = pick(MODES)
     c = d.Context(prec=p, Emax=e, Emin=low, clamp=clamp, rounding="ROUND_" + mode.upper(), traps=[])
@@ -135,3 +137,9 @@ for i in range(count):
         print(f"precision: {p}\nmaxExponent: {e}\nminExponent: {low}\nclamp: {clamp}\nrounding: {mode}")
         previous = header
     print(f"m{i} {op} {' '.join(a)} -> {z} {conditions(op, v, c)}")
+    emitted += 1
+
+if emitted + omitted_next != count:
+    raise RuntimeError("unaccounted generator exclusions")
+print(f"libmpdec seed={seed} attempts={count} emitted={emitted} "
+      f"excluded nexttoward(p=1)={omitted_next}", file=sys.stderr)

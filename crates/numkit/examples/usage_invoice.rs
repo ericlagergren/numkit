@@ -4,10 +4,10 @@ mod common;
 use std::{cmp::Reverse, collections::BTreeMap, fmt::Write};
 
 use common::Result;
-use numkit::{DecimalConvert, Fixed64, Rounding, Scaled128};
+use numkit::{Convert, Fixed64, Rounding, Scaled128};
 
 type Hours = Fixed64<3>;
-const SAMPLE: &str = include_str!("data/usage.txt");
+pub(crate) const SAMPLE: &str = include_str!("data/usage.txt");
 
 fn main() -> Result<()> {
     common::run(SAMPLE, invoice)
@@ -75,7 +75,7 @@ struct Line<'a> {
     remainder: Scaled128,
 }
 
-fn invoice(input: &str) -> Result<String> {
+pub(crate) fn invoice(input: &str) -> Result<String> {
     let mut lines = Vec::new();
     let mut total_hours = Hours::ZERO;
     let mut total = Scaled128::ZERO;

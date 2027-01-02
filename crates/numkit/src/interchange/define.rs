@@ -24,6 +24,10 @@ macro_rules! interchange {
             fn cube_root(self, mode: Rounding) -> (Self, Status) {
                 self.cbrt_round(mode)
             }
+
+            fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status) {
+                Self::reduction_round(x.0, mode)
+            }
         }
         impl $name {
             /// Smallest quantum exponent.
@@ -130,7 +134,7 @@ macro_rules! interchange {
             const fn math_result(z: (Fields, Status)) -> (Self, Status) {
                 Self::result(z)
             }
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Convert to an arbitrary-precision decimal without loss.
             pub fn to_decimal(self) -> Decimal {
                 self.fields().decimal()
@@ -154,7 +158,7 @@ macro_rules! interchange {
         /// [`Self::parse_round`] for explicit rounding and flags or
         /// [`Self::parse_exact`] to reject loss of value.
         /// For decimal operands, use [`Self::try_from_with_status`] or
-        /// [`crate::DecimalConvert::try_from_exact`].
+        /// [`crate::Convert::try_from_exact`].
         #[repr(transparent)]
         #[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
         #[derive(Copy, Clone, Debug)]
@@ -178,6 +182,10 @@ macro_rules! interchange {
 
             fn cube_root(self, mode: Rounding) -> (Self, Status) {
                 self.cbrt_round(mode)
+            }
+
+            fn finish_accumulated(x: reductions::Accumulated, mode: Rounding) -> (Self, Status) {
+                Self::reduction_round(x.0, mode)
             }
         }
 
@@ -300,7 +308,7 @@ macro_rules! interchange {
                 Some(Self::encode(Decoded::finite(neg, m, e)))
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Lossless conversion to arbitrary precision, canonicalizing redundant encodings.
             pub const fn to_decimal(self) -> Decimal {
                 self.fields().decimal()

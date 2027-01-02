@@ -1,21 +1,23 @@
 //! Exact, mergeable raw sums. Center and normalize only when queried.
 
+mod higher;
+pub use higher::RationalHigherMoments;
+
 use super::Rational;
-use crate::{ConversionError, Decimal, MAX_PRECISION, Population, QuadraticSurd};
+#[cfg(feature = "apd")]
+use crate::Decimal;
+use crate::{ConversionError, Population, QuadraticSurd};
 
 /// Bound power-of-ten expansion before converting an observation. When
 /// each reduced component has at most b bits, the magnitude of a nonzero
 /// ratio lies between 2^-b and 2^b. Its adjusted decimal exponent therefore
 /// cannot lie outside [-b, b]. This test allows cancellation of trailing zeros.
+#[cfg(feature = "apd")]
 const fn preflight(x: &Decimal, limit: u64) -> Result<(), ConversionError> {
     if !x.is_finite() {
         return Err(ConversionError::NonFinite);
     }
-    if !x.is_zero()
-        && (x.adjusted() >= MAX_PRECISION as i64
-            || x.scale() > MAX_PRECISION as i64
-            || (limit != 0 && x.adjusted().unsigned_abs() > limit))
-    {
+    if !x.is_zero() && limit != 0 && x.adjusted().unsigned_abs() > limit {
         return Err(ConversionError::Range);
     }
     Ok(())
@@ -43,12 +45,14 @@ fn moment(
 /// [`Self::with_max_bits`] to limit their size.
 ///
 /// ```
+/// # #[cfg(feature = "apd")] {
 /// use numkit::{Decimal, Population, Rational, RationalVariance};
 /// let mut v = RationalVariance::new();
 /// v.push_decimal(&Decimal::new(15, 1))?;
 /// v.push(&Rational::new(1, 2)?)?;
 /// assert_eq!(v.mean()?, Rational::ONE);
 /// assert_eq!(v.variance(Population::Sample)?, Rational::new(1, 2)?);
+/// # }
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,9 +165,9 @@ impl RationalVariance {
     /// # Errors
     ///
     /// As for [`Self::push`]. Rejects nonfinite inputs with
-    /// [`ConversionError::NonFinite`]. For a nonzero value the number of
-    /// integral digits and the positive scale must each fit [`MAX_PRECISION`].
-    /// Expansion beyond either limit returns [`ConversionError::Range`].
+    /// [`ConversionError::NonFinite`]. Returns [`ConversionError::Range`] if
+    /// the allocator refuses the space for the expanded value.
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.limit)?;
         self.push(&x.to_rational()?)
@@ -326,6 +330,7 @@ impl RationalRegression {
     ///
     /// As for [`RationalVariance::push_decimal`]. Neither column changes
     /// if conversion or arithmetic fails.
+    #[cfg(feature = "apd")]
     pub fn push_decimal(&mut self, x: &Decimal, y: &Decimal) -> Result<(), ConversionError> {
         preflight(x, self.x.limit)?;
         preflight(y, self.y.limit)?;
@@ -413,3 +418,6 @@ impl RationalRegression {
         Ok(if xy.is_sign_negative() { -root } else { root })
     }
 }
+
+mod weighted;
+pub use weighted::RationalWeightedMoments;

@@ -10,7 +10,9 @@ use ::diesel::{
     sql_types::Numeric,
 };
 
-use crate::{Decimal, PostgresNumeric};
+#[cfg(feature = "apd")]
+use crate::Decimal;
+use crate::PostgresNumeric;
 
 /// Pass the unchanged field to the shared codec.
 macro_rules! numeric {
@@ -31,6 +33,7 @@ macro_rules! numeric {
 }
 crate::traits::decompose::formats!(numeric);
 
+#[cfg(feature = "apd")]
 impl ToSql<Numeric, Pg> for Decimal {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Pg>) -> serialize::Result {
         out.write_all(&self.to_pg_numeric()?)?;
@@ -38,6 +41,7 @@ impl ToSql<Numeric, Pg> for Decimal {
     }
 }
 
+#[cfg(feature = "apd")]
 impl FromSql<Numeric, Pg> for Decimal {
     fn from_sql(value: PgValue<'_>) -> deserialize::Result<Self> {
         Ok(Self::from_pg_numeric(value.as_bytes())?)

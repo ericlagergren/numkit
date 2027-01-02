@@ -78,7 +78,7 @@ fn full_width_alignment() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn compare_wide_products_to_unbounded() {
     use numkit::Decimal;

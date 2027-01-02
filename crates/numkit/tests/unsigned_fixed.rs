@@ -1,8 +1,8 @@
 //! Full-width unsigned decimal storage, checked arithmetic and conversion.
 
 use numkit::{
-    Bid64, Conversion, ConversionError, DecimalConvert, Dpd256, Fixed64, Fixed128, Fixed256,
-    Rounding, UFixed64, UFixed128,
+    Bid64, Conversion, ConversionError, Convert, Dpd256, Fixed64, Fixed128, Fixed256, Rounding,
+    UFixed64, UFixed128,
 };
 
 const HALF: Rounding = Rounding::HalfEven;
@@ -232,7 +232,7 @@ fn mixed_scales_round_only_once() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision_conversion() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::Decimal;
@@ -260,7 +260,7 @@ fn arbitrary_precision_conversion() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn independent_integer_reference() {
     use num_bigint::BigUint;

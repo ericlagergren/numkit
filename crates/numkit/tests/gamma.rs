@@ -1,10 +1,13 @@
 //! Gamma recurrence, independent MPFR samples and poles.
+#[path = "support/fixtures.rs"]
+mod fixtures;
+
 use numkit::{Dpd128, Fixed64, d64, d256};
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 /// The first 100 digits by mpmath at 400 decimal digits.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn long_values() -> Result {
     use numkit::{Context, Decimal, Rounding};
@@ -40,7 +43,7 @@ fn long_values() -> Result {
 
 #[test]
 fn reference_values() -> Result {
-    for line in include_str!("gamma.txt").lines() {
+    for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
         let (s, t) = line.split_once(' ').ok_or("row")?;
         macro_rules! check {
             ($t:ty) => {{
@@ -51,7 +54,7 @@ fn reference_values() -> Result {
         check!(d64);
         check!(Dpd128);
         check!(d256);
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         {
             use numkit::{Context, Decimal};
             let x = s.parse::<Decimal>()?;
@@ -87,7 +90,7 @@ fn boundaries() -> Result {
     assert_eq!(Fixed64::<0>::from_raw(10).try_gamma()?.raw(), 362_880);
     Ok(())
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn flags() -> Result {
     use numkit::{Context, Decimal, Status};
@@ -106,12 +109,44 @@ fn flags() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
+#[test]
+fn exponent_limits_in_stirling_projection() -> Result {
+    use numkit::{Context, Decimal, Rounding, Status};
+
+    let inexact = Status::INEXACT | Status::ROUNDED;
+    let overflow = inexact | Status::OVERFLOW;
+    let underflow = inexact | Status::UNDERFLOW | Status::SUBNORMAL;
+    // The logarithms have magnitude greater than 3e19 by Stirling's
+    // formula and reflection. The half-integer sines give each sign.
+    for (input, floor, ceiling, flags) in [
+        ("900000000000000000.5", "9.99e5", "Infinity", overflow),
+        ("-900000000000000000.5", "-1e-7", "-0e-7", underflow),
+        ("-900000000000000001.5", "0e-7", "1e-7", underflow),
+    ] {
+        let x: Decimal = input.parse()?;
+        for (mode, expected) in [(Rounding::Floor, floor), (Rounding::Ceiling, ceiling)] {
+            let mut cx = Context::new(3)?.with_exponents(-5, 5)?.with_rounding(mode);
+            let expected: Decimal = expected.parse()?;
+            let got = cx.gamma(&x);
+            assert!(got.total_cmp(&expected).is_eq(), "{input} {mode:?}: {got}");
+            let flags = if expected.is_zero() {
+                flags | Status::CLAMPED
+            } else {
+                flags
+            };
+            assert_eq!(cx.status(), flags, "{input} {mode:?}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "apd")]
 #[test]
 fn near_integers() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
     // The reference has 130 digits, enough to show the second term.
-    for line in include_str!("gamma_near.txt").lines() {
+    for line in fixtures::rows(include_str!("gamma_near.txt"), 108, 0xf4379addce1b0d27) {
         let (s, t) = line.split_once(' ').ok_or("row")?;
         let (x, y) = (s.parse::<Decimal>()?, t.parse::<Decimal>()?);
         for p in [1, 7, 16, 34, 50] {
@@ -138,7 +173,7 @@ fn near_integers() -> Result {
 }
 
 /// The distance from an integer must not decide the size of the workspace.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn distances_beyond_the_workspace() -> Result {
     use numkit::{Context, Decimal, Rounding, Status};
@@ -200,7 +235,7 @@ fn distances_beyond_the_workspace() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn positive_exponent_integer() -> Result {
     use numkit::{Context, Decimal};
@@ -211,5 +246,60 @@ fn positive_exponent_integer() -> Result {
     let flags = cx.clear_status();
     assert_eq!(cx.gamma(&"1e3".parse::<Decimal>()?), expected);
     assert_eq!(cx.status(), flags);
+    Ok(())
+}
+
+/// Truncate the positive solution above 2 of Γ(x) = 1.5 at 680 places.
+/// With mpmath at 760 digits Γ(x) − 1.5 is about −1.006 × 10⁻⁶⁸⁰.
+#[cfg(feature = "apd")]
+#[test]
+fn below_halfway_after_a_long_common_prefix() -> Result {
+    use numkit::{Context, Decimal, Rounding, Status};
+
+    let x: Decimal = "2.66276634532014729544129874272811879543145515134628183757342612635483126061\
+        8343464371814945416130634902557281625264076520743423793392217841611201504693\
+        2586116580070884873970381297322465722736738762195406780262188048068662590360\
+        7324230345060587899993919300574995215325451738315419843861900216630597278992\
+        5523687578186778700740751112986559956906009997750388400288148766924849672506\
+        6675303881644783150873837395814075954522884307175500731322952155846406911938\
+        7908455032931405516975466096752450604358172819583899066460977784105236714837\
+        2151708812250017439061148940724452356131466736649254633510634743571159228113\
+        30631549907680624754860787317910417680353944170814623717748552936384488562"
+        .parse()?;
+    let mut cx = Context::new(1)?.with_rounding(Rounding::HalfEven);
+    assert_eq!(cx.gamma(&x), Decimal::ONE);
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[cfg(feature = "apd")]
+#[test]
+fn shifted_stirling_rounding() -> Result {
+    use numkit::{Context, Decimal, Rounding};
+    for line in fixtures::rows(include_str!("gamma.txt"), 20, 0x452bfded7e420817) {
+        let (arg, value) = line.split_once(' ').ok_or("row")?;
+        let x: Decimal = arg.parse()?;
+        if arg.starts_with('-') || !arg.contains('.') {
+            continue;
+        }
+        let want: Decimal = value.parse()?;
+        for p in [16, 17, 34, 35, 70] {
+            for mode in [
+                Rounding::HalfEven,
+                Rounding::HalfUp,
+                Rounding::HalfDown,
+                Rounding::HalfCeiling,
+                Rounding::HalfFloor,
+                Rounding::Down,
+                Rounding::Up,
+                Rounding::Ceiling,
+                Rounding::Floor,
+                Rounding::ZeroFiveUp,
+            ] {
+                let mut cx = Context::new(p)?.with_rounding(mode);
+                assert_eq!(cx.gamma(&x), cx.round(&want), "gamma({arg}) p{p} {mode:?}");
+            }
+        }
+    }
     Ok(())
 }

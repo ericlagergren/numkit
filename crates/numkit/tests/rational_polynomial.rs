@@ -1,8 +1,8 @@
 //! Exact polynomial arithmetic, coefficient order and conversion to borrowed views.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "poly")]
 
 use numkit::{
-    Context, ConversionError, Decimal, DecimalClassify, Polynomial, Rational as R,
+    Classify, Context, ConversionError, Decimal, Polynomial, Rational as R,
     RationalPolynomial as P, Rounding, Status, d64,
 };
 
@@ -14,8 +14,8 @@ fn integers<const N: usize>(coefficients: [i128; N]) -> P {
 
 #[test]
 fn views_and_normalization() -> Test {
-    // DecimalClassify remains sufficient in downstream generic code.
-    fn degree<T: DecimalClassify>(c: &[T]) -> Option<usize> {
+    // Classify remains sufficient in downstream generic code.
+    fn degree<T: Classify>(c: &[T]) -> Option<usize> {
         Polynomial::degree(&Polynomial::new(c))
     }
     assert_eq!(degree(&[d64::ZERO, d64::ONE]), Some(0));
@@ -53,7 +53,7 @@ fn decimal_inputs_preserve_exact_values() -> Test {
         Err(ConversionError::NonFinite)
     );
     assert_eq!(
-        P::try_from(Polynomial::new(&[Decimal::new(1, -100_000_000)])),
+        P::try_from(Polynomial::new(&["1e999999999999999".parse::<Decimal>()?])),
         Err(ConversionError::Range)
     );
     Ok(())

@@ -1,9 +1,9 @@
 //! In-place selection over frequency counts, without expanding the sample.
 
 use super::{QuantileMethod, Rounded, Selection};
-#[cfg(feature = "alloc")]
+use crate::{Classify, ConversionError, InterchangeContext, Rounding};
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal};
-use crate::{ConversionError, DecimalClassify, InterchangeContext, Rounding};
 
 /// Sample quantiles with integer frequencies. Each `(x, count)` represents
 /// `count` copies of `x`. All values must be finite. After validation, rows
@@ -11,7 +11,7 @@ use crate::{ConversionError, DecimalClassify, InterchangeContext, Rounding};
 /// in `1..=u64::MAX`.
 ///
 /// The method and probability apply to the repeated sample just as in
-/// [`crate::DecimalQuantileMethods`]. Scaling every count can change a
+/// [`crate::QuantileMethods`]. Scaling every count can change a
 /// quantile. Selection takes linear time in the number of pairs and may
 /// reorder pairs. Bounded formats need no heap allocation.
 ///
@@ -24,7 +24,7 @@ use crate::{ConversionError, DecimalClassify, InterchangeContext, Rounding};
 /// assert_eq!(F::weighted_quantile(&mut rows, 3, 4, QuantileMethod::Type7)?.raw(), 15);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalWeightedQuantile: Sized {
+pub trait WeightedQuantile: Sized {
     /// Frequency-weighted quantile at n/d with ties to even.
     ///
     /// # Errors
@@ -74,7 +74,7 @@ pub trait DecimalWeightedQuantile: Sized {
 /// regardless of their counts. The sum of all visited lengths is at
 /// most twice the input length. The target always lies in the active
 /// slice, whose total count has already been checked.
-fn locate<T: DecimalClassify>(mut xs: &mut [(T, u64)], mut rank: u64) -> (usize, bool) {
+fn locate<T: Classify>(mut xs: &mut [(T, u64)], mut rank: u64) -> (usize, bool) {
     let mut start = 0;
     loop {
         let mid = xs.len() / 2;
@@ -94,7 +94,7 @@ fn locate<T: DecimalClassify>(mut xs: &mut [(T, u64)], mut rank: u64) -> (usize,
 
 /// Check the entire input before partitioning. A fractional rank must
 /// use the interpolation path even when both ranks fall in one row.
-pub(super) fn select_weighted<T: DecimalClassify>(
+pub(super) fn select_weighted<T: Classify>(
     xs: &mut [(T, u64)],
     n: u64,
     d: u64,
@@ -139,8 +139,8 @@ impl InterchangeContext {
     ///
     /// # Errors
     ///
-    /// See [DecimalWeightedQuantile::try_weighted_quantile].
-    pub fn weighted_quantile<T: crate::DecimalInterchange + DecimalWeightedQuantile>(
+    /// See [WeightedQuantile::try_weighted_quantile].
+    pub fn weighted_quantile<T: crate::DecimalInterchange + WeightedQuantile>(
         &mut self,
         xs: &mut [(T, u64)],
         n: u64,
@@ -157,45 +157,55 @@ impl InterchangeContext {
     }
 }
 
-#[cfg(feature = "alloc")]
-impl Context {
-    /// Apply this context once to the quantile of value-frequency pairs.
-    ///
-    /// # Errors
-    ///
-    /// See [DecimalWeightedQuantile::try_weighted_quantile]. Exact contexts
-    /// also reject nonterminating quotients.
-    pub fn weighted_quantile(
-        &mut self,
-        xs: &mut [(Decimal, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Decimal, ConversionError> {
-        self.finish_quantile(select_weighted(xs, n, d, method)?)
-    }
-}
+/// Both radices interpolate with a single context rounding.
+#[cfg(feature = "apd")]
+macro_rules! arbitrary {
+    ($cx:ident,$ty:ident) => {
+        impl $cx {
+            /// Apply this context once to the quantile of value-frequency pairs.
+            ///
+            /// # Errors
+            ///
+            /// See [WeightedQuantile::try_weighted_quantile]. Exact contexts
+            /// also reject nonterminating quotients.
+            pub fn weighted_quantile(
+                &mut self,
+                xs: &mut [($ty, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<$ty, ConversionError> {
+                self.finish_quantile(select_weighted(xs, n, d, method)?)
+            }
+        }
 
-#[cfg(feature = "alloc")]
-impl DecimalWeightedQuantile for Decimal {
-    fn try_weighted_quantile_round(
-        xs: &mut [(Self, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-        mode: Rounding,
-    ) -> Rounded<Self> {
-        let mut cx = Context::DEFAULT.with_rounding(mode);
-        Ok((cx.weighted_quantile(xs, n, d, method)?, cx.status()))
-    }
+        impl WeightedQuantile for $ty {
+            fn try_weighted_quantile_round(
+                xs: &mut [(Self, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+                mode: Rounding,
+            ) -> Rounded<Self> {
+                let mut cx = $cx::DEFAULT.with_rounding(mode);
+                Ok((cx.weighted_quantile(xs, n, d, method)?, cx.status()))
+            }
 
-    fn try_weighted_quantile_exact(
-        xs: &mut [(Self, u64)],
-        n: u64,
-        d: u64,
-        method: QuantileMethod,
-    ) -> Result<Self, ConversionError> {
-        let mut cx = Context::UNLIMITED;
-        cx.weighted_quantile(xs, n, d, method)
-    }
+            fn try_weighted_quantile_exact(
+                xs: &mut [(Self, u64)],
+                n: u64,
+                d: u64,
+                method: QuantileMethod,
+            ) -> Result<Self, ConversionError> {
+                let mut cx = $cx::UNLIMITED;
+                cx.weighted_quantile(xs, n, d, method)
+            }
+        }
+    };
 }
+#[cfg(feature = "apb")]
+use crate::binary::{Context as Binary, Float};
+#[cfg(feature = "apd")]
+arbitrary!(Context, Decimal);
+#[cfg(feature = "apb")]
+arbitrary!(Binary, Float);

@@ -1,0 +1,41 @@
+name: Full MPFR consumers
+on:
+  pull_request:
+    branches: [codex/full-mpfr-suites]
+    paths: ["integrations/gmp/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["flint"]'
+          || '["mpc","mpfi","flint"]') }}
+        backend: [numkit, reference]
+        include:
+          - package: flint
+            backend: combined
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sed 's/^Types: deb$/Types: deb-src/' /etc/apt/sources.list.d/ubuntu.sources |
+            sudo tee /etc/apt/sources.list.d/upstream.sources >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libmpfr-dev libgmp-dev autoconf automake libtool texinfo
+      - run: rustup default 1.94.0
+      - name: Build and run upstream suite
+        run: integrations/mpfr/upstream/run.sh "${{ matrix.package }}" "${{ matrix.backend }}" "$RUNNER_TEMP/run"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.package }}-${{ matrix.backend }}
+          path: ${{ runner.temp }}/run/results/
+          retention-days: 7

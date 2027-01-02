@@ -5,13 +5,13 @@ use core::fmt::Debug;
 
 use num_traits::{ConstOne, ConstZero, FromPrimitive, Signed, ToPrimitive};
 use numkit::{
-    Bid32, Bid64, Bid128, Bid256, Compact64, DecimalClassify, DotNetDecimal, Dpd32, Dpd64, Dpd128,
-    Dpd256, Fixed32, Fixed64, Fixed128, Fixed256, Numeric, Scaled96, Scaled256,
+    Bid32, Bid64, Bid128, Bid256, Classify, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd128, Dpd256,
+    Fixed32, Fixed64, Fixed128, Fixed256, Numeric, Scaled96, Scaled256,
 };
 
 fn signs<T>()
 where
-    T: Signed + ConstZero + ConstOne + DecimalClassify + PartialOrd + ToString + Debug,
+    T: Signed + ConstZero + ConstOne + Classify + PartialOrd + ToString + Debug,
     T::FromStrRadixErr: Debug,
 {
     let n = |s| T::from_str_radix(s, 10).unwrap();
@@ -36,7 +36,7 @@ fn signed_floats() {
     signs::<Dpd64>();
     signs::<Bid128>();
     signs::<Dpd256>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     signs::<numkit::Decimal>();
 }
 
@@ -82,7 +82,7 @@ fn every_type() {
     integers::<Scaled256>();
     integers::<Compact64>();
     integers::<DotNetDecimal>();
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     integers::<numkit::Decimal>();
 }
 
@@ -227,7 +227,7 @@ fn binary_inputs() {
     );
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn against_exact_values() {
     use numkit::{Decimal, Rounding::HalfEven};
@@ -305,4 +305,24 @@ fn against_exact_values() {
         }
         fixed!(Fixed64<6>, Fixed256<40>, Numeric<38, 10>, Scaled256, Compact64, DotNetDecimal);
     }
+}
+
+#[cfg(feature = "apb")]
+#[test]
+fn binary_floats() {
+    use numkit::binary::Float;
+
+    let x = Float::from_f64(-1.75).unwrap();
+    assert_eq!(x.to_i64(), Some(-1));
+    assert_eq!(x.to_u64(), None);
+    assert_eq!(ToPrimitive::to_f64(&x), Some(-1.75));
+    assert_eq!(x.signum(), -Float::ONE);
+    assert_eq!(
+        num_traits::MulAdd::mul_add(x, Float::from(2), Float::ONE),
+        Float::from(-2.5)
+    );
+    assert_eq!(
+        Float::from_u128(u128::MAX).unwrap().to_u128(),
+        Some(u128::MAX)
+    );
 }

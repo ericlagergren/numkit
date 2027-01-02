@@ -138,7 +138,7 @@ fn main() {
             // SAFETY: i < LEN and both strings live until the inputs have been copied.
             unsafe { set_input(i as i32, a.as_ptr(), b.as_ptr()) }
         }
-        if kind == "gcd" {
+        if kind == "gcd" || kind.starts_with("gcd-") {
             let x = parse::<BigUint>(&rs, true);
             let y = parse::<Natural>(&rs, true);
             let want: Vec<_> = rs.iter().map(|r| r[4]).collect();

@@ -256,3 +256,20 @@ pub(crate) const fn power_of_ten(n: u32) -> u128 {
         None => 0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::with_tail;
+
+    #[test]
+    fn sticky_digit_decides_an_exact_tie() {
+        for discarded in 0..10 {
+            for tail in [false, true] {
+                let digits = discarded * 10 + i32::from(tail);
+                let want = (digits != 0, digits.cmp(&50));
+                let side = discarded.cmp(&5);
+                assert_eq!(with_tail(discarded != 0, side, tail), want);
+            }
+        }
+    }
+}

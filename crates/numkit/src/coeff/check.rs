@@ -478,7 +478,7 @@ fn shifted_residue_reuses_scratch() {
 
 #[test]
 fn reduce_owned_products() {
-    let mut scratch = super::Scratch::default();
+    let mut scratch = super::LimbScratch::default();
     for n in [129, 1, 65, 3, 16, 2] {
         // The remaining divisor can be just one word after the shift.
         for skip in [0, 7, 51] {
@@ -541,4 +541,43 @@ fn binary_prefix_matches_integer_division() {
     check::<2>();
     check::<4>();
     check::<8>();
+}
+
+#[test]
+fn prefix_residual_endpoints() {
+    // Four leading words and four omitted words. Vary both unknown
+    // fractions between zero and their largest possible values.
+    let u = ten(57);
+    let b = ten(76);
+    let nines = &b - 1u8;
+    let check = |x: BigUint, y: BigUint, shift: i64, want: Option<u128>| {
+        for lo in [BigUint::default(), nines.clone()] {
+            for tail in [BigUint::default(), nines.clone()] {
+                let a = Coeff::from(&x * &b + &lo);
+                let d = Coeff::from(&y * &b + tail);
+                let q = a.inexact_prefix(&d, shift, 2);
+                assert_eq!(q, want.map(Small));
+                if let Some(q) = q {
+                    let (n, den) = if shift < 0 {
+                        (a.big(), d.big() * 10u8)
+                    } else {
+                        (a.big() * 10u8, d.big())
+                    };
+                    let (floor, r) = n.div_rem(&den);
+                    assert_eq!(q.big(), floor);
+                    assert_ne!(r, BigUint::default());
+                }
+            }
+        }
+    };
+    // r = q, r = q - 1, r + T = y and r + T = y + 1.
+    check(&u + 1u8, u.clone(), 1, Some(10));
+    check(&u * 18u8 / 10u8 + 8u8, &u * 2u8 + 8u8, 1, None);
+    check(&u * 2u8 - 1u8, u.clone(), 1, Some(19));
+    check(&u * 18u8 / 10u8, &u * 2u8 + 1u8, 1, None);
+    // A carry beyond the high word must fail the upper test.
+    check(&b * 9u8 / 10u8 - 2u8, &b - 2u8, 1, None);
+    check(&u * 20u8 + 29u8, u.clone(), -1, Some(2));
+    check(&u * 20u8 + 19u8, u.clone(), -1, None);
+    check(&u * 20u8 - 1u8, u, -1, Some(1));
 }

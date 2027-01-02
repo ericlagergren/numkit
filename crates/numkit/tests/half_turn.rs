@@ -1,6 +1,6 @@
 //! Signed axes, poles and directed MPFR references for half-turn functions.
 #![cfg(test)]
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -99,7 +99,7 @@ fn poles_and_axes() {
 }
 
 #[test]
-fn special_and_limits() {
+fn specials_and_wide_contexts() {
     let mut cx = Context::DEFAULT;
     let s = decimal("-sNaN42");
     let q = decimal("NaN11");
@@ -116,10 +116,17 @@ fn special_and_limits() {
     assert!(cx.asin_pi(&outside).is_nan());
     assert!(cx.acos_pi(&-outside).is_nan());
     assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
-    for mut c in [Context::UNLIMITED, Context::new(100_000).unwrap()] {
-        assert!(c.atan_pi(&decimal("0.3")).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let x = decimal("0.3");
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.atan_pi(&x).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // Twice atan(0.3) is atan(0.6/0.91).
+    let mut wide = Context::new(100_001).unwrap();
+    let twice = wide.atan2_pi(&decimal("0.6"), &decimal("0.91"));
+    let once = wide.atan_pi(&x);
+    let sum = wide.mul(&once, &Decimal::from(2));
+    let gap = wide.sub(&twice, &sum);
+    assert!(gap.is_zero() || gap.adjusted() < -99_999);
 }
 
 #[test]

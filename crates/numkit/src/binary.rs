@@ -1,6 +1,17 @@
-//! Direct conversions between binary floating point and decimal or rational values.
+//! Binary floating-point values and conversions. Enable `alloc` for arbitrary precision.
 
+#[cfg(feature = "apb")]
+mod float;
+#[cfg(feature = "apb")]
+pub use float::{Context, Float};
+
+mod half;
+#[cfg(feature = "poly")]
+mod search;
 use core::cmp::Ordering;
+
+pub use half::HalfFormat;
+pub(crate) use half::signed16;
 
 use self::Conversion::{Exact, Inexact};
 use crate::{
@@ -90,6 +101,11 @@ pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {
     }
     let m = fraction | if biased == 0 { 0 } else { 1 << 52 };
     let e = if biased == 0 { -1074 } else { biased - 1075 };
+    reduced_parts(m, e)
+}
+
+/// Cancel common powers of two from a nonzero dyadic magnitude.
+const fn reduced_parts(m: u64, e: i32) -> (u64, i32) {
     if e >= 0 {
         return (m, e);
     }
@@ -100,7 +116,7 @@ pub(crate) const fn finite_parts(x: f64) -> (u64, i32) {
 
 /// Multiply by powers of five in single-word chunks. Callers bound the
 /// exponent so that the product fits in N limbs.
-const fn scale_fives<const N: usize>(mut n: [u64; N], mut k: u32) -> [u64; N] {
+pub(crate) const fn scale_fives<const N: usize>(mut n: [u64; N], mut k: u32) -> [u64; N] {
     while k >= 27 {
         n = limbs::scale(n, 5u64.pow(27), 0).0;
         k -= 27;
@@ -261,7 +277,7 @@ pub(crate) struct BinaryCut {
 
 impl BinaryCut {
     /// Apply the sign to the rounding decision and compare the signed
-    /// result with the input. Leave the sign bit to signed32 or signed64.
+    /// result with the input. Leave the sign bit to the layout-specific conversion.
     #[inline]
     pub(crate) const fn round(self, neg: bool, mode: Rounding) -> (Conversion<u64>, Ordering) {
         let Some(half) = self.half else {
@@ -484,7 +500,7 @@ impl Format {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(any(feature = "apd", feature = "apr"))]
 impl Format {
     /// Half the least subnormal is 2^-150 for binary32 and 2^-1075 for
     /// binary64. Every representable value and midpoint is a multiple of it.
@@ -493,6 +509,7 @@ impl Format {
     }
 
     /// Keep the inline path out of the arbitrary-precision division frame.
+    #[cfg(feature = "apd")]
     #[inline]
     pub(crate) fn decimal(self, coeff: &crate::Coeff, exp: i64) -> Conversion<u64> {
         if let crate::Small(m) = coeff {
@@ -502,6 +519,7 @@ impl Format {
     }
 
     /// Round once, even when a long decimal has only a tiny nonzero tail.
+    #[cfg(feature = "apd")]
     pub(crate) fn decimal_cut(self, coeff: &crate::Coeff, exp: i64) -> BinaryCut {
         if let crate::Small(m) = coeff {
             return self.words_cut(limbs::unpair(*m), exp);
@@ -510,6 +528,7 @@ impl Format {
     }
 
     /// Bound the number of fractional places needed for rounding.
+    #[cfg(feature = "apd")]
     fn promoted(self, coeff: &crate::Coeff, mut exp: i64) -> BinaryCut {
         let digits = coeff.digits();
         let adjusted = exp + digits as i64 - 1;
@@ -564,6 +583,7 @@ impl Format {
 
     /// Divide only after aligning the leading bits. Large, nearly equal
     /// components can have a small quotient even when both exceed f64::MAX.
+    #[cfg(feature = "apr")]
     pub(crate) fn big_ratio(
         self,
         n: crate::BigUint,

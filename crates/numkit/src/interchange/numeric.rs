@@ -60,6 +60,24 @@ macro_rules! numeric {
                 Ok(Self(layout!(join $storage, bits)))
             }
 
+            /// Natural logarithm of the sum of the two exponentials, rounded
+            /// to nearest with ties to even. See [`Self::logaddexp_round`].
+            pub const fn logaddexp(self, y: Self) -> Self {
+                self.logaddexp_round(y, Rounding::HalfEven).0
+            }
+
+            /// Round `ln(exp(self) + exp(y))` once without forming large
+            /// exponentials. NaNs propagate, positive infinity dominates
+            /// and negative infinity is an identity. Finite inputs give
+            /// an inexact result. If the fixed working interval cannot
+            /// decide rounding, including after severe cancellation, return
+            /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn logaddexp_round(self, y: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.logaddexp(
+                    self.fields().math_word(), y.fields().math_word(), mode,
+                ))
+            }
+
             /// General Decimal Arithmetic power, rounded in the given direction.
             /// Nonintegral exponents signal inexact even for terminating roots.
             /// If the working interval cannot decide the result, returns a
@@ -79,6 +97,101 @@ macro_rules! numeric {
                 Self::math_result(Self::MATH.powr(
                     self.fields().math_word(), y.fields().math_word(), mode,
                 ))
+            }
+
+            /// Real rational power with ties to even. See [`Self::pow_ratio_round`].
+            pub const fn pow_ratio(self, numerator: i32, denominator: u32) -> Self {
+                self.pow_ratio_round(numerator, denominator, Rounding::HalfEven).0
+            }
+
+            /// Raise this value to a rational exponent and round once.
+            /// Reduce the fraction first. A negative nonzero base requires an
+            /// odd denominator. An odd numerator preserves a negative sign,
+            /// including on zero. A negative power of zero signals division by
+            /// zero. A zero denominator and zero to the zeroth power are invalid.
+            ///
+            /// An exact positive power prefers the input exponent multiplied
+            /// by the fraction and rounded down. A negative power follows
+            /// division by the exact positive power. Undecided rounding returns
+            /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-8.0000".parse::<Bid64>()?;
+            /// let (z, flags) = x.pow_ratio_round(4, 6, Rounding::Floor);
+            /// assert_eq!(z.to_string(), "4.000");
+            /// assert_eq!(flags, Status::EMPTY);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn pow_ratio_round(
+                self, numerator: i32, denominator: u32, mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(Self::MATH.pow_ratio(
+                    self.fields().math_word(), numerator, denominator, mode,
+                ))
+            }
+
+            /// Real nth root, rounded once. Zeros and infinities keep their
+            /// sign. Degree zero and even roots of negative nonzero numbers
+            /// are invalid. A rational root takes the exponent of the operand
+            /// divided by n and rounded down, as far as it fits.
+            /// Undecided rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-0.00032".parse::<Bid64>()?;
+            /// assert_eq!(x.nth_root_round(5, Rounding::Up), ("-0.2".parse()?, Status::EMPTY));
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.pow_ratio_round(1, n, mode)
+            }
+
+            /// Reciprocal of the real nth root, rounded once. Signed zeros give
+            /// signed infinities and signal division by zero. Infinities give
+            /// zeros as in division. The domain is that of [`Self::nth_root_round`].
+            ///
+            /// ```
+            /// use numkit::{Dpd64, Rounding, Status};
+            /// let x = "16".parse::<Dpd64>()?;
+            /// assert_eq!(x.recip_nth_root_round(4, Rounding::Up), ("0.5".parse()?, Status::EMPTY));
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn recip_nth_root_round(self, n: u32, mode: Rounding) -> (Self, Status) {
+                self.pow_ratio_round(-1, n, mode)
+            }
+
+            /// IEEE 754 compound, (1 + x)^n with one rounding. Rates below −1 are
+            /// invalid. At −1 a negative count signals division by zero. A zero
+            /// count otherwise gives one, also for a quiet NaN.
+            /// Undecided rounding returns NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding};
+            /// let rate = "1e-8".parse::<Bid64>()?;
+            /// let (growth, _) = rate.compound_round(100_000_000, Rounding::HalfEven);
+            /// assert_eq!(growth.to_string(), "2.718281814867636");
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn compound_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.compound(self.fields().math_word(), n, mode))
+            }
+
+            /// Compound increment `(1+self)^n - 1`, rounded to nearest with
+            /// ties to even. See [`Self::compound_m1_round`] for limits.
+            pub const fn compound_m1(self, n: i32) -> Self {
+                self.compound_m1_round(n, Rounding::HalfEven).0
+            }
+
+            /// Round `(1+self)^n - 1` once, without rounding the growth
+            /// factor first. Rates below −1 are invalid. A negative count
+            /// at −1 signals division by zero. A zero count gives +0 for
+            /// valid rates. A zero rate retains its sign at positive n and
+            /// reverses it at negative n. If the 150-digit bounds cannot
+            /// decide rounding, return a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            pub const fn compound_m1_round(self, n: i32, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.compound_m1(self.fields().math_word(), n, mode))
             }
 
             /// Display in engineering notation without allocating. When an
@@ -199,7 +312,7 @@ macro_rules! numeric {
                 Self::unpack_word(b.to_bits(), B::DPD)
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Packs one rounded result and propagates its arithmetic conditions.
             fn pack(x: &Decimal, flags: Status) -> (Self, Status) {
                 // A correctly rounded result has at most Self::DIGITS digits. Fail closed
@@ -210,7 +323,7 @@ macro_rules! numeric {
                 }
             }
 
-            #[cfg(feature = "alloc")]
+            #[cfg(feature = "apd")]
             /// Converts a decimal and returns the conditions raised.
             ///
             /// A signaling NaN remains signaling. If the payload is
@@ -236,7 +349,7 @@ macro_rules! numeric {
             /// Returns [`ConversionError::Range`] when an external operand
             /// supplies no usable representation. IEEE overflow is a status.
             pub fn try_from_with_status(
-                x: &impl DecimalOperand,
+                x: &impl Operand,
                 mode: Rounding,
             ) -> Result<(Self, Status), ConversionError> {
                 if let Some(mut v) = x.bounded() {
@@ -269,11 +382,11 @@ macro_rules! numeric {
                 if let Some(v) = crate::traits::number::extended(x) {
                     return Ok(Self::reduction_round(v, mode));
                 }
-                #[cfg(feature = "alloc")]
+                #[cfg(feature = "apd")]
                 {
-                    Ok(Self::round_from(x.as_decimal().as_ref(), mode))
+                    Ok(Self::round_from(x.try_as_decimal()?.as_ref(), mode))
                 }
-                #[cfg(not(feature = "alloc"))]
+                #[cfg(not(feature = "apd"))]
                 {
                     Err(ConversionError::Range)
                 }
@@ -903,13 +1016,146 @@ macro_rules! numeric {
                 self.edge_products([Self::raw(b), Self::raw(c), Self::raw(d)], true, mode)
             }
 
+            /// Lower regularized beta tail at self with ties to even.
+            /// See [`Self::regularized_beta_round`] for the domain and limits.
+            pub const fn regularized_beta(self, a: Self, b: Self) -> Self {
+                self.regularized_beta_round(a,b,Rounding::HalfEven).0
+            }
+
+            /// Lower regularized beta tail at self, rounded with flags.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
+            /// Endpoints, uniform laws, symmetry, some terminating square
+            /// roots and small integer shapes have exact paths. Otherwise both
+            /// shapes must lie between 10⁻¹⁶ and 64 inclusive. Larger work
+            /// or unresolved rounding gives a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "0.5".parse::<Bid64>()?;
+            /// let (p, flags) = x.regularized_beta_round("2".parse()?, "3".parse()?, Rounding::HalfEven);
+            /// assert_eq!(p.to_string(), "0.6875");
+            /// assert_eq!(flags, Status::EMPTY);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn regularized_beta_round(self, a: Self, b: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.beta_probability(
+                    self.fields().math_word(), a.fields().math_word(), b.fields().math_word(), false, mode,
+                ))
+            }
+
+            /// Upper regularized beta tail at self with ties to even.
+            /// See [`Self::regularized_beta_complement_round`] for the domain and limits.
+            pub const fn regularized_beta_complement(self, a: Self, b: Self) -> Self {
+                self.regularized_beta_complement_round(a,b,Rounding::HalfEven).0
+            }
+
+            /// Upper regularized beta tail at self, rounded with flags.
+            /// Requires self in `[0, 1]` and finite positive shapes a and b.
+            /// The shape limits and exact paths match [`Self::regularized_beta_round`].
+            /// The complement is evaluated before rounding either probability.
+            pub const fn regularized_beta_complement_round(self, a: Self, b: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.beta_probability(
+                    self.fields().math_word(), a.fields().math_word(), b.fields().math_word(), true, mode,
+                ))
+            }
+
+            /// Lower regularized incomplete gamma P(self, x), ties to even.
+            /// See [`Self::gamma_p_round`] for the domain and shape limit.
+            pub const fn gamma_p(self, x: Self) -> Self {
+                self.gamma_p_round(x, Rounding::HalfEven).0
+            }
+
+            /// Upper regularized incomplete gamma Q(self, x), ties to even.
+            /// See [`Self::gamma_q_round`] for the domain and shape limit.
+            pub const fn gamma_q(self, x: Self) -> Self {
+                self.gamma_q_round(x, Rounding::HalfEven).0
+            }
+
+            /// Lower regularized incomplete gamma P(self, x), rounded with flags.
+            /// Shape must be finite and positive, and x nonnegative. For either
+            /// zero return zero. At +∞ return one. Interior shapes outside
+            /// 10⁻¹⁶ through 256 or unresolved roundings give a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let (p, flags) = Bid64::ONE.gamma_p_round(Bid64::ONE, Rounding::Floor);
+            /// assert_eq!(p.to_string(), "0.6321205588285576");
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// ```
+            pub const fn gamma_p_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.gamma_pq(
+                    self.fields().math_word(), x.fields().math_word(), false, mode,
+                ))
+            }
+
+            /// Upper regularized incomplete gamma Q(self, x), rounded with flags.
+            /// The domain and shape limit match [`Self::gamma_p_round`]. For
+            /// either zero return one. At +∞ return zero. The upper tail is
+            /// computed before any destination rounding of the lower tail.
+            pub const fn gamma_q_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.gamma_pq(
+                    self.fields().math_word(), x.fields().math_word(), true, mode,
+                ))
+            }
+
+            /// Logarithmic derivative Γ′(x)/Γ(x) rounded to nearest, ties to even.
+            /// See [`Self::digamma_round`] for special cases.
+            pub const fn digamma(self) -> Self {
+                self.digamma_round(Rounding::HalfEven).0
+            }
+
+            /// Return ψ(x) rounded with the requested mode and its flags.
+            /// Signed zeros signal division by zero with opposite-signed
+            /// infinities. Negative integers and negative infinity are invalid.
+            /// An unresolved rounding gives a quiet NaN with
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let (psi, flags) = Bid64::ONE.digamma_round(Rounding::HalfEven);
+            /// assert_eq!(psi.to_string(), "-0.5772156649015329");
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// ```
+            pub const fn digamma_round(self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.digamma(self.fields().math_word(), mode))
+            }
+
+            /// Compute (ln|Γ(x)|, sign Γ(x)) with ties to even.
+            /// See [`Self::log_gamma_round`] for special cases.
+            pub const fn log_gamma(self) -> (Self, i8) {
+                self.log_gamma_round(Rounding::HalfEven).0
+            }
+
+            /// Return the rounded log magnitude and the independent sign of Γ.
+            /// The sign is ±1 for numeric results and zero for a NaN.
+            /// Either signed zero yields +∞ and the input sign, with division
+            /// by zero. Negative integers and negative infinity are invalid.
+            /// An unresolved rounding gives a quiet NaN and
+            /// [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Rounding, Status};
+            /// let x = "-0.5".parse::<Bid64>()?;
+            /// let ((log, sign), flags) = x.log_gamma_round(Rounding::HalfEven);
+            /// assert_eq!((log.to_string(), sign), ("1.265512123484645".to_string(), -1));
+            /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
+            /// # Ok::<(), numkit::ParseError>(())
+            /// ```
+            pub const fn log_gamma_round(self, mode: Rounding) -> ((Self, i8), Status) {
+                let (answer, sign) = Self::MATH.log_gamma(self.fields().math_word(), mode);
+                let (value, flags) = Self::math_result(answer);
+                ((value, sign), flags)
+            }
+
             /// Square root rounded to nearest, ties to even.
             #[inline]
             pub const fn sqrt(self) -> Self {
                 self.sqrt_round(Rounding::HalfEven).0
             }
 
-            /// Square root with the same signature as [`crate::DecimalRoots::try_sqrt`].
+            /// Square root with the same signature as [`crate::Roots::try_sqrt`].
             ///
             /// # Errors
             ///
@@ -998,6 +1244,15 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Same-encoding path for the polar angle in half turns.
+            pub(crate) const fn polar_turns_round(self, x: Self, mode: Rounding) -> (Self, Status) {
+                Self::math_result(Self::MATH.polar_turns(
+                    self.fields().math_word(),
+                    x.fields().math_word(),
+                    mode,
+                ))
+            }
+
             /// Logarithm to a positive finite base other than one.
             /// Both signs of zero signal division by zero. A negative
             /// argument or invalid base signals invalid operation.
@@ -1029,6 +1284,28 @@ macro_rules! numeric {
                 ))
             }
 
+            /// Polar angle of (x, self) in half turns, from −1 through 1 with
+            /// the sign of `self`. Axes and diagonals are exact, including
+            /// zero and infinite operands. An undecidable rounding returns
+            /// quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
+            ///
+            /// ```
+            /// use numkit::{Bid64, Dpd64, Rounding, Status};
+            /// let (z, flags) = (-Bid64::ONE).atan2_pi_round(-Dpd64::ONE, Rounding::Down);
+            /// assert_eq!((z.to_string(), flags), ("-0.75".into(), Status::EMPTY));
+            /// ```
+            pub fn atan2_pi_round(
+                self,
+                x: impl DecimalEncoding<Bits = $storage>,
+                mode: Rounding,
+            ) -> (Self, Status) {
+                Self::math_result(Self::MATH.polar_turns(
+                    self.fields().into(),
+                    Self::operand(x).into(),
+                    mode,
+                ))
+            }
+
             /// Adjacent number toward positive infinity.
             pub const fn next_up(self) -> Self {
                 let z = neighbor::next::<layout!($storage), _>(self.tagged(), false);
@@ -1048,7 +1325,7 @@ macro_rules! numeric {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl TryFrom<&Decimal> for $name {
             type Error = crate::ConversionError;
 
@@ -1064,7 +1341,7 @@ macro_rules! numeric {
             }
         }
 
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apd")]
         impl From<$name> for Decimal {
             fn from(x: $name) -> Self {
                 x.to_decimal()

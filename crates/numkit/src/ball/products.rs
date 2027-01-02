@@ -28,7 +28,7 @@ fn add_up(cx: &mut Context, x: &Decimal, y: &Decimal) -> Result<Decimal, Convers
 /// into a higher decade only increases the bound. Derive the spacing from
 /// the adjusted exponent, so trailing zeros and clamping have no effect.
 /// An inexact zero is within half the smallest quantum of zero.
-fn center(
+pub(super) fn center(
     cx: &mut Context,
     op: impl FnOnce(&mut Context) -> Decimal,
 ) -> Result<(Decimal, Decimal), ConversionError> {

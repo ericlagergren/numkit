@@ -1,15 +1,15 @@
 //! Finite slice statistics with a single final rounding.
 //!
 //! The bounded kernels can reread occupied exponent windows to limit storage.
-//! The allocation-backed path aligns exact sums within the expansion budget.
+//! The allocation-backed path aligns exact sums as far as memory allows.
 //! Keep division and root extraction ahead of final rounding, especially for
 //! a standard deviation whose variance would round to zero.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 mod big;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub use big::stream::{DecimalDot, DecimalSum};
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 pub(crate) use big::sum;
 mod bins;
 
@@ -17,7 +17,7 @@ pub(crate) use bins::stream_mean;
 use bins::{Bins, MeanWindow};
 use total::{Total, ratio};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -44,7 +44,7 @@ type Rounded<T> = Result<(T, Status), ConversionError>;
 /// assert_eq!(Cents::mean_round(&xs,Rounding::Ceiling)?.0.raw(),3);
 /// # Ok::<(),numkit::ConversionError>(())
 /// ```
-pub trait DecimalMean: Sized {
+pub trait Mean: Sized {
     /// Arithmetic mean with ties to even.
     ///
     /// # Errors
@@ -68,7 +68,7 @@ pub trait DecimalMean: Sized {
 /// Forward concrete methods to generic callers.
 macro_rules! forward {
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?) => {
-        impl$(<$(const $s:i16),+>)? DecimalMean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Mean for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_mean(xs:&[Self])->Result<Self,ConversionError>{Self::mean(xs)}
             fn try_mean_round(xs:&[Self],mode:Rounding)->Rounded<Self>{Self::mean_round(xs,mode)}
             fn try_mean_exact(xs:&[Self])->Result<Self,ConversionError>{Self::mean_exact(xs)}
@@ -257,7 +257,7 @@ macro_rules! exact {
     };
 }
 formats!(bounded);
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 forward!(Decimal);
 
 impl InterchangeContext {
@@ -266,7 +266,7 @@ impl InterchangeContext {
     /// # Errors
     ///
     /// Rejects empty or nonfinite samples.
-    pub fn mean<T: crate::DecimalInterchange + DecimalMean>(
+    pub fn mean<T: crate::DecimalInterchange + Mean>(
         &mut self,
         xs: &[T],
     ) -> Result<T, ConversionError> {
@@ -276,35 +276,48 @@ impl InterchangeContext {
 
 mod total;
 mod weighted;
-pub use weighted::DecimalWeightedMean;
+pub use weighted::WeightedMean;
 
 mod norms;
-pub use norms::DecimalNorm;
+pub use norms::Norm;
 pub(crate) use norms::length;
 
 mod quadrature;
-pub use quadrature::{DecimalQuadrature, Quadrature};
+pub use quadrature::{Integrate, Quadrature};
 
 mod quantile;
-pub use quantile::{
-    DecimalQuantile, DecimalQuantileMethods, DecimalWeightedQuantile, QuantileMethod,
-};
+pub use quantile::{Quantile, QuantileMethod, QuantileMethods, WeightedQuantile};
+
+#[cfg(feature = "solve")]
+mod grid;
+#[cfg(feature = "solve")]
+pub use grid::MultilinearTable;
 
 mod interpolate;
-pub use interpolate::{DecimalInterpolate, LinearTable};
+pub use interpolate::{Interpolate, LinearTable};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod barycentric;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use barycentric::BarycentricTable;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
+mod bspline;
+#[cfg(feature = "solve")]
+pub use bspline::{BSpline, TensorBSpline};
+
+#[cfg(feature = "solve")]
+#[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod pchip;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "solve")]
 pub use pchip::{CubicSpline, PchipTable};
+
+mod fir;
+pub use fir::{Fir, Iir};
 
 mod moments;
 pub use moments::{
-    DecimalMoments, ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance,
-    Population, SparseDot, SparseSum,
+    ExactCovariance, ExactHigherMoments, ExactRegression, ExactVariance, Moments, Population,
+    SparseDot, SparseSum,
 };

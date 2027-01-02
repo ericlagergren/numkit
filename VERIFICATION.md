@@ -1,20 +1,32 @@
 # Checking numkit
 
 Use the local suite for a change to the library. Add external references
-when changing numerical behavior. [Formal proofs](proofs/README.md) cover
-specific kernels and models. [Timing comparisons](crates/comparison/README.md)
+when changing numerical behavior. The [evidence matrix](docs/roadmap/evidence.md) identifies tested outcomes
+and [proofs of specific kernels and models](proofs/README.md). [Timing comparisons](crates/comparison/README.md)
 measure selected workloads. Each answers a different question.
 
 ## Local checks
 
 Run from the repository root with Rust 1.94 or later. Cargo selects the
-`numkit` package there by default. Test the experimental real crate separately.
+`numkit` package there by default.
 
 ```sh
 cargo test --locked
 cargo test --locked --features alloc
 cargo test --locked --all-features
-cargo test --locked -p numkit-real
+```
+
+### Downstream compatibility
+
+Run the [isolated consumer](tools/downstream/check.py) on the minimum Rust
+version and stable. It has a separate workspace and lockfile. It exercises
+renamed dependencies, feature resolution, result and flag checks, byte
+fixtures and the experimental `numkit::real` module. See [compatibility](docs/compatibility.md)
+for the feature sets and adapter-specific compiler requirements.
+
+```sh
+rustup run 1.94.0 python3 tools/downstream/check.py
+rustup run stable python3 tools/downstream/check.py
 ```
 
 ### Documenting an operation
@@ -45,7 +57,6 @@ cargo doc --locked --no-deps --all-features
 cargo test --locked --doc
 cargo test --locked --doc --features alloc
 cargo test --locked --doc --all-features
-cargo test --locked --doc -p numkit-real
 ```
 
 ### Formatting and linting
@@ -61,6 +72,71 @@ rustup toolchain install "$(cat rust-lint.txt)" --profile minimal --component cl
 tools/fmt.sh --check
 tools/lint.sh
 ```
+
+## Test audit
+
+The [testing plan](docs/roadmap/testing.md) tracks open gaps. Each row of the
+[contract inventory](docs/roadmap/contracts.tsv) identifies a module, oracle,
+test names and benchmark or gap. `tools/check.sh` verifies these names
+against the all-features test log, checks the list of ignored
+external tests and verifies the number run by each external command.
+This includes the directed [native power vectors](tools/native_power.py)
+and serialization beyond ten million digits. The π check uses a standard
+context at 99,969 significant digits and compares every digit with [two directed MPFR bounds](tools/pi_budget.py) after half-even
+rounding.
+
+The `real/evidence::cost_by_width` test is an opt-in timing report. Run it with
+`cargo test --release --features alloc --test real evidence:: -- --ignored --nocapture`.
+The [archive](crates/numkit/tests/support/cases.txt),
+[varied](crates/numkit/tests/support/varied.txt) and
+[word](crates/numkit/tests/support/words.txt) manifests partition every
+native attempt by format and operation. Review changed categories against
+the source vectors before changing a baseline.
+
+Run `python3 tools/mutations.py` from the workspace root to verify that
+specific faults fail their named tests. The script runs each baseline first
+and uses a disposable copy. `tools/stress.sh` checks each pinned difference
+against a separate calculation and the [case register](docs/roadmap/stress.md).
+Run `PROFILE=stress STRICT=1 tools/fuzz.sh` for raw comparison.
+
+The `verify` job in [Proofs](.github/workflows/proofs.yml) reports a result
+on every pull request. A shared source or proof input change requires all
+model and Kani jobs to pass. The `stress` job runs on every pull request.
+To enforce these gates at merge time, require both jobs and `conformance`
+in repository rules.
+
+The [audit workflow](.github/workflows/audit.yml) collects per-module
+LLVM summaries, checks [line, region and branch floors](crates/numkit/tests/support/coverage.tsv)
+and runs consumer checks with PostgreSQL, .NET and PyArrow. The
+[workload benchmarks](tools/kernels/README.md#application-workloads)
+validate their inputs and outputs before timing.
+
+The [per-file snapshot](docs/roadmap/coverage.csv) recorded 26,228 of
+29,607 instrumented branches (88.59%) in an all-features Linux x86-64
+run with cargo-llvm-cov 0.9.4 and nightly-2026-12-28. This local run
+started from `bbed84d9` with work in progress. It predates the overflow
+helper extraction and the last test additions. It supplies initial floors
+for subsequent revisions. Each of the 13 tracked modules
+starts three percentage points below its measured whole percentage.
+Check the workflow artifact for the exact revision, versions, counters
+and diagnostics of each subsequent run.
+
+Run from a clean checkout. Stable line and region floors use the first
+report. The separate nightly build supplies branch counters.
+
+```sh
+cargo llvm-cov --locked -p numkit --all-features --json --summary-only --output-path target/all.json
+python3 tools/audit.py --coverage target/all.json --check-floors > target/coverage.csv
+rustup toolchain install nightly-2026-12-28 --profile minimal --component llvm-tools-preview
+cargo +nightly-2026-12-28 llvm-cov --locked -p numkit --all-features --branch --json --summary-only --output-path target/branches.json
+python3 tools/audit.py --coverage target/branches.json --require-branches > target/branches.csv
+```
+
+An empty pair of cells means LLVM reported no counters. A zero hit
+count with a positive denominator means an instrumented path went
+unexecuted. The workflow flags LLVM mismatch diagnostics as provisional.
+Coverage alone cannot establish that a particular digit, condition or
+failure path was tested.
 
 ## Reproduce the external checks
 
@@ -111,8 +187,8 @@ Only the pinned runs apply the limits of decNumber 3.68 to the context, the
 operands and integer powers. The runner's `TestContext` rejects 22 extended
 and 11 subset cases before any arithmetic. The [core tests](crates/numkit/tests/core.rs)
 exercise the public context directly. Another 15 extended and 10 subset cases
-declare a precision above `MAX_PRECISION`. The runner calculates with
-`MAX_PRECISION` and fails if it cannot show that the result is the same.
+declare a precision above `Context::MAX_PRECISION`. The runner calculates with
+that precision and fails if it cannot show that the result is the same.
 
 The native pass runs the vectors on the BID and DPD kernels. Those with the
 limits of decimal32, decimal64 or decimal128 run in that format. All others
@@ -156,7 +232,7 @@ t = 1 − 0.99999991000000405 using the first six terms and a tail bounded
 by t⁷/(7(1−t)). Both bounds round to the same result. The pinned runner
 checks and reports the correction without editing either archive.
 Without its pin, a run disables the decNumber limits and fails at the first
-precision above `MAX_PRECISION`. The test context also reads the two
+precision above `Context::MAX_PRECISION`. The test context also reads the two
 out-of-range quanta in `qua530` and `qua531` as zero.
 
 ## Recorded comparisons
@@ -220,9 +296,11 @@ MPFR_VECTORS="$PWD/target/mpfr" cargo test --locked --release --test transcenden
   noncanonical coefficients, for four operations in its default mode.
   Local and GDA tests cover special values and flags.
 - [Fraction](tools/fixed.py) uses seed 1091 for five operations on signed
-  64-, 96- and 128-bit values at scales 0, 2, 18 and 40, plus 96-bit
+  32-, 64-, 96-, 128- and 256-bit values at scales 0, 2, 18 and 40, plus 96-bit
   magnitudes with a variable scale. That comparison checks numerical value
-  and overflow. It leaves .NET runtime behavior and trailing zeros untested.
+  and overflow. [Explicit rounding vectors](tools/policies.py) exercise ten
+  rounding modes, including negative scales and division by zero. Separate
+  [.NET fixtures](crates/numkit/tests/interop.rs) check representation.
 - The trigonometric oracle carries 180 extra places in mpmath and 100
   into decimal rounding. [Extended math](tools/extended.py) uses seed 7219,
   domain filters and guard digits. It checks values across contexts,
@@ -256,21 +334,21 @@ rounding modes. Direct transcendental and square root checks used half-even.
 Of 56 differences, 37 involved ln, nine exp, seven log10 and three power.
 The runner accepts a one-unit last-place difference only with exactly
 Inexact and Rounded and agreement from libmpdec both directly and after
-rounding from 100 extra digits.
+rounding from 100 extra digits. All 56 also passed a separate check
+using directed MPFR bounds for logarithms and exponentials or exact
+integer products and a single final rounding for powers. The bounded
+runner now requires this additional check.
 
-**The stress profile has known disagreements and can exit unsuccessfully.**
-It includes very long operands, signed zeros, special values, tight bounds,
-one-digit precision and cancellation. The recorded total fell from 828
-to 741. Python agreed with Rust on 674 and decNumber on 59. Eight differed
-three ways. These include representation and flag differences.
-
-[Further triage](tools/triage.py) confirmed the numerical values of all
-152 finite nonzero power cases using exact products, reciprocals or exact
-roots. Seven three-way cases agreed on a signed zero for next-toward but
-differed on conditions. The eighth was a directed half power. Regression
-tests also cover integral rounding outside word limits, NaN precedence
-in FMA, joint quotient/remainder conditions, tiny cubic corrections,
-small `atan2` ratios and intermediate clamps in half powers.
+The [stress review](docs/roadmap/stress.md) for seed 7219 records **751**
+differences over 24,000 cases. Python matched numkit in 684 cases, decNumber
+in 59 and neither in eight. The comparison counts include 243 value changes,
+124 value and flag changes, 205 representation changes, 157 representation
+and flag changes and 22 flag-only differences. All 751 numkit results,
+including the full conditions, passed the separate case rules. The seven
+three-way next-toward cases and the directed half-power disagreement
+have [offline regressions](crates/numkit/tests/dectest.rs). The raw
+comparison still fails on differences. Run `tools/stress.sh` for the
+adjudicated comparison, which also checks for missing or changed cases.
 
 ### DPD interchange
 

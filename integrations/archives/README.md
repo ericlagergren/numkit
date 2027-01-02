@@ -75,12 +75,20 @@ the original bytes. This rejects even exact rescaling to a different
 fixed scale. A well-formed payload can still describe another valid
 number, so use an integrity check in the outer protocol if required.
 
-`Number::MAX_BYTES` bounds each field. Bounded scalars allow at most 65
-bytes, `Decimal` allows 4,152,420 bytes including its header, and
-`Rational` allows 8 MiB. Borsh checks the declared length before reading
-the payload. Bound the whole message and collection counts separately.
-Large integer conversion and fraction reduction can require additional
-time and scratch memory.
+`Number::MAX_BYTES` bounds fixed-width fields (`Some(n)` up to 65 bytes),
+while arbitrary-precision `Decimal` and `Rational` have no fixed byte cap
+(`None`). Borsh checks bounded lengths before reading and reads payloads
+incrementally without trusting the declared length to pre-allocate. Bound
+the whole message and collection counts separately. Large integer
+conversion and fraction reduction can require additional time and scratch
+memory.
+
+The [compatibility tests](tests/serde_compat.rs) read the scalar fields of
+the [historical Serde corpus](../../crates/numkit/tests/serde_compat.tsv).
+They remove Postcard framing, wrap the payload in each enabled archive
+format and compare the decoded number's Postcard bytes to the original
+field. This preserves redundant DPD declets even when text would normalize
+them. Complex numbers are tested as two scalar fields.
 
 ```sh
 cargo test --locked

@@ -1,5 +1,5 @@
 //! Partition-independent rational reductions and transactional growth limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apr")]
 
 use numkit::{
     BigInt, BigUint,
@@ -97,6 +97,110 @@ fn multiword_limits() -> Result<(), ConversionError> {
         assert_eq!(exact.value(), &term);
         assert_eq!(small.merge(&exact), Err(Range));
         assert_eq!(small.into_inner(), R::ZERO);
+    }
+    Ok(())
+}
+
+#[test]
+fn zero_terms_and_unit_weights_preserve_caps_after_clear() -> Result<(), ConversionError> {
+    let mut sum = RationalSum::with_max_bits(1)?;
+    let mut dot = RationalDot::with_max_bits(1)?;
+    let mut product = RationalProduct::with_max_bits(1)?;
+    let large = R::from_ratio(BigInt::from(1) << 2048usize, 17u8.into())?;
+    let zero = R::new(0, 127)?;
+    let one = R::new(9, 9)?;
+    for _ in 0..2 {
+        sum.push_owned(zero.clone())?;
+        sum.push(&zero)?;
+        dot.add_product(&large, &zero)?;
+        dot.add_product(&zero, &large)?;
+        dot.add_products(&[], &[])?;
+        assert_eq!(dot.add_products(&[], &[R::ZERO]), Err(Invalid));
+        assert_eq!(sum.push(&large), Err(Range));
+        assert_eq!(dot.add_product(&one, &large), Err(Range));
+        assert_eq!(dot.add_product(&large, &one), Err(Range));
+        assert_eq!(sum.value(), &R::ZERO);
+        assert_eq!(dot.value(), &R::ZERO);
+
+        sum.push(&one)?;
+        dot.add_product(&one, &one)?;
+        let mut other = RationalDot::default();
+        other.add_product(&large, &zero)?;
+        dot.merge(&other)?;
+        other.add_product(&large, &one)?;
+        assert_eq!(dot.merge(&other), Err(Range));
+        other.add_product(&one, &-&large)?;
+        dot.merge(&other)?;
+        dot.add_products(
+            &[large.clone(), one.clone(), large.clone()],
+            &[one.clone(), -&large, zero.clone()],
+        )?;
+        assert_eq!(sum.value(), &one);
+        assert_eq!(dot.value(), &one);
+
+        product.push(&zero)?;
+        product.push(&large)?;
+        assert_eq!(product.value(), &zero);
+        sum.clear();
+        dot.clear();
+        product.clear();
+    }
+    Ok(())
+}
+
+#[test]
+fn unit_products_check_the_combined_result() -> Result<(), ConversionError> {
+    for bits in [1u64, 7, 128, 256, 1024] {
+        let n = BigUint::from(1u8) << bits;
+        let first = R::from_ratio(BigInt::from(&n - 1u8), 1u8.into())?;
+        let wide = R::from_ratio(-BigInt::from(n.clone()), 1u8.into())?;
+        let tiny = R::from_ratio(1.into(), n)?;
+        let mut dot = RationalDot::with_max_bits(bits)?;
+        dot.add_product(&first, &R::ONE)?;
+        dot.add_product(&R::ONE, &wide)?;
+        assert_eq!(dot.value(), &-R::ONE);
+        assert_eq!(dot.add_product(&tiny, &R::ONE), Err(Range));
+        assert_eq!(dot.value(), &-R::ONE);
+        dot.clear();
+        dot.add_product(&R::ONE, &first)?;
+        dot.add_products(
+            &[R::ONE, -&wide, tiny.clone(), wide.clone()],
+            &[wide.clone(), R::ONE, R::ZERO, R::ONE],
+        )?;
+        assert_eq!(dot.value(), &-R::ONE);
+        assert_eq!(
+            dot.add_products(&[R::ZERO, R::ONE], &[wide, tiny]),
+            Err(Range)
+        );
+        assert_eq!(dot.into_inner(), -R::ONE);
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_streams_match_dense_products_through_cancellation() -> Result<(), ConversionError> {
+    let mut sum = RationalSum::default();
+    let mut dot = RationalDot::default();
+    for bits in [1024, 1024, 2048, 4096, 4096, 300, 50] {
+        let high = BigUint::from(1u8) << (bits - 1usize);
+        let x = R::from_ratio(BigInt::from(&high + 1u8), high)?;
+        let terms = [R::ZERO, x.clone(), -&x, R::ZERO, R::ONE, -R::ONE];
+        let weights = [x.clone(), R::ONE, R::ONE, -&x, x.clone(), R::ZERO];
+        let exact: R = terms.iter().zip(&weights).map(|(a, b)| a * b).sum();
+        assert_eq!(exact, x);
+        for i in 0..=terms.len() {
+            sum.clear();
+            dot.clear();
+            let mut tail = RationalDot::default();
+            for (a, b) in terms.iter().zip(&weights) {
+                sum.push(&(a * b))?;
+            }
+            dot.add_products(&terms[..i], &weights[..i])?;
+            tail.add_products(&terms[i..], &weights[i..])?;
+            dot.merge(&tail)?;
+            assert_eq!(dot.value(), &exact);
+            assert_eq!(sum.value(), &exact);
+        }
     }
     Ok(())
 }

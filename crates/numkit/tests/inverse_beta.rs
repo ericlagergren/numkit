@@ -1,10 +1,26 @@
 //! Inverse regularized beta tails, directed rounding and numerical limits.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 const HALF: Decimal = Decimal::new(5, 1);
+
+#[test]
+fn inverse_unit_shape_at_extreme_exponent() -> Test {
+    // The quantile is p^(10^16). Directed powers at 90 digits both
+    // round to the same 16-digit value.
+    let p: Decimal =
+        "0.48156666979899402254434830072948869883475708775222301483154296875".parse()?;
+    let expected: Decimal = "4.725139422568395e-3173435791075664".parse()?;
+    let mut cx = Context::new(16)?;
+    assert_eq!(
+        cx.beta_inv(&p, &Decimal::new(1, 16), &Decimal::ONE),
+        expected
+    );
+    assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
 
 #[test]
 fn mpmath_bisection() -> Test {
@@ -248,20 +264,34 @@ fn domain_and_work_limits() -> Test {
             Decimal::from(9_000_000),
         ),
     ] {
-        assert!(cx.regularized_beta_inv(&p, &a, &b).is_nan(), "{p} {a} {b}");
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut unsupported in [Context::UNLIMITED, Context::new(129)?] {
-        unsupported.traps = Status::INSUFFICIENT_STORAGE;
-        unsupported.raise(Status::OVERFLOW);
-        assert_eq!(
-            unsupported.checked(|c| c.regularized_beta_complement_inv(&p, &HALF, &HALF)),
-            Err(Status::INSUFFICIENT_STORAGE)
+        let value = cx.regularized_beta_inv(&p, &a, &b);
+        assert!(
+            value.is_finite() && value >= Decimal::ZERO && value <= Decimal::ONE,
+            "{p} {a} {b}"
         );
-        assert_eq!(
-            unsupported.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
-        );
+        if b == Decimal::ONE {
+            assert_eq!(
+                value,
+                Decimal::from_parts(false, 1u8.into(), -10_000_000_000_000_000)?
+            );
+            assert_eq!(cx.clear_status(), Status::EMPTY);
+        } else {
+            assert!(cx.clear_status().contains(Status::INEXACT));
+        }
     }
+    let mut wide = Context::new(129)?;
+    let y = wide.regularized_beta_complement_inv(&p, &HALF, &HALF);
+    assert!(y > Decimal::new(97, 2) && y < Decimal::new(98, 2));
+    let mut unsupported = Context::UNLIMITED;
+    unsupported.traps = Status::INSUFFICIENT_STORAGE;
+    unsupported.raise(Status::OVERFLOW);
+    assert_eq!(
+        unsupported.checked(|c| c.regularized_beta_complement_inv(&p, &HALF, &HALF)),
+        Err(Status::INSUFFICIENT_STORAGE)
+    );
+    assert_eq!(
+        unsupported.clear_status(),
+        Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
+    );
     Ok(())
 }

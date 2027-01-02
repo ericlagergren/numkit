@@ -5,9 +5,9 @@
 use core::fmt::Debug;
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalExpRound, DecimalRound,
+    Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DecimalExpRound,
     DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Fixed64, Fixed96, Fixed128,
-    Fixed256, Interval, IntervalEndpoint, Numeric, Rounding, Scaled96, Scaled128, Scaled256,
+    Fixed256, Interval, IntervalEndpoint, Numeric, Round, Rounding, Scaled96, Scaled128, Scaled256,
     Status,
 };
 
@@ -25,6 +25,7 @@ fn vectors<T: DecimalExpRound + Debug>() {
         let x = Interval::new(a, b).unwrap();
         let got = match op {
             "exp2" => x.try_exp2(),
+            "exp10" => x.try_exp10(),
             "expm1" => x.try_exp_m1(),
             "log2" => x.try_log2(),
             "log10" => x.try_log10(),
@@ -64,6 +65,7 @@ fn domains<T: DecimalExpRound + Debug>() {
     // Exact values have singleton images, away from any ambiguity.
     for (x, log) in [("[1E-20, 1E-20]", "[-20, -20]"), ("[1E+9, 1E+9]", "[9, 9]")] {
         assert_eq!(read(x).try_log10().unwrap(), read(log));
+        assert_eq!(read(log).try_exp10().unwrap(), read(x));
     }
     assert_eq!(read("[-2, 10]").try_exp2().unwrap(), read("[0.25, 1024]"));
     assert_eq!(read("[0.25, 1024]").try_log2().unwrap(), read("[-2, 10]"));
@@ -172,7 +174,7 @@ fn exponents_beyond_the_format() {
 }
 
 /// Cube roots and integral rounding for every endpoint format.
-fn endpoints<T: IntervalEndpoint + DecimalRound + Debug>() {
+fn endpoints<T: IntervalEndpoint + Round + Debug>() {
     let read = |s: &str| s.parse::<Interval<T>>().unwrap();
     let raw = |x: Interval<T>| (x.lower(), x.upper());
     let whole = |a: i32, b: i32| raw(read(&format!("[{a}, {b}]")));
@@ -289,7 +291,7 @@ fn integral_limits() {
     assert_eq!(x.try_ceil().unwrap(), "[1, 1000000]".parse().unwrap());
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_rational_powers() {
     use numkit::Rational;

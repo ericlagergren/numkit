@@ -3,13 +3,22 @@
 //! arithmetic, without a claim of IEEE 1788 conformance.
 
 use crate::{
-    ConversionError, Interval, IntervalEndpoint, Rounding,
+    Arithmetic, ConversionError, Convert, Interval, IntervalEndpoint, Rounding,
     Rounding::{Ceiling, Floor},
 };
 
+mod absolute;
+mod analytic;
 mod arithmetic;
+#[cfg(feature = "apd")]
+mod backward;
+#[cfg(feature = "apd")]
+mod decimal;
+mod pown;
 mod quotient;
+mod real_power;
 mod relations;
+mod reverse_square;
 mod rounding;
 
 /// Guarantee retained by an interval operation. Combining operands retains
@@ -54,29 +63,30 @@ pub struct ExtendedInterval<T> {
     decoration: Decoration,
 }
 
-impl<T: IntervalEndpoint> From<Interval<T>> for ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> From<Interval<T>> for ExtendedInterval<T> {
     fn from(x: Interval<T>) -> Self {
-        Self::new(Some(x.lower()), Some(x.upper()))
+        let (lo, hi) = x.into_bounds();
+        Self::new(Some(lo), Some(hi))
     }
 }
 
-impl<T: IntervalEndpoint> ExtendedInterval<T> {
+impl<T: Arithmetic + Convert> ExtendedInterval<T> {
     /// Use `None` for a missing bound. Reversed bounds and nonfinite
     /// decimal values create an ill-formed interval.
     pub fn new(lo: Option<T>, hi: Option<T>) -> Self {
-        if lo.is_some_and(|x| !x.is_finite())
-            || hi.is_some_and(|x| !x.is_finite())
-            || matches!((lo,hi),(Some(a),Some(b)) if a>b)
+        if lo.as_ref().is_some_and(|x| !x.is_finite())
+            || hi.as_ref().is_some_and(|x| !x.is_finite())
+            || matches!((&lo,&hi),(Some(a),Some(b)) if a>b)
         {
             return Self::ill();
         }
         Self {
-            bounds: Some((lo, hi)),
             decoration: if lo.is_some() && hi.is_some() {
                 Decoration::Com
             } else {
                 Decoration::Dac
             },
+            bounds: Some((lo, hi)),
         }
     }
 
@@ -102,7 +112,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 
     /// Whether this datum is NaI. The empty set is a valid interval.
-    pub const fn is_nai(self) -> bool {
+    pub const fn is_nai(&self) -> bool {
         self.is_ill()
     }
 
@@ -125,34 +135,63 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     }
 
     /// Finite bounds where present, or no pair for empty or ill-formed input.
-    pub const fn bounds(self) -> Option<(Option<T>, Option<T>)> {
+    pub const fn bounds(self) -> Option<(Option<T>, Option<T>)>
+    where
+        T: Copy,
+    {
+        self.bounds
+    }
+
+    /// Borrow finite endpoints, keeping unbounded sides distinct from an
+    /// absent pair (empty or ill-formed).
+    pub fn as_bounds(&self) -> Option<(Option<&T>, Option<&T>)> {
+        self.bounds
+            .as_ref()
+            .map(|(lo, hi)| (lo.as_ref(), hi.as_ref()))
+    }
+
+    /// Take the two optional endpoints without cloning.
+    pub fn into_bounds(self) -> Option<(Option<T>, Option<T>)> {
         self.bounds
     }
     /// Current domain guarantee.
-    pub const fn decoration(self) -> Decoration {
+    pub const fn decoration(&self) -> Decoration {
         self.decoration
     }
     /// Whether this is a valid empty set.
-    pub const fn is_empty(self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.bounds.is_none() && !self.is_ill()
     }
     /// Whether input validation failed.
-    pub const fn is_ill(self) -> bool {
+    pub const fn is_ill(&self) -> bool {
         matches!(self.decoration, Decoration::Ill)
     }
 
     /// Membership in a closed set. Neither infinities nor NaNs are members.
-    pub fn contains(self, x: T) -> bool {
+    pub fn contains(&self, x: T) -> bool {
         x.is_finite()
             && self
-                .bounds
-                .is_some_and(|(lo, hi)| lo.is_none_or(|a| a <= x) && hi.is_none_or(|b| b >= x))
+                .as_bounds()
+                .is_some_and(|(lo, hi)| lo.is_none_or(|a| a <= &x) && hi.is_none_or(|b| b >= &x))
     }
 
     /// Carry the weakest guarantee through a computation.
     fn capped(mut self, d: Decoration) -> Self {
         self.decoration = self.decoration.min(d);
         self
+    }
+
+    /// Coalesce touching or overlapping quotient components after rounding.
+    fn join_quotient(left: Self, right: Self) -> (Self, Option<Self>) {
+        if right.bounds.is_none() {
+            return (left, None);
+        }
+        if let (Some((_, Some(u))), Some((Some(v), _))) = (left.as_bounds(), right.as_bounds())
+            && u < v
+        {
+            return (left, Some(right));
+        }
+        (left.hull(right), None)
     }
 
     /// Smallest closed interval containing both operands.
@@ -162,8 +201,10 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
         }
         let d = self.decoration.min(other.decoration);
         match (self.bounds, other.bounds) {
-            (None, _) => other.capped(d),
-            (_, None) => self.capped(d),
+            (None, bounds) | (bounds, None) => Self {
+                bounds,
+                decoration: d,
+            },
             (Some((a, b)), Some((c, e))) => Self::new(
                 a.zip(c).map(|(x, y)| if x < y { x } else { y }),
                 b.zip(e).map(|(x, y)| if x > y { x } else { y }),
@@ -171,7 +212,9 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
             .capped(d),
         }
     }
+}
 
+impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Enclose the square roots of the nonnegative part. A strictly
     /// negative interval gives the empty set.
     ///
@@ -202,15 +245,7 @@ impl<T: IntervalEndpoint> ExtendedInterval<T> {
     /// Finite quotient bounds must fit the endpoint format.
     pub fn try_div_split(self, divisor: Self) -> Result<(Self, Option<Self>), ConversionError> {
         let (left, right) = self.quotient_pair(divisor)?;
-        if right.bounds.is_none() {
-            return Ok((left, None));
-        }
-        if let (Some((_, Some(u))), Some((Some(v), _))) = (left.bounds, right.bounds)
-            && u < v
-        {
-            return Ok((left, Some(right)));
-        }
-        Ok((left.hull(right), None))
+        Ok(Self::join_quotient(left, right))
     }
 
     /// Hull of [`Self::try_div_split`], including any gap between components.

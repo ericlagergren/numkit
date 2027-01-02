@@ -1,11 +1,15 @@
 //! Downstream kernel measurements. Compile this exact file against both revisions.
 use std::{env, fmt::Debug, hint::black_box as bb, mem::size_of, time::Instant};
 
+#[cfg(arithmetic_probe)]
+mod arithmetic;
 #[cfg(count)]
 #[path = "../noalloc/src/counter.rs"]
 mod counter;
-#[cfg(plan_probe)]
-mod plans;
+#[cfg(destination_probe)]
+mod destinations;
+#[cfg(workload_probe)]
+mod workloads;
 use numkit::{
     Bid128 as D, Bid256 as W, Dpd128 as Packed, ExactDot, ExactSum, ExactVariance, Fixed256,
     Numeric, Population, Rational256, Rounding::HalfEven,
@@ -406,8 +410,18 @@ fn main() {
         "ntt" => transforms(&mut s),
         #[cfg(feature = "alloc")]
         "scratch" => scratch(&mut s),
-        #[cfg(plan_probe)]
-        "plans" => plans::run(&mut s),
+        #[cfg(arithmetic_probe)]
+        "elementary" => arithmetic::elementary(),
+        #[cfg(arithmetic_probe)]
+        "products" => arithmetic::products(&mut s),
+        #[cfg(arithmetic_probe)]
+        "reuse" => arithmetic::reuse(&mut s),
+        #[cfg(arithmetic_probe)]
+        "divisions" => arithmetic::divisions(&mut s),
+        #[cfg(destination_probe)]
+        "destinations" => destinations::run(&mut s),
+        #[cfg(workload_probe)]
+        "workloads" => workloads::run(s & 1 == 0).unwrap(),
         _ => panic!("unknown suite"),
     }
 }

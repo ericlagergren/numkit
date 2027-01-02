@@ -11,13 +11,13 @@ use std::{
 };
 
 use feeds::Date;
-use numkit::{DecimalConvert, Fixed64, Rounding, Scaled128};
+use numkit::{Convert, Fixed64, Rounding, Scaled128};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type Cents = Fixed64<2>;
 type Amount = Fixed64<4>;
-const RATES: &str = include_str!("data/ecb-dec-2025.csv");
-const LEDGER: &str = include_str!("data/receivables.txt");
+pub(crate) const RATES: &str = include_str!("data/ecb-dec-2025.csv");
+pub(crate) const LEDGER: &str = include_str!("data/receivables.txt");
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -198,7 +198,7 @@ impl Invoice<'_> {
     }
 }
 
-fn close(csv: &str, input: &str, cutoff: Date) -> Result<String> {
+pub(crate) fn close(csv: &str, input: &str, cutoff: Date) -> Result<String> {
     let rates = Rates::read(csv)?;
     let mut out = String::from(
         "invoice\tccy\toutstanding\tbooked_eur\tcash_eur\topen_eur\trealized_eur\tunrealized_eur\n",

@@ -1,8 +1,5 @@
 //! Full-width fixed-point boundary and differential tests.
-use numkit::{
-    ConversionError, DecimalArithmetic, DecimalConvert, Fixed64, Fixed256, Rounding, Scaled128,
-    d128,
-};
+use numkit::{Arithmetic, ConversionError, Convert, Fixed64, Fixed256, Rounding, Scaled128, d128};
 
 const MAX: &str = "57896044618658097711785492504343953926634992332820282019728792003956564819967";
 const MIN: &str = "-57896044618658097711785492504343953926634992332820282019728792003956564819968";
@@ -85,7 +82,7 @@ fn extreme_scales() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn full_precision_conversion() -> Result<(), ConversionError> {
     use numkit::Decimal;
@@ -104,7 +101,7 @@ fn full_precision_conversion() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn rational_oracle() {
     use num_traits::{Signed, Zero};
@@ -261,7 +258,7 @@ fn exact_interchange_quantum() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn wide_decimal_rounding_preserves_distant_digits() {
     use numkit::{Decimal, Numeric, Scaled256};

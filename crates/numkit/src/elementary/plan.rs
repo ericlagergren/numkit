@@ -110,7 +110,7 @@ pub(crate) const fn angle(x: &Input) -> Option<Arg> {
 }
 
 /// The same kernel serves formats with an extended reduction.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[inline]
 pub(crate) const fn extended_trig(op: Trig, x: &Input) -> Option<Op> {
     trig(op, x)
@@ -167,4 +167,14 @@ pub(crate) const fn pow(x: &Input, y: &Input) -> Option<Op> {
     let (a, b) = (some!(regular(x)), some!(regular(y)));
     let neg = a.neg && some!(integral(*y)).0;
     Some(Op::Pow(neg, a, b))
+}
+
+/// Finite Gaussian integral. Keep special cases in the original kernel.
+pub(crate) const fn erf(x: &Input) -> Option<Op> {
+    Some(Op::Gaussian(some!(visible(x)), false))
+}
+
+/// Complementary Gaussian integral, including direct positive tails.
+pub(crate) const fn erfc(x: &Input) -> Option<Op> {
+    Some(Op::Gaussian(some!(visible(x)), true))
 }

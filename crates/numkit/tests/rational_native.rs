@@ -317,7 +317,7 @@ fn narrow_order() -> Result<(), ConversionError> {
 
 /// Compact and 256-bit quotients in every IEEE precision, with the exponent
 /// and the flags that division in a context gives.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn rounds_once_to_ieee() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{
@@ -367,7 +367,7 @@ fn rounds_once_to_ieee() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn inline_wide_rounding() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{BigInt, BigUint, Rational};

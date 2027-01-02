@@ -1,5 +1,5 @@
 //! Check inverse tails against independent enclosures and the forward functions.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "special")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -130,17 +130,18 @@ fn endpoints_nan_and_invalid_domains() -> Test {
 #[test]
 fn budgets_range_and_traps() -> Test {
     let half = Decimal::new(5, 1);
-    for (mut cx, a) in [
-        (Context::UNLIMITED, Decimal::ONE),
-        (Context::new(513)?, Decimal::ONE),
-        (Context::DEFAULT, Decimal::from(1_000_001)),
-        (Context::DEFAULT, Decimal::new(1, 513)),
-    ] {
-        assert!(cx.gamma_p_inv(&a, &half).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(cx.gamma_q_inv(&a, &half).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.gamma_p_inv(&Decimal::ONE, &half).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut wide = Context::new(513)?;
+    assert_eq!(wide.gamma_p_inv(&Decimal::ONE, &half), wide.ln_2());
+    assert_eq!(wide.gamma_q_inv(&Decimal::ONE, &half), wide.ln_2());
+    let mut c = Context::DEFAULT;
+    let median = c.gamma_p_inv(&Decimal::from(1_000_001), &half);
+    assert!(median > Decimal::from(1_000_000) && median < Decimal::from(1_000_001));
+    c.clear_status();
+    assert_eq!(c.gamma_q_inv(&Decimal::new(1, 513), &half), Decimal::ZERO);
+    assert!(c.status().contains(Status::UNDERFLOW));
     let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_clamp(true);
     let z = cx.gamma_p_inv(&half, &-Decimal::ZERO);
     assert!(z.is_zero() && !z.is_sign_negative());
@@ -161,5 +162,59 @@ fn budgets_range_and_traps() -> Test {
         cx.checked(|c| c.gamma_q_inv(&half, &tiny)),
         Err(Status::OVERFLOW)
     );
+    Ok(())
+}
+
+#[test]
+fn fixed_point_proposal_rejects_unavailable_storage() -> Test {
+    let large = "1e999999999999999999".parse::<Decimal>()?;
+    let small = "1e-10000000000000000".parse::<Decimal>()?;
+    let half = Decimal::new(5, 1);
+    let mut cx = Context::new(8)?.with_traps(Status::INSUFFICIENT_STORAGE);
+    cx.raise(Status::CLAMPED);
+    for (shape, p, lower) in [
+        (&large, &half, true),
+        (&large, &half, false),
+        (&small, &small, false),
+    ] {
+        let answer = cx.checked(|c| {
+            if lower {
+                c.gamma_p_inv(shape, p)
+            } else {
+                c.gamma_q_inv(shape, p)
+            }
+        });
+        assert_eq!(answer, Err(Status::INSUFFICIENT_STORAGE));
+        assert_eq!(cx.status(), Status::CLAMPED | Status::INSUFFICIENT_STORAGE);
+    }
+
+    // A larger target still has a proved tiny result and needs no
+    // fixed-point expansion.
+    cx.clear_status();
+    assert_eq!(
+        cx.checked(|c| c.gamma_q_inv(&small, &half)),
+        Ok(Decimal::ZERO)
+    );
+    assert!(cx.clear_status().contains(Status::UNDERFLOW));
+    Ok(())
+}
+
+#[test]
+fn exact_leading_term_beyond_four_guard_digits() -> Test {
+    let t: Decimal = "76207882639842e-20000000000000".parse()?;
+    let shape = Decimal::from(2);
+    for (mode, expected) in [
+        (Rounding::Floor, "12345678e-10000000000000"),
+        (Rounding::Ceiling, "12345679e-10000000000000"),
+    ] {
+        let mut cx = Context::new(8)?.with_rounding(mode);
+        let expected: Decimal = expected.parse()?;
+        cx.raise(Status::CLAMPED);
+        assert!(cx.gamma_p_inv(&shape, &t).total_cmp(&expected).is_eq());
+        assert_eq!(
+            cx.status(),
+            Status::CLAMPED | Status::INEXACT | Status::ROUNDED
+        );
+    }
     Ok(())
 }

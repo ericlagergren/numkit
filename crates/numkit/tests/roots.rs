@@ -1,5 +1,5 @@
 //! Root enclosures and stopping conditions.
-use numkit::{ConversionError, DecimalPolynomialRoot, Dpd64, Fixed32, Fixed64, RootStop, d64};
+use numkit::{ConversionError, Dpd64, Fixed32, Fixed64, PolynomialRoot, RootStop, d64};
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
 #[test]
@@ -62,7 +62,7 @@ fn endpoints_and_invalid_inputs() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn beyond_default_precision() -> Result {
     use numkit::Decimal;

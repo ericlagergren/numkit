@@ -10,8 +10,11 @@ def prove(name, pre, result):
     if s.check() != z.sat:
         raise ValueError(name + " inconsistent premises")
     s.add(z.Not(result))
-    if s.check() != z.unsat:
-        raise ValueError(name + " proof failed")
+    verdict = s.check()
+    if verdict == z.sat:
+        raise ValueError(name + " counterexample " + str(s.model()))
+    if verdict != z.unsat:
+        raise ValueError(name + " inconclusive " + s.reason_unknown())
     print("PASS", name, flush=True)
 
 # A column with at most m terms and carry < m*B has sum < m*B^2.
@@ -33,17 +36,44 @@ prove("paired multiply-subtract chains the borrow",
 x,y,c = z.BitVecs("x y c",64)
 wide = lambda v:z.ZeroExt(1,v)
 valid = [z.ULT(x,B),z.ULT(y,B),z.ULE(c,1)]
+# The input predicate must cover every digit pair and both incoming bits.
+prove("radix input domain",
+      [z.ULE(x,10**19-1), z.ULE(y,10**19-1), z.Or(c==0,c==1)],
+      z.And(*valid))
+
+def add_result(digit, bit):
+    total = wide(digit) + z.If(bit,z.BitVecVal(B,65),z.BitVecVal(0,65))
+    return z.And(z.ULT(digit,B), total == wide(x)+wide(y)+wide(c))
+
+def sub_result(digit, bit):
+    total = wide(x) + z.If(bit,z.BitVecVal(B,65),z.BitVecVal(0,65))
+    return z.And(z.ULT(digit,B), wide(digit)+wide(y)+wide(c) == total)
+
+def column(name, digit, bit, result):
+    prove(name, valid, result(digit, bit))
+    # Quantify over answers other than the one the algorithm emits. A
+    # bounds-only specification cannot uniquely determine either field.
+    other, flag = z.BitVec("other",64), z.Bool("flag")
+    prove(name + " unique", valid + [result(other, flag)],
+          z.And(other == digit, flag == bit))
+    for incoming in (0,1):
+        for outgoing in (False,True):
+            solver = z.Solver()
+            solver.set(timeout=20000)
+            solver.add(*valid, c == incoming, bit == outgoing, result(digit, bit))
+            case = f"{name} {incoming} -> {int(outgoing)}"
+            if solver.check() != z.sat:
+                raise ValueError(case + " missing witness")
+            print("PASS", case, flush=True)
+
 bias = x-B
 t = bias+(y+c)
 overflow = z.ULT(t,bias)
-word = z.If(overflow,t,t+B)
-prove("biased carry and residue",valid,
-      z.And(z.ULT(word,B),wide(y+c)==wide(y)+wide(c),
-            wide(word)+z.If(overflow,z.BitVecVal(B,65),z.BitVecVal(0,65))==wide(x)+wide(y)+wide(c)))
+prove("radix incoming bit fits",valid,wide(y+c)==wide(y)+wide(c))
+column("biased carry and residue",z.If(overflow,t,t+B),overflow,add_result)
 borrow = z.ULT(x,y+c)
-word = z.If(borrow,x-y-c+B,x-y-c)
-prove("borrow through common prefix or unmatched tail",valid,
-      z.And(z.ULT(word,B),wide(word)+wide(y)+wide(c)==wide(x)+z.If(borrow,z.BitVecVal(B,65),z.BitVecVal(0,65))))
+column("borrow through common prefix or unmatched tail",
+       z.If(borrow,x-y-c+B,x-y-c),borrow,sub_result)
 
 a,b,x,y,q,f,g = z.Reals("a b x y q f g")
 # f and g include the dropped powers of B and the signed decimal shift.

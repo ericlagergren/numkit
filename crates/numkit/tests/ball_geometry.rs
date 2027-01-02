@@ -1,5 +1,5 @@
 //! Exact comparisons and directed bounds on closed decimal balls.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{Ball, Context, ConversionError, Decimal, Interval, Rational, Rounding, Status};
 
@@ -110,11 +110,6 @@ fn sparse_exponents_and_signed_zero() -> Test {
         Interval::new(-point.center(), point.center().clone())?
     );
     assert!(cx.status().is_empty());
-    assert_eq!(
-        point.hull_with(&narrow, &mut cx),
-        Err(ConversionError::Range)
-    );
-    assert!(cx.status().contains(Status::INSUFFICIENT_STORAGE));
     Ok(())
 }
 

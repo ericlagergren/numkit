@@ -4,7 +4,7 @@ use core::{cmp::Ordering, str::FromStr};
 
 use super::{Ceiling, ConversionError, Floor, Interval, IntervalEndpoint};
 use crate::literal::finite_order;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, ParseError};
 
 /// Split `[lower, upper]` into its trimmed endpoints. The scalar parsers
@@ -59,7 +59,7 @@ impl<T: IntervalEndpoint> FromStr for Interval<T> {
 ///
 /// Returns [`ConversionError::Invalid`] for malformed text or reversed
 /// endpoints and [`ConversionError::NonFinite`] for an infinity or NaN.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl FromStr for Interval<Decimal> {
     type Err = ConversionError;
 

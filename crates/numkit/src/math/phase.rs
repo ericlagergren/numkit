@@ -6,7 +6,7 @@
 use num_integer::Integer;
 use num_traits::{One, ToPrimitive, Zero};
 
-use crate::{Bid256, BigInt, BigUint, coeff::ten};
+use crate::{BigInt, BigUint, coeff::ten};
 
 /// Chudnovsky series constants. With the k-th unsigned weight
 /// w(k) = (6k)! / ((3k)! k!^3 640320^(3k)), the alternating sum
@@ -20,15 +20,15 @@ const C: u64 = 10_939_058_860_032_000;
 /// Binary splitting over [lo,hi). P/Q is the product of weight ratios,
 /// T/Q the weighted sum relative to the preceding term, starting positive.
 /// Each ratio is below 72/C < 2^-47. All sums below are positive, and
-/// the index bound (under 120000) keeps the cubic factors in u64.
+/// the cubic products are formed at arbitrary precision.
 fn split(lo: u64, hi: u64) -> (BigUint, BigUint, BigUint) {
     if hi - lo == 1 {
         if lo == 0 {
             return (BigUint::one(), BigUint::one(), A.into());
         }
-        let p = BigUint::from((6 * lo - 5) * (2 * lo - 1) * (6 * lo - 1));
-        let q = BigUint::from(lo * lo * lo) * C;
-        let t = &p * (A + B * lo);
+        let p = BigUint::from(6 * lo - 5) * (2 * lo - 1) * (6 * lo - 1);
+        let q = BigUint::from(lo) * lo * lo * C;
+        let t = &p * (A + BigUint::from(B) * lo);
         return (p, q, t);
     }
     let mid = (lo + hi) / 2;
@@ -77,7 +77,7 @@ fn reciprocal(k: usize) -> Option<BigUint> {
     let shift = usize::try_from(q.bits()).ok()?.checked_sub(k)?;
     // The first omitted term in numerator units is smaller than
     // P*(A+B*n). Verify that it is below one truncated unit.
-    if (p * (A + B * n)).bits() > shift as u64 {
+    if (p * (A + BigUint::from(B) * n)).bits() > shift as u64 {
         return None;
     }
     let q = q >> shift;
@@ -105,14 +105,9 @@ fn reciprocal(k: usize) -> Option<BigUint> {
 
 /// Nearest quadrant modulo four and the signed deviation in units
 /// of 10^-places quarter-turns. Reject an ambiguous quotient *before*
-/// reducing it modulo four. Bound work before expanding a runtime scale.
+/// reducing it modulo four. The caller checks that memory can hold the scale.
 pub(super) fn reduce(coeff: &BigUint, exp: i64, places: usize) -> Option<(u8, BigInt)> {
-    if !(-100_000..=Bid256::EMAX).contains(&exp) || places > 100_000 || coeff.is_zero() {
-        return None;
-    }
-    // Limit the total bit length too, including the caller's coefficient.
-    // log2(10) < 10/3. This caps the split at fewer than 120000 terms.
-    if coeff.bits() > ((Bid256::EMAX - exp + 1) as u64 * 10).div_ceil(3) {
+    if coeff.is_zero() {
         return None;
     }
     let lower = if let Some(q) = super::window::scaled(coeff, exp, places) {

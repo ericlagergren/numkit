@@ -1,5 +1,5 @@
 //! Exact interpolation against independent polynomial and derivative values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{
     BarycentricTable, Context,
@@ -157,29 +157,66 @@ fn bound_nodes_and_intermediate_growth() -> Test {
     let many = (0..=BarycentricTable::MAX_NODES)
         .map(|i| (R::from_integer(i as i128), R::ONE))
         .collect::<Vec<_>>();
-    assert!(matches!(BarycentricTable::new(&many), Err(Range)));
+    let table = BarycentricTable::new(&many)?;
+    assert_eq!(table.at_with_derivative(&R::new(1, 2)?)?, (R::ONE, R::ZERO));
     let bits = BarycentricTable::MAX_COMPONENT_BITS as i32;
-    let too_small = R::from_integer(2).checked_powi(-bits)?;
-    let large_denominator = [(R::ZERO, too_small.clone())];
-    assert!(matches!(
-        BarycentricTable::new(&large_denominator),
-        Err(Range)
-    ));
+    let very_small = R::from_integer(2).checked_powi(-bits)?;
+    let large_denominator = [(R::ZERO, very_small.clone())];
+    let singleton = BarycentricTable::new(&large_denominator)?;
+    assert_eq!(singleton.at(&R::ZERO)?, very_small);
     let step = R::from_integer(2).checked_powi(-(bits / 2 + 1))?;
     let close = [
         (R::ZERO, R::ZERO),
-        (step.clone(), R::ONE),
-        (&step + &step, R::ONE),
+        (step.clone(), step.clone()),
+        (&step + &step, &step + &step),
     ];
-    // Each input fits. A product of two spacings exceeds the bound.
-    assert!(matches!(BarycentricTable::new(&close), Err(Range)));
+    let close_table = BarycentricTable::new(&close)?;
+    assert_eq!(
+        close_table.at_with_derivative(&(&step / R::from_integer(2)))?,
+        (&step / R::from_integer(2), R::ONE)
+    );
     let midpoint = R::from_integer(2).checked_powi(-(bits / 3 + 2))?;
     let right = &midpoint + &midpoint;
     let points = [(R::ZERO, R::ZERO), (right.clone(), right)];
     let table = BarycentricTable::new(&points)?;
-    assert_eq!(table.at(&too_small), Err(Range));
-    // The value fits but the derivative uses a squared inverse distance.
-    assert_eq!(table.at(&midpoint)?, midpoint);
-    assert_eq!(table.at_with_derivative(&midpoint), Err(Range));
+    assert_eq!(table.at(&-very_small), Err(Range));
+    assert_eq!(table.at_with_derivative(&midpoint)?, (midpoint, R::ONE));
+    Ok(())
+}
+
+#[test]
+fn beyond_five_hundred_twelve_nodes_and_wide_rationals() -> Test {
+    // 520 nodes in scrambled order reproducing p(x) = 3x^3 - 2x + 5.
+    let poly = |x: &R| R::from_integer(3) * x * x * x - R::from_integer(2) * x + R::from_integer(5);
+    let deriv = |x: &R| R::from_integer(9) * x * x - R::from_integer(2);
+    let points: Vec<_> = (0..520usize)
+        .map(|i| {
+            let idx = (i * 173 + 29) % 520;
+            let x = R::new(idx as i128, 8).expect("valid rational");
+            let y = poly(&x);
+            (x, y)
+        })
+        .collect();
+    let table = BarycentricTable::new(&points)?;
+    for q in [R::ZERO, R::new(1, 16)?, R::new(137, 24)?, R::new(519, 8)?] {
+        assert_eq!(table.at_with_derivative(&q)?, (poly(&q), deriv(&q)));
+    }
+
+    // Rationals with > 65,536 bits in both coordinates and values.
+    let wide = R::from_integer(2).checked_powi(70_000)?;
+    let tiny = R::from_integer(2).checked_powi(-70_000)?;
+    let quad = |x: &R| &wide * x * x + &tiny * x + R::ONE;
+    let quad_deriv = |x: &R| R::from_integer(2) * &wide * x + &tiny;
+    let wide_points = [
+        (R::ZERO, quad(&R::ZERO)),
+        (tiny.clone(), quad(&tiny)),
+        (R::ONE, quad(&R::ONE)),
+    ];
+    let wide_table = BarycentricTable::new(&wide_points)?;
+    let query = R::new(1, 3)?;
+    assert_eq!(
+        wide_table.at_with_derivative(&query)?,
+        (quad(&query), quad_deriv(&query))
+    );
     Ok(())
 }

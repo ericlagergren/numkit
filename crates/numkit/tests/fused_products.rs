@@ -2,14 +2,14 @@
 use core::{cmp::Ordering, fmt::Debug, str::FromStr};
 
 use numkit::{
-    Bid32, Bid64, Bid128, Compact64, ConversionError, DecimalFused, DecimalMath, DotNetDecimal,
-    Dpd32, Dpd64, Dpd128, Fixed32, Fixed64, Fixed96, Fixed128, Fixed256, InterchangeContext,
-    Rounding, Scaled96, Scaled128, Scaled256, Status,
+    Bid32, Bid64, Bid128, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64, Dpd128, Fixed32,
+    Fixed64, Fixed96, Fixed128, Fixed256, Fused, InterchangeContext, Math, Rounding, Scaled96,
+    Scaled128, Scaled256, Status,
 };
 
 type Result = core::result::Result<(), Box<dyn std::error::Error>>;
 
-fn parity<T: DecimalMath + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
+fn parity<T: Math + Debug + FromStr<Err: std::error::Error + 'static>>() -> Result {
     let a = "0.25".parse::<T>()?;
     let b = "0.50".parse::<T>()?;
     assert_eq!(a.try_mul_add_mul(&b, &b, &a)?, a);
@@ -37,7 +37,7 @@ fn shared_api() -> Result {
     parity::<Compact64>()?;
     parity::<Scaled128>()?;
     parity::<Scaled256>()?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     parity::<numkit::Decimal>()?;
     Ok(())
 }
@@ -127,7 +127,7 @@ fn fixed_extremes() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn rounded_against_exact_context() -> Result {
     use numkit::{Context, Decimal};

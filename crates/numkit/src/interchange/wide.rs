@@ -169,20 +169,20 @@ impl Fields {
             None => crate::literal::finite(self.wide(), f, false),
         }
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Expand exactly for the opt-in arbitrary precision API.
     pub(super) fn decimal(self) -> crate::Decimal {
         if let Some(v) = self.compact() {
             return v.decimal();
         }
-        crate::Decimal {
-            neg: self.neg,
-            kind: self.kind,
-            exp: self.exp,
-            coeff: crate::coeff::leaf(self.coeff.as_limbs()),
-        }
+        crate::Decimal::from_fields(
+            self.neg,
+            crate::coeff::leaf(self.coeff.as_limbs()),
+            self.exp,
+            self.kind,
+        )
     }
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Checked bridge for the rounded arbitrary precision result.
     pub(super) fn from_rounded(x: &crate::Decimal) -> Option<Self> {
         if let Some(v) = Decoded::from_rounded(x) {
@@ -198,7 +198,7 @@ impl Fields {
     }
 }
 impl Fields {
-    /// Widen before multiplying. Both coefficients fit in 233 bits.
+    /// Widen before multiplying. Mixed-format inputs can use all four limbs.
     pub(super) const fn product(self, b: Self) -> Value {
         Value::new(
             self.neg ^ b.neg,

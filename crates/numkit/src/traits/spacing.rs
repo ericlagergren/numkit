@@ -1,4 +1,4 @@
-//! Spacing and random access on the ordered set of finite decimal values.
+//! Spacing and random access on the ordered set of finite values.
 
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, ConversionError, DotNetDecimal, Dpd32, Dpd64,
@@ -10,7 +10,7 @@ use crate::{
         integer::{divide, extend},
     },
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 
 /// Unsigned distance in representable values. A full Scaled256 traversal
@@ -20,7 +20,7 @@ pub type Ulps = ruint::aliases::U512;
 /// Spacing of distinct finite values, counting both zeros once. Cohorts
 /// (equal values with different exponents) have the same rank. A step
 /// landing on zero keeps the sign of the side it approached from.
-/// The arbitrary-precision type uses the default context's finite grid.
+/// Arbitrary-precision types use their default context's finite grid.
 /// Off-grid inputs are rejected for grid operations. Quantum reads only
 /// the stored exponent.
 ///
@@ -33,7 +33,7 @@ pub type Ulps = ruint::aliases::U512;
 /// assert_eq!(x.next_up_by(1)?, x.next_up());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalSpacing: Sized {
+pub trait Spacing: Sized {
     /// Positive unit at the stored exponent.
     ///
     /// # Errors
@@ -300,7 +300,7 @@ macro_rules! api {
                 Self::grid_output(Self::GRID.jump(x,true,n))
             }
         }
-        impl$(<$(const $s:i16),+>)? DecimalSpacing for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Spacing for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             fn try_quantum(&self) -> Result<Self,ConversionError> { self.quantum() }
             fn try_ulp(&self) -> Result<Self,ConversionError> { self.ulp() }
             fn try_spacing_up(&self) -> Result<Self,ConversionError> { self.spacing_up() }
@@ -354,12 +354,12 @@ macro_rules! bounded {
 }
 formats!(bounded);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 api!(Decimal, []);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
-    /// Same precision and finite exponent limits as DecimalFloat.
+    /// Same precision and finite exponent limits as Neighbors.
     const GRID: Grid = {
         let cx = Context::DEFAULT;
         let max = extend(10u128.pow(cx.precision() as u32) - 1);

@@ -23,11 +23,10 @@ has its own entry points so the fraction syntax remains stable.
 `parse_decimal("1.25e-3")` gives 1/800 and `parse_decimal("-0.1(6)")` gives
 −1/6. The bounded types reduce a 512-bit fraction before narrowing.
 
-`parse_decimal_with_limit` bounds both total input digits and mantissa
-digits plus the absolute exponent. Leading zeros and the entire repeating
-block count. For example, `1.2(3)e-03` requires a budget of six. Both
-parsers cap work at 154 digits on bounded widths and `MAX_PRECISION`
-on `Rational`, even for zero.
+`Rational` has no digit limit. With `alloc` the bounded widths parse any
+length and reject values that do not fit after reduction. Without it they
+accept 154 digits, counting leading zeros, the repeating block and the
+absolute exponent.
 
 `decimal_digits` streams the fractional part of the absolute value.
 Limit recurring expansions with `take`. With `alloc`,
@@ -46,10 +45,8 @@ cannot round it again.
 
 Bounded display allows up to 154 fractional places and 154 coefficient
 digits before a rounding carry. Scientific notation reserves one leading
-digit. On `Rational`, `MAX_PRECISION` bounds both the rounded coefficient
-length and the required scale or precision. The latter is `places` for
-fixed, `places + 2` for percent and `places + 1` for scientific.
-Exceeding a limit returns `ConversionError::Range`.
+digit. Exceeding a limit returns `ConversionError::Range`. `Rational` has
+no such limit.
 
 Run `cargo test --locked --test rational_digits --test rational_display`
 for the allocation-free paths. Repeat with `--features alloc` to compare
@@ -112,13 +109,17 @@ and Diesel. Rescaling must be exact. Use `Option` for nullable columns.
 **Available.** [DataFusion](../../integrations/datafusion/README.md)
 and [Polars](../../integrations/polars/README.md) expose `round_to` and
 `divide_to` with explicit output metadata and rounding. DataFusion uses
-Arrow decimal arrays. Polars uses its native 128-bit decimal columns.
+Arrow decimal arrays and also supports `multiply_to`. Its SQL tests check
+single rounding of products with two 76-digit coefficients.
+Polars uses its native 128-bit decimal columns.
 The [DataFusion](../../integrations/datafusion/tests/queries.rs) and
 [Polars](../../integrations/polars/tests/queries.rs) query suites exercise
-null handling, grouping and invalid results.
+null handling, grouping and invalid results. Polars also supports
+`multiply_to` with a single rounding even when the full product exceeds
+the width of its decimal columns.
 
 **Available in [numkit-avro](../../integrations/avro/README.md).**
-`AvroDecimal` handles `bytes` and `fixed` decimals up to 10,000,000 digits and
+`AvroDecimal` handles `bytes` and `fixed` decimals of any precision and
 validates the schema. [Tests](../../integrations/avro/tests/scalar.rs)
 compare it with fastavro.
 
@@ -156,12 +157,28 @@ Python protobuf and check the documented grammar.
 ## E7 · Python
 
 **Available in [numkit-py](../../integrations/python/README.md).**
-The standalone PyO3 extension exchanges integer components with
+The standalone PyO3 extension provides `Decimal` and `Rational` with
+Python operators, comparisons, hashes and pickling, and elementary functions
+on a context. It exchanges integer components with
 `fractions.Fraction` and tuples with `decimal.Decimal`. Its context copies
 precision, the eight Python rounding modes, exponent limits, flags and
-traps. [Wheel tests](../../integrations/python/tests/test_wheel.py) check
-signed zeros, NaN diagnostics, large integers and arithmetic against
-Python's decimal module in an isolated environment.
+traps. Operators use a context variable for each thread or task.
+Wheel tests run in an isolated environment. They check
+[interchange](../../integrations/python/tests/test_wheel.py),
+[operators](../../integrations/python/tests/test_arithmetic.py) and
+[functions](../../integrations/python/tests/test_functions.py) against
+Python's decimal and fractions modules.
+
+**Available in Rust.** `Compact64`, `Scaled96`, `Scaled128` and `Scaled256`
+report `ROUNDED` and `INEXACT` for products, quotients and rescaling.
+[Tests](../../crates/numkit/tests/runtime_status.rs) distinguish
+discarded trailing zeros from numerical changes across scale limits.
+
+**Available in Python.** [Scaled128](../../integrations/python/README.md#scaled128)
+uses signed integer parts and rounds with the explicit or current numkit
+context. [Wheel tests](../../integrations/python/tests/test_scaled.py) compare
+all eight Python rounding modes, sticky flags, trap priority and failed
+operations without a finite result.
 
 ## E8 · Trait coverage
 
@@ -200,3 +217,17 @@ Exporting negative zero to BigDecimal returns `Inexact`.
 **Proposed.** Add directed binary output, shortest round-trip decimal
 input and a checked `num-rational` bridge. [R5](ratios.md) already finds
 the simplest fraction that rounds to a given float.
+
+## E10 · C
+
+**Available in [numkit-capi](../../integrations/capi/README.md).**
+The package builds a static and a shared library with a generated header.
+It covers BID arithmetic, elementary functions, comparison, classification
+and text. Each floating-point result carries its own conditions.
+`Scaled128` provides fixed-point arithmetic with a scale chosen at run time.
+The optional `Decimal` interface uses opaque handles that the caller frees.
+[C and C++ programs](../../integrations/capi/tests/c.rs) test both libraries
+against Python's decimal module, mpmath and exact fractions.
+
+**Proposed.** Add conversion between the formats, exponent limits for
+arbitrary precision and a versioned shared library.

@@ -91,7 +91,7 @@ fn extreme_exponents() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apr")]
 #[test]
 fn exact_rational_pairs() -> Result {
     use numkit::Rational as R;
@@ -112,7 +112,7 @@ fn exact_rational_pairs() -> Result {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn decimal_pairs() -> Result {
     use numkit::Decimal as D;

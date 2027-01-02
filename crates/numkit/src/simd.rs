@@ -10,6 +10,7 @@
 )]
 
 mod avx2;
+mod ssse3;
 
 use core::arch::x86_64::{
     __m256i, _mm256_extract_epi64, _mm256_madd_epi16, _mm256_maddubs_epi16,
@@ -34,16 +35,30 @@ const COMPILED: bool = cfg!(all(
 
 /// Use the ordinary scalar parser.
 const SCALAR: u8 = 1;
-/// Only the AVX2 kernel is available.
-const AVX2: u8 = 2;
+/// Two 128-bit blocks, without AVX2.
+const SSSE3: u8 = 2;
+/// The AVX2 kernel is available.
+const AVX2: u8 = 3;
 /// All features required by [`read`] are available.
-const VBMI2: u8 = 3;
+const VBMI2: u8 = 4;
+
+/// Test-only digit classifier. Production dispatch never selects it.
+#[cfg(test)]
+const SSE42: u8 = 5;
+
+/// Requires both the SSSE3 shuffles and the SSE4.2 range comparisons.
+#[cfg(test)]
+fn has_sse42() -> bool {
+    std::is_x86_feature_detected!("ssse3") && std::is_x86_feature_detected!("sse4.2")
+}
 
 /// Generic no_std builds have no runtime detection.
 #[cfg(not(any(feature = "std", test)))]
 const fn detected() -> u8 {
     if cfg!(target_feature = "avx2") {
         AVX2
+    } else if cfg!(target_feature = "ssse3") {
+        SSSE3
     } else {
         SCALAR
     }
@@ -63,7 +78,11 @@ fn detected() -> u8 {
     #[cold]
     fn detect() -> u8 {
         let kernel = if !std::is_x86_feature_detected!("avx2") {
-            SCALAR
+            if std::is_x86_feature_detected!("ssse3") {
+                SSSE3
+            } else {
+                SCALAR
+            }
         } else if std::is_x86_feature_detected!("avx512bw")
             && std::is_x86_feature_detected!("avx512vl")
             && std::is_x86_feature_detected!("avx512vbmi2")
@@ -97,14 +116,42 @@ pub(crate) fn short(s: &str) -> Option<(bool, u128, i64)> {
             let (m, e) = unsafe { read(bytes) }?;
             Some((neg, m, e))
         }
-        AVX2 if (16..=33).contains(&s.len()) => {
+        #[cfg(test)]
+        SSE42 if (16..=33).contains(&s.len()) => {
             let (neg, bytes) = sign(s.as_bytes());
-            // SAFETY: AVX2 is enabled at compile time or detected above.
-            let (m, e) = unsafe { avx2::read(bytes) }?;
+            // SAFETY: only the timing test selects SSE42, after checking both features.
+            let (m, e) = unsafe { ssse3::read_sse42(bytes) }?;
+            Some((neg, m, e))
+        }
+        AVX2 | SSSE3 if (16..=33).contains(&s.len()) => {
+            let (neg, bytes) = sign(s.as_bytes());
+            let (m, e) = if kernel == AVX2 {
+                // SAFETY: AVX2 is enabled at compile time or detected above.
+                unsafe { avx2::read(bytes) }
+            } else {
+                // SAFETY: SSSE3 is enabled at compile time or detected above.
+                unsafe { ssse3::read(bytes) }
+            }?;
             Some((neg, m, e))
         }
         _ => None,
     }
+}
+
+/// Check the marker and signed exponent in the last `count` bytes.
+/// A successful match removes at most eleven bytes from a 16–32 byte field.
+#[inline]
+fn exponent(bytes: &[u8], count: u32) -> Option<i64> {
+    let at = bytes.len().checked_sub(count as usize)?;
+    let [b'e' | b'E', suffix @ ..] = bytes.get(at..)? else {
+        return None;
+    };
+    let (down, suffix) = sign(suffix);
+    if suffix.is_empty() || suffix.len() > 9 {
+        return None;
+    }
+    let magnitude = sixteen(load(suffix))? as i64;
+    Some(if down { -magnitude } else { magnitude })
 }
 
 /// Load the text with one masked read, squeeze out the point and move the
@@ -185,8 +232,14 @@ mod tests {
     #[test]
     fn vectors_match_lanes() {
         if !COMPILED && detected() != VBMI2 {
+            assert!(
+                std::env::var_os("NUMKIT_REQUIRE_SIMD").is_none(),
+                "SIMD execution required on this host"
+            );
+            std::eprintln!("SIMD unavailable on this host");
             return;
         }
+        let mut executed = 0;
         // Exercise VBMI2 directly even if a timing test is comparing
         // different dispatch choices in the same process.
         let short = |s: &str| {
@@ -212,6 +265,7 @@ mod tests {
                                 let s =
                                     format!("{}{}{}", &text[..i], char::from(b), &text[i + 1..]);
                                 if let Some(z) = short(&s) {
+                                    executed += 1;
                                     assert_eq!(literal::short(&s), Some(z), "{s:?}");
                                 }
                             }
@@ -220,6 +274,8 @@ mod tests {
                 }
             }
         }
+        assert!(executed > 0);
+        std::eprintln!("SIMD checked {executed} accepted fields");
         for s in [
             "1\u{b0}2",
             "\u{ff10}",
@@ -234,5 +290,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod blocks;
 #[cfg(test)]
 mod timings;

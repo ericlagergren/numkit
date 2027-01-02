@@ -1,12 +1,11 @@
 //! Standalone Rust driver. See README.md for build instructions.
-#[cfg(not(any(baseline, plain)))]
-use numkit::DecimalBuffer;
-use numkit::{Context, Decimal};
 use std::{
     ffi::{CStr, CString, c_char},
     hint::black_box,
     time::Instant,
 };
+
+use numkit::{Context, Decimal};
 
 const N: usize = 256;
 const OPS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "fma", "round"];
@@ -24,33 +23,7 @@ unsafe extern "C" {
 
 // The counting binary is separate so allocator instrumentation cannot affect timings.
 #[cfg(count)]
-mod counting {
-    use std::{
-        alloc::{GlobalAlloc, Layout, System},
-        sync::atomic::{AtomicUsize, Ordering::Relaxed},
-    };
-    struct Count;
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    #[global_allocator]
-    static GLOBAL: Count = Count;
-    // SAFETY: every request, pointer and layout is forwarded unchanged to System.
-    unsafe impl GlobalAlloc for Count {
-        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            CALLS.fetch_add(1, Relaxed);
-            unsafe { System.alloc(l) }
-        }
-        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            unsafe { System.dealloc(p, l) }
-        }
-        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
-            CALLS.fetch_add(1, Relaxed);
-            unsafe { System.realloc(p, l, n) }
-        }
-    }
-    pub fn take() -> usize {
-        CALLS.swap(0, Relaxed)
-    }
-}
+mod counting;
 
 fn assign(op: i32, x: &mut Decimal, y: &Decimal) {
     match op {
@@ -63,13 +36,8 @@ fn assign(op: i32, x: &mut Decimal, y: &Decimal) {
     }
 }
 
-#[cfg(any(baseline, plain))]
-type Output = Decimal;
-#[cfg(not(any(baseline, plain)))]
-type Output = DecimalBuffer;
-
 #[cfg(not(baseline))]
-fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decimal) -> &'a Decimal {
+fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Decimal, x: &Decimal, y: &Decimal) -> &'a Decimal {
     match op {
         0 => c.add_into(d, x, y),
         1 => c.sub_into(d, x, y),
@@ -83,7 +51,7 @@ fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decima
 }
 
 #[cfg(baseline)]
-fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decimal) -> &'a Decimal {
+fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Decimal, x: &Decimal, y: &Decimal) -> &'a Decimal {
     *d = match op {
         0 => c.add(x, y),
         1 => c.sub(x, y),
@@ -100,7 +68,7 @@ fn dest<'a>(op: i32, c: &mut Context, d: &'a mut Output, x: &Decimal, y: &Decima
 fn bench(label: &str, width: usize, p: usize, op: i32, pairs: &[(Decimal, Decimal)]) {
     let alias = label.starts_with("assign");
     let mut cx = Context::new(p).unwrap();
-    let mut output = Output::default();
+    let mut output = Decimal::ZERO;
     assert_eq!(pairs.len(), N);
     // SAFETY: the driver is single threaded. All C calls occur between prepare
     // and finish. Indices are in 0..N and C reads each string during the call.

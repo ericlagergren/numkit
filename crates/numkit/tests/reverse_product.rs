@@ -38,8 +38,7 @@ fn hull(points: &[i32]) -> I {
     interval((a, b))
 }
 
-#[test]
-fn grid_of_forward_product_witnesses() -> Test {
+fn sets() -> Vec<Set> {
     let mut sets = Vec::new();
     for a in (-3..=3).chain([-INF]) {
         for b in (a.max(-3)..=3).chain([INF]) {
@@ -47,6 +46,12 @@ fn grid_of_forward_product_witnesses() -> Test {
         }
     }
     assert_eq!(sets.len(), 43);
+    sets
+}
+
+#[test]
+fn grid_of_forward_product_witnesses() -> Test {
+    let sets = sets();
     for &b in &sets {
         for &c in &sets {
             let (factor, product) = (interval(b), interval(c));
@@ -224,4 +229,174 @@ fn full_width_product_rejects_a_near_miss() -> Result<(), Box<dyn std::error::Er
     assert!(above.try_mul_rev_in(one, below)?.is_empty());
     assert!(below.try_mul_rev_in(one, above)?.is_empty());
     Ok(())
+}
+
+#[cfg(feature = "apd")]
+mod decimal {
+    use numkit::{Context, Decimal as D, Decoration, ExtendedInterval as E, Rounding, Status};
+
+    use super::{ConversionError, INF, Set, possible, sets};
+    type Test = Result<(), Box<dyn std::error::Error>>;
+
+    fn set((a, b): Set) -> E<D> {
+        E::new(
+            (a != -INF).then(|| D::from(a)),
+            (b != INF).then(|| D::from(b)),
+        )
+    }
+
+    // Round the exact forward witnesses to three significant digits by
+    // integer division. Nonzero finite magnitudes are between 1/6 and 3.
+    fn hull(points: &[i32]) -> E<D> {
+        let (Some(&lo), Some(&hi)) = (points.first(), points.last()) else {
+            return E::empty();
+        };
+        // The smallest possible nonzero boundary magnitude is 1/3.
+        // A first witness at +1/6 or last at −1/6 detects an open zero.
+        let lo = if lo == 1 { 0 } else { lo };
+        let hi = if hi == -1 { 0 } else { hi };
+        let bound = |k: i32, upper| {
+            let (scale, raw) = if k.abs() < 6 {
+                (3, k * 1000)
+            } else {
+                (2, k * 100)
+            };
+            let units = if upper {
+                -(-raw).div_euclid(6)
+            } else {
+                raw.div_euclid(6)
+            };
+            D::new(i128::from(units), scale)
+        };
+        E::new(
+            (lo != -24).then(|| bound(lo, false)),
+            (hi != 24).then(|| bound(hi, true)),
+        )
+    }
+
+    #[test]
+    fn grid_at_three_digits() -> Test {
+        let mut cx = Context::new(3)?;
+        let sets = sets();
+        for &b in &sets {
+            let factor = set(b);
+            for &c in &sets {
+                let product = set(c);
+                let points: Vec<_> = (-24..=24).filter(|&k| possible(b, c, k)).collect();
+                let mut groups = points.chunk_by(|&x, &y| y == x + 1);
+                let cap = if factor.contains(D::ZERO) {
+                    Decoration::Trv
+                } else {
+                    factor.decoration().min(product.decoration())
+                };
+                let (first, second) = factor.mul_rev_to_pair_with(&product, &mut cx)?;
+                assert_eq!(first, hull(groups.next().unwrap_or_default()).weaken(cap));
+                assert_eq!(
+                    second,
+                    hull(groups.next().unwrap_or_default()).weaken(Decoration::Trv)
+                );
+                assert_eq!(
+                    factor.mul_rev_with(&product, &mut cx)?,
+                    hull(&points).weaken(Decoration::Trv)
+                );
+                for &domain in &sets {
+                    let lo = points.partition_point(|&k| k < 6 * domain.0);
+                    let hi = points.partition_point(|&k| k <= 6 * domain.1);
+                    let result = factor.mul_rev_in_with(&product, &set(domain), &mut cx)?;
+                    assert_eq!(
+                        result,
+                        hull(&points[lo..hi]).weaken(Decoration::Trv),
+                        "{b:?} {c:?} {domain:?}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn point(x: D) -> E<D> {
+        E::new(Some(x.clone()), Some(x))
+    }
+
+    #[test]
+    fn exact_clipping_and_extreme_products() -> Test {
+        let mut cx = Context::new(1)?
+            .with_exponents(-2, 2)?
+            .with_traps(Status::INEXACT)
+            .with_rounding(Rounding::ZeroFiveUp);
+        let one = point(D::ONE);
+        let three = set((3, 3));
+        for n in [3, 4] {
+            let domain = point(D::new(n, 1));
+            assert!(three.mul_rev_in_with(&one, &domain, &mut cx)?.is_empty());
+        }
+        // The exact product differs from one only at decimal place 800.
+        let above = point(format!("1.{}1", "0".repeat(399)).parse()?);
+        let below = point(format!("0.{}", "9".repeat(400)).parse()?);
+        assert!(above.mul_rev_in_with(&one, &below, &mut cx)?.is_empty());
+        let huge = point("1e999999999999999999".parse()?);
+        assert!(huge.mul_rev_in_with(&one, &huge, &mut cx)?.is_empty());
+        let mixed = set((-1, 1));
+        assert!(mixed.mul_rev_in_with(&huge, &mixed, &mut cx)?.is_empty());
+        assert_eq!(
+            mixed.mul_rev_with(&huge, &mut cx)?,
+            E::entire().weaken(Decoration::Trv)
+        );
+        assert!(cx.status().is_empty());
+        assert_eq!(
+            mixed.mul_rev_to_pair_with(&huge, &mut cx),
+            Err(ConversionError::Range)
+        );
+        assert!(cx.status().contains(Status::OVERFLOW));
+        let zero = point(-D::ZERO);
+        let domain = point(D::new(15, 1));
+        assert_eq!(
+            zero.mul_rev_in_with(&zero, &domain, &mut cx)?,
+            set((1, 2)).weaken(Decoration::Trv)
+        );
+        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert!(cx.status().contains(Status::OVERFLOW));
+        assert_eq!(cx.rounding, Rounding::ZeroFiveUp);
+        Ok(())
+    }
+
+    #[test]
+    fn touching_rays_and_invalid_inputs() -> Test {
+        let mut cx = Context::new(2)?.with_exponents(-2, 2)?;
+        let zero = point(D::ZERO);
+        let tiny = point(D::new(1, 10));
+        let factor = set((-1, 1));
+        let (left, right) = factor.mul_rev_to_pair_with(&tiny, &mut cx)?;
+        assert_eq!(left, set((-INF, 0)).weaken(Decoration::Trv));
+        assert_eq!(right, set((0, INF)).weaken(Decoration::Trv));
+        assert!(cx.clear_status().contains(Status::UNDERFLOW));
+        assert!(factor.mul_rev_in_with(&tiny, &zero, &mut cx)?.is_empty());
+        assert!(
+            E::entire()
+                .mul_rev_in_with(&tiny, &zero, &mut cx)?
+                .is_empty()
+        );
+        assert_eq!(
+            zero.mul_rev_to_pair_with(&tiny, &mut cx)?,
+            (E::empty(), E::empty())
+        );
+        assert_eq!(
+            E::nai().mul_rev_to_pair_with(&E::empty(), &mut cx)?,
+            (E::nai(), E::nai())
+        );
+        assert!(
+            E::empty()
+                .mul_rev_in_with(&tiny, &E::nai(), &mut cx)?
+                .is_nai()
+        );
+        assert!(cx.status().is_empty());
+        let mut exact = Context::UNLIMITED;
+        let three = set((3, 3));
+        let one = point(D::ONE);
+        assert!(three.mul_rev_with(&one, &mut exact).is_err());
+        exact.clear_status();
+        assert!(three.mul_rev_in_with(&one, &zero, &mut exact)?.is_empty());
+        assert!(exact.status().is_empty());
+        Ok(())
+    }
 }

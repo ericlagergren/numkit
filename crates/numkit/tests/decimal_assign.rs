@@ -9,6 +9,16 @@ fn compare(x: &Decimal, y: &Decimal) {
     macro_rules! check {
         ($assign:tt, $op:tt) => {{
             let expected = x $op y;
+            #[cfg(has_allocator_api)]
+            {
+                let arena = std::alloc::System;
+                let mut left = x.clone_in(&arena);
+                left $assign y;
+                assert!(left.total_cmp(&expected).is_eq());
+                let mut global = x.clone();
+                global $assign &y.clone_in(&arena);
+                assert!(global.total_cmp(&expected).is_eq());
+            }
             let mut z = x.clone();
             z $assign y;
             assert_eq!(z.total_cmp(&expected), Ordering::Equal, "{} {} {} = {} vs {}", x, stringify!($op), y, z, expected);
@@ -207,7 +217,7 @@ fn promoted_addition_preserves_context_limits() {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn signed_unary_rounding() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Rounding};
@@ -238,4 +248,100 @@ fn signed_unary_rounding() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Reach the same coefficient by growing, shrinking and parsing. Numeric
+/// results and the availability of a native mantissa must agree throughout.
+#[test]
+fn repeated_coefficient_boundary_crossings() {
+    use numkit::{BigUint, Context};
+
+    let max = BigUint::from(u128::MAX);
+    let fourth = BigUint::from(10u8).pow(57);
+    for boundary in [&max + 1u8, fourth] {
+        let below = &boundary - 1u8;
+        let initial = Decimal::from(below.clone());
+        let expected: Decimal = boundary.to_string().parse().unwrap();
+        let mut x = initial.clone();
+        for _ in 0..32 {
+            x += &Decimal::ONE;
+            assert_eq!(x.mantissa(), None);
+            assert_eq!(x.coefficient(), boundary);
+            assert_eq!(x.total_cmp(&expected), Ordering::Equal);
+            assert_eq!(
+                x.clone().into_coefficient(),
+                expected.clone().into_coefficient()
+            );
+            assert!(x > initial);
+            x -= &Decimal::ONE;
+            assert_eq!(x.coefficient(), below);
+            assert_eq!(x.mantissa(), u128::try_from(&below).ok());
+            assert_eq!(x.total_cmp(&initial), Ordering::Equal);
+        }
+    }
+
+    let mut ctx = Context::new(60).unwrap();
+    let two = Decimal::from(2);
+    let mut x = Decimal::from(u128::MAX);
+    for _ in 0..32 {
+        let product = ctx.mul(&x, &two);
+        assert_eq!(product.coefficient(), &max * 2u8);
+        x = ctx.div(&product, &two);
+        assert_eq!(x.mantissa(), Some(u128::MAX));
+        assert_eq!(x.exponent(), 0);
+    }
+    assert!(ctx.status().is_empty());
+}
+
+/// Check the value itself before cloning. A clone could discard retained storage.
+#[test]
+fn native_arithmetic_after_cancellation() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    use numkit::{Context, Total};
+
+    fn hash(x: Decimal) -> u64 {
+        let mut h = DefaultHasher::new();
+        Total::new(x).hash(&mut h);
+        h.finish()
+    }
+
+    let floor = 10u128.pow(38);
+    for n in [
+        floor - 1,
+        floor,
+        floor + 1,
+        u128::MAX / 2,
+        u128::MAX - 2,
+        u128::MAX,
+    ] {
+        let expected = Decimal::from(n);
+        let mut x = Decimal::from(u128::MAX);
+        x += &Decimal::ONE;
+        x -= &Decimal::from(u128::MAX - n + 1);
+        assert_eq!(x.mantissa(), Some(n));
+        assert_eq!(u128::try_from(&x), Ok(n));
+        assert_eq!(x.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(expected.total_cmp(&x), Ordering::Equal);
+        assert_eq!(x.to_string(), n.to_string());
+        assert_eq!(
+            x.coefficient_limbs().as_slice(),
+            expected.coefficient_limbs().as_slice()
+        );
+        assert!(x > Decimal::from(n - 1));
+        if n < u128::MAX {
+            assert!(x < Decimal::from(n + 1));
+        }
+        let mut a = Context::new(39).unwrap();
+        let mut b = a;
+        let two = Decimal::from(2);
+        assert_eq!(a.mul(&x, &two), b.mul(&expected, &two));
+        assert_eq!(a.status(), b.status());
+        assert_eq!(a.div(&x, &two), b.div(&expected, &two));
+        assert_eq!(a.status(), b.status());
+        x -= &Decimal::ONE;
+        x += &Decimal::ONE;
+        assert_eq!(x.mantissa(), Some(n));
+        assert_eq!(hash(x), hash(expected));
+    }
 }

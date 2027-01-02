@@ -2,7 +2,7 @@
 
 use core::{cmp::Ordering, fmt, str::FromStr};
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use super::rescale;
 use super::{fit, kernel::rescaled};
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     limbs::{self, Term},
     literal,
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 /// A decimal with the four-word layout of `System.Decimal.GetBits`.
@@ -288,7 +288,7 @@ impl DotNetDecimal {
         Err(ConversionError::Range)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Find the finest fitting scale. Without a rounding mode require exact
     /// conversion.
     fn from_decimal(x: &Decimal, r: Option<Rounding>) -> Result<Self, ConversionError> {
@@ -318,7 +318,7 @@ impl DotNetDecimal {
         Err(ConversionError::Range)
     }
 
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     /// Converts with a single rounding at the finest scale that fits.
     ///
     /// # Errors
@@ -536,9 +536,23 @@ impl DotNetDecimal {
             Ok(q) => q,
             Err(e) => return Err(e),
         };
-        let most = q.scale().saturating_sub(preferred) as i64;
-        let (m, zeros) = fit::strip::<2>(limbs::unpair(q.coefficient()), most);
-        Self::new(neg, limbs::pair(m), q.scale() - zeros as u8)
+        q.trim_quotient(preferred as i64)
+    }
+
+    /// Remove trailing zeros introduced while rounding a quotient, even
+    /// when that quotient is inexact. Never strip beyond the units place.
+    pub(crate) const fn trim_quotient(self, preferred: i64) -> Result<Self, ConversionError> {
+        if preferred >= self.scale() as i64 {
+            return Ok(self);
+        }
+        let least = if preferred > 0 { preferred } else { 0 };
+        let most = self.scale() as i64 - least;
+        let (m, zeros) = fit::strip::<2>(limbs::unpair(self.coefficient()), most);
+        Self::new(
+            self.is_sign_negative(),
+            limbs::pair(m),
+            self.scale() - zeros as u8,
+        )
     }
 
     /// Divide with explicit rounding.
@@ -665,7 +679,7 @@ impl DotNetDecimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl From<DotNetDecimal> for Decimal {
     fn from(x: DotNetDecimal) -> Self {
         Self::raw(
@@ -676,7 +690,7 @@ impl From<DotNetDecimal> for Decimal {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl TryFrom<&Decimal> for DotNetDecimal {
     type Error = ConversionError;
 

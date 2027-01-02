@@ -1,24 +1,55 @@
 # Real Riemann zeta
 
-With `alloc`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
+With `special`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
 accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 ζ(0.5) is about −1.460355.
 
 | Argument | Result |
 | --- | --- |
-| Positive finite s other than 1 | Series or a one-sided estimate, up to 128 requested digits |
+| Positive finite s other than 1 | Series or a one-sided estimate, positive finite precision |
 | 1 | Positive infinity with `DIVISION_BY_ZERO` |
 | Positive infinity | 1 |
 | Either zero | −1/2 |
 | Negative even integer | 0 |
-| Negative odd integer −m down to −1023 | Exact rational −Bₘ₊₁ / (m + 1), rounded by the context |
+| Negative odd integer −m | Exact rational −Bₘ₊₁ / (m + 1) when m + 1 fits in `u32` and its Bernoulli workspace can be reserved |
+| Other negative finite s | Functional equation with guard digits, up to 256 requested digits |
 | Negative infinity | Quiet NaN with `INVALID_OPERATION` |
 
-The [Bernoulli numbers](discrete.md) use B₁ = −1/2. At a negative odd
-integer the ordinary rules for rational division apply, including
+The [Bernoulli numbers](discrete.md) use B₁ = −1/2. For an exact Bernoulli
+ratio the ordinary rules for rational division apply, including
 `INVALID_OPERATION` on a repeating quotient under `Context::UNLIMITED`.
-NaNs propagate under the context rules. Other finite inputs, unsupported
-precision and unresolved rounding give quiet NaN with `INSUFFICIENT_STORAGE`.
+The general positive series reserves 64 digits below `Context::MAX_PRECISION`.
+NaNs propagate under the context rules. Unsupported precision, an exact
+context for reflection and unresolved rounding give a quiet NaN with
+`INSUFFICIENT_STORAGE`.
+
+## Negative arguments
+
+For negative nonintegers and odd integers whose Bernoulli calculation
+cannot be completed, put t = 1 − s and use
+
+```text
+ζ(s) = 2 sin(πs/2) Γ(t) ζ(t) / (2π)^t.
+```
+
+For example, ζ(−1025) uses the exact ratio −B₁₀₂₆/1026. For
+ζ(−99,999,999,999,999,999) the Bernoulli index exceeds `u32` and the
+reflected value overflows positively in the default decimal context.
+The sign comes from the sine, whose argument is reduced before rounding
+so that tiny offsets from a negative even integer survive. For |s| ≥ 10¹⁸,
+the magnitude already exceeds the decimal range for all nonzero results.
+The parity of floor(|s|/2) determines the overflow sign.
+
+The computation combines log-gamma and the other factors in logarithms
+before exponentiating. It starts with 32 guard digits, retries with 64
+if rounding is uncertain and allows extra digits for the integer part of
+the logarithm. This is an approximation, with no guarantee of correct
+rounding at every boundary.
+
+The positive factor ζ(t) uses the series below near the pole. For
+t ≥ p/2 + 2 at working precision p, the ordinary sum of k⁻ᵗ takes at most
+100 terms. The tail after k terms is at most k¹⁻ᵗ / (t − 1). For large
+enough t the factor is indistinguishable from 1 at working precision.
 
 ## Series for s > 0
 
@@ -45,9 +76,10 @@ it bounds k⁻ˢ by [directed logarithms](certified-log.md) and
 when s is integral. Composite powers use products of previous bounds.
 
 At working precision p, N = 4p. The solver starts with 28 guard digits
-and doubles p up to 384 digits, or 1,536 terms. The power of two used in
-the denominator gets up to 152 extra digits for cancellation near the
-pole. Auxiliary logarithms and exponentials have a 1,200-place limit.
+and doubles p as needed. It reserves the table of power bounds before
+constructing the weights and signals `INSUFFICIENT_STORAGE` if the
+allocator refuses the workspace. The distance from the pole determines
+the extra digits needed in the denominator.
 Both endpoints must agree on the destination representation and inexact
 flags. There is no formal proof of the bounds or guarantee of success on
 every rounding boundary.
@@ -64,8 +96,9 @@ For large s, integral comparison gives
 0 < ζ(s) − 1 ≤ 2⁻ˢ (1 + 2 / (s − 1)).
 For s near zero the moments of positive index above are bounded by the
 first moment 1 − 2⁻ˢ < s. Thus −3s < ζ(s) + 1/2 < 0 for 0 < s < 1/4.
-When these corrections are sufficiently small, the solver uses their
-sign directly.
+For small negative s the correction has the opposite sign since
+ζ′(0) = −ln(2π)/2. When these corrections are sufficiently small, the
+solver uses their sign directly.
 
 The [reference generator](../../tools/riemann_zeta.py) checks mpmath at
 360 and 450 digits. The [tests](../../crates/numkit/tests/riemann_zeta.rs)

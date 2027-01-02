@@ -67,7 +67,7 @@ fn extremes() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 mod big {
     use numkit::{Ball, Context, ConversionError, Decimal, Interval, Rational, Rounding, Status};
 

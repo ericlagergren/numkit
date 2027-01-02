@@ -226,5 +226,5 @@ const fn sub(x: u64, y: u64, b: bool) -> (u64, bool) {
     (r, c | d)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "apd"))]
 mod tests;

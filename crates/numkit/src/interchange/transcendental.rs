@@ -4,12 +4,16 @@
 //! must give the same representation and range conditions. A narrow
 //! interval alone says nothing about its position relative to a midpoint.
 
+mod logaddexp;
 mod power;
 
 use core::marker::PhantomData;
 
+pub(crate) use logaddexp::fixed_logaddexp;
+pub(crate) use power::fixed_power_bounds;
 use ruint::aliases::U1024 as Int;
 
+pub(crate) use self::power::{InverseHyperbolic, fixed_log};
 use super::{
     Bits256, Fields as Word,
     finish::{Unrounded, resize, round},
@@ -22,7 +26,7 @@ use crate::{
         self, Offset, Trig,
         approx::{Approx, Arg, Exp, Inverse, Log, Op, Turns},
         arith::{div_rem, extend, isqrt, lt, narrow, power, product, quotient, word},
-        constants::{LN2, LN10, ONE, PI},
+        constants::{LN2, LN2_FINE, LN10, LN10_FINE, ONE, PI},
         kernel::some,
         small::{self, Even},
         ten,
@@ -33,15 +37,18 @@ use crate::{
 
 /// One operation's result and conditions, before choosing BID or DPD.
 type Answer = (Word, Status);
+pub(crate) use power::{ExpBase, Hyperbolic, fixed_exp_bounds, fixed_exp_m1_bounds};
 
 /// Only decimal256 can exceed the table. Round each component separately
 /// so that an ambiguous component cannot contaminate its partner's status.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn large_answer(pair: &crate::math::Reduced, op: Trig, r: Rounding) -> Answer {
     let mut ctx = crate::Context::DECIMAL256.with_rounding(r);
     let value = pair.round(&mut ctx, op);
     Word::from_rounded(&value).map_or(UNCERTAIN, |v| (v, ctx.status()))
 }
+
+pub(crate) use power::{fixed_sinc, fixed_turn};
 
 /// The 160-digit window also admits 35 to 39 digit coefficients.
 /// For these, 2*pi * 2^128 * 10^-32 < 22 million workspace units.
@@ -84,6 +91,17 @@ const fn quiet(x: Word) -> Answer {
         },
         flags,
     )
+}
+
+/// Quiet the first signaling NaN, or else return the first quiet NaN.
+const fn diagnostic(y: Word, x: Word) -> Option<Answer> {
+    match (y.kind, x.kind) {
+        (Kind::Signaling, _) => Some(quiet(y)),
+        (_, Kind::Signaling) => Some(quiet(x)),
+        (Kind::Quiet, _) => Some(quiet(y)),
+        (_, Kind::Quiet) => Some(quiet(x)),
+        _ => None,
+    }
 }
 
 /// Most significant exponent of a nonzero finite word.
@@ -185,6 +203,29 @@ impl Bounds {
         }
     }
 
+    /// Multiply a fine value below 100 by a constant that was truncated to
+    /// 150 places and is below four.
+    const fn fine_times(self, factor: Int) -> Self {
+        Self {
+            lo: quotient(product(self.lo, factor), small::one()),
+            hi: ceil(
+                product(self.hi, factor.wrapping_add(Int::ONE)),
+                small::one(),
+            ),
+        }
+    }
+
+    /// Divide a fine value below 100 by such a constant.
+    const fn fine_ratio(self, divisor: Int) -> Self {
+        Self {
+            lo: quotient(
+                product(self.lo, small::one()),
+                divisor.wrapping_add(Int::ONE),
+            ),
+            hi: ceil(product(self.hi, small::one()), divisor),
+        }
+    }
+
     /// Positive square root. Adding one workspace unit covers a non-square.
     const fn sqrt(self) -> Self {
         Self {
@@ -268,6 +309,14 @@ impl Word {
 /// Equal representations of two numbers with the same sign.
 const fn same(a: Word, b: Word) -> bool {
     a.kind as u8 == b.kind as u8 && a.coeff.const_eq(&b.coeff) && a.exp == b.exp
+}
+
+/// Whether a nonzero coefficient is a power of ten.
+const fn power_of_ten(x: Word) -> bool {
+    x.wide().m.const_eq(&crate::bounded::scale_256(
+        Wide::ONE,
+        (x.precision() - 1) as u32,
+    ))
 }
 
 /// Finite and nonzero.
@@ -466,7 +515,48 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 }
 
+/// Convert a natural logarithm to the base of the operation.
+const fn rebase(v: Bounds, op: Log) -> Bounds {
+    match op {
+        Log::Natural | Log::PlusOne => v,
+        Log::Decimal | Log::DecimalPlusOne => v.ratio(Bounds::constant(LN10)),
+        Log::Binary | Log::BinaryPlusOne => v.ratio(Bounds::constant(LN2)),
+    }
+}
+
+/// An integer logarithm of 1 + x for x > -1. Such an x ends in a nine or in
+/// the digits of 1 - 2^-n or 1 - 10^-n, so its exponent is at most zero.
+/// Outside this range of exponents 1 + x has too many digits to be a power.
+const fn shifted_power(x: Word, op: Log) -> Option<i64> {
+    if matches!(op, Log::PlusOne) || x.exp > 0 || x.exp < -76 {
+        return None;
+    }
+    let unit = narrow(ten(-x.exp));
+    let m = x.wide().m;
+    let y = if x.neg {
+        unit.wrapping_sub(m)
+    } else {
+        unit.wrapping_add(m)
+    };
+    if matches!(op, Log::BinaryPlusOne) {
+        return elementary::binary_power(y, x.exp);
+    }
+    let d = crate::bounded::digits(y) - 1;
+    if y.const_eq(&narrow(ten(d))) {
+        Some(d + x.exp)
+    } else {
+        None
+    }
+}
+
+mod compound;
+mod gamma;
+mod half_turn;
+mod increment;
 mod log_base;
+mod normal;
+mod root;
+mod sinc;
 
 /// Split an exact logarithm into a significand and a signed decade.
 const fn logarithm(m: Bounds, e: i64) -> (bool, Bounds) {
@@ -488,11 +578,16 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// be handled before the first interval division.
     const fn log(self, x: Word, op: Log, r: Rounding) -> Answer {
         if regular(x)
-            && (!x.neg || matches!(op, Log::PlusOne))
+            && (!x.neg || op.shifted())
             && let Some(answer) = self.attempt(Op::Log(op, x.arg()), r)
         {
             return answer;
         }
+        self.log_interval(x, op, r)
+    }
+
+    /// Classify the operand and enclose the logarithm in the wide workspace.
+    const fn log_interval(self, x: Word, op: Log, r: Rounding) -> Answer {
         if matches!(x.kind, Kind::Quiet | Kind::Signaling) {
             return quiet(x);
         }
@@ -504,7 +599,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
             };
         }
         if x.coeff.const_is_zero() {
-            return if matches!(op, Log::PlusOne) {
+            return if op.shifted() {
                 (x, Status::EMPTY)
             } else {
                 infinity(true, Status::DIVISION_BY_ZERO)
@@ -512,7 +607,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         }
         let e = order(x);
         let one = Word::finite(false, 1, 0);
-        if matches!(op, Log::PlusOne) {
+        if op.shifted() {
             if x.neg {
                 match x.magnitude(one) {
                     core::cmp::Ordering::Greater => return INVALID,
@@ -520,13 +615,28 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
                     core::cmp::Ordering::Less => {}
                 }
             }
-            if e < -(T::P as i64 + 2) {
+            if matches!(op, Log::PlusOne) && e < -(T::P as i64 + 2) {
                 // ln(1+x) < x and the relative error is below 2|x|.
                 return self.beside(x, x.neg, r);
             }
             if e < -16 {
                 let a = small::fixed(x.wide().m, x.exp);
-                return self.small(x, small::growth(a, x.neg, true), r);
+                let factor = small::growth(a, x.neg, true);
+                // Another base scales the logarithm by an irrational factor,
+                // which leaves no exact ties at any exponent.
+                let base = match op {
+                    Log::BinaryPlusOne => LN2_FINE,
+                    Log::DecimalPlusOne => LN10_FINE,
+                    _ => return self.small(x, factor, r),
+                };
+                return self.decide(x.neg, fine(x, factor).fine_ratio(base), e - small::EXTRA, r);
+            }
+            if let Some(n) = shifted_power(x, op) {
+                return integer(n < 0, n.unsigned_abs() as u128);
+            }
+            if matches!(op, Log::DecimalPlusOne) && e > T::P as i64 + 2 && power_of_ten(x) {
+                // log10(10^e + 1) lies above e by less than 10^-e.
+                return self.beside(Word::finite(false, e as u128, 0), true, r);
             }
             if e < 0 {
                 let a = Bounds::decimal(x, 0);
@@ -543,17 +653,13 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
                 } else {
                     UNIT.plus(a).ln()
                 };
-                return self.decide(x.neg, v, 0, r);
+                return self.decide(x.neg, rebase(v, op), 0, r);
             }
         } else {
             if x.neg {
                 return INVALID;
             }
-            if x.wide().m.const_eq(&crate::bounded::scale_256(
-                Wide::ONE,
-                (x.precision() - 1) as u32,
-            )) && (matches!(op, Log::Decimal) || e == 0)
-            {
+            if power_of_ten(x) && (matches!(op, Log::Decimal) || e == 0) {
                 return integer(e < 0, e.unsigned_abs() as u128);
             }
             if matches!(op, Log::Binary)
@@ -567,25 +673,15 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
                 let d = Word::new(below, Bits256::from_limbs([a, b, c, d]), x.exp);
                 let ratio = small::growth(small::fixed(d.wide().m, d.exp), below, true);
                 let v = fine(d, ratio);
-                let v = match op {
-                    Log::Natural | Log::PlusOne => v,
-                    Log::Decimal => v.ratio(Bounds::constant(LN10)),
-                    Log::Binary => v.ratio(Bounds::constant(LN2)),
-                };
-                return self.decide(below, v, order(d) - small::EXTRA, r);
+                return self.decide(below, rebase(v, op), order(d) - small::EXTRA, r);
             }
         }
         let mut m = Bounds::decimal(x, -e);
-        if matches!(op, Log::PlusOne) {
+        if op.shifted() {
             m = m.plus(UNIT.shift(-e));
         }
         let (neg, v) = logarithm(m, e);
-        let z = match op {
-            Log::Natural | Log::PlusOne => v,
-            Log::Decimal => v.ratio(Bounds::constant(LN10)),
-            Log::Binary => v.ratio(Bounds::constant(LN2)),
-        };
-        self.decide(neg, z, 0, r)
+        self.decide(neg, rebase(v, op), 0, r)
     }
 
     /// Round integer powers of two directly where an exact result or
@@ -606,6 +702,43 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         Some(Word::round_value::<T, N>(&v, r))
     }
 
+    /// Round 2^x - 1 for the integers where [`Self::binary_exp`] applies.
+    /// The difference has at most 103 digits and never vanishes.
+    const fn binary_exp_m1(self, x: Word, r: Rounding) -> Option<Answer> {
+        let Ok(n) = x.integer_magnitude() else {
+            return None;
+        };
+        let v = if x.neg && n <= 103 {
+            let m = ten(n as i64).wrapping_sub(power(word(5), n as u32));
+            Value::new(true, narrow(m), -(n as i64))
+        } else if !x.neg && n <= 236 {
+            let m = Wide::ONE.wrapping_shl(n as usize).wrapping_sub(Wide::ONE);
+            Value::new(false, m, 0)
+        } else {
+            return None;
+        };
+        Some(Word::round_value::<T, N>(&v, r))
+    }
+
+    /// Round 10^x or 10^x - 1 for an integer x of magnitude below 10^7.
+    /// With more than P + 4 digits, the difference lies just below 10^x.
+    const fn decimal_exp(self, x: Word, shifted: bool, r: Rounding) -> Option<Answer> {
+        let Ok(n) = x.integer_magnitude() else {
+            return None;
+        };
+        let n = n as i64;
+        let e = if x.neg { -n } else { n };
+        if !shifted {
+            return Some(Word::round_short::<T, N>(false, 1, e, r));
+        }
+        if n > T::P as i64 + 4 {
+            return Some(self.beside(Word::finite(false, 1, e), false, r));
+        }
+        let m = narrow(ten(n)).wrapping_sub(Wide::ONE);
+        let e = if x.neg { e } else { 0 };
+        Some(Word::round_value::<T, N>(&Value::new(x.neg, m, e), r))
+    }
+
     /// Keep the decade separate even when the exponential would exceed
     /// the destination. Form differences before issuing any range flags.
     const fn exp(self, x: Word, op: Exp, r: Rounding) -> Answer {
@@ -623,6 +756,11 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         {
             return answer;
         }
+        self.exp_interval(x, op, r)
+    }
+
+    /// Classify the operand and enclose the function in the wide workspace.
+    const fn exp_interval(self, x: Word, op: Exp, r: Rounding) -> Answer {
         if matches!(x.kind, Kind::Quiet | Kind::Signaling) {
             return quiet(x);
         }
@@ -630,13 +768,13 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         if matches!(x.kind, Kind::Infinite) {
             return match op {
                 Exp::Tanh => integer(x.neg, 1),
-                Exp::MinusOne if x.neg => integer(true, 1),
-                Exp::Natural | Exp::Binary if x.neg => integer(false, 0),
+                _ if op.shifted() && x.neg => integer(true, 1),
+                Exp::Natural | Exp::Binary | Exp::Decimal if x.neg => integer(false, 0),
                 _ => infinity(odd && x.neg, Status::EMPTY),
             };
         }
         if x.coeff.const_is_zero() {
-            return if odd || matches!(op, Exp::MinusOne) {
+            return if odd || op.shifted() {
                 (x, Status::EMPTY)
             } else {
                 integer(false, 1)
@@ -647,16 +785,21 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         let hyperbolic = matches!(op, Exp::Sinh | Exp::Cosh | Exp::Tanh);
         // The even series start with a quadratic correction.
         let p = T::P as i64;
-        if e < -(if hyperbolic { p / 2 + 3 } else { p + 2 }) {
+        // Near zero these two are not close to their argument.
+        let scaled = matches!(op, Exp::BinaryMinusOne | Exp::DecimalMinusOne);
+        if e < -16 && scaled {
+            return self.small_power(x, matches!(op, Exp::DecimalMinusOne), r);
+        }
+        if e < -(if hyperbolic { p / 2 + 3 } else { p + 2 }) && !scaled {
             return match op {
-                Exp::Natural | Exp::Binary => self.beside(one, !x.neg, r),
-                Exp::MinusOne => self.beside(x, !x.neg, r),
                 Exp::Sinh => self.beside(x, true, r),
                 Exp::Cosh => self.beside(one, true, r),
                 Exp::Tanh => self.beside(x, false, r),
+                _ if op.shifted() => self.beside(x, !x.neg, r),
+                _ => self.beside(one, !x.neg, r),
             };
         }
-        if e < -16 && !matches!(op, Exp::Binary) {
+        if e < -16 && !matches!(op, Exp::Binary | Exp::Decimal) {
             let a = small::fixed(x.wide().m, x.exp);
             let one = small::one();
             return match op {
@@ -669,10 +812,16 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
                 _ => self.beside_one(small::mul(a, small::growth(a, x.neg, false)), !x.neg, r),
             };
         }
+        // Decimal digits of the power per unit of x, rounded down to 1/k.
+        let k = match op {
+            Exp::DecimalMinusOne => 1,
+            Exp::BinaryMinusOne => 4,
+            _ => 3,
+        };
         if (e >= 2 && matches!(op, Exp::Tanh))
-            || (matches!(op, Exp::MinusOne)
+            || (op.shifted()
                 && x.neg
-                && x.magnitude(Word::finite(false, 3 * (T::P as u128 + 4), 0))
+                && x.magnitude(Word::finite(false, k * (T::P as u128 + 4), 0))
                     .is_gt())
         {
             return self.beside(Word::finite(x.neg, 1, 0), false, r);
@@ -680,23 +829,47 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         // 2^6000000 already exceeds decimal256, and its reciprocal
         // lies below half the least positive subnormal.
         if e >= 7 || x.magnitude(Word::finite(false, 6_000_000, 0)).is_gt() {
-            let tiny = x.neg && matches!(op, Exp::Natural | Exp::Binary);
+            let tiny = x.neg && matches!(op, Exp::Natural | Exp::Binary | Exp::Decimal);
             let exponent = if tiny { -2_000_000 } else { 2_000_000 };
             return self.round(&Value::new(x.neg && odd, Wide::ONE, exponent), r);
         }
         let mut a = Bounds::decimal(x, 0);
-        if matches!(op, Exp::Binary) {
-            if let Some(answer) = self.binary_exp(x, r) {
-                return answer;
+        let mut decades = 0;
+        match op {
+            Exp::Binary | Exp::BinaryMinusOne => {
+                let exact = if op.shifted() {
+                    self.binary_exp_m1(x, r)
+                } else {
+                    self.binary_exp(x, r)
+                };
+                if let Some(answer) = exact {
+                    return answer;
+                }
+                a = a.times(Bounds::constant(LN2));
             }
-            a = a.times(Bounds::constant(LN2));
+            Exp::Decimal | Exp::DecimalMinusOne => {
+                if let Some(answer) = self.decimal_exp(x, op.shifted(), r) {
+                    return answer;
+                }
+                // The integer part of x is the exact decade.
+                let whole = quotient(a.lo, ONE);
+                decades = whole.as_limbs()[0] as i64;
+                let whole = Bounds::exact(product(whole, ONE));
+                a = a.minus(whole).times(Bounds::constant(LN10));
+            }
+            _ => {}
         }
         let (m, k) = a.exp();
+        let k = k + decades;
         let (z, shift) = match op {
-            Exp::Natural | Exp::Binary if x.neg => (UNIT.ratio(m), -k),
-            Exp::Natural | Exp::Binary => (m, k),
-            Exp::MinusOne if x.neg => (UNIT.minus(UNIT.ratio(m).shift(-k)), 0),
-            Exp::MinusOne => (m.minus(UNIT.shift(-k)), k),
+            Exp::Natural | Exp::Binary | Exp::Decimal if x.neg => (UNIT.ratio(m), -k),
+            Exp::Natural | Exp::Binary | Exp::Decimal => (m, k),
+            Exp::MinusOne | Exp::BinaryMinusOne | Exp::DecimalMinusOne if x.neg => {
+                (UNIT.minus(UNIT.ratio(m).shift(-k)), 0)
+            }
+            Exp::MinusOne | Exp::BinaryMinusOne | Exp::DecimalMinusOne => {
+                (m.minus(UNIT.shift(-k)), k)
+            }
             Exp::Sinh | Exp::Cosh | Exp::Tanh => {
                 let inv = UNIT.ratio(m).shift(-2 * k);
                 let two = word(2);
@@ -709,9 +882,39 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
                 }
             }
         };
-        self.decide(x.neg && (odd || matches!(op, Exp::MinusOne)), z, shift, r)
+        self.decide(x.neg && (odd || op.shifted()), z, shift, r)
+    }
+
+    /// Round 2^x - 1 or 10^x - 1 for |x| < 10^-16. With t = x ln(b), this
+    /// is t times the growth factor (exp(t) - 1)/t at any exponent.
+    const fn small_power(self, x: Word, decimal: bool, r: Rounding) -> Answer {
+        let base = if decimal { LN10_FINE } else { LN2_FINE };
+        // Truncating x, the constant and the product costs less than five
+        // units of t. The factor has a slope below one and fine() scales its
+        // error by the significand, so 50 units cover all three.
+        let t = small::mul(small::fixed(x.wide().m, x.exp), base);
+        let mut v = fine(x, small::growth(t, x.neg, false));
+        v.lo = v.lo.wrapping_sub(word(50));
+        v.hi = v.hi.wrapping_add(word(50));
+        self.decide(x.neg, v.fine_times(base), order(x) - small::EXTRA, r)
     }
 }
+
+/// A function of q quarter turns, for q modulo four. The sign is that of the
+/// operand. An odd number of half turns reverses the sign of the tangent,
+/// both at its zeros and at its poles.
+const fn quarter_turn(neg: bool, q: u8, op: Trig) -> Answer {
+    let axis = q & 1 != 0;
+    match op {
+        Trig::Sin => integer(neg ^ (q == 3), axis as u128),
+        Trig::Cos => integer(q == 2, !axis as u128),
+        Trig::Tan if axis => infinity(neg ^ (q == 3), Status::DIVISION_BY_ZERO),
+        Trig::Tan => integer(neg ^ (q == 2), 0),
+    }
+}
+
+mod fixed_angle;
+pub(crate) use fixed_angle::{fixed_inverse_angle, fixed_polar};
 
 /// Enclose atan(a/b) for a right triangle with a hypotenuse of
 /// at least one. One leg has magnitude >= 1/sqrt(2), so errors in
@@ -777,6 +980,21 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         if let Some(answer) = self.attempt(fast, r) {
             return answer;
         }
+        self.trig_interval::<HALF_TURNS>(x, op, r, large)
+    }
+
+    /// Enclose a component of a finite nonzero angle in the wide workspace.
+    const fn trig_interval<const HALF_TURNS: bool>(
+        self,
+        x: Word,
+        op: Trig,
+        r: Rounding,
+        large: Option<Int>,
+    ) -> Answer {
+        let e = order(x);
+        if HALF_TURNS && matches!(op, Trig::Tan) && e < -16 {
+            return self.tiny_tan_pi(x, r);
+        }
         if e < -(T::P as i64 / 2 + 3) && (!HALF_TURNS || matches!(op, Trig::Cos) || e < -40) {
             if matches!(op, Trig::Cos) {
                 return self.beside(Word::finite(false, 1, 0), false, r);
@@ -811,21 +1029,17 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         }
         let (q, a) = if HALF_TURNS {
             if x.exp >= 0 {
-                return if matches!(op, Trig::Cos) {
-                    integer(x.exp == 0 && x.coeff.as_limbs()[0] & 1 != 0, 1)
-                } else {
-                    integer(x.neg, 0)
-                };
+                let odd = x.exp == 0 && x.coeff.as_limbs()[0] & 1 != 0;
+                return quarter_turn(x.neg, if odd { 2 } else { 0 }, op);
             }
             let twice = Bounds::decimal(x, 0).lo.wrapping_shl(1);
             let (n, fraction) = div_rem(twice, ONE);
             let q = n.as_limbs()[0] as u8 & 3;
             if fraction.const_is_zero() {
-                return if matches!(op, Trig::Cos) {
-                    integer(q == 2, (q & 1 == 0) as u128)
-                } else {
-                    integer(x.neg ^ (q == 3), (q & 1 != 0) as u128)
-                };
+                return quarter_turn(x.neg, q, op);
+            }
+            if matches!(op, Trig::Tan) && fraction.const_eq(&ONE.wrapping_shr(1)) {
+                return integer(x.neg ^ (q & 1 != 0), 1);
             }
             let distance = elementary::nearer(fraction, ONE);
             if lt(distance, ten(112)) {
@@ -861,7 +1075,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 
     /// The packed reciprocal and adaptive fallback serve decimal256 only.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn extended_trig(self, x: Word, op: Trig, r: Rounding) -> Answer {
         if !matches!(x.kind, Kind::Finite)
             || x.coeff.const_is_zero()
@@ -980,7 +1194,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     }
 
     /// Resolve both components using a single extended window.
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     fn extended_sin_cos(self, x: Word, r: Rounding) -> (Answer, Answer) {
         if !matches!(x.kind, Kind::Finite)
             || x.coeff.const_is_zero()
@@ -1121,6 +1335,12 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
     /// With z = sqrt(2d), both equal z times the normalized odd series at
     /// the exact square d/2. The root and its scale cost <2 units.
     const fn near_unit(self, d: Wide, e: i64, op: Inverse, r: Rounding) -> Answer {
+        let (v, k) = Self::unit_angle(d, e, op);
+        self.decide(false, v, k - small::EXTRA, r)
+    }
+
+    /// The same value as a fine significand and its decimal exponent.
+    const fn unit_angle(d: Wide, e: i64, op: Inverse) -> (Bounds, i64) {
         let order = crate::bounded::digits(d) - 1 + e;
         let k = order.div_euclid(2);
         // 2d = m * 10^(2k) with 2 <= m < 200.
@@ -1136,8 +1356,7 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         };
         let v = small::mul(root, f.at(small::fixed(d, e).wrapping_shr(1)));
         // The root is below 15.
-        let v = Bounds::around(v, word(16 * small::ERROR));
-        self.decide(false, v, k - small::EXTRA, r)
+        (Bounds::around(v, word(16 * small::ERROR)), k)
     }
 
     /// Choose the quadrant before division. Tiny positive ratios need
@@ -1149,18 +1368,8 @@ impl<T: Layout<N>, const N: usize> Math<T, N> {
         {
             return answer;
         }
-        if matches!(y.kind, Kind::Quiet | Kind::Signaling)
-            || matches!(x.kind, Kind::Quiet | Kind::Signaling)
-        {
-            return quiet(
-                if matches!(y.kind, Kind::Signaling)
-                    || (matches!(y.kind, Kind::Quiet) && !matches!(x.kind, Kind::Signaling))
-                {
-                    y
-                } else {
-                    x
-                },
-            );
+        if let Some(answer) = diagnostic(y, x) {
+            return answer;
         }
         let pi = Bounds::constant(PI);
         let xi = matches!(x.kind, Kind::Infinite);
@@ -1252,6 +1461,8 @@ macro_rules! operations {
         fn tan_round(self, mode:Rounding)->(Self,Status);
         /// Polar angle of (x, self), in radians.
         fn atan2_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status);
+        /// Polar angle of (x, self) in half turns.
+        fn atan2_pi_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status);
         /// Sine and cosine, each with its own status.
         fn sin_cos_round(self, mode: Rounding) -> ((Self, Status), (Self, Status));
     };
@@ -1267,6 +1478,9 @@ macro_rules! operations {
         fn tan_round(self,mode:Rounding)->(Self,Status){ self.tan_round(mode) }
         fn atan2_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status) {
             self.atan2_round(x, mode)
+        }
+        fn atan2_pi_round(self, x: impl crate::DecimalEncoding<Bits = Self::Bits>, mode: Rounding) -> (Self, Status) {
+            self.atan2_pi_round(x, mode)
         }
 
         fn sin_cos_round(self, mode: Rounding) -> ((Self, Status), (Self, Status)) {
@@ -1339,6 +1553,13 @@ operations! {
     /// let (lo, hi) = bounds("2".parse::<Bid64>()?);
     /// assert_eq!(lo.next_up(), hi);
     /// assert_eq!(Bid64::ONE.ln_round(Rounding::Down), (Bid64::ZERO, Status::EMPTY));
+    ///
+    /// // Exact results raise no flags, and tiny operands keep every digit.
+    /// let x = "99".parse::<Bid64>()?;
+    /// assert_eq!(x.log10p1_round(Rounding::Up), ("2".parse()?, Status::EMPTY));
+    /// let (z, flags) = "1e-20".parse::<Bid64>()?.exp10m1_round(Rounding::Floor);
+    /// assert_eq!(z.to_string(), "2.302585092994045E-20");
+    /// assert_eq!(flags, Status::INEXACT | Status::ROUNDED);
     /// # Ok::<(), numkit::ParseError>(())
     /// ```
     DecimalExpRound {
@@ -1346,8 +1567,18 @@ operations! {
         exp_round => exp(Exp::Natural);
         /// Two raised to this power with directed rounding and flags.
         exp2_round => exp(Exp::Binary);
+        /// Ten raised to this power with directed rounding and flags.
+        /// Integers give a coefficient of one and raise no flags unless the
+        /// power is outside the normal range or the exponent is clamped.
+        exp10_round => exp(Exp::Decimal);
         /// Natural exponential minus one, retaining cancellation near zero.
         exp_m1_round => exp(Exp::MinusOne);
+        /// Two raised to this power minus one, retaining cancellation near
+        /// zero and the sign of zero.
+        exp2m1_round => exp(Exp::BinaryMinusOne);
+        /// Ten raised to this power minus one, retaining cancellation near
+        /// zero and the sign of zero.
+        exp10m1_round => exp(Exp::DecimalMinusOne);
         /// Natural logarithm with directed rounding and flags.
         ln_round => log(Log::Natural);
         /// Natural logarithm of one plus this number.
@@ -1356,6 +1587,12 @@ operations! {
         log2_round => log(Log::Binary);
         /// Base-ten logarithm with directed rounding and flags.
         log10_round => log(Log::Decimal);
+        /// Base-two logarithm of one plus this number. Keeps the sign of zero.
+        /// At −1 it signals division by zero. Below −1 it is invalid.
+        log2p1_round => log(Log::BinaryPlusOne);
+        /// Base-ten logarithm of one plus this number, with the domain of
+        /// the base-two function. Exact powers such as 1 + 99 raise no flags.
+        log10p1_round => log(Log::DecimalPlusOne);
     }
 }
 
@@ -1367,12 +1604,26 @@ operations! {
         sin_pi_round => half_turn(Trig::Sin);
         /// Cosine in half turns with exact reduction of multiples of one half.
         cos_pi_round => half_turn(Trig::Cos);
+        /// Tangent in half turns. Integers give a zero and half-integers an
+        /// infinity with [`Status::DIVISION_BY_ZERO`]. The sign is that of the
+        /// operand, reversed when the integer part of its magnitude is odd.
+        tan_pi_round => half_turn(Trig::Tan);
+        /// Normalized sinc, `sin(πx)/(πx)`. Either signed zero gives one,
+        /// nonzero integers give positive zero and infinities signal
+        /// [`Status::INVALID_OPERATION`]. Other finite results are inexact.
+        sinc_pi_round => sinc_pi();
         /// Inverse sine in radians.
         asin_round => inverse(Inverse::Asin);
         /// Inverse cosine in radians.
         acos_round => inverse(Inverse::Acos);
         /// Inverse tangent in radians.
         atan_round => inverse(Inverse::Atan);
+        /// Inverse sine in half turns, between −½ and ½.
+        asin_pi_round => inverse_turns(Inverse::Asin);
+        /// Inverse cosine in half turns, between 0 and 1.
+        acos_pi_round => inverse_turns(Inverse::Acos);
+        /// Inverse tangent in half turns. Infinities give ±½ exactly.
+        atan_pi_round => inverse_turns(Inverse::Atan);
     }
 }
 
@@ -1393,3 +1644,60 @@ operations! {
         atanh_round => inverse(Inverse::Atanh);
     }
 }
+
+operations! {
+    /// Directed Gaussian functions on BID and DPD formats.
+    /// At either signed zero the two normal probabilities are exactly 1/2.
+    /// Forward functions have exact limits at infinity. Inverse functions
+    /// signal division by zero at poles and invalid operation outside
+    /// their domains. Finite nontrivial inverses require a verified bracket.
+    ///
+    /// ```
+    /// use numkit::{Bid64, DecimalGaussianRound, Rounding};
+    /// fn tail<T: DecimalGaussianRound>(x: T) -> T {
+    ///     x.normal_sf_round(Rounding::HalfEven).0
+    /// }
+    /// let x = "20".parse::<Bid64>()?;
+    /// assert_eq!(x.normal_cdf_round(Rounding::HalfEven).0, Bid64::ONE);
+    /// assert_eq!(tail(x).to_string(), "2.753624118606234E-89");
+    /// # Ok::<(), numkit::ParseError>(())
+    /// ```
+    DecimalGaussianRound {
+        /// Gaussian error function. Preserve both sign and exponent of zero.
+        erf_round => error_function(false);
+        /// Complementary error function. Compute the positive tail directly.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding};
+        /// let x = "10".parse::<Bid64>()?;
+        /// assert_eq!(x.erf_round(Rounding::HalfEven).0, Bid64::ONE);
+        /// assert_eq!(x.erfc_round(Rounding::HalfEven).0.to_string(), "2.088487583762545E-45");
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        erfc_round => error_function(true);
+        /// Standard normal cumulative probability Φ(x).
+        normal_cdf_round => normal(normal::Normal::Cdf);
+        /// Standard normal survival probability Φ(−x), with a direct small tail.
+        normal_sf_round => normal(normal::Normal::Sf);
+        /// Standard normal density exp(−x²/2)/√(2π).
+        normal_pdf_round => normal(normal::Normal::Pdf);
+        /// Standard normal quantile on [0, 1]. Its value at 1/2 is +0.
+        ///
+        /// ```
+        /// use numkit::{Bid64, Rounding, Status};
+        /// let p = "0.975".parse::<Bid64>()?;
+        /// let (z, f) = p.normal_inv_round(Rounding::HalfEven);
+        /// assert_eq!(z.to_string(), "1.959963984540054");
+        /// assert_eq!(f, Status::INEXACT | Status::ROUNDED);
+        /// # Ok::<(), numkit::ParseError>(())
+        /// ```
+        normal_inv_round => quantile(normal::Quantile::Normal);
+        /// Inverse error function on [−1, 1]. Preserve sign and exponent of zero.
+        erf_inv_round => quantile(normal::Quantile::Erf);
+        /// Inverse complementary error function on [0, 2]. Its value at one is +0.
+        erfc_inv_round => quantile(normal::Quantile::Erfc);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,21 +1,28 @@
 # Real hypergeometric series
 
 The [Decimal context methods](../../crates/numkit/src/math/hypergeometric.rs)
-with `alloc` take the upper parameters first, then the lower parameter c
+with `special` take the upper parameters first, then the lower parameter c
 and finally the argument x.
 
 | Method | Function | Nonterminating range |
 | --- | --- | --- |
-| `hyp0f1(c, x)` | Confluent hypergeometric limit ₀F₁ | −16 ≤ x ≤ 16 |
-| `hyp1f1(a, c, x)` | Kummer ₁F₁ | −16 ≤ x ≤ 16 |
-| `hyp2f1(a, b, c, x)` | Gauss ₂F₁ | −1/2 ≤ x ≤ 1/2 |
+| `hyp0f1(c, x)` | Confluent hypergeometric limit ₀F₁ | all finite x |
+| `hyp1f1(a, c, x)` | Kummer ₁F₁ | all finite x |
+| `hyp2f1(a, b, c, x)` | Gauss ₂F₁ | −1 < x < 1 |
 
-For nonterminating series each parameter has magnitude at most 16.
-Terminating polynomials allow parameters and arguments of magnitude up
-to 64. Nontrivial inputs require at most 64 coefficient digits per operand
-and a minimum nonzero magnitude of 10⁻⁶⁴. Out-of-range inputs return a
-quiet NaN with `INSUFFICIENT_STORAGE`. NaNs propagate normally. Infinite
-operands signal `INVALID_OPERATION`.
+Terminating polynomials accept any finite argument. Parameters must be
+finite. The methods check the decimal widths required for the exact
+shifts and products before aligning distant exponents. For degree n and
+a common decimal grid of width w including shifts, each term ratio has
+at most five rational factors with components below 10^w. Using the
+product of denominators as a common denominator gives a bound of
+5nw + digits(n+1) digits for partial sums, before cross multiplication.
+The implementation probes storage using conservative bounds.
+
+The recurrence indices and polynomial degrees must fit in a u32. A
+refused allocation, unsupported range or exhausted recurrence index
+returns a quiet NaN with `INSUFFICIENT_STORAGE`. NaNs propagate normally.
+Infinite operands signal `INVALID_OPERATION`.
 
 ## Termination and poles
 
@@ -35,6 +42,16 @@ over cancelling coincident parameters. For example ₁F₁(−1; −1; 2)
 equals 1 + 2 in this convention. The method forms the exact rational sum
 and converts it once with the caller's context.
 
+For a nonterminating ₁F₁ with a = c, evaluate exp(x) directly.
+Otherwise Kummer's transformation gives
+₁F₁(a; c; x) = exp(x) ₁F₁(c−a; c; −x). When c−a = −n is a negative
+integer the transformed polynomial can prove an exact zero. For positive
+integral c, multiplying by the rising product (c)ₙ makes the polynomial
+monic with integer coefficients. The coefficient at degree k < n is
+binomial(n,k) (c+k)ₙ₋ₖ, divisible by n!/k!. A rational root x must
+therefore be an integer with n dividing xⁿ. This necessary condition
+can reject a root without expanding the entire polynomial.
+
 For a nonterminating ₂F₁ in range, Euler's transformation can also yield
 a rational result. If c − a or c − b is a nonpositive integer, the
 implementation evaluates the terminating polynomial in
@@ -50,25 +67,43 @@ to the original series. Rational conversions
 follow the usual rules, including invalid operation for a repeating
 quotient under unlimited precision.
 
+In finite precision, an exact transform may require many more terms
+or power factors than the original series. If the geometric bound
+below is already available at that index, try the original series
+first. Revisit the transform once the working precision reaches its
+cost. Exact contexts try it directly. Postponement never certifies
+a value or discards a possible zero.
+
 ## Tail bounds
 
-Otherwise the solver requires at most 128 requested digits. It forms
+Otherwise the solver requires positive finite precision. It forms
 each ratio's numerator and denominator exactly. Directed term bounds use
 positive magnitudes with the signs applied separately to the running sum.
 
-For k ≥ 128 each shifted parameter lies between 7k/8 and 9k/8. The
-absolute ratio for ₂F₁ is then at most (9/8)² / (2 × 7/8) = 81/112.
-The bounds for ₁F₁ and ₀F₁ are at most 16 × 9/(7k) and 128/(7k²)
-respectively. All three are below 3/4. The tail has the first omitted
-term's sign, including for alternating terms, and at most four times its
-magnitude.
+Let j ≥ 1 be the index of the first omitted term. Require j + c > 0
+and j + a > 0 for every upper parameter. For every i ≥ j the absolute
+ratio of term i+1 to term i is at most N/D, where
 
-Both endpoints of the resulting interval must round to the same value
-and inexact flags. The working precision starts 32 digits above the
-request and doubles up to 512 digits. Each attempt allows 4,096 recurrence
-steps. Unresolved rounding, including unrecognized exact values, returns
-a quiet NaN with `INSUFFICIENT_STORAGE`. These bounds have no formal proof
-of correct rounding.
+```text
+N = |x| product_(upper a) (j + max(a, 0))
+D = j (j + min(c, 0)).
+```
+
+Indeed, replacing i+1 by i in the denominator only increases the ratio.
+Divide numerator and denominator by i². Each upper factor is bounded by
+1 + max(a, 0)/i, with 1/i for each missing factor. All are nonincreasing.
+The denominator is at least 1 + min(c, 0)/i, which is nondecreasing.
+These inequalities give a uniform bound at j even when the early terms
+shrink before growing again. Once N < D the remaining sum has magnitude
+at most |t_j| D/(D−N). Its sign is that of t_j because the terms either
+all agree in sign or alternate with strictly decreasing magnitude.
+
+Both endpoints must round to the same value with the same inexact
+flags, and the interval must exclude that rounded value. The working
+precision starts 32 digits above the request and doubles on retry.
+Unresolved rounding, including unrecognized exact values, returns
+a quiet NaN with `INSUFFICIENT_STORAGE`. Convergence can be slow near
+the boundary of the unit disk.
 
 The [tests](../../crates/numkit/tests/hypergeometric.rs) compare the three
 functions with [mpmath references](../../tools/hypergeometric.py) computed

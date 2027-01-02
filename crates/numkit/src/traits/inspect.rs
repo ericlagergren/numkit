@@ -1,10 +1,10 @@
-//! Decimal digit queries. Positions count powers of ten from the units digit.
+//! Digit queries. Positions count powers of the native radix from the units digit.
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use alloc::vec::Vec;
 use core::iter::FusedIterator;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::Decimal;
 use crate::{
     Bid32, Bid64, Bid96, Bid128, Bid256, Compact64, DotNetDecimal, Dpd32, Dpd64, Dpd96, Dpd128,
@@ -94,7 +94,9 @@ impl FusedIterator for Digits {}
 /// assert!(x.fits_precision_scale(2, 3));
 /// # Ok::<(), numkit::ParseError>(())
 /// ```
-pub trait DecimalInspect {
+pub trait Inspect {
+    /// Radix of the coefficient digits and their exponents.
+    const RADIX: u8 = 10;
     /// Digits from most to least significant.
     type DigitIter: DoubleEndedIterator<Item = u8> + ExactSizeIterator + FusedIterator;
     /// Iterate the coefficient including stored trailing zeros.
@@ -115,9 +117,9 @@ pub trait DecimalInspect {
     fn fractional_digits(&self) -> u64;
     /// Coefficient length after removing trailing zeros, one for zero.
     fn significant_digits(&self) -> usize;
-    /// Number of removable decimal zeros in a nonzero coefficient.
+    /// Number of removable trailing zeros in a nonzero coefficient.
     fn trailing_zeros(&self) -> usize;
-    /// Digit at 10^position, zero outside a finite coefficient.
+    /// Digit at radix^position, zero outside a finite coefficient.
     fn digit_at(&self, position: i64) -> Option<u8>;
     /// Whether the value is ten raised to an integer power.
     fn is_power_of_ten(&self) -> bool;
@@ -195,7 +197,7 @@ macro_rules! inspect {
                 } else { 0 })
             }
         }
-        impl$(<$(const $s:i16),+>)? DecimalInspect for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Inspect for $t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             type DigitIter = $iter;
             inspect!(@borrowed $t);
             fn digits(&self) -> Self::DigitIter { Self::digits(self) }
@@ -305,10 +307,10 @@ bounded!(Scaled128, compact);
 bounded!(Scaled256, wide);
 bounded!(DotNetDecimal, compact);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 inspect!(Decimal, alloc::vec::IntoIter<u8>, [const]);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     /// Stored exponent for the common queries.
     const fn inspect_exp(&self) -> i64 {

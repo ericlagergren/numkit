@@ -1,19 +1,25 @@
 //! Decimal literals, formatting and JSON input.
 
+mod plain;
 use alloc::string::String;
 use core::{
     fmt::{self, Write},
     str::FromStr,
 };
 
-use crate::{Context, Decimal, Kind, MAX_EXPONENT, MAX_PRECISION, ParseError, Small, coeff::Coeff};
+#[cfg(has_allocator_api)]
+use crate::allocator::{Allocator, Global};
+use crate::{Context, Decimal, Kind, MAX_EXPONENT, ParseError, Small, coeff::Coeff};
+
+/// Largest absolute stored exponent allowed for an exact literal.
+const LITERAL_EXPONENT: u64 = (MAX_EXPONENT + Context::MAX_PRECISION as i64) as u64;
 
 impl FromStr for Decimal {
     type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, ParseError> {
         let x = Self::scan(s)?;
-        if x.exp.unsigned_abs() > (MAX_EXPONENT + MAX_PRECISION as i64) as u64 {
+        if x.exp.unsigned_abs() > LITERAL_EXPONENT {
             return Err(ParseError);
         }
         Ok(x)
@@ -25,13 +31,60 @@ impl Decimal {
     /// saturates outside every context, so the caller must round the result
     /// or reject it.
     pub(crate) fn scan(s: &str) -> Result<Self, ParseError> {
-        // Up to 38 digits share the scanner of the bounded types.
-        if let Some((neg, n, exp)) = crate::literal::short_runtime(s) {
-            return Ok(Self::raw(neg, Small(n), exp));
+        Self::scan_in(
+            s,
+            #[cfg(has_allocator_api)]
+            Global,
+        )
+    }
+}
+
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
+    /// Parse exactly, allocating promoted coefficients in `allocator`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError`] for invalid syntax or an unsupported exponent.
+    #[cfg(has_allocator_api)]
+    pub fn parse_in(s: &str, allocator: A) -> Result<Self, ParseError> {
+        let x = Self::scan_in(s, allocator)?;
+        if x.exp.unsigned_abs() > LITERAL_EXPONENT {
+            return Err(ParseError);
         }
+        Ok(x)
+    }
+
+    /// Use the short scanner before collecting arbitrary-precision digits.
+    fn scan_in(s: &str, #[cfg(has_allocator_api)] allocator: A) -> Result<Self, ParseError> {
+        if let Some((neg, n, exp)) = crate::literal::short_runtime(s) {
+            return Ok(Self {
+                neg,
+                coeff: Small(n),
+                exp,
+                kind: Kind::Finite,
+                #[cfg(has_allocator_api)]
+                alloc: allocator,
+            });
+        }
+        Self::scan_full(
+            s,
+            #[cfg(has_allocator_api)]
+            allocator,
+        )
+    }
+
+    /// Validate the whole literal before collecting any coefficient words.
+    fn scan_full(s: &str, #[cfg(has_allocator_api)] allocator: A) -> Result<Self, ParseError> {
         let (neg, kind, s) = crate::literal::parse::prefix(s);
         if kind == Kind::Infinite {
-            return Ok(Self::INFINITY.with_sign(neg));
+            return Ok(Self {
+                neg,
+                kind,
+                exp: 0,
+                coeff: Small(0),
+                #[cfg(has_allocator_api)]
+                alloc: allocator,
+            });
         }
         let mut point = None;
         let mut count = 0usize;
@@ -55,19 +108,32 @@ impl Decimal {
         let exp = exponent
             .checked_sub((count - point.unwrap_or(count)) as i64)
             .ok_or(ParseError)?;
-        // The scan validated every byte before the exponent.
-        let digits = s.as_bytes().get(..end).ok_or(ParseError)?;
-        let coeff = Coeff::from_text(digits, count).ok_or(ParseError)?;
+        // A short coefficient still fits inline when a long exponent or
+        // special value prefix ruled out the short scanner on the input.
+        let digits = s.get(..end).ok_or(ParseError)?;
+        let coeff = if let Some((_, n, _)) = crate::literal::short_runtime(digits) {
+            Small(n)
+        } else {
+            Coeff::read_text(
+                digits.as_bytes(),
+                count,
+                #[cfg(has_allocator_api)]
+                allocator.clone(),
+            )
+            .ok_or(ParseError)?
+        };
         Ok(Self {
             neg,
             coeff,
+            #[cfg(has_allocator_api)]
+            alloc: allocator,
             exp,
             kind,
         })
     }
 }
 
-impl Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Decimal) {
     /// Build the unsigned significand and optional exponent before sign
     /// padding.
     fn render(
@@ -83,7 +149,7 @@ impl Decimal {
                 Kind::Quiet => "NaN",
                 _ => "sNaN",
             });
-            if self.coeff != Small(0) {
+            if !matches!(self.coeff, Small(0)) {
                 s.push_str(&self.coeff.decimal_string());
             }
             return Ok(s);
@@ -91,11 +157,18 @@ impl Decimal {
         // The formatter supplies the sign. Only explicit precision needs
         // a mutable, unsigned copy for rounding.
         let mut rounded;
-        let x = if let Some(p) = precision {
-            if p >= MAX_PRECISION {
+        let (digits, exp, zero) = if let Some(p) = precision {
+            if p >= Context::MAX_PRECISION {
                 return Err(fmt::Error);
             }
-            rounded = self.abs();
+            #[cfg(has_allocator_api)]
+            {
+                rounded = self.clone_in(Global).with_sign(false);
+            }
+            #[cfg(not(has_allocator_api))]
+            {
+                rounded = self.abs();
+            }
             if scientific.is_some() {
                 // Literals can carry exponents outside an arithmetic
                 // context. Round only the significand, then restore the
@@ -105,33 +178,35 @@ impl Decimal {
                 rounded = Context::new(p + 1).map_err(|_| fmt::Error)?.round(&rounded);
                 rounded.exp += exp;
             } else {
-                let mut c = Context::UNLIMITED;
-                c.exact = false;
-                rounded = c.quantize(&rounded, p as i64);
+                let mut exact = Context::UNLIMITED;
+                rounded = exact.quantize(&rounded, p as i64);
                 if !rounded.is_finite() {
-                    // A fixed-point expansion would exceed the coefficient limit.
+                    // The allocator refused the fixed-point expansion.
                     return self.render(None, None, false);
                 }
             }
-            &rounded
+            (
+                rounded.coeff.decimal_string(),
+                rounded.exp,
+                rounded.is_zero(),
+            )
         } else {
-            self
+            (self.coeff.decimal_string(), self.exp, self.is_zero())
         };
-        let digits = x.coeff.decimal_string();
-        let adjusted = x.exp + digits.len() as i64 - 1;
-        let sci = scientific.is_some() || x.exp > 0 || adjusted < -6 && precision.is_none();
+        let adjusted = exp + digits.len() as i64 - 1;
+        let sci = scientific.is_some() || exp > 0 || adjusted < -6 && precision.is_none();
         let mut e = if sci { adjusted } else { 0 };
-        if scientific.is_some() && x.is_zero() {
+        if scientific.is_some() && zero {
             e = 0;
         }
         if engineering && sci {
-            e = if x.is_zero() {
+            e = if zero {
                 (e + 2).div_euclid(3) * 3
             } else {
                 e.div_euclid(3) * 3
             };
         }
-        let pos = if scientific.is_some() && x.is_zero() {
+        let pos = if scientific.is_some() && zero {
             1
         } else {
             adjusted - e + 1
@@ -179,19 +254,14 @@ impl Decimal {
 
     /// Expand a positive exponent in fixed-point notation. The zeros are
     /// only text, so do not build and convert the integer they belong to.
-    /// Return `None` for other values and beyond the coefficient limit.
     fn expand(&self, precision: usize) -> Option<String> {
-        if !self.is_finite()
-            || self.is_zero()
-            || self.exp <= 0
-            || precision >= MAX_PRECISION
-            || self.adjusted() >= (MAX_PRECISION - precision) as i64
-        {
+        if !self.is_finite() || self.is_zero() || self.exp <= 0 {
             return None;
         }
+        let zeros = usize::try_from(self.exp).ok()?;
+        let padding = zeros.checked_add(precision)?.checked_add(1)?;
         let mut s = self.coeff.decimal_string();
-        let zeros = self.exp as usize;
-        s.reserve_exact(zeros + precision + 1);
+        s.try_reserve_exact(padding).ok()?;
         s.extend(core::iter::repeat_n('0', zeros));
         if precision > 0 {
             s.push('.');
@@ -214,7 +284,7 @@ impl Decimal {
     }
 }
 
-impl fmt::Display for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::Display for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Write an inline coefficient from a stack buffer. An explicit
         // precision has other limits here than for the bounded types.
@@ -229,13 +299,13 @@ impl fmt::Display for Decimal {
     }
 }
 
-impl fmt::LowerExp for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::LowerExp for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.format(f, Some('e'))
     }
 }
 
-impl fmt::UpperExp for Decimal {
+impl<#[cfg(has_allocator_api)] A: Allocator + Clone> fmt::UpperExp for allocated!(A, Decimal) {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.format(f, Some('E'))
     }

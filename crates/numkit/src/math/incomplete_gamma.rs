@@ -1,14 +1,13 @@
 //! Regularized lower and upper incomplete gamma functions.
 //! See docs/math/incomplete-gamma.md for the series, tails and work limits.
 
-use super::Work;
-use crate::{BigInt, Context, Decimal, DecimalOperand, Status};
+use super::{Work, reflected};
+use crate::{BigInt, Context, Decimal, Operand, Status};
 
 mod distribution;
+pub(crate) mod integer;
 mod inverse;
-
-/// Stop a slow series or continued fraction explicitly.
-const STEP_LIMIT: usize = 65_536;
+mod poisson;
 
 /// Which probability was evaluated directly.
 #[derive(Clone, Copy, PartialEq)]
@@ -34,7 +33,7 @@ impl Work {
         let unit = self.one();
         let mut term = unit.clone();
         let mut sum = term.clone();
-        for k in 1..=STEP_LIMIT {
+        for k in 1..=usize::MAX {
             term = self.div(&self.mul(&term, x), &(a + &unit * k));
             sum += &term;
             if k >= 2 && self.below(&term, n + 8) {
@@ -57,7 +56,7 @@ impl Work {
         let unit = self.one();
         let mut term = unit.clone();
         let mut sum = BigInt::ZERO;
-        for k in 1..=STEP_LIMIT {
+        for k in 1..=usize::MAX {
             term = self.mul(&term, x) / k;
             let add = self.div(&term, &(a + &unit * k));
             if k % 2 == 1 {
@@ -90,7 +89,7 @@ impl Work {
         let mut h = self.div(&unit, &b);
         let mut d = None;
         let mut stable = 0;
-        for k in 1..=STEP_LIMIT {
+        for k in 1..=usize::MAX {
             let weight = (a - &unit * k) * k;
             if weight == BigInt::ZERO {
                 return Some(h);
@@ -127,13 +126,6 @@ impl Work {
         }
     }
 
-    /// Evaluate at n significant digits plus the scale and reduction guards.
-    fn gamma_tail(&self, a: &Decimal, x: &Decimal, n: usize) -> Option<(Decimal, Tail)> {
-        let shape = self.fixed(a);
-        let log = self.mul(&shape, &self.ln(x)) - self.gamma_normalizer(a, &shape);
-        self.gamma_tail_at(&shape, x, log, n)
-    }
-
     /// Evaluate from a ln x − ln Γ(a+1), so inversion can reuse the
     /// shape-dependent constant and work in the logarithmic coordinate.
     fn gamma_tail_at(
@@ -149,7 +141,12 @@ impl Work {
             return self.gamma_corner(shape, &arg, &log, n);
         }
         log -= &arg;
-        if *shape >= one && arg < shape + one {
+        // In the proposal only, the fraction converges very slowly just
+        // above 1. Spend some spare digits on the lower series instead.
+        // The separate forward check still determines acceptance.
+        if (*shape >= one && arg < shape + &one)
+            || (shape * 1000u32 >= one && arg < &one * ((self.places - n) / 4))
+        {
             let sum = self.gamma_series(shape, &arg, n)?;
             Some((self.gamma_scale(&log, &sum), Tail::Lower))
         } else {
@@ -163,8 +160,9 @@ impl Context {
     /// Regularized lower incomplete gamma P(a,x), the integral of
     /// t^(a−1) exp(−t) from zero to x divided by Γ(a).
     ///
-    /// Requires finite a > 0 and x ≥ 0, including +∞. Uses guard digits
-    /// and the context rounding mode. See [`Self::gamma_q`] for work limits.
+    /// Requires finite a > 0 and x ≥ 0, including +∞. Uses directed
+    /// bounds in the context's rounding mode. At a = 1, round −expm1(−x)
+    /// with certified bounds. See [`Self::gamma_q`] for working limits.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -174,7 +172,7 @@ impl Context {
     /// assert_eq!(cx.gamma_q(&one, &one).to_string(), "0.36787944");
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
-    pub fn gamma_p(&mut self, a: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    pub fn gamma_p(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Lower)
     }
 
@@ -182,39 +180,44 @@ impl Context {
     /// infinity divided by Γ(a). The domain is finite a > 0 and x ≥ 0,
     /// including +∞. Both endpoints are exact.
     ///
-    /// General results are guarded approximations. Exact contexts, more
-    /// than 512 requested digits, shapes above one million, failure to
-    /// converge in 65,536 steps or unresolved rounding signal
-    /// [`Status::INSUFFICIENT_STORAGE`] after endpoint handling.
-    pub fn gamma_q(&mut self, a: &impl DecimalOperand, x: &impl DecimalOperand) -> Decimal {
+    /// At a = 1, round exp(−x) using [`Self::exp_certified`]. Integer
+    /// shapes through 64 use a finite sum or a positive series. Other shapes
+    /// use a positive series or an enclosed continued fraction.
+    /// After endpoint handling, an exact context or exhausted working
+    /// precision or storage signals [`Status::INSUFFICIENT_STORAGE`].
+    pub fn gamma_q(&mut self, a: &impl Operand, x: &impl Operand) -> Decimal {
         self.regularized_gamma(&a.as_decimal(), &x.as_decimal(), Tail::Upper)
     }
 
-    /// At a small integer shape k the first term is x^k/k!. The
-    /// true P lies strictly below it with relative error less than x.
-    /// Use the side only if the coefficient is short and exact, or
-    /// for k=1 if x² is smaller than the input quantum.
+    /// Evaluate the exact leading term x^k/k! for a small integer shape.
+    /// For positive x, P(k,x) lies strictly below it.
     fn gamma_leading_term(&self, a: &Decimal, x: &Decimal) -> Option<Decimal> {
         let k = u32::try_from(a).ok()?;
-        if k == 1 && 2 * (x.adjusted() + 1) <= x.exp {
-            return Some(x.clone());
-        }
-        if k > 64 {
+        if !(1..=64).contains(&k) {
             return None;
         }
-        let mut guard = Self {
-            p: self.p + 4,
-            ..Self::DEFAULT
-        };
+        let digits = x.precision().checked_add(2)?.checked_mul(k as usize)?;
+        if !crate::coeff::fits(digits as u64) {
+            return None;
+        }
+        let mut exact = Self::UNLIMITED;
         let mut term = Decimal::ONE;
         for i in 1..=k {
-            term = guard.mul(&term, x);
-            term = guard.div(&term, &Decimal::from(i));
-            if !term.is_finite() || term.is_zero() || guard.status().contains(Status::INEXACT) {
+            term = exact.mul_div(&term, x, &Decimal::from(i));
+            if !term.is_finite() || term.is_zero() || exact.status().contains(Status::INEXACT) {
                 return None;
             }
         }
         Some(term)
+    }
+
+    /// Round the negation once, reflecting all sign-sensitive modes.
+    fn reflected_result(&mut self, f: impl FnOnce(&mut Self) -> Decimal) -> Decimal {
+        let mut c = self.with_rounding(reflected(self.rounding));
+        c.clear_status();
+        let y = f(&mut c);
+        self.raise(c.status());
+        if y.is_nan() { y } else { -y }
     }
 
     /// Select a direct tail before rounding either answer.
@@ -232,19 +235,25 @@ impl Context {
                 self.round(&Decimal::ONE)
             };
         }
-        if self.exact || self.p > 512 || *a > Decimal::from(1_000_000) {
+        if *a == Decimal::ONE {
+            let neg_x = -x;
+            return if want == Tail::Lower {
+                self.reflected_result(|c| c.exp_m1_certified(&neg_x))
+            } else {
+                self.exp_certified(&neg_x)
+            };
+        }
+        if let Ok(n @ 2..=64) = u32::try_from(a) {
+            return self.integer_gamma(n, x, want);
+        }
+        if !self.refinable() {
             return self.limit();
         }
-        if x.adjusted() < -(self.p as i64 + 8) && *a >= Decimal::ONE {
+        if want == Tail::Upper && x.adjusted() < -(self.p as i64 + 8) && *a > Decimal::ONE {
             // P ≤ x^a/Γ(a+1) ≤ x, strictly positive even after underflow.
-            if want == Tail::Upper {
-                return self.near(&Decimal::ONE, true);
-            }
-            if let Some(lead) = self.gamma_leading_term(a, x) {
-                return self.near(&lead, true);
-            }
+            return self.near(&Decimal::ONE, true);
         }
-        if x.adjusted() >= 19 {
+        if x.adjusted() >= 19 && a.adjusted() < x.adjusted() - 1 {
             // Markov's inequality gives Q ≤ 2^a exp(−x/2).
             return if want == Tail::Upper {
                 self.extreme(false, false)
@@ -252,45 +261,8 @@ impl Context {
                 self.near(&Decimal::ONE, true)
             };
         }
-        for n in [self.p + 40, 2 * self.p + 80] {
-            // Q(a,x) vanishes linearly at a=0 for fixed positive x.
-            // For tiny a, move it up by whole decades, then undo the shift.
-            let extra = (-a.adjusted()).clamp(0, n as i64 + 24);
-            let shift = (-a.adjusted() - extra).max(0);
-            let mut shape = a.clone();
-            shape.exp += shift;
-            let w = Work::new(n + 48 + extra as usize);
-            let Some((mut z, direct)) = w.gamma_tail(&shape, x, n) else {
-                break;
-            };
-            if shift > 0 {
-                if direct != Tail::Upper {
-                    return self.limit();
-                }
-                z.exp -= shift;
-            }
-            if z.neg || z.is_zero() || z >= Decimal::ONE {
-                continue;
-            }
-            if direct != want {
-                if z.adjusted() < -(self.p as i64 + 8) {
-                    return self.near(&Decimal::ONE, true);
-                }
-                let mut exact = Self::UNLIMITED;
-                z = exact.sub(&Decimal::ONE, &z);
-            }
-            if !z.is_finite() || z.precision() < self.p + 16 {
-                continue;
-            }
-            let cut = z.precision().saturating_sub(n - 8) as i64;
-            if cut > 0 {
-                z.coeff = z.coeff.discard(cut, false).0;
-                z.exp += cut;
-            }
-            if self.certain(&z) {
-                return self.approximate(z, false);
-            }
-        }
-        self.limit()
+        self.refine_positive(true, |c| {
+            super::probability::gamma(c, x, a, want == Tail::Upper)
+        })
     }
 }

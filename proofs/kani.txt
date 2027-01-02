@@ -1,0 +1,55 @@
+alloc coeff::radix::proofs::radix_add - 5
+alloc coeff::radix::proofs::radix_difference_contract -
+alloc coeff::radix::proofs::radix_domain -
+alloc coeff::radix::proofs::radix_sub - 5
+alloc coeff::radix::proofs::radix_sum_contract -
+both fixed::numeric::numeric_bounds 33
+both fixed::numeric::numeric_compact_arithmetic 33
+both fixed::numeric::numeric_kernel_boundary 33
+both fixed::numeric::numeric_sign_extension 33
+both fixed::scaled256::direct_sum_preserves_scale 33
+both fixed::scaled256::scaled256_layout -
+both fixed::scaled256::scaled256_storage -
+both fixed::scaled256::short_sign_extension -
+both fixed::scaled::proofs::compact64_roundtrip -
+both fixed::scaled::proofs::direct_signed_sums -
+both fixed::scaled::proofs::runtime_candidate -
+both fixed::scaled::proofs::runtime_fields -
+both fixed::scaled::proofs::scaled128_storage -
+both fixed::scaled::proofs::short_mixed_sums -
+both fixed::scaled::proofs::signed_at 1 9
+both fixed::sign::decimal_sign_bit -
+both fixed::sign::signed_magnitude -
+both fixed::wide::proofs::add_sub_256 33
+both fixed::wide::proofs::fused_alignment 10
+both fixed::wide::proofs::narrow_256 65
+both fixed::wide::proofs::signed_words_256 33
+both interchange::context::interchange_scope_flags -
+both interchange::reductions::reduction_signed_bin -
+both limbs::proofs::digits_in_eight_limbs 9
+both limbs::proofs::digits_in_four_limbs 5
+both limbs::proofs::digits_in_two_limbs 3
+both limbs::steps::proofs::powers_of_ten 21
+both limbs::steps::proofs::rounded_up -
+both limbs::steps::proofs::wrapped_pairs -
+both limbs::steps::proofs::wrapped_words -
+both proofs::add_sub_128 -
+both proofs::add_sub_32 3
+both proofs::add_sub_64 3
+both proofs::add_sub_96 3
+both proofs::compact_digits -
+both proofs::fixed96_all_signed_inputs -
+both proofs::half_even_from_lean -
+both proofs::increment_all_modes -
+both proofs::interchange::bid128 16
+both proofs::interchange::bid32 16
+both proofs::interchange::bid64 16
+both proofs::interchange::bid96 16
+both proofs::net_all_bit_patterns -
+both proofs::signed_magnitudes -
+both proofs::wide::digit_interval 10 4
+both proofs::wide::representation 65
+both proofs::fixed64_checked_add - 3
+both proofs::saturated_exponent 23 3
+both proofs::fixed64_zero_divisor 4 3
+both proofs::fixed32_double 5 3

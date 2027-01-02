@@ -131,7 +131,7 @@ fn zeros_and_quanta() {
     assert_eq!(x.min(y), x);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn arbitrary_precision() {
     use numkit::Decimal;
@@ -145,7 +145,7 @@ fn arbitrary_precision() {
 
 #[test]
 fn extrema_keep_both_signs_of_zero() -> Result<(), numkit::ConversionError> {
-    use numkit::DecimalArithmetic;
+    use numkit::Arithmetic;
     let negative = Interval::singleton(Bid32::ZERO.try_neg()?)?;
     let positive = Interval::singleton(Bid32::ZERO)?;
     for (a, b) in [(negative, positive), (positive, negative)] {

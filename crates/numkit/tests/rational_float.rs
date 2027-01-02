@@ -1,7 +1,9 @@
 //! Minimal round-trip fractions under binary nearest-even rounding.
 
-#[cfg(feature = "alloc")]
-use numkit::{BigInt, BigUint, Decimal, Rational};
+#[cfg(feature = "apr")]
+use numkit::Rational;
+#[cfg(all(feature = "apd", feature = "apr"))]
+use numkit::{BigInt, BigUint, Decimal};
 use numkit::{
     ConversionError::{self, NonFinite, Range},
     Rational32, Rational64, Rational128, Rational256,
@@ -18,7 +20,7 @@ fn common_inputs() -> Result<(), ConversionError> {
     for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert_eq!(Rational32::from_f32_simplest(x), Err(NonFinite));
         assert_eq!(Rational256::from_f64_simplest(x.into()), Err(NonFinite));
-        #[cfg(feature = "alloc")]
+        #[cfg(feature = "apr")]
         {
             assert_eq!(Rational::from_f32_simplest(x), Err(NonFinite));
             assert_eq!(Rational::from_f64_simplest(x.into()), Err(NonFinite));
@@ -96,7 +98,7 @@ fn exhaustive_small_denominators() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn extreme_values() -> Result<(), ConversionError> {
     let x = Rational::from_f64_simplest(0.1)?;
@@ -122,7 +124,7 @@ fn extreme_values() -> Result<(), ConversionError> {
     Ok(())
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(all(feature = "apd", feature = "apr"))]
 #[test]
 fn neighboring_floats() -> Result<(), ConversionError> {
     // Independently decode the target and both neighbors through Decimal.

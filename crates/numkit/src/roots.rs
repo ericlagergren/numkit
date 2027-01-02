@@ -6,18 +6,18 @@
 
 use core::cmp::Ordering;
 
-#[cfg(feature = "alloc")]
+use crate::{Arithmetic, ConversionError, Interval, IntervalEndpoint, Mean};
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Status};
-use crate::{ConversionError, DecimalArithmetic, DecimalMean, Interval, IntervalEndpoint};
 
-/// Reason a polynomial root search stopped.
+/// Reason a bracketed root search stopped.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum RootStop {
     /// An exact zero was established.
     Exact,
     /// No strictly interior midpoint was obtained in the current format.
     Resolution,
-    /// The outward-rounded polynomial enclosure straddled or touched zero.
+    /// The outward-rounded function enclosure straddled or touched zero.
     UncertainSign,
     /// The requested number of midpoint evaluations was reached.
     Limit,
@@ -45,14 +45,14 @@ pub struct RootBracket<T> {
 /// uses exact arithmetic subject to expansion limits.
 ///
 /// ```
-/// use numkit::{DecimalPolynomialRoot, RootStop, d64};
+/// use numkit::{PolynomialRoot, RootStop, d64};
 /// let c = [d64::ONE, d64::ZERO, "-2".parse()?];
 /// let r = d64::try_polyroot(&c, d64::ONE, "2".parse()?, 64)?;
 /// assert_ne!(r.stop, RootStop::Limit);
 /// assert!(r.lower < r.upper);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait DecimalPolynomialRoot: Sized {
+pub trait PolynomialRoot: Sized {
     /// Bisect until an exact root, a numerical limit or the iteration budget.
     ///
     /// # Errors
@@ -78,18 +78,20 @@ fn exact<T: Clone>(x: T, iterations: u32) -> RootBracket<T> {
 }
 
 /// An uncertain sign must never discard either half of the bracket.
-fn bisect<T: DecimalArithmetic>(
-    c: &[T],
+/// The coefficients or payments are only checked for finite values.
+pub(crate) fn bisect<'a, T: Arithmetic + 'a>(
+    c: impl IntoIterator<Item = &'a T>,
     mut lower: T,
     mut upper: T,
     limit: u32,
     sign: impl Fn(&T) -> Result<Option<Ordering>, ConversionError>,
     mean: impl Fn(&[T]) -> Result<T, ConversionError>,
 ) -> Result<RootBracket<T>, ConversionError> {
-    if c.is_empty() || lower > upper {
+    let mut c = c.into_iter().peekable();
+    if c.peek().is_none() || lower > upper {
         return Err(ConversionError::Invalid);
     }
-    if !lower.is_finite() || !upper.is_finite() || c.iter().any(|a| !a.is_finite()) {
+    if !lower.is_finite() || !upper.is_finite() || c.any(|a| !a.is_finite()) {
         return Err(ConversionError::NonFinite);
     }
     let left = sign(&lower)?;
@@ -131,7 +133,7 @@ fn bisect<T: DecimalArithmetic>(
     })
 }
 
-impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
+impl<T: IntervalEndpoint + Mean> PolynomialRoot for T {
     fn try_polyroot(
         c: &[T],
         lower: T,
@@ -165,42 +167,54 @@ impl<T: IntervalEndpoint + DecimalMean> DecimalPolynomialRoot for T {
     }
 }
 
-#[cfg(feature = "alloc")]
-impl DecimalPolynomialRoot for Decimal {
-    fn try_polyroot(
-        c: &[Self],
-        lower: Self,
-        upper: Self,
-        limit: u32,
-    ) -> Result<RootBracket<Self>, ConversionError> {
-        bisect(
-            c,
-            lower,
-            upper,
-            limit,
-            |x| exact_sign(c, x).map(Some),
-            Self::mean_exact,
-        )
-    }
-}
+/// Both arbitrary-precision types can bisect using exact midpoints.
+#[cfg(feature = "apd")]
+macro_rules! arbitrary {
+    ($ty:ty, $cx:ty, $sign:ident) => {
+        impl PolynomialRoot for $ty {
+            fn try_polyroot(
+                c: &[Self],
+                lower: Self,
+                upper: Self,
+                limit: u32,
+            ) -> Result<RootBracket<Self>, ConversionError> {
+                bisect(
+                    c,
+                    lower,
+                    upper,
+                    limit,
+                    |x| $sign(c, x).map(Some),
+                    Self::mean_exact,
+                )
+            }
+        }
 
-#[cfg(feature = "alloc")]
-/// Evaluate a point without accepting a rounded zero or a truncated sign.
-fn exact_sign(c: &[Decimal], x: &Decimal) -> Result<Ordering, ConversionError> {
-    let mut cx = Context::UNLIMITED;
-    let v = cx.polyval(x, c);
-    if !v.is_finite()
-        || cx
-            .status()
-            .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
-    {
-        return Err(ConversionError::Range);
-    }
-    v.partial_cmp(&Decimal::ZERO)
-        .ok_or(ConversionError::Invalid)
+        /// Evaluate a point without accepting a rounded zero or a truncated sign.
+        fn $sign(c: &[$ty], x: &$ty) -> Result<Ordering, ConversionError> {
+            let mut cx = <$cx>::UNLIMITED;
+            let v = cx.polyval(x, c);
+            if !v.is_finite()
+                || cx
+                    .status()
+                    .intersects(Status::INEXACT | Status::OVERFLOW | Status::INSUFFICIENT_STORAGE)
+            {
+                return Err(ConversionError::Range);
+            }
+            v.partial_cmp(&<$ty>::ZERO).ok_or(ConversionError::Invalid)
+        }
+    };
 }
+#[cfg(feature = "apd")]
+arbitrary!(Decimal, Context, exact_sign);
+#[cfg(feature = "apb")]
+arbitrary!(crate::binary::Float, crate::binary::Context, binary_sign);
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 mod isolate;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "poly")]
 pub use isolate::{IsolationStop, RootIsolation};
+
+#[cfg(feature = "poly")]
+mod rational;
+#[cfg(feature = "poly")]
+pub use rational::{RealRootIsolation, RealRootRegion};

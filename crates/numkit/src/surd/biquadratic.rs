@@ -1,9 +1,11 @@
 //! An explicit basis for a real extension of degree four.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use super::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational as Q};
+#[cfg(feature = "apd")]
+use super::{Context, Decimal, Interval};
+use super::{ConversionError, QuadraticSurd, Rational as Q};
 
 /// Exact real value `a + b√d + c√e + f√(de)` in a biquadratic field.
 ///
@@ -11,8 +13,9 @@ use super::{Context, ConversionError, Decimal, Interval, QuadraticSurd, Rational
 /// Thus the four coefficients are unique in the selected basis. Equality
 /// works across bases. Binary operations express the right operand in the
 /// left operand's basis, so an independent third radical can give
-/// [`ConversionError::Inexact`]. The size limit applies to each stored
-/// rational and polynomial coefficient. Intermediate rationals can be larger.
+/// [`ConversionError::Inexact`]. Limit component sizes for untrusted
+/// inputs. Repeated operations and exact polynomial coefficients can
+/// require large integers and exhaust memory.
 ///
 /// ```
 /// use numkit::{Biquadratic, Rational as Q};
@@ -66,20 +69,8 @@ fn norm(x: &Pair, y: &Pair, d: &Q, e: &Q) -> Pair {
     [a - c * e, b - f * e]
 }
 
-/// Bound storage after rational reduction.
-fn check(values: &[Q]) -> Result<(), ConversionError> {
-    for value in values {
-        if value.numerator_limbs().len() > Biquadratic::MAX_BITS / 64
-            || value.denominator_limbs().len() > Biquadratic::MAX_BITS / 64
-        {
-            return Err(ConversionError::Range);
-        }
-    }
-    Ok(())
-}
-
 impl Biquadratic {
-    /// Maximum bit length of either part of each stored rational.
+    /// Historical component bit limit, retained for compatibility and no longer enforced.
     pub const MAX_BITS: usize = 4096;
 
     /// Create a value with basis `[d,e]` and coefficients `[a,b,c,f]`.
@@ -87,10 +78,7 @@ impl Biquadratic {
     /// # Errors
     ///
     /// Nonpositive, square or dependent generators give `Invalid`.
-    /// Oversized coefficients or radicands give `Range`.
     pub fn new(basis: [Q; 2], terms: [Q; 4]) -> Result<Self, ConversionError> {
-        check(&basis)?;
-        check(&terms)?;
         let [d, e] = &basis;
         if d <= &Q::ZERO
             || e <= &Q::ZERO
@@ -108,13 +96,11 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Returns `Invalid` for rational or dependent inputs and `Range`
-    /// if the stored parts exceed [`Self::MAX_BITS`].
+    /// Returns `Invalid` for rational or dependent inputs.
     pub fn sum_surds(x: &QuadraticSurd, y: &QuadraticSurd) -> Result<Self, ConversionError> {
         let (a, d, s) = x.parts();
         let (b, e, t) = y.parts();
         let unit = |negative| if negative { -Q::ONE } else { Q::ONE };
-        check(&[a.clone(), b.clone()])?;
         Self::new([d.clone(), e.clone()], [a + b, unit(s), unit(t), Q::ZERO])
     }
 
@@ -129,12 +115,11 @@ impl Biquadratic {
     }
 
     /// Keep a previously validated basis.
-    fn with_terms(&self, terms: [Q; 4]) -> Result<Self, ConversionError> {
-        check(&terms)?;
-        Ok(Self {
+    fn with_terms(&self, terms: [Q; 4]) -> Self {
+        Self {
             basis: self.basis.clone(),
             terms,
-        })
+        }
     }
 
     /// Each nonzero radical must belong to one of the three square classes.
@@ -170,22 +155,22 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Returns `Inexact` outside this field or `Range` for oversized results.
+    /// Returns `Inexact` outside this field.
     pub fn checked_add(&self, rhs: &Self) -> Result<Self, ConversionError> {
         let [a, b, c, f] = &self.terms;
         let [u, v, w, z] = self.convert(rhs)?;
-        self.with_terms([a + u, b + v, c + w, f + z])
+        Ok(self.with_terms([a + u, b + v, c + w, f + z]))
     }
 
     /// Subtract in the receiver's basis.
     ///
     /// # Errors
     ///
-    /// Returns `Inexact` outside this field or `Range` for oversized results.
+    /// Returns `Inexact` outside this field.
     pub fn checked_sub(&self, rhs: &Self) -> Result<Self, ConversionError> {
         let [a, b, c, f] = &self.terms;
         let [u, v, w, z] = self.convert(rhs)?;
-        self.with_terms([a - u, b - v, c - w, f - z])
+        Ok(self.with_terms([a - u, b - v, c - w, f - z]))
     }
 
     /// Split the value into x + y√e.
@@ -195,7 +180,7 @@ impl Biquadratic {
     }
 
     /// Multiply x + y√e by u + v√e.
-    fn times(&self, [a, b, c, f]: [Q; 4]) -> Result<Self, ConversionError> {
+    fn times(&self, [a, b, c, f]: [Q; 4]) -> Self {
         let [d, e] = &self.basis;
         let (x, y) = self.split();
         let (u, v) = ([a, b], [c, f]);
@@ -210,9 +195,9 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Returns `Inexact` outside this field or `Range` for oversized results.
+    /// Returns `Inexact` outside this field.
     pub fn checked_mul(&self, rhs: &Self) -> Result<Self, ConversionError> {
-        self.times(self.convert(rhs)?)
+        Ok(self.times(self.convert(rhs)?))
     }
 
     /// Invert by taking the norm in each of two quadratic extensions.
@@ -231,22 +216,22 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Returns `DivisionByZero` at zero or `Range` for oversized results.
+    /// Returns `DivisionByZero` at zero.
     pub fn checked_recip(&self) -> Result<Self, ConversionError> {
-        self.with_terms(self.inverse()?)
+        Ok(self.with_terms(self.inverse()?))
     }
 
     /// Divide in the receiver's basis.
     ///
     /// # Errors
     ///
-    /// Rejects zero divisors, operands outside this field and oversized results.
+    /// Rejects zero divisors and operands outside this field.
     pub fn checked_div(&self, rhs: &Self) -> Result<Self, ConversionError> {
         let other = Self {
             basis: self.basis.clone(),
             terms: self.convert(rhs)?,
         };
-        self.times(other.inverse()?)
+        Ok(self.times(other.inverse()?))
     }
 
     /// Sign by a second comparison of squared magnitudes.
@@ -270,6 +255,12 @@ impl Biquadratic {
         }
     }
 
+    /// Compare exactly with a rational cut, which need not be stored
+    /// as a field element.
+    pub(crate) fn cmp_rational(&self, q: &Q) -> Ordering {
+        self.compare([q.clone(), Q::ZERO, Q::ZERO, Q::ZERO])
+    }
+
     /// Compare without a floating-point approximation.
     ///
     /// # Errors
@@ -285,7 +276,8 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Returns `Range` if a coefficient exceeds [`Self::MAX_BITS`].
+    /// Returns `Range` if the coefficient vector cannot be reserved.
+    /// Exact rational arithmetic can still exhaust memory.
     pub fn minimal_polynomial(&self) -> Result<Vec<Q>, ConversionError> {
         let [a, b, c, f] = &self.terms;
         let [d, e] = &self.basis;
@@ -295,10 +287,19 @@ impl Biquadratic {
         let k = c * c * e;
         let m = f * f * d * e;
         let n = [b, c, f].into_iter().filter(|x| **x != Q::ZERO).count();
-        let coefficients = if n == 0 {
-            vec![Q::ONE, -a]
+        let mut coefficients = Vec::new();
+        let len = match n {
+            0 => 2,
+            1 => 3,
+            _ => 5,
+        };
+        coefficients
+            .try_reserve_exact(len)
+            .map_err(|_| ConversionError::Range)?;
+        if n == 0 {
+            coefficients.extend([Q::ONE, -a]);
         } else if n == 1 {
-            vec![Q::ONE, -a * two, a * a - h - k - m]
+            coefficients.extend([Q::ONE, -a * two, a * a - h - k - m]);
         } else {
             // Eliminate √e, then √d. The polynomial is
             // (t² - 2at + A)² - 4d(bt + B)²
@@ -307,15 +308,14 @@ impl Biquadratic {
             let q = e * c * f - a * b;
             let l = -a * &two;
             let r = &four * d;
-            vec![
+            coefficients.extend([
                 Q::ONE,
                 &two * &l,
                 &l * &l + &two * &p - &r * b * b,
                 &two * (&l * &p - &r * b * &q),
                 &p * &p - &r * &q * &q,
-            ]
-        };
-        check(&coefficients)?;
+            ]);
+        }
         Ok(coefficients)
     }
 
@@ -325,16 +325,13 @@ impl Biquadratic {
     ///
     /// # Errors
     ///
-    /// Requires `lo < hi` and bounds within [`Self::MAX_BITS`].
+    /// Requires `lo < hi`.
     pub fn isolates(&self, lo: &Q, hi: &Q) -> Result<bool, ConversionError> {
         if lo >= hi {
             return Err(ConversionError::Invalid);
         }
-        check(core::slice::from_ref(lo))?;
-        check(core::slice::from_ref(hi))?;
         let inside = |x: &Self| {
-            let cmp = |q: &Q| x.compare([q.clone(), Q::ZERO, Q::ZERO, Q::ZERO]);
-            cmp(lo) == Ordering::Greater && cmp(hi) == Ordering::Less
+            x.cmp_rational(lo) == Ordering::Greater && x.cmp_rational(hi) == Ordering::Less
         };
         if !inside(self) {
             return Ok(false);
@@ -362,6 +359,7 @@ impl Biquadratic {
     /// # Errors
     ///
     /// Propagates failures to represent intermediate intervals in the context.
+    #[cfg(feature = "apd")]
     pub fn enclose(&self, cx: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
         let [a, b, c, f] = &self.terms;
         let [d, e] = &self.basis;

@@ -5,7 +5,7 @@
 //! A sum or product starts from its first term, so the identity is needed
 //! only for an empty iterator and need not be representable otherwise.
 
-use crate::{Bid32, ConversionError, DecimalConvert};
+use crate::{Bid32, ConversionError, Convert};
 
 /// Unwrap an operator's result, or panic at the caller of the operator.
 #[inline]
@@ -31,13 +31,13 @@ fn fail(e: ConversionError) -> ! {
 
 /// The value of an empty sum.
 #[track_caller]
-pub(crate) fn zero<T: DecimalConvert>() -> T {
+pub(crate) fn zero<T: Convert>() -> T {
     check(T::try_from_exact(&Bid32::ZERO))
 }
 
 /// The value of an empty product.
 #[track_caller]
-pub(crate) fn one<T: DecimalConvert>() -> T {
+pub(crate) fn one<T: Convert>() -> T {
     check(T::try_from_exact(&Bid32::ONE))
 }
 

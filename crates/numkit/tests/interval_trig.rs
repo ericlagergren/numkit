@@ -1,8 +1,8 @@
 //! Radian enclosures over quadrant crossings, narrow gaps and huge exponents.
 
 use numkit::{
-    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, DecimalConvert, DecimalTrigRound, Dpd32,
-    Dpd64, Dpd96, Dpd128, Dpd256, Fixed32, Interval, Rounding,
+    Bid32, Bid64, Bid96, Bid128, Bid256, ConversionError, Convert, DecimalTrigRound, Dpd32, Dpd64,
+    Dpd96, Dpd128, Dpd256, Fixed32, Interval, Rounding,
     Rounding::{Ceiling, Floor},
     Status,
 };
@@ -136,12 +136,12 @@ fn large_arguments_and_width_overflow() -> Test {
     point(-Dpd128::MAX)?;
     point(Bid256::parse_exact("1e32840")?)?;
     point(-Dpd256::parse_exact("1e32840")?)?;
-    #[cfg(feature = "alloc")]
+    #[cfg(feature = "apd")]
     {
         point(Bid256::MAX)?;
         point(-Dpd256::MAX)?;
     }
-    #[cfg(not(feature = "alloc"))]
+    #[cfg(not(feature = "apd"))]
     {
         let x = Interval::singleton(Bid256::MAX)?;
         assert_eq!(x.try_sin(), Err(ConversionError::Range));

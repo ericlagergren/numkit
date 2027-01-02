@@ -1,7 +1,7 @@
 //! Decoded fields of the formats of up to 128 bits.
 
 use crate::Kind;
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Decimal, Small};
 
 /// Decoded interchange fields shared by BID and DPD.
@@ -48,10 +48,12 @@ impl Decoded {
     }
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decoded {
     /// Extracts fields after rounding to an interchange context.
-    pub(crate) const fn from_rounded(x: &Decimal) -> Option<Self> {
+    pub(crate) const fn from_rounded<#[cfg(has_allocator_api)] A: crate::DecimalAllocator>(
+        x: &allocated!(A, Decimal),
+    ) -> Option<Self> {
         let Small(coeff) = x.coeff else { return None };
         Some(Self {
             neg: x.neg,
@@ -63,11 +65,6 @@ impl Decoded {
 
     /// Expands the fields without any additional rounding.
     pub(super) const fn decimal(self) -> Decimal {
-        Decimal {
-            neg: self.neg,
-            kind: self.kind,
-            exp: self.exp,
-            coeff: Small(self.coeff),
-        }
+        Decimal::from_fields(self.neg, Small(self.coeff), self.exp, self.kind)
     }
 }

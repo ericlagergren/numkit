@@ -1,8 +1,8 @@
 //! Rational expansion lengths and direct rounding to a signed decimal scale.
-#![cfg(feature = "alloc")]
+#![cfg(all(feature = "apd", feature = "apr"))]
 
 use numkit::{
-    BigUint, Context, ConversionError, Decimal, MAX_PRECISION, Rational, Rounding, Status,
+    BigUint, Context, ConversionError, Decimal, MAX_EXPONENT, Rational, Rounding, Status,
 };
 
 #[test]
@@ -95,17 +95,22 @@ fn signed_scales() -> Result<(), ConversionError> {
 
 #[test]
 fn limits() -> Result<(), ConversionError> {
-    let limit = MAX_PRECISION as i64;
+    // The exponent range of a decimal bounds the scale.
+    let limit = MAX_EXPONENT + Context::MAX_PRECISION as i64;
     for scale in [i64::MIN, -limit - 1, limit + 1, i64::MAX] {
         assert_eq!(
             Rational::ONE.to_decimal_scale(scale, Rounding::Up),
             Err(ConversionError::Range)
         );
     }
+    // The allocator cannot hold so many zeros.
     assert_eq!(
         Rational::from_integer(10).to_decimal_scale(limit, Rounding::Down),
         Err(ConversionError::Range)
     );
+    let (v, flags) = Rational::from_integer(10).to_decimal_scale(10_000_001, Rounding::Down)?;
+    assert_eq!((v.precision(), v.scale()), (10_000_003, 10_000_001));
+    assert_eq!((v, flags), (Decimal::from(10), Status::EMPTY));
     let (v, flags) = Rational::ONE.to_decimal_scale(-limit, Rounding::Ceiling)?;
     assert_eq!(v.mantissa(), Some(1));
     assert_eq!(v.scale(), -limit);

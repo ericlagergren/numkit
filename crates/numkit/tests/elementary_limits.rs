@@ -102,7 +102,7 @@ check! {
     dpd256 Dpd256;
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 #[test]
 fn large_exact_log10() -> Result<(), Box<dyn std::error::Error>> {
     use numkit::{Context, Decimal, Rounding, Status};

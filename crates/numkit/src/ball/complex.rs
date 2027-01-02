@@ -1,11 +1,18 @@
 //! Outward arithmetic for closed Cartesian products of two real balls.
 
+#[cfg(feature = "apb")]
+mod binary;
+mod sqrt;
+
 use super::{Ball, Context, ConversionError, Decimal, Interval, division::guarded};
-use crate::{Complex, Status};
+use crate::{Complex, FloatContext, Math, Status};
 
 /// An exact point needs no endpoint arithmetic. In particular, the
 /// radius's exponent should not force zero padding in an exact context.
-fn bounds(x: &Ball<Decimal>, work: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+fn bounds<T: Math>(
+    x: &Ball<T>,
+    work: &mut impl FloatContext<Value = T>,
+) -> Result<Interval<T>, ConversionError> {
     if x.is_singleton() {
         Interval::singleton(x.center.clone())
     } else {
@@ -15,10 +22,10 @@ fn bounds(x: &Ball<Decimal>, work: &mut Context) -> Result<Interval<Decimal>, Co
 
 /// Recenter a nonnegative interval. If rounding would introduce negative
 /// values, moving the center to the radius preserves the entire image.
-fn nonnegative(
-    image: Interval<Decimal>,
-    cx: &mut Context,
-) -> Result<Ball<Decimal>, ConversionError> {
+fn nonnegative<T: Math>(
+    image: Interval<T>,
+    cx: &mut impl FloatContext<Value = T>,
+) -> Result<Ball<T>, ConversionError> {
     let mut ball = Ball::from_interval_with(image, cx)?;
     if ball.center < ball.radius {
         ball.center = ball.radius.clone();
@@ -42,16 +49,16 @@ fn nonnegative(
 /// assert!(z.div_with(&z, &mut cx)?.contains(&Complex::new(Decimal::ONE, Decimal::ZERO)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-impl Complex<Ball<Decimal>> {
+impl<T: Math + From<i32>> Complex<Ball<T>> {
     /// Exact point membership, including both component boundaries.
     /// A nonfinite component is outside every box.
-    pub fn contains(&self, point: &Complex<Decimal>) -> bool {
+    pub fn contains(&self, point: &Complex<T>) -> bool {
         self.re.contains(&point.re) && self.im.contains(&point.im)
     }
 
     /// Whether this box contains the origin, including on its boundary.
     pub fn contains_zero(&self) -> bool {
-        self.re.contains(&Decimal::ZERO) && self.im.contains(&Decimal::ZERO)
+        self.re.contains(&T::from(0)) && self.im.contains(&T::from(0))
     }
 
     /// Exact componentwise inclusion of a closed box.
@@ -63,7 +70,9 @@ impl Complex<Ball<Decimal>> {
     pub fn overlaps(&self, other: &Self) -> bool {
         self.re.overlaps(&other.re) && self.im.overlaps(&other.im)
     }
+}
 
+impl Complex<Ball<Decimal>> {
     /// Enclose the componentwise sum, including both center rounding errors.
     ///
     /// # Errors
@@ -111,10 +120,13 @@ impl Complex<Ball<Decimal>> {
             Ball::product_pair(b, c, a, d, conjugate, cx)?,
         ))
     }
-
-    /// Keep the directed endpoints through division and square root.
-    /// Squaring an axis crossing zero must give lower bound zero.
-    fn squared(&self, work: &mut Context) -> Result<Interval<Decimal>, ConversionError> {
+}
+impl<T: Math> Complex<Ball<T>> {
+    /// Keep directed endpoints through division and square root.
+    fn squared(
+        &self,
+        work: &mut impl FloatContext<Value = T>,
+    ) -> Result<Interval<T>, ConversionError> {
         let re = bounds(&self.re, work)?.square_with(work)?;
         let im = bounds(&self.im, work)?.square_with(work)?;
         re.add_with(&im, work)
@@ -125,23 +137,31 @@ impl Complex<Ball<Decimal>> {
     /// # Errors
     ///
     /// Rejects unrepresentable intermediate bounds, centers or radii.
-    pub fn norm_sqr_with(&self, cx: &mut Context) -> Result<Ball<Decimal>, ConversionError> {
+    pub fn norm_sqr_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Ball<T>, ConversionError> {
         guarded(cx, |cx, work| nonnegative(self.squared(work)?, cx))
     }
 
     /// Enclose the modulus in a nonnegative real ball. Temporary squares
-    /// use the full decimal exponent range and up to four extra digits.
+    /// use the full working exponent range and up to four extra digits.
     ///
     /// # Errors
     ///
     /// Rejects unrepresentable bounds. An unlimited context requires
     /// exact endpoint square roots.
-    pub fn abs_with(&self, cx: &mut Context) -> Result<Ball<Decimal>, ConversionError> {
+    pub fn abs_with(
+        &self,
+        cx: &mut impl FloatContext<Value = T>,
+    ) -> Result<Ball<T>, ConversionError> {
         guarded(cx, |cx, work| {
             nonnegative(self.squared(work)?.sqrt_with(work)?, cx)
         })
     }
+}
 
+impl Complex<Ball<Decimal>> {
     /// Enclose the quotient by multiplying by the conjugate and dividing
     /// each component by an interval for the squared modulus. Crossing one
     /// axis is allowed. The numerator and denominator are bounded separately,
@@ -152,7 +172,7 @@ impl Complex<Ball<Decimal>> {
     /// A divisor containing the origin raises [`Status::DIVISION_BY_ZERO`]
     /// and returns [`ConversionError::DivisionByZero`]. Losing a positive
     /// lower bound to underflow returns [`ConversionError::Range`].
-    /// Intermediate bounds must fit the full decimal exponent range.
+    /// Intermediate bounds must fit the full working exponent range.
     /// An unlimited context requires terminating endpoint quotients.
     pub fn div_with(&self, other: &Self, cx: &mut Context) -> Result<Self, ConversionError> {
         if other.contains_zero() {

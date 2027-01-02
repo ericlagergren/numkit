@@ -174,3 +174,49 @@ fn short_mixed_sums() {
     check!(Scaled96::new(x, 2).unwrap(), Scaled96::new(y, 3).unwrap());
     check!(Scaled128::new(x, 2), Scaled128::new(y, 3));
 }
+
+/// At the input quantum there is no rounding. Check every magnitude,
+/// including those above u128, with both signs and all requested scales.
+#[kani::proof]
+#[kani::unwind(1)]
+fn signed_at() {
+    use super::{Compact64, Value, Wide};
+
+    let a: [u64; 8] = kani::any();
+    let neg: bool = kani::any();
+    let s: i32 = kani::any();
+    let v = Value::new(neg, Wide::from_limbs(a), -i64::from(s));
+    let [lo, hi, c, d, e, f, g, h] = a;
+    let word = (u128::from(hi) << 64) | u128::from(lo);
+    let fits = c | d | e | f | g | h == 0;
+    let raw = if neg { word.wrapping_neg() } else { word } as i128;
+    macro_rules! check {
+        ($ty:ident, $bits:literal, $valid:expr, $label:literal) => {{
+            let limit = 1u128 << ($bits - 1);
+            let expected = if $valid && fits && (word < limit || (neg && word == limit)) {
+                Ok((raw, s))
+            } else {
+                Err(ConversionError::Range)
+            };
+            let actual = $ty::at(v, s, None).map(|z| (z.raw(), z.scale()));
+            assert!(actual == expected, $label);
+            kani::cover!(neg && word == limit && actual.is_ok(), "signed minimum");
+            kani::cover!(
+                !neg && word == limit - 1 && actual.is_ok(),
+                "signed maximum"
+            );
+            kani::cover!(
+                !neg && fits && $valid && word == limit && actual.is_err(),
+                "positive overflow"
+            );
+        }};
+    }
+    check!(
+        Compact64,
+        56,
+        (-128..128).contains(&s),
+        "compact signed range"
+    );
+    check!(Scaled96, 96, true, "scaled96 signed range");
+    check!(Scaled128, 128, true, "scaled128 signed range");
+}

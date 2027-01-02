@@ -1,5 +1,5 @@
 //! Exact interpolation, shape preservation and knot derivatives.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "solve")]
 
 use numkit::{ConversionError, PchipTable, Rational as R};
 

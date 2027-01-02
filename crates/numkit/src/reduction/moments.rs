@@ -4,7 +4,7 @@ use super::{
     Bins, Rounded,
     bins::{Block, Head},
 };
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 use crate::{Context, Decimal, Small};
 use crate::{
     ConversionError, InterchangeContext, Rounding, Status,
@@ -23,7 +23,7 @@ pub enum Population {
 
 impl Population {
     /// Denominator after forming the unnormalized sum of deviations.
-    const fn divisor(self, n: u64) -> Option<u64> {
+    pub(crate) const fn divisor(self, n: u64) -> Option<u64> {
         match self {
             Self::Entire if n > 0 => Some(n),
             Self::Sample if n > 1 => Some(n - 1),
@@ -206,7 +206,7 @@ macro_rules! declare {
 /// assert_eq!(T::variance_exact(&xs, Population::Sample)?.raw(), 8);
 /// # Ok::<(), numkit::ConversionError>(())
 /// ```
-pub trait DecimalMoments: Sized {
+pub trait Moments: Sized {
     operations!(declare);
 }
 
@@ -430,7 +430,7 @@ macro_rules! bounded {
             }
             operations!(concrete);
         }
-        impl$(<$(const $s:i16),+>)? DecimalMoments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
+        impl$(<$(const $s:i16),+>)? Moments for crate::$t$(<$($s),+>)? $(where (): crate::NumericPrecision<$prec>)? {
             operations!(forward);
         }
     };
@@ -445,7 +445,7 @@ macro_rules! ieee {
         /// # Errors
         ///
         /// Rejects nonfinite, mismatched or insufficient observations.
-        pub fn $name<T:crate::DecimalInterchange+DecimalMoments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
+        pub fn $name<T:crate::DecimalInterchange+Moments>(&mut self,$($xs:&[T],)+ p:Population)->Result<T,ConversionError>{
             Ok(self.record(T::$tr($($xs,)+p,self.rounding)?))
         }
     };
@@ -455,7 +455,7 @@ impl InterchangeContext {
 }
 
 /// Delegate arbitrary-precision operations to a context with explicit policy.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 macro_rules! decimal {
     ($name:ident,$round:ident,$exact:ident,$t:ident,$tr:ident,$te:ident,$doc:literal,$($xs:ident),+) => {
         #[doc=concat!($doc," at default precision.")]
@@ -487,16 +487,16 @@ macro_rules! decimal {
         }
     };
 }
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Decimal {
     operations!(decimal);
 }
-#[cfg(feature = "alloc")]
-impl DecimalMoments for Decimal {
+#[cfg(feature = "apd")]
+impl Moments for Decimal {
     operations!(forward);
 }
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 impl Context {
     /// Variance at the current precision, rounding once after centering.
     ///
@@ -538,7 +538,7 @@ impl Context {
 
 /// Preserve the complete coefficients through subtraction. Neither a
 /// low-precision context nor an intermediate exponent limit may round a sum.
-#[cfg(feature = "alloc")]
+#[cfg(feature = "apd")]
 fn centered_decimal(
     xs: &[Decimal],
     ys: &[Decimal],
@@ -552,25 +552,25 @@ fn centered_decimal(
     }
     let (mut sx, mut sy, mut dot) = (Total::new(), Total::new(), Total::new());
     for (x, y) in xs.iter().zip(ys) {
-        sx.push(x)?;
-        sy.push(y)?;
-        dot.push(&Decimal::raw(
+        sx.push_sparse(x)?;
+        sy.push_sparse(y)?;
+        dot.push_sparse(&Decimal::raw(
             x.neg ^ y.neg,
             x.coeff.mul(&y.coeff),
             x.exp + y.exp,
         ))?;
     }
-    let a = sx.finish(Rounding::HalfEven);
-    let b = sy.finish(Rounding::HalfEven);
-    let c = dot.finish(Rounding::HalfEven);
+    let a = sx.dense(Rounding::HalfEven)?;
+    let b = sy.dense(Rounding::HalfEven)?;
+    let c = dot.dense(Rounding::HalfEven)?;
     let mut result = Total::new();
-    result.push(&Decimal::raw(c.neg, c.coeff.mul(&Small(n as u128)), c.exp))?;
-    result.push(&Decimal::raw(
+    result.push_sparse(&Decimal::raw(c.neg, c.coeff.mul(&Small(n as u128)), c.exp))?;
+    result.push_sparse(&Decimal::raw(
         !(a.neg ^ b.neg),
         a.coeff.mul(&b.coeff),
         a.exp + b.exp,
     ))?;
-    let mut sum = result.finish(Rounding::HalfEven);
+    let mut sum = result.dense(Rounding::HalfEven)?;
     if sum.is_zero() {
         sum.neg = false;
     }

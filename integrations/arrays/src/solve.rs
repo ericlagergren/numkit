@@ -2,9 +2,18 @@
 use core::fmt;
 
 use numkit::Rational;
+pub(crate) use verified::least_squares;
 
 mod verified;
-pub use verified::{Verification, VerificationError, VerifiedSolve};
+pub(crate) use verified::condition;
+#[cfg(any(feature = "ndarray", feature = "nalgebra"))]
+pub(crate) use verified::kernel::{
+    checked_context as verification_context, exact as verification_endpoint,
+};
+pub use verified::{
+    Verification, VerificationError, VerifiedComplexInverse, VerifiedComplexPseudoinverse,
+    VerifiedComplexSolve, VerifiedInverse, VerifiedPseudoinverse, VerifiedSolve,
+};
 
 /// Failure to compute a determinant or solve a square system.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +227,9 @@ mod elimination {
         x
     }
 }
+
+pub(crate) mod fit;
+pub(crate) use verified::{component, correction};
 
 #[cfg(feature = "ndarray")]
 mod nd {

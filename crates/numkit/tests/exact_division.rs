@@ -1,6 +1,8 @@
 //! Terminating, repeating and out-of-range arbitrary-precision quotients.
 
-use numkit::{BigUint, Context, Decimal, ExactDivisionError, MAX_EXPONENT, Status};
+use numkit::{
+    BigUint, Context, Decimal, ExactDivisionError, MAX_EXPONENT, Rounding, Scratch, Status,
+};
 
 #[test]
 fn exact_and_preferred_exponent() {
@@ -95,6 +97,98 @@ fn multiword_cancellation() {
 }
 
 #[test]
+fn termination_probe_preserves_the_exact_coefficient_and_exponent() {
+    let ten = BigUint::from(10u8);
+    let core = ten.pow(75) + 3u8;
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (a2, a5, b2, b5) in [
+        (0u32, 0u32, 0u32, 0u32),
+        (0, 0, 18, 0),
+        (0, 0, 0, 18),
+        (18, 0, 18, 0),
+        (17, 3, 18, 5),
+        (19, 19, 18, 18),
+        (0, 0, 19, 0),
+        (0, 0, 0, 19),
+        (0, 0, 20, 0),
+        (0, 0, 0, 20),
+        (1, 3, 19, 19),
+    ] {
+        let a = (&core * 7u8 * BigUint::from(5u8).pow(a5)) << a2 as usize;
+        let b = (&core * BigUint::from(5u8).pow(b5)) << b2 as usize;
+        let scale = b2.saturating_sub(a2).max(b5.saturating_sub(a5));
+        let coefficient = (&a * ten.pow(scale)) / &b;
+        let want = Decimal::from_parts(true, coefficient, -26 - i64::from(scale)).unwrap();
+        let x = Decimal::from_parts(true, a, -17).unwrap();
+        let y = Decimal::from_parts(false, b, 9).unwrap();
+        let cutoff = 3 * y.precision() + x.precision() - 1;
+        for mut ctx in [
+            Context::UNLIMITED,
+            Context::new(cutoff).unwrap(),
+            Context::new(cutoff + 1).unwrap(),
+            Context::new(Context::MAX_PRECISION).unwrap(),
+        ] {
+            assert!(
+                ctx.div_into_with_scratch(&mut out, &x, &y, &mut scratch)
+                    .total_cmp(&want)
+                    .is_eq(),
+                "{x} / {y} gave {out} instead of {want}"
+            );
+            assert_eq!(ctx.status(), Status::EMPTY);
+        }
+    }
+}
+
+#[test]
+fn repeating_termination_probes_round_after_the_probe() {
+    let ten = BigUint::from(10u8);
+    let core = ten.pow(75) + 3u8;
+    for (a, b) in [
+        (1u8.into(), core.clone()),
+        (1u8.into(), &core * 2u8),
+        (&core - 2u8, core.clone()),
+        (&core * 4u8 + 1u8, &core * 2u8),
+        (&core * 4u8 + 2u8, &core * 2u8),
+        (1u8.into(), &core << 19usize),
+    ] {
+        let x = Decimal::from(a.clone()).with_sign(true);
+        let y = Decimal::from(b.clone());
+        let mut exact = Context::UNLIMITED;
+        assert!(exact.div(&x, &y).is_nan());
+        assert_eq!(exact.status(), Status::INVALID_OPERATION);
+
+        let cutoff = 3 * y.precision() + x.precision() - 1;
+        for p in [cutoff, cutoff + 1] {
+            let mut scale = p + y.precision() - x.precision() - 1;
+            let mut truncated = (&a * ten.pow(scale as u32)) / &b;
+            if truncated.to_string().len() < p {
+                scale += 1;
+                truncated = (&a * ten.pow(scale as u32)) / &b;
+            }
+            for (rounding, mut coefficient) in [
+                (Rounding::Down, truncated.clone()),
+                (Rounding::Up, truncated + 1u8),
+            ] {
+                let mut exponent = -(scale as i64);
+                if coefficient.to_string().len() > p {
+                    coefficient /= 10u8;
+                    exponent += 1;
+                }
+                let want = Decimal::from_parts(true, coefficient, exponent).unwrap();
+                let mut ctx = Context::new(p).unwrap().with_rounding(rounding);
+                let q = ctx.div(&x, &y);
+                assert!(
+                    q.total_cmp(&want).is_eq(),
+                    "{x} / {y} at p={p} with {rounding:?}: {q} vs {want}"
+                );
+                assert_eq!(ctx.status(), Status::ROUNDED | Status::INEXACT);
+            }
+        }
+    }
+}
+
+#[test]
 fn compare_with_long_division() {
     // For divisors up to 125, six fractional places suffice for every
     // terminating quotient (2^6 <= 125 < 2^7 and 5^3 = 125).
@@ -145,13 +239,14 @@ fn exact_at_smallest_exponent() {
 #[test]
 fn denominator_beyond_precision_limit() {
     let power = BigUint::from(1u8) << (numkit::MAX_PRECISION + 1);
-    // Check the residual factor before applying the precision limit.
+    // Check the residual factor before constructing the coefficient.
     assert_eq!(
         Decimal::ONE.checked_div_exact(&Decimal::from(&power * 3u8)),
         Err(ExactDivisionError::NonTerminating)
     );
-    assert_eq!(
-        Decimal::ONE.checked_div_exact(&Decimal::from(power)),
-        Err(ExactDivisionError::Limit)
-    );
+    let q = Decimal::ONE
+        .checked_div_exact(&Decimal::from(power))
+        .unwrap();
+    assert_eq!(q.scale(), 10_000_001);
+    assert_eq!(q.precision(), 6_989_701);
 }

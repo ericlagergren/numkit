@@ -1,5 +1,8 @@
 //! Finite intervals for inverse circular and hyperbolic functions.
 
+#[cfg(feature = "apd")]
+mod decimal;
+
 use super::{
     Ceiling, ConversionError, DecimalInterchange, Floor, Interval, Rounding, Status, finite,
 };

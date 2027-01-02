@@ -1,9 +1,16 @@
 //! Directed integer enclosures for natural and decimal logarithms.
 //! The derivation and work limits are in docs/math/certified-log.md.
 
+mod asinh;
+mod base;
+#[cfg(feature = "apb")]
+pub(crate) use base::common_power;
+pub(super) use base::factors;
+mod plus_one;
+
 use num_integer::Integer;
 
-use super::MATH_PLACES;
+use super::{finer, work::atanh_bounds};
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
@@ -13,7 +20,7 @@ fn series(mut power: BigUint, bits: usize) -> (BigUint, BigUint) {
     // for each successive odd power, including when it reaches zero.
     let square = (&power * &power) >> bits;
     let mut lower = BigUint::ZERO;
-    let mut terms = 0u32;
+    let mut terms = 0u64;
     while power != BigUint::ZERO {
         lower += &power / (2 * terms + 1);
         power = (power * &square) >> bits;
@@ -42,8 +49,21 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
         twos += 1;
     }
     // For y = head/denominator in [1,2), z = (y-1)/(y+1).
-    let z = ((&head - &denominator) << bits) / (head + denominator);
-    let (lo, mut hi) = series(z, bits);
+    let numerator = &head - &denominator;
+    let divisor = &head + &denominator;
+    // If z < 2^-floor(bits/16), the ninth odd power is below
+    // one unit at these widths. Near one, directly evaluating up
+    // to eight terms avoids an unnecessarily wide prefix tree.
+    let few_terms = bits >= 4096 && divisor.bits() - numerator.bits() > bits as u64 / 16;
+    let (lo, mut hi) = if few_terms {
+        series((numerator << bits) / divisor, bits)
+    } else if let Some((a, b)) = super::odd::short(&numerator, &divisor, bits, false) {
+        (a << 1usize, b << 1usize)
+    } else if let Some(pair) = super::odd::prefix(&head, &denominator, bits, false) {
+        pair
+    } else {
+        series((numerator << bits) / divisor, bits)
+    };
     if lost {
         // On [1,10], ln has slope at most one. The omitted mantissa
         // is less than 1/scale, at most two binary fixed-point units.
@@ -57,11 +77,11 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
 pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
     let scale = ten(places);
     let bits = scale.bits() as usize;
-    let unit = BigUint::from(1u8) << bits;
     let k = x.adjusted();
     let (twos, mut lo, mut hi) = reduce(x, places, &scale, bits);
     let (two_lo, two_hi) = if twos != 0 || k != 0 || base10 {
-        series(&unit / 3u8, bits)
+        let (a, b) = atanh_bounds(3, bits);
+        (a << 1usize, b << 1usize)
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -69,8 +89,8 @@ pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigIn
     hi += &two_hi * twos;
     let (ten_lo, ten_hi) = if k != 0 || base10 {
         // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
-        let (a, b) = series(&unit / 9u8, bits);
-        (two_lo * 3u8 + a, two_hi * 3u8 + b)
+        let (a, b) = atanh_bounds(9, bits);
+        (two_lo * 3u8 + (a << 1usize), two_hi * 3u8 + (b << 1usize))
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
@@ -108,8 +128,10 @@ fn rounded(mut cx: Context, n: BigInt, places: usize) -> (Decimal, Status) {
 
 impl Context {
     /// Natural logarithm, certified for the context's rounding mode.
-    /// Returns a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the
-    /// enclosure cannot decide rounding within 100,000 working places.
+    /// Working places grow until directed bounds decide the result and
+    /// its conditions. Special values and one are exact. Other results
+    /// are transcendental, so an exact context returns a quiet NaN with
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -118,28 +140,21 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn ln_certified(&mut self, x: &Decimal) -> Decimal {
-        self.ln_certified_with_limit(x, MATH_PLACES)
+        self.ln_certified_with_limit(x, Self::MAX_PRECISION)
     }
 
-    /// As [`Self::ln_certified`], limiting fractional working places to
-    /// `max_precision` (capped at 100,000). Special and exact cases bypass
-    /// the budget. Other inputs require at least the context precision.
-    pub fn ln_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, false, max_precision)
+    /// As [`Self::ln_certified`] for kernels that bound their own work.
+    /// Signal [`Status::INSUFFICIENT_STORAGE`] if `limit` fractional
+    /// working places cannot decide the result.
+    pub(crate) fn ln_certified_with_limit(&mut self, x: &Decimal, limit: usize) -> Decimal {
+        self.certified_log(x, false, limit)
     }
 
     /// Base-ten logarithm, certified for the context's rounding mode.
-    /// Powers of ten give the context-rounded integer exponent. Returns
-    /// a quiet NaN with [`Status::INSUFFICIENT_STORAGE`] if the enclosure
-    /// cannot decide rounding within 100,000 working places.
+    /// Powers of ten give the context-rounded integer exponent. See
+    /// [`Self::ln_certified`] for the work and exact contexts.
     pub fn log10_certified(&mut self, x: &Decimal) -> Decimal {
-        self.log10_certified_with_limit(x, MATH_PLACES)
-    }
-
-    /// As [`Self::log10_certified`], using the same working budget as
-    /// [`Self::ln_certified_with_limit`].
-    pub fn log10_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_log(x, true, max_precision)
+        self.certified_log(x, true, Self::MAX_PRECISION)
     }
 
     /// Preserve the logarithm domain conventions, then refine until both
@@ -164,25 +179,38 @@ impl Context {
             return self.round(&Decimal::from(x.adjusted()));
         }
 
-        let limit = limit.min(MATH_PLACES);
-        if self.exact || limit < self.p {
+        let limit = limit.min(Self::MAX_PRECISION);
+        if !self.refinable() || limit < self.p {
             return self.limit();
         }
-        let mut places = (self.p + 16).min(limit);
+        self.refine_log(self.p + 16, limit, |w| Some(bounds(x, w, base10)))
+    }
+
+    /// Double the working places until the enclosure decides both the
+    /// encoding and the flags. Near −1 the shifted input may need more
+    /// places before the first positive lower argument can be established.
+    fn refine_log(
+        &mut self,
+        start: usize,
+        limit: usize,
+        enclose: impl Fn(usize) -> Option<(BigInt, BigInt)>,
+    ) -> Decimal {
+        let mut places = start.min(limit);
         loop {
-            let (lo, hi) = bounds(x, places, base10);
-            let (a, left) = rounded(*self, lo, places);
-            let (b, right) = rounded(*self, hi, places);
-            // All remaining results are irrational. Do not let an exact
-            // endpoint suppress an inexact or underflow condition.
-            if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
-                self.raise(left);
-                return a;
+            if let Some((lo, hi)) = enclose(places) {
+                let (a, left) = rounded(*self, lo, places);
+                let (b, right) = rounded(*self, hi, places);
+                // All remaining results are irrational. Do not let an exact
+                // endpoint suppress an inexact or underflow condition.
+                if left == right && left.contains(Status::INEXACT) && a.total_cmp(&b).is_eq() {
+                    self.raise(left);
+                    return a;
+                }
             }
-            if places == limit {
+            let Some(next) = finer(places).filter(|_| places < limit) else {
                 return self.limit();
-            }
-            places = (2 * places).min(limit);
+            };
+            places = next.min(limit);
         }
     }
 }

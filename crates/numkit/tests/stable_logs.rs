@@ -1,5 +1,5 @@
 //! Stable shifted functions and independent directed MPFR values.
-#![cfg(feature = "alloc")]
+#![cfg(feature = "apd")]
 
 use numkit::{Context, Decimal, Rounding, Status};
 
@@ -179,7 +179,7 @@ fn remote_corrections_and_exponent_limits() -> Test {
 }
 
 #[test]
-fn boundary_directions_and_budget() -> Test {
+fn boundary_directions_and_exact_contexts() -> Test {
     let mut cx = Context::new(2)?.with_rounding(Rounding::Floor);
     let one = Decimal::ONE;
     let minus_one = -one.clone();
@@ -205,12 +205,12 @@ fn boundary_directions_and_budget() -> Test {
         Status::ROUNDED | Status::INEXACT | Status::UNDERFLOW | Status::SUBNORMAL
     );
 
-    let mut wide = Context::new(100_000)?.with_traps(Status::INSUFFICIENT_STORAGE);
-    assert!(wide.exp2m1(&Decimal::new(1, 1)).is_nan());
-    assert_eq!(wide.check(), Err(Status::INSUFFICIENT_STORAGE));
-    assert_eq!(wide.clear_status(), Status::INSUFFICIENT_STORAGE);
-    assert!(wide.logaddexp(&one, &one).is_nan());
-    assert_eq!(wide.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let mut exact = Context::UNLIMITED.with_traps(Status::INSUFFICIENT_STORAGE);
+    assert!(exact.exp2m1(&Decimal::new(1, 1)).is_nan());
+    assert_eq!(exact.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(exact.logaddexp(&one, &one).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
     Ok(())
 }
 
