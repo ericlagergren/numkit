@@ -55,7 +55,7 @@ any remaining nonzero digits. Display streams padding zeros and can
 produce tens of thousands of characters for extreme scales. Arithmetic
 and parsing require only fixed-size workspace, and formatting itself
 does not allocate. Conversions involving the arbitrary-precision
-`Decimal` type require the `alloc` feature.
+`Decimal` type require the `apd` feature.
 
 ## Reproduce the timings
 

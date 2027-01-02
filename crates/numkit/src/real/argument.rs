@@ -67,7 +67,7 @@ impl<T: RealEndpoint> ArgumentRange<T> {
 pub trait ComplexBoxArgument<T = Decimal> {
     /// Enclose principal angles in (−π, π], treating both signs of zero
     /// on the negative axis as π. A box crossing that axis or touching it
-    /// from below gets two enclosures. Request 1 to 4096 significant digits.
+    /// from below gets two enclosures. Precision is in the endpoint's radix.
     ///
     /// # Errors
     ///
@@ -88,19 +88,16 @@ pub trait ComplexBoxArgument<T = Decimal> {
 
 impl<T: RealEndpoint> ComplexBoxArgument<T> for Complex<Ball<T>> {
     fn arg_at(&self, precision: usize) -> Result<ArgumentRange<T>, RealError> {
-        if !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
+        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         if self.contains_zero() {
             return Err(RealError::Domain);
         }
-        let p = precision + 16;
+        let cx = super::complex::guarded_context::<T::Context>(precision, 16)?;
         let mut angles = Angles::<T> {
-            cx: T::Context::new(p).map_err(|_| RealError::Limit)?,
-            meter: Meter::new(Limits::new(p)),
+            meter: Meter::new(Limits::new(cx.precision())),
+            cx,
             pi: None,
         };
-        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let x = self.re.interval_with(&mut angles.cx)?;
         let y = self.im.interval_with(&mut angles.cx)?;
         let value = if x.as_bounds().0 > &T::ZERO {

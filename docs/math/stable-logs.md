@@ -182,7 +182,7 @@ compares both evaluation paths.
 
 ```sh
 python3 -B tools/word_functions.py | diff - crates/numkit/tests/word_functions.txt
-cargo test --locked --features alloc --test word_functions
+cargo test --locked --features apd --test word_functions
 python3 -B tools/word_functions.py --full > /tmp/words.txt
 WORD_VECTORS=/tmp/words.txt cargo test --locked --test word_functions -- --ignored
 ```
@@ -254,7 +254,7 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 
 ```sh
 python3 -B tools/stable_logs.py > crates/numkit/tests/stable_logs.txt
-cargo test --locked --features alloc --test stable_logs
+cargo test --locked --features apd --test stable_logs
 ```
 
 ## Checked exponentials at fixed and runtime scales

@@ -72,7 +72,7 @@ history wrapping and error recovery.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fir
-cargo test --locked -p numkit --features alloc --test fir
+cargo test --locked -p numkit --test fir
 ```
 
 ## Normalized recursive filters

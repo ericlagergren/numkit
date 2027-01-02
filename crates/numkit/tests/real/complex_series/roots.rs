@@ -166,7 +166,7 @@ fn tiny_constants_perfect_squares_and_limits() -> Test {
             (65, 1),
             (usize::MAX, 16),
             (1, 0),
-            (2, 4097),
+            (2, usize::MAX),
             (0, usize::MAX),
         ] {
             assert_eq!(model(&constant, n, &zero, p), Err(RealError::Limit));

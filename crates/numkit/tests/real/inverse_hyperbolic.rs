@@ -56,7 +56,7 @@ fn domain_or_retry() -> Test {
 
 #[test]
 fn charge_terms_and_share_nodes() -> Test {
-    let goal = numkit::real::Accuracy::absolute(D::new(1, 8));
+    let goal = super::Goal::absolute(D::new(1, 8));
     let zero = Real::from(0);
     let one = Real::from(1);
     for x in [zero.clone().asinh(), one.acosh(), zero.atanh()] {

@@ -40,7 +40,8 @@ const fn window<const M: u64, const SQUARE: bool>(
     finish_window::<M, SQUARE>(out, first, x, y, w);
 }
 
-/// The right spectrum can be borrowed across consecutive blocks.
+/// The right spectrum can be borrowed across consecutive blocks. Each
+/// forward residue is below 2*M, including those in a saved spectrum.
 const fn finish_window<const M: u64, const SQUARE: bool>(
     out: &mut [u64],
     first: usize,
@@ -56,8 +57,9 @@ const fn finish_window<const M: u64, const SQUARE: bool>(
         i += 1;
     }
     transform::<M, true>(x, w);
-    // x holds N times the coefficients divided by 2^64. Multiplying by
-    // 2^128/N in Montgomery form removes both factors at once.
+    // x holds N times the coefficients divided by 2^64, in residues
+    // below 4*M. Scaling by the canonical 2^128/N in a Montgomery
+    // product removes both factors and returns canonical residues for CRT.
     let factor = ((1u128 << (128 - n.trailing_zeros())) % M as u128) as u64;
     i = 0;
     while i < out.len() {

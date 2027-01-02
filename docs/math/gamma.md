@@ -3,9 +3,11 @@
 The decimal [gamma family](../../crates/numkit/src/math/gamma/directed.rs)
 uses the destination rounding mode. The logarithm returns the sign of Γ
 separately. See [log-gamma](log-gamma.md) and [digamma](digamma.md) for
-special values. Positive integer gamma uses exact factorials when short
-enough. Γ(½) uses integer square roots of bounds for π. The digamma function at
-one is −γ, where γ is the Euler–Mascheroni constant.
+special values. For a positive integer n that fits `u32` and is at most the
+destination precision plus 128, gamma checks storage for (n−1)! and
+rounds that exact factorial. Other positive integer inputs use the
+general path. Γ(½) uses integer square roots of bounds for π. The
+digamma function at one is −γ, where γ is the Euler–Mascheroni constant.
 
 ## Recurrence and reflection
 

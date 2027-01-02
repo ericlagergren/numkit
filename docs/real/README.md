@@ -1,10 +1,10 @@
 # Real enclosures
 
 Use `numkit::real` when you need a guaranteed interval around a real
-expression and may want to refine it later. It requires the `alloc`
+expression and may want to refine it later. It requires the `real`
 feature and works in `no_std` programs.
 
-From the workspace root, run `cargo test --locked --features alloc --test real`.
+From the workspace root, run `cargo test --locked --features real,solve --test real`.
 
 ```rust
 use numkit::real::{DecimalReal, RealError};
@@ -106,7 +106,7 @@ gamma permits up to 112 bits.
 - Import [`ComplexBoxFunctions`](../../crates/numkit/src/real/complex.rs) for `exp_at(p)`, `sin_at(p)`,
   `cos_at(p)` and `sin_cos_at(p)` on a [Cartesian box](../complex-boxes.md)
   of type `Complex<Ball<T>>`. The output covers the whole input at
-  1 through 4096 significant digits per component.
+  the requested precision per component.
 - Import [`ComplexBoxTangents`](../../crates/numkit/src/real/complex.rs) for `tan_at(p)` and
   `tanh_at(p)` on the same type. These calls enclose a whole box only
   after excluding [poles](../complex-boxes.md#tangent-and-hyperbolic-tangent).
@@ -132,6 +132,15 @@ and outward rounding. The result can overestimate the true range.
 noise symbols and with the exact rational coefficients.
 
 ### Measured sets
+
+Each `*_at(p)` call computes an outward image at the requested output
+precision. Kernels can use additional working digits. The `SetImage`
+variants below convey domain coverage.
+Some functions still impose implementation limits on precision, parameters
+or argument range. For example, [inverse gamma](GAMMA.md) supports up to
+34 decimal digits or 112 binary bits, and the [generalized hypergeometric
+series](PFQ.md) has bounded parameter lists and argument ranges. These
+restrictions are tracked in [#1085](https://github.com/ericlagergren/numkit/issues/1085).
 
 Use [`gamma_real_at(p)`](GAMMA_STRIPS.md) for signed real Γ on
 x ≥ −64, excluding the nonpositive integer poles. A measurement
@@ -237,8 +246,9 @@ on the covering disk gives `RealError::Unresolved`.
 For a [formal power series](../../crates/numkit/src/real/polynomial/formal.rs) about zero,
 `recip_series_at`, `exp_series_at`, `ln_series_at`, `sin_cos_series_at`
 and `sinh_cosh_series_at`
-take the highest retained degree (0 to 64) and the precision (1 to
-4,096 digits). The reciprocal requires a constant interval excluding
+take the highest retained degree and a positive decimal context precision.
+The degree and coefficient storage must fit the implementation's integer
+and allocation ranges. The reciprocal requires a constant interval excluding
 zero and the logarithm requires a positive constant interval.
 The [coefficient bounds](EVIDENCE.md#formal-power-series) cover every
 choice of the input coefficients. Evaluating the returned polynomial
@@ -301,8 +311,8 @@ independent `Ball<T>` coefficients in descending power order to
 coefficient. `polynomial_derivative_at` bounds the first derivative.
 Both methods use Bernstein control points and optional subdivision.
 For x(1 − x) on [0, 1] the initial hull is [0, 0.5]. One split gives
-[0, 0.25], the exact range. The methods support up to 65 coefficients,
-with a [work limit](EVIDENCE.md#polynomial-ranges) on the degree and depth.
+[0, 0.25], the exact range. Coefficient storage grows with the degree,
+and [subdivision depth](EVIDENCE.md#polynomial-ranges) is limited to 16.
 
 For real roots of a `BallPolynomial`, use
 [`isolate_roots_at(&domain, p, max_nodes)`](EVIDENCE.md#real-root-isolation-for-ball-polynomials).
@@ -478,8 +488,8 @@ switches to the large-argument tanh bound and the real evaluator at
 
 ```sh
 python3 -B tools/interval_hyperbolic.py | diff - crates/numkit/tests/real/hyperbolic.txt
-cargo test --locked --features alloc --lib hyperbolic_endpoint_counts
-cargo test --locked --features alloc --test real hyperbolic::
+cargo test --locked --features real --lib hyperbolic_endpoint_counts
+cargo test --locked --features real,solve --test real hyperbolic::
 ```
 
 For inverse hyperbolic functions use `asinh_at(p)`, `acosh_at(p)`
@@ -600,7 +610,7 @@ For a `ComplexBallPolynomial` P and finite `Complex<Decimal>` points a and b,
 `P.integral_exp_between(&a, &b, order, p)` encloses the oriented integral
 of exp(P(z)) dz from a to b. It uses a midpoint series on a single
 straight segment, with a [bound on every omitted term together](EVIDENCE.md#exponential-segment-integrals).
-Use order 0 through 64 and precision 1 through 4096 significant digits.
+Use order 0 through 64 and a precision supported by the working context.
 Both coefficient uncertainty and the omitted terms contribute to the
 resulting Cartesian box. If it is too wide, raise the order, increase
 precision or split the segment and sum the enclosures.
@@ -633,7 +643,12 @@ more than three significant digits.
 The evaluator prefers the requested grid when it can fit the result there.
 It may return a singleton or endpoints with extra digits.
 
-
+With a custom absolute tolerance, use `Accuracy::absolute(tolerance)`
+and call `satisfied` on the bounds available from an evaluator. The
+tolerance must be finite and nonnegative. It applies to the full width
+and zero requires an exact singleton. The width check rounds upward
+in the supplied context, so a coarse context can leave the check open
+even when the exact width meets the tolerance.
 
 Build [expressions](../../crates/numkit/src/real/mod.rs) from `i32`, `Rational`, `QuadraticSurd`,
 finite `Decimal` or `binary::Float` via `try_from`, or the constants π and e. Arithmetic,
@@ -703,8 +718,8 @@ For a finite [`ComplexBallPolynomial`](../../crates/numkit/src/real/complex_poly
 `integral_between(&a, &b, p)` encloses the
 [line integral](EVIDENCE.md#complex-segment-integrals) of f(z) dz
 from a to b. Both endpoints are exact `Complex<Decimal>` points.
-The result is a Cartesian complex box. Use 1 through 4096 significant
-digits. Reversing the path negates the integral.
+The result is a Cartesian complex box rounded outward at the requested
+significant digits. Reversing the path negates the integral.
 
 Use `ComplexBallPolynomial::integral_along(&vertices, &pieces, p)`
 for [piecewise polynomial paths](EVIDENCE.md#piecewise-polynomial-paths).
@@ -756,14 +771,15 @@ Allow room for 72 additional decimal digits or 240 additional binary bits.
 For a small tail, evaluate the complement directly through `erfc_at`.
 At x = 8 it encloses a value near 1.12243 × 10⁻²⁹. Subtracting the
 16-digit interval for erf from one would lose this resolution. For
-lazy evaluation, use `Accuracy::relative` and allow enough working
-digits to resolve cancellation. A precision stop can leave the result
-undecided. See the [series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
+lazy evaluation at x = 8, use `enclose(40)` on the decimal complement
+to request width at most 10⁻⁴⁰. See the
+[series proof and Arb checks](EVIDENCE.md#gaussian-error-functions).
 
 For the [measured inverse functions](INVERSE_ERF.md), use
 `RealSet::erf_inv_at(p)` on (−1, 1) or `RealSet::erfc_inv_at(p)` on
-(0, 2). Either method requires positive precision and reports open
-domain contact separately from a finite tail beyond the work limit.
+(0, 2). An input crossing an open endpoint can give a partial image
+with an unbounded tail. A finite endpoint away from the center needs
+room for 2p + 24 working digits.
 
 ### Standard normal probabilities
 
@@ -774,8 +790,9 @@ and `RealSet::normal_sf_at` with positive precision and room for working digits.
 At x = 40, the upper tail is about 3.65589 × 10⁻³⁵⁰. Subtracting a
 16-digit CDF enclosure from one leaves zero as a possible answer.
 Use `normal_sf_at` directly for measurements. For lazy points,
-try a relative accuracy goal as in the
-[example](../../crates/numkit/src/real/erf/normal.rs). The [bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
+choose an absolute width below the tail's scale, as in the
+[example](../../crates/numkit/src/real/erf/normal.rs). The
+[bounds and reference checks](EVIDENCE.md#standard-normal-probabilities)
 cover the transition from the error function to a continued fraction.
 
 ### Standard normal and Cauchy densities
@@ -870,7 +887,7 @@ radices.
 Run the [balance example](../../crates/numkit/examples/balance.rs) from the workspace root.
 
 ```sh
-cargo run --locked --features alloc --example balance
+cargo run --locked --features real --example balance
 ```
 
 The expression is 100 × exp(1/20), with an exact rational rate. At three
@@ -888,7 +905,8 @@ A destination context keeps its existing flags and traps.
 
 A shared expression minus itself gives zero once its domain is established.
 Two square roots of the same input reuse the radicand after checking the
-square root domain. Shared nodes and equal leaves count as the same input.
+square root domain. For example, squaring the square root of −1 still
+gives `RealError::Domain`. Shared nodes and equal leaves count as the same input.
 Matching rounded enclosures alone cannot establish equality. For
 `x.ln().exp()` the evaluator must establish strict positivity of x, even
 when no logarithm series is needed. Other uses of the logarithm still
@@ -896,8 +914,10 @@ evaluate it. The evaluator can also prove cancellation of rational
 multiples of logarithms by splitting their bases into coprime factors
 after establishing the logarithms' domains. A [separation bound](SEPARATION.md)
 can prove equality of independently constructed algebraic expressions,
-including nth roots. The same proof can settle a nonzero destination grid
-point or rounding midpoint even if the ordinary enclosure straddles it.
+including nth roots. For context rounding, the same proof can settle a
+nonzero destination grid point or rounding midpoint even if the ordinary
+enclosure straddles it. Recognized multiples of π/2 also have exact
+trigonometric rules, including tangent poles.
 
 For the point expression √(1 + x) − 1, the evaluator checks the original
 square root domain and intersects the subtraction enclosure with a
@@ -911,9 +931,24 @@ axis, `atan2(0, x)` gives +π. A negative nonzero value can still underflow
 to −0. Endpoint arithmetic and measured sets retain their signed zeros.
 
 `round_with(&cx)?` and `round_to::<D>(mode)?` return the value directly.
-`sign()?` and `compare(&other)?` return `Ordering`. General equality and
-rounding at exact boundaries can remain undecided indefinitely. Use an
-evaluator to decide how many passes to run.
+`sign()?` and `compare(&other)?` return a proved `Ordering`. `Real`
+provides these methods in place of `PartialEq` and `PartialOrd`.
+
+### When refinement may keep running
+
+Exact equality, a rounding boundary or a domain condition can remain
+inconclusive as the bounds narrow. This can occur in expressions mixing
+`exp`, `ln`, π and trigonometric functions. The termination proof for
+[Richardson's general zero test](https://cs.nyu.edu/~exact/pap/rootBounds/richardson/richardsonSimplified95.pdf)
+for elementary constants depends on Schanuel's conjecture, which remains
+open. Numkit uses the exact rules above and directed enclosures.
+
+`sign`, `compare` and the rounding methods keep refining until they can
+certify the result or encounter an error. `enclose` can also keep
+refining if the expression's domain remains open. Refinement can
+exhaust memory or reach a representation limit. Use `bounds_with` for
+one precision pass or an evaluator to stop after chosen passes or work
+slices. A `try_*` inspection returning `Ok(None)` leaves the decision open.
 
 ### Reuse an expression
 
@@ -928,7 +963,6 @@ assert_eq!(e.try_round_to::<Fixed64<2>>(Rounding::HalfEven)?.map(|v| v.raw()), S
 assert!(e.try_round_with(&Context::new(34)?)?.is_none());
 e.refine_with(&Context::new(48)?)?;
 assert_eq!(e.try_round_with(&Context::new(34)?)?, Some(x.round_with(&Context::new(34)?)?));
-assert_eq!(e.progress().passes, 2);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -947,8 +981,9 @@ For each node, the evaluator keeps exact results, intersects successive
 enclosures and reuses algebraic proof metadata. Inspection never starts a
 pass. A missing bound or decision means the current information is
 insufficient. A proven failure clears the bounds and propagates through
-subsequent calls. Progress counts work already done. One step can take
-arbitrarily long. Pause between steps, or drop the evaluator to stop.
+subsequent calls. Pause between passes or use
+[`step_with_budget`](#pause-within-a-pass) to pause within a pass. Drop the
+evaluator to stop.
 To reuse a comparison, evaluate `(&x - &y).evaluator()` and inspect its sign.
 
 ### Exact cancellation of logarithms
@@ -984,7 +1019,14 @@ powers, and it keeps radix exponents separate from the stored coefficients.
 | `x.round_to::<D>(mode, limit)?.value` | `x.round_to::<D>(mode)?` |
 | `x.sign(limit)?.value` or `x.compare(&y, limit)?.value` | `x.sign()?` or `x.compare(&y)?` |
 | `x.enclose_with_limit(d, limit)` | `x.enclose(d)` for automatic refinement, or inspect `e.bounds()` after each pass |
-| `evaluate`, `evaluate_with_reductions` or `decide_*` | Keep one evaluator, inspect its progress and bounds, and call `Accuracy::satisfied` or a `try_*` method |
+| `evaluate`, `evaluate_with_reductions` or `decide_*` | Keep one evaluator and inspect `e.bounds()` or a `try_*` method |
+| `Accuracy::relative` or `Accuracy::mixed` | Choose a finite, nonnegative absolute tolerance and use `Accuracy::absolute` |
+| `Evaluator::progress()` | Check `step_with_budget` for pass completion and `bounds()` for the latest certified enclosure |
+
+The old limit arguments and entry points have been removed from the
+public API. `Evaluator::progress` still reports work already done, and
+`Accuracy::satisfied` still checks caller-supplied absolute and relative
+width goals against a certified enclosure.
 
 For a strict working precision ceiling, call `refine_with` on a sequence
 of contexts up to that precision. If the probe still returns `None`,
@@ -1120,7 +1162,7 @@ Choosing a center near a cluster can give a much smaller disk.
 | --- | --- |
 | `Domain` | The evaluator established an invalid input, such as a negative square root. |
 | `Unresolved` | The last interval was too wide or a domain test remained inconclusive. A denominator may still straddle zero. |
-| `Limit` | Check precision, evaluation work and argument reduction. |
+| `Limit` | Check endpoint representation, requested precision and any function-specific work or argument limits. |
 | `Arithmetic` | Inspect the underlying `ConversionError`. |
 
 Point evaluation has no default digit, depth, term or reduction budget.
@@ -1134,13 +1176,15 @@ can also use one paired series. Both operands must still need evaluation
 and share the same input node. The same rule applies to `sinh` and
 `cosh`. Independently constructed inputs use separate series.
 
-Each distinct result counts as a node evaluation. Reductions, series
-terms and directed power steps also consume work units. Call
-`step_with_budget(units)` to advance one pass. It returns `Ok(false)` when
-the next charged step would exceed the slice. A zero-unit call performs no
-charged work. A finite pass finishes even when each slice supplies only one
-unit. Unbounded `step()` can also finish a paused pass. A completed pass may
-still leave a domain or rounding decision open.
+### Pause within a pass
+
+Uncached node evaluations, reductions, series terms and directed power
+steps consume work units. Call `step_with_budget(units)` to advance one
+pass. `Ok(true)` means the pass finished, and `Ok(false)` means the next
+charged step would exceed the slice. A zero-unit call performs no charged
+work. A finite pass finishes even when each slice supplies only one unit.
+Unbounded `step()` can also finish a paused pass. A completed pass may still
+leave a domain or rounding decision open.
 
 A pause retains completed nodes, previously certified bounds and the private
 state of the traversal and active kernels. The extra storage holds pending
@@ -1154,8 +1198,10 @@ bounds. Scratch arithmetic flags stay in the working context.
 
 Each charged operation may include indivisible integer arithmetic. The work
 budget gives no wall-clock guarantee. The
-[resumption tests](../../crates/numkit/tests/real/resumption.rs) compare
-sliced and uninterrupted passes in both radices. See the [release probe](REFINEMENT-COST.md#cooperative-passes) for timings and retained storage.
+[public API tests](../../crates/numkit/tests/real_absolute.rs) compare
+sliced and uninterrupted passes with exact rational references in both
+radices. See the [release probe](REFINEMENT-COST.md#cooperative-passes)
+for timings and retained storage.
 
 
 See [enclosure evidence](EVIDENCE.md) for independent Arb bounds,

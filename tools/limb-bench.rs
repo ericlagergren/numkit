@@ -37,6 +37,33 @@ fn fingerprint(x: &Decimal) -> u64 {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let mut seed = args[2].parse().unwrap();
+    // Inline inputs use digit counts instead of word counts. Include
+    // both sides of the one-word quotient cutoff for each divisor size.
+    let mut inline_seed = seed;
+    for digits in [18, 19, 20, 34, 38] {
+        for p in [16, 18, 19, 20] {
+            let mut value = || {
+                text(2, &mut inline_seed)[..digits]
+                    .parse::<Decimal>()
+                    .unwrap()
+            };
+            let pairs: Vec<_> = (0..128).map(|_| (value(), value())).collect();
+            let mut ctx = Context::new(p).unwrap();
+            let (_, t) = timed(32, || {
+                for (x, y) in &pairs {
+                    let _ = black_box(ctx.div(black_box(x), black_box(y)));
+                }
+            });
+            let hash = pairs.iter().fold(0u64, |sum, (x, y)| {
+                sum.rotate_left(7) ^ fingerprint(&ctx.div(x, y))
+            });
+            println!(
+                "inline_div,{digits},{p},{:.3},{hash:x}-{:?}",
+                t / pairs.len() as f64,
+                ctx.status()
+            );
+        }
+    }
     let mut cases = Vec::new();
     for n in [
         16usize, 23, 24, 31, 32, 33, 40, 47, 48, 49, 64, 80, 95, 96, 127, 128, 160, 192, 224, 256,
@@ -102,6 +129,17 @@ fn main() {
         (1024, 2048),
     ] {
         rounded(n, m, &mut seed);
+    }
+    for (digits, p) in [
+        (34, 34),
+        (1024, 34),
+        (512, 512),
+        (1000, 1000),
+        (1216, 1216),
+        (4096, 4096),
+        (10_000, 3072),
+    ] {
+        fused(digits, p, &mut seed);
     }
     for (n, p) in [
         (11, 22),
@@ -170,6 +208,35 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
                 c.clear_status()
             );
         }
+    }
+}
+
+/// Report input and output widths in decimal digits for fused products.
+fn fused(digits: usize, p: usize, seed: &mut u64) {
+    let n = digits.div_ceil(19);
+    let x: Decimal = text(n, seed)[..digits].parse().unwrap();
+    let y: Decimal = text(n, seed)[..digits].parse().unwrap();
+    let mut exact = Context::UNLIMITED;
+    let product = exact.mul(&x, &y);
+    let exp = product.precision() - p;
+    let head = text(p.div_ceil(19), seed);
+    let z: Decimal = format!("{}e{exp}", &head[..p]).parse().unwrap();
+    let mut ctx = Context::new(p).unwrap();
+    let count = (1_000_000 / (n * n)).clamp(8, 4096);
+    for (name, addend) in [
+        ("fma", z.clone()),
+        ("fma_sub", z.with_sign(true)),
+        ("fma_tiny", Decimal::new(-1, 10_000)),
+        ("fma_cancel", product.with_sign(true)),
+    ] {
+        let (q, t) = timed(count, || {
+            ctx.fma(black_box(&x), black_box(&y), black_box(&addend))
+        });
+        println!(
+            "{name},{digits},{p},{t:.3},{:x}-{:?}",
+            fingerprint(&q),
+            ctx.clear_status()
+        );
     }
 }
 

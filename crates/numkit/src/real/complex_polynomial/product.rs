@@ -26,8 +26,8 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4096 digits. Propagates unrepresentable bounds.
+    /// Returns [`RealError::Limit`] for orders above 64 or unsupported precision.
+    /// Propagates unrepresentable bounds.
     pub fn truncated_product_on(
         &self,
         rhs: &Self,

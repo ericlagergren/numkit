@@ -153,7 +153,7 @@ fn interior_extrema_and_large_components() -> Test {
 #[test]
 fn precision_and_reduction_limits() -> Test {
     let zero = point(D::ZERO, D::ZERO)?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(zero.sinh_at(p), Err(RealError::Limit));
         assert_eq!(zero.cosh_at(p), Err(RealError::Limit));
         assert_eq!(zero.sinh_cosh_at(p), Err(RealError::Limit));

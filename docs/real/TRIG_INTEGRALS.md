@@ -69,5 +69,5 @@ python-flint 0.9 installed, run
 
 ```sh
 python3 tools/trig_integral_ranges.py | diff -u crates/numkit/tests/real/trig_integral_ranges.txt -
-cargo test --locked --features alloc --test real trig_integrals::
+cargo test --locked --features real,solve --test real trig_integrals::
 ```

@@ -39,7 +39,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Limit`] for more than eight squarings or
-    /// precision outside 1 through 4096 digits. Disk validation and
+    /// unsupported precision. Disk validation and
     /// arithmetic errors propagate as in [`Self::count_roots_in_disk_at`].
     /// Repeated products can exhaust the arithmetic range.
     pub fn count_roots_with_graeffe_at(

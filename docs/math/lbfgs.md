@@ -1,6 +1,6 @@
 # Limited-memory BFGS
 
-With `alloc`, [`lbfgs::Options::minimize`](../../crates/numkit/src/lbfgs.rs)
+With `solve`, [`lbfgs::Options::minimize`](../../crates/numkit/src/lbfgs.rs)
 estimates a local minimum of a smooth unconstrained scalar function.
 Supply a point of at least one decimal coordinate and a callback that
 returns the objective and gradient together. Each evaluation receives
@@ -305,7 +305,7 @@ and options.
 ```sh
 python3 -B tools/lbfgs.py
 python3 -B tools/lbfgs_bounded.py
-cargo test --locked -p numkit --features alloc --test lbfgs --test lbfgs_bounded --test lbfgs_augmented
+cargo test --locked -p numkit --features solve --test lbfgs --test lbfgs_bounded --test lbfgs_augmented
 ```
 
 The [box generator](../../tools/lbfgs_bounded.py) forms dense Hessians

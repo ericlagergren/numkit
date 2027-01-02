@@ -1,7 +1,7 @@
 # Weighted logistic regression
 
 Use [`fitting::logistic::fit`](../../crates/numkit/src/fitting/logistic.rs)
-with the `alloc` feature for a binary outcome. Give each observation its
+with the `solve` feature for a binary outcome. Give each observation its
 predictors, a Boolean response and a nonnegative weight. For an intercept
 include a column of ones. The quadratic penalty is a vector in the same
 column order. Set an entry to zero to leave that coefficient unpenalized.

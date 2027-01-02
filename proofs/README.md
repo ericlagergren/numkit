@@ -399,6 +399,16 @@ enclosures. Decimal encoding, status flags, allocation, whether refinement
 finds agreement, and the correspondence with the Rust code require separate
 checks.
 
+## Rectangle isolation
+
+[rectangle_isolation.py](rectangle_isolation.py) checks that the
+[split schedule](../crates/numkit/src/polynomial/rational/sturm/rectangle/isolate.rs)
+uses distinct fractions in [1/2, 3/4] whose numerators and denominators fit
+128-bit arithmetic for every supported `usize` degree. Both children have
+positive side lengths after a cut, with the divided side shorter than the
+parent side. The model also checks `u32` budget accounting and exact sibling
+count subtraction assuming the cut is root-free and the counts are additive.
+
 ## Large radian reduction
 
 [TrigReduction](TrigReduction.lean) models [argument reduction](../crates/numkit/src/math/phase.rs)
@@ -418,6 +428,18 @@ the maximum finite argument against MPFR on a 256 KiB stack in release mode.
 The models assume the digits and integer operations. MPFR, the Chudnovsky
 and Machin identities, tail estimates, analytic series errors and Rust
 translation remain separate obligations.
+
+## Full-turn units
+
+[trig_units.py](trig_units.py) checks the guarded precision and conversion
+coefficient budgets used by the [full-turn wrappers](../crates/numkit/src/math/trig/units.rs).
+It checks arithmetic headroom for 32- and 64-bit targets, the conversion
+error against the distance to a quarter-integer in half-turn units, and
+the strict ordering under positive inverse scaling. The lattice check
+assumes a normal guarded quotient and a nonzero distance to the lattice.
+The model concerns workspace sizing and preservation of the side of an
+axis or diagonal. Allocations, decimal flags, and final transcendental
+rounding are covered separately by code and tests.
 
 ## Remaining work in dependency order
 

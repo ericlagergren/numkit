@@ -1,6 +1,6 @@
 # Multivariate normal density and moments
 
-With `alloc`, use `Context::multivariate_normal_pdf` or
+With `special`, use `Context::multivariate_normal_pdf` or
 `Context::multivariate_normal_log_pdf`. Supply the point, mean and
 full covariance matrix as decimal slices. Store the matrix in row-major
 order. For example, the covariance of two coordinates with variances

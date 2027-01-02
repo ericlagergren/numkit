@@ -126,6 +126,7 @@ mod tests {
             assert!(decades(n, false) < w as u128);
             assert!(decades(n + 1, false) >= w as u128);
         }
+        assert_eq!(terms(usize::MAX), None);
         Ok(())
     }
 
@@ -144,6 +145,17 @@ mod tests {
         let z = pair.0.add(&Small(1));
         assert!(series(&(z.clone(), z), w).is_none());
         assert!(series(&(pair.0, pair.1.add(&Small(1))), w).is_none());
+        // Sixteen significant places need more than three grid widths.
+        let z = Small(1_234_567_890_123_457).scale(w - 16);
+        assert!(series(&(z.clone(), z), w).is_none());
         Ok(())
+    }
+
+    #[test]
+    /// A zero square leaves only the constant term.
+    fn zero_square_is_exact() {
+        let one = Small(1).scale(1024);
+        let pair = series(&(Small(0), Small(0)), 1024);
+        assert_eq!(pair, Some((one.clone(), one)));
     }
 }

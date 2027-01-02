@@ -1,6 +1,6 @@
 # Exact B-splines
 
-With `alloc`, [`BSpline`](../../crates/numkit/src/reduction/bspline.rs)
+With `solve`, [`BSpline`](../../crates/numkit/src/reduction/bspline.rs)
 borrows rational knots and control coefficients. Use it when a curve
 is already given in a B-spline basis. To fit a curve through supplied
 samples, see [PCHIP](../../crates/numkit/src/reduction/pchip.rs).
@@ -90,7 +90,7 @@ degrees 0 through 6, an unclamped final span, a cubic identity,
 rounding, degrees past 511 and rationals past 65,536 bits.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test bspline
+cargo test --locked -p numkit --features solve --test bspline
 ```
 
 ## Tensor products in two or more dimensions

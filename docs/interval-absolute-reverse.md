@@ -33,7 +33,7 @@ both slots, even if the other operand is empty.
 ## Representability
 
 The exact methods support all 21 signed bounded endpoint formats and,
-with `alloc`, `Decimal`. They compare, intersect and reflect endpoints
+with `apd`, `Decimal`. They compare, intersect and reflect endpoints
 without changing the scale. Only nonnegative magnitudes are reflected,
 so no signed minimum ever needs a positive counterpart. In particular
 the minimum signed 56-bit coefficient of `Compact64` and the minimum
@@ -41,7 +41,7 @@ signed coefficients of `Scaled*` are valid domain boundaries. Reflecting
 their positive maxima keeps the original scale. The implementation
 propagates any checked negation error.
 
-With `alloc`, `ExtendedInterval<Decimal>` also provides
+With `apd`, `ExtendedInterval<Decimal>` also provides
 `abs_rev_with`, `abs_rev_in_with`, `abs_rev_to_pair_with` and
 `abs_rev_to_pair_in_with`. These take a borrowed domain where applicable
 and a final `&mut Context`. Only the retained boundaries are rounded,
@@ -57,5 +57,5 @@ limits, runtime scales, signed zeros, NaI and Decimal status flags.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test extended_reverse_abs
-cargo test --locked -p numkit --features alloc --test extended_reverse_abs
+cargo test --locked -p numkit --features apd --test extended_reverse_abs
 ```

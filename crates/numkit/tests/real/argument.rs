@@ -148,7 +148,7 @@ fn rejected_origin_and_precision_limits() -> Result {
         assert_eq!(z.arg_lower_at(10), Err(RealError::Domain));
     }
     let axis = point(D::ONE, -D::ZERO)?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(axis.arg_at(p), Err(RealError::Limit));
     }
     assert_eq!(

@@ -10,7 +10,7 @@ The second and third are the shape parameters.
   1 − I_x(a,b). Request this directly to retain small probabilities
   when the lower tail rounds to one.
 
-These operations require `alloc`. NaNs propagate first, with signaling
+These operations require `special`. NaNs propagate first, with signaling
 NaNs quieted and `INVALID_OPERATION` raised. Otherwise x must be finite
 and in [0,1], and both shapes must be finite and strictly positive.
 Violations return a quiet NaN and signal `INVALID_OPERATION`.
@@ -45,7 +45,7 @@ inputs, former precision boundaries and repeated traps.
 
 ```sh
 python3 -B tools/decimal_beta.py > crates/numkit/tests/decimal_beta.txt
-cargo test --locked --features alloc --test decimal_beta
+cargo test --locked --features special --test decimal_beta
 ```
 
 ## Inverse probabilities
@@ -110,7 +110,7 @@ underflow, endpoints and work limits.
 
 ```sh
 python3 -B tools/inverse_beta.py > crates/numkit/tests/inverse_beta.txt
-cargo test --locked --features alloc --test inverse_beta --test decimal_beta
+cargo test --locked --features special --test inverse_beta --test decimal_beta
 ```
 
 ## Beta, Student t and F distributions
@@ -152,10 +152,11 @@ For F(2,2) the coordinate is uniform and direct division suffices.
 ### Rounding near F boundaries
 
 For equal degrees, the lower tail is 1/2 at x = 1. Its slope stays
-between 10⁻¹⁴ and 10⁶ within 10⁻⁷ of that point throughout the
-supported parameter range. The [median check](../../crates/numkit/src/math/beta/distributions/fisher.rs)
+between 10⁻¹⁴ and 10⁶ within 10⁻⁷ of that point for equal degrees
+10⁻¹² ≤ d < 10⁶. In this range the [median check](../../crates/numkit/src/math/beta/distributions/fisher.rs)
 uses the side of the exact input to round very small displacements
-from 1 for the probabilities and from 1/2 for the quantiles.
+from 1 for the probabilities and from 1/2 for the quantiles. Other
+degrees use the general enclosure.
 
 For even integer degrees 2a, 2b with a+b ≤ 65, the guarded estimate
 selects a possible rounding boundary. If rounding to p+8 digits and
@@ -176,9 +177,11 @@ including exact results and ties. Otherwise check another point
 next grid point or midpoint, even across a power of ten. A failed
 bracket gives `INSUFFICIENT_STORAGE`.
 
-Each comparison uses at most 131 signed terms with fewer than 18,000
-digits each. Accumulate by descending adjusted exponent. Stop when
-the current sum dominates all remaining terms, avoiding dense shifts
+Each comparison uses at most 131 signed terms. For an input with r
+significant digits and destination precision p, check capacity for a
+conservative width of 67(max(r,p)+8)+32 digits before forming the
+terms. Accumulate by descending adjusted exponent. Stop when the
+current sum dominates all remaining terms, avoiding dense shifts
 across extreme exponent gaps. These checks protect selected rounding
 decisions. The initial estimate remains approximate.
 
@@ -192,7 +195,7 @@ invert the reference probabilities and exercise endpoints and limits.
 
 ```sh
 python3 -B tools/beta_laws.py | cmp - crates/numkit/tests/beta_laws.txt
-cargo test --locked --features alloc --test beta_laws --test inverse_beta --test decimal_beta
+cargo test --locked --features special --test beta_laws --test inverse_beta --test decimal_beta
 ```
 
 ### Exact tail and density checks
@@ -229,7 +232,7 @@ check the density and both tails, and invert each probability up to
 ```sh
 data=crates/numkit/tests/continuous_tails.txt
 python3 tools/continuous_tails.py | diff -u "$data" -
-cargo test --locked --features alloc --test continuous_tails
+cargo test --locked --features special --test continuous_tails
 # Optional comparisons require SciPy and Boost headers.
 python3 tools/continuous_tails.py --scipy
 c++ -std=c++17 tools/continuous_tails.cpp -o /tmp/continuous-tails

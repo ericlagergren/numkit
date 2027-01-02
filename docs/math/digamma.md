@@ -1,7 +1,7 @@
 # Real digamma
 
 [`Context::digamma`](../../crates/numkit/src/math/gamma/digamma.rs) computes
-ψ(x) = Γ′(x)/Γ(x) for real decimal operands under `alloc`. Negative
+ψ(x) = Γ′(x)/Γ(x) for real decimal operands under `apd`. Negative
 integers and negative infinity are invalid. At ±0 the result is ∓∞
 with division by zero. Positive infinity maps to itself. NaNs follow
 the context's propagation rule.
@@ -83,7 +83,7 @@ the same libmpdec result and flags in all ten modes.
 
 ```sh
 python3 -B tools/digamma_poles.py | diff - crates/numkit/tests/digamma_poles.txt
-cargo test --locked -p numkit --no-default-features --features alloc --test digamma
+cargo test --locked -p numkit --no-default-features --features apd --test digamma
 ```
 
 ## BID and DPD words

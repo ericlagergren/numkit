@@ -1,6 +1,6 @@
 # Correct rounding of hyperbolic functions
 
-With `alloc`, [`Context::sinh_certified`, `cosh_certified` and `tanh_certified`](../../crates/numkit/src/math/certified_exp/hyperbolic.rs)
+With `apd`, [`Context::sinh_certified`, `cosh_certified` and `tanh_certified`](../../crates/numkit/src/math/certified_exp/hyperbolic.rs)
 use the caller's rounding mode. For example, at six digits with a maximum
 adjusted exponent of two, exp(7) overflows. The two hyperbolic results
 fit and round to 548.316 and 548.317 in nearest-even mode.
@@ -115,5 +115,5 @@ large exponent gaps, near-zero cancellation and repeated traps.
 
 ```sh
 python3 -B tools/certified_hyperbolic.py > crates/numkit/tests/certified_hyperbolic.txt
-cargo test --locked --features alloc --test certified_hyperbolic
+cargo test --locked --features apd --test certified_hyperbolic
 ```

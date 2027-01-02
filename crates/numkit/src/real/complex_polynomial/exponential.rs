@@ -33,8 +33,8 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4096 digits. Propagates [`Self::exp_series_at`]
+    /// Returns [`RealError::Limit`] for orders above 64 or unsupported precision.
+    /// Propagates [`Self::exp_series_at`]
     /// failures, uncertified exponentials and unrepresentable intermediate
     /// or final bounds.
     pub fn truncated_exp_on(
@@ -61,8 +61,8 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4096 digits. Propagates [`Self::sin_cos_series_at`]
+    /// Returns [`RealError::Limit`] for orders above 64 or unsupported precision.
+    /// Propagates [`Self::sin_cos_series_at`]
     /// failures, uncertified exponentials and unrepresentable bounds.
     pub fn truncated_sin_cos_on(
         &self,
@@ -97,7 +97,7 @@ fn residual(
     if p.degree_bound() == 0 || is_zero(domain) {
         return Ok(Decimal::ZERO);
     }
-    let work = &mut Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let work = &mut super::guarded_context::<Context>(precision, 24)?;
     let r = &magnitude(domain, work)?;
     let one = Bounds::singleton(Decimal::ONE)?;
     let mut power = one.clone();

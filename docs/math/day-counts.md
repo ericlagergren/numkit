@@ -1,7 +1,8 @@
 # Day counts
 
-[`CivilDate` and `DayCount`](../../crates/finance/src/day_count.rs) need only
-`core`. A date is a year, month and day in the proleptic Gregorian calendar,
+[`CivilDate` and `DayCount`](../../crates/finance/src/day_count.rs) are available
+in `numkit-finance` with its default features and need only `core`.
+A date is a year, month and day in the proleptic Gregorian calendar,
 from 0001-01-01 through 9999-12-31. `days` counts from 1970-01-01, which
 is day zero. Convert from a date library with either form.
 
@@ -9,6 +10,17 @@ is day zero. Convert from a date library with either form.
 `Rational64`. Equal dates give zero. If the end precedes the start, exchange
 them, apply the rule and negate. The 30/360 rules treat their two dates
 differently, so this is part of the definition.
+
+```rust
+use numkit::Rational64;
+use numkit_finance::{CivilDate, DayCount};
+
+let start = CivilDate::new(2024, 1, 1)?;
+let end = CivilDate::new(2024, 7, 1)?;
+let fraction = DayCount::Actual365Fixed.year_fraction(start, end)?;
+assert_eq!(fraction, Rational64::new(182, 365)?);
+# Ok::<(), numkit::ConversionError>(())
+```
 
 ## Actual days
 
