@@ -44,14 +44,14 @@ principal branch use the bound 0 < x − W₀(x) < 2x².
 
 ## Limits and checks
 
-Use 1 to 512 significant digits. Start comparisons at p + 24 digits,
-doubling up to 2,048. An undecided domain comparison returns
-`RealError::Unresolved`. The separate scalar solver allows 48 Newton
-or bisection steps per attempt, up to 2,048 working digits and 4,096
-places per certified exponential. It can refuse a rounding decision
-even after the branch is known, especially near −1/e. Unsupported
-work and scalar failures give `RealError::Limit`. Arithmetic errors
-propagate.
+Use positive precision within the decimal context's range. Comparisons
+start at p + 24 digits, doubling up to `Context::MAX_PRECISION`. If the
+domain comparison remains open at that precision, the result is
+`RealError::Unresolved`. The scalar solver can refuse a rounding
+decision even after the branch is known, especially near −1/e.
+Unsupported work and scalar failures give `RealError::Limit`.
+Arithmetic errors propagate. The binary adapter still uses a 512-digit
+decimal budget.
 
 The [tests](../../crates/numkit/tests/real/lambert.rs) use [Arb intervals](../../crates/numkit/tests/real/lambert_w_ranges.txt)
 and [mpmath point references](../../crates/numkit/tests/lambert_w.txt). They
@@ -62,5 +62,5 @@ from the repository root with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/lambert_w_ranges.py | diff -u crates/numkit/tests/real/lambert_w_ranges.txt -
-cargo test --locked --features alloc --test real lambert::
+cargo test --locked --features real,solve --test real lambert::
 ```

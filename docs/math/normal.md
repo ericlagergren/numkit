@@ -1,6 +1,6 @@
 # Standard normal probabilities and inverse error functions
 
-With `alloc`, [these Context methods](../../crates/numkit/src/math/gaussian/normal.rs)
+With `apd`, [these Context methods](../../crates/numkit/src/math/gaussian/normal.rs)
 accept a decimal operand and use the caller's rounding mode. Each returns
 a `Decimal`. For the rounding proofs, see [standard normal probabilities
 and density](certified-normal.md), [forward error functions](certified-erf.md)
@@ -53,7 +53,7 @@ The shared rounding harness imports the MPFR library.
 ```sh
 python3 -B tools/normal.py > crates/numkit/tests/normal.txt
 python3 -B tools/normal_tails.py > crates/numkit/tests/normal_tails.txt
-cargo test --locked --features alloc --test normal --test gaussian
+cargo test --locked --features apd --test normal --test gaussian
 ```
 
 ## Allocation-free standard normal functions

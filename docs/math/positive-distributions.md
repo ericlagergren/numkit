@@ -1,6 +1,6 @@
 # Log-normal and Weibull distributions
 
-With `alloc`, these [Context methods](../../crates/numkit/src/math/distributions.rs)
+With `special`, these [Context methods](../../crates/numkit/src/math/distributions.rs)
 accept decimal operands. The first argument is an observation x or a
 probability. Two parameters follow. Both parameters must be finite.
 

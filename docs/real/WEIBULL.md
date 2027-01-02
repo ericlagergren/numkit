@@ -111,7 +111,7 @@ interior modes. Reproduce with python-flint 0.9 and run with
 
 ```sh
 python3 tools/weibull_pdf.py | diff -u crates/numkit/tests/real/weibull_pdf.txt -
-cargo test --locked --features alloc --test real weibull_pdf::
+cargo test --locked --features real,solve --test real weibull_pdf::
 ```
 
 ## Checks
@@ -122,7 +122,7 @@ including k = 10¹⁰⁰ and x/λ = 1 + 10⁻¹⁰⁰, the exponential law at th
 series boundary, both signs of log-hazard overflow, common rescaling,
 nonpositive support and mixed measurements.
 
-Run `cargo test --locked --features alloc --test real weibull::`.
+Run `cargo test --locked --features real,solve --test real weibull::`.
 
 ## Inverse CDF and inverse survival
 
@@ -170,4 +170,4 @@ propagate.
 The [inverse tests](../../crates/numkit/tests/real/weibull_inverse.rs) cover both endpoints,
 probabilities within 10⁻¹²⁰ of one, all nine scalar inverse references,
 the exponential law, overflow and underflow. Run
-`cargo test --locked --features alloc --test real weibull_inverse::`.
+`cargo test --locked --features real,solve --test real weibull_inverse::`.

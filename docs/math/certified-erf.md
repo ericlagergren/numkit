@@ -1,7 +1,7 @@
 # Certified Decimal error functions
 
 The [Gaussian methods](../../crates/numkit/src/math/certified_exp/gaussian.rs)
-require `alloc`. For a finite-precision context they use its rounding mode,
+require `apd`. For a finite-precision context they use its rounding mode,
 precision, exponent range and clamp setting. A successful result certifies
 both the representation and the conditions.
 
@@ -133,5 +133,5 @@ inexact flags and extreme exponential ranges.
 
 ```sh
 python3 -B tools/certified_erf.py | cmp - crates/numkit/tests/certified_erf.txt
-cargo test --locked -p numkit --features alloc --test certified_erf
+cargo test --locked -p numkit --features apd --test certified_erf
 ```

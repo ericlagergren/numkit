@@ -1,6 +1,6 @@
 # Half-turn trigonometry and normalized sinc
 
-With `alloc`, these [`Context` methods](../../crates/numkit/src/math/trig/half_turn.rs)
+With `apd`, these [`Context` methods](../../crates/numkit/src/math/trig/half_turn.rs)
 accept decimal operands and return `Decimal`. One half-turn is π radians.
 Each result uses the context rounding mode and exponent limits.
 
@@ -8,8 +8,8 @@ Each result uses the context rounding mode and exponent limits.
 | --- | --- | --- |
 | `tan_pi(x)` | tan(πx) | Integers, half-integers and odd quarter-integers |
 | `sinc_pi(x)` | sin(πx)/(πx) | One at either zero, +0 at every other integer |
-| `asin_pi(x)` | asin(x)/π | Signed zero and ±½ at ±1 |
-| `acos_pi(x)` | acos(x)/π | Zero at +1, ½ at either zero and one at −1 |
+| `asin_pi(x)` | asin(x)/π | Signed zero, ±½ at ±1 and ±1/6 at ±½ |
+| `acos_pi(x)` | acos(x)/π | Zero at +1, ½ at either zero, one at −1, 1/3 at ½ and 2/3 at −½ |
 | `atan_pi(x)` | atan(x)/π | Signed zero, ±¼ at ±1 and ±½ at ±∞ |
 | `atan2_pi(y,x)` | atan2(y,x)/π | Axes, diagonals and infinite operands |
 
@@ -18,6 +18,8 @@ raised. Infinite arguments to tangent and sinc are invalid. Both
 inverse sine and inverse cosine require the closed domain [−1, 1].
 An exact mathematical angle may still need rounding. At one digit,
 for example, `atan_pi(1)` is 0.2 in half-even and 0.3 in half-up.
+The repeating fractions use context division, which signals
+`INVALID_OPERATION` in an exact context.
 
 The [Cauchy distribution](cauchy.md) uses `atan2_pi` for both tails
 and `tan_pi` for quantiles.
@@ -43,15 +45,15 @@ select a diagonal.
 
 ## Evaluation
 
-The general path uses guard digits. It allows 14 of them for the working
-error, without a proved bound. A private context starts at `p + 32`
-significant digits for a request of p digits and doubles its precision
-until those digits leave the rounding no choice. Representable results and
-midpoints are recognized beforehand, so this ends. Half-turn sine and
-cosine extract the fractional part and integer parity directly from the
-input coefficient. Exact contexts require an exact case and otherwise give
-a quiet NaN with `INSUFFICIENT_STORAGE`, as does an allocator that refuses
-the space. Only the selected result contributes flags to the caller.
+The ordinary decimal methods use the directed half-turn kernels.
+After special cases, they start at p+16 working places for a request of
+p digits and double on an undecided pass. Half-turn sine and cosine
+extract the fractional part and integer parity directly from the input
+coefficient. Refinement stays within `Context::MAX_PRECISION` and available
+storage. An unresolved result or an exact context without a direct exact
+path gives a quiet NaN with `INSUFFICIENT_STORAGE`. Only the selected
+result contributes rounding flags to the caller. See the bounds for
+[forward](certified-trig.md) and [inverse](certified-atan.md) functions.
 
 * Near a vertical or horizontal axis, a diagonal, or a tangent of
   magnitude one, the side of the exact angle determines directed
@@ -173,7 +175,7 @@ zeros, poles, extreme exponent differences, narrow contexts and traps.
 
 ```sh
 python3 -B tools/half_turn.py | diff - crates/numkit/tests/half_turn.txt
-cargo test --locked --features alloc --test half_turn
+cargo test --locked --features apd --test half_turn
 ```
 
 ## Specifying the units of a full turn
