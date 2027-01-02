@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use numkit::{
-    ConversionError::{Invalid, Range},
+    ConversionError::{self, Invalid},
     Halton, HaltonPoint, Rational128 as R,
 };
 
@@ -11,15 +11,21 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn dimensions_and_absolute_indexing() -> Test {
-    const FIRST: Result<Halton, numkit::ConversionError> = Halton::new(2, 1);
+    const FIRST: Result<Halton, ConversionError> = Halton::new(2, 1);
     assert!(matches!(Halton::new(0, 0), Err(Invalid)));
     assert_eq!(Halton::new(Halton::MAX_DIMENSION + 1, 0)?.dimensions(), 65);
     #[cfg(target_pointer_width = "64")]
     {
         const PI_2_64: usize = 425_656_284_035_217_743;
         assert_eq!(Halton::new(PI_2_64, 0)?.dimensions(), PI_2_64);
-        assert!(matches!(Halton::new(PI_2_64 + 1, 0), Err(Range)));
-        assert!(matches!(Halton::new(usize::MAX, 0), Err(Range)));
+        assert!(matches!(
+            Halton::new(PI_2_64 + 1, 0),
+            Err(ConversionError::Range)
+        ));
+        assert!(matches!(
+            Halton::new(usize::MAX, 0),
+            Err(ConversionError::Range)
+        ));
         assert_eq!(
             Halton::new(10_000, 1)?.point_at(1).nth(9_999),
             Some(R::new(1, 104_729)?)

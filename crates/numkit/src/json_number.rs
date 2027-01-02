@@ -6,6 +6,7 @@
 //! both `serde` and `alloc`.
 //!
 //! ```
+//! # #[cfg(feature = "apd")] {
 //! use numkit::{Decimal, Fixed64, json_number::JsonNumber};
 //! use serde::{Deserialize, Serialize};
 //!
@@ -23,6 +24,7 @@
 //! assert_eq!(invoice.total.raw(), 370);
 //! assert_eq!(serde_json::to_string(&invoice)?,
 //!            r#"{"total":3.70,"tax":null,"rates":[0.10000000000000000001]}"#);
+//! # }
 //! # Ok::<(), serde_json::Error>(())
 //! ```
 //!
@@ -246,6 +248,7 @@ pub mod shortest {
     /// Once buffering has occurred the original digits cannot be recovered.
     ///
     /// ```
+    /// # #[cfg(feature = "apd")] {
     /// use numkit::Decimal;
     /// use serde::Deserialize;
     ///
@@ -256,6 +259,7 @@ pub mod shortest {
     /// assert_eq!(serde_json::from_str::<Rate>(text)?.0.to_string(), text);
     /// let buffered: serde_json::Value = serde_json::from_str(text)?;
     /// assert_eq!(serde_json::from_value::<Rate>(buffered)?.0.to_string(), "0.1");
+    /// # }
     /// # Ok::<(), serde_json::Error>(())
     /// ```
     ///
