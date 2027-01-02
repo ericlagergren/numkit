@@ -304,6 +304,25 @@ fn main() {
             ctx.div(black_box(&a), black_box(&b))
         });
     }
+    // Include two cuts beyond the decimal128 table and a 39-place cut that
+    // needs the wider kernel even with a 37-digit result.
+    for (a, b, p) in [
+        (35, 35, 35),
+        (36, 36, 36),
+        (37, 37, 37),
+        (38, 38, 38),
+        (35, 36, 34),
+        (35, 37, 34),
+        (38, 16, 38),
+        (38, 38, 37),
+    ] {
+        let x = "7".repeat(a).parse::<Decimal>().unwrap();
+        let y = "8".repeat(b).parse::<Decimal>().unwrap();
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("{a} × {b} digits mul p{p}"), || {
+            ctx.mul(black_box(&x), black_box(&y))
+        });
+    }
 
     macro_rules! ieee {
         ($t:ty) => {
