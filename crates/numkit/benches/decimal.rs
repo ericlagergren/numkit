@@ -227,6 +227,30 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     }
 }
 
+/// Rounded pairs of long products with and without close cancellation.
+fn long_product_pairs(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
+    let mut exact = Context::UNLIMITED;
+    for digits in [100, 1000, 10_000] {
+        let [a, b, c, d] = std::array::from_fn(|_| operand(digits, Some(0)).with_sign(false));
+        let scale = 6 - i32::try_from(b.adjusted()).unwrap();
+        let near = exact.add(&b, &Decimal::new(7, scale));
+        for p in [16, 34] {
+            let mut ctx = Context::new(p).unwrap();
+            bench(&format!("{digits} digits p{p} ab + cd"), || {
+                ctx.mul_add_mul(black_box(&a), black_box(&b), black_box(&c), black_box(&d))
+            });
+            bench(&format!("{digits} digits p{p} ab - cd near"), || {
+                ctx.mul_sub_mul(
+                    black_box(&a),
+                    black_box(&b),
+                    black_box(&a),
+                    black_box(&near),
+                )
+            });
+        }
+    }
+}
+
 /// Product division from inline factors and long coefficients.
 fn rounded_product_divisions(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     for (n, m, k, p) in [
@@ -732,6 +756,7 @@ fn main() {
             .checked_mul(black_box(a), Rounding::HalfEven)
             .unwrap()
     });
+    long_product_pairs(&mut operand);
     balanced_rounded_products(&mut operand);
     rounded_products(&mut operand);
     rounded_product_divisions(operand);

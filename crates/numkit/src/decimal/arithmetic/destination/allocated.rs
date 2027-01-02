@@ -1099,11 +1099,11 @@ impl Context {
         y: DecimalRef<'_>,
         z: DecimalRef<'_>,
     ) -> Option<(bool, u128, i64)> {
-        use super::fma_retry::{MIN_HEAD, retry_guard};
         use crate::{
             DecimalUint,
             bounded::compact::{POW10, compact_digits},
             coeff::prefix::{Prefix, ProductPrefix},
+            decimal::arithmetic::fused_prefix::{MIN_HEAD, retry_guard},
         };
 
         if z.zero() {

@@ -1,9 +1,9 @@
-//! Refine an ambiguous FMA enclosure using one additional decimal word.
+//! Certify rounded sums of products using leading decimal words.
 
 use core::ops::Range;
 
 use crate::{
-    DecimalUint,
+    Decimal, DecimalUint,
     bounded::compact::{POW10, compact_digits},
     coeff::prefix::{Prefix, ProductPrefix, correction},
 };
@@ -63,25 +63,32 @@ impl Split {
 
     /// Return a synthetic guard when the enclosure lies strictly inside
     /// one half-ulp cell. Its remainder class is then known and nonzero.
-    fn guard(self, width: u128, scale: i64) -> Option<(u128, i64)> {
-        if self.head < MIN_HEAD {
+    fn guard(self, width: u128, scale: i64, digits: usize) -> Option<(u128, i64)> {
+        if self.head == 0 {
             return None;
         }
-        let drop = compact_digits(self.head) as i64 - 35;
+        let drop = compact_digits(self.head) as i64 - digits as i64;
         let low = u128::from(self.low);
-        let (cell, offset, edge) = if drop >= 0 {
+        let (cell, inside) = if drop >= 0 {
             let half_ulp = 5 * POW10.get(drop as usize)?;
             let cell = self.head / half_ulp;
-            let offset = (self.head % half_ulp) * BASE + low;
-            (cell, offset, half_ulp * BASE)
+            let offset = self.head - cell * half_ulp;
+            // Compare the two-word offset to (half_ulp, 0). Scaling
+            // half_ulp by BASE could overflow for low precisions.
+            let upper = offset + u128::from(low + width >= BASE);
+            (cell, (offset != 0 || low != 0) && upper < half_ulp)
         } else {
-            // Append just enough low digits to get a 35-digit guard.
+            // Append just enough low digits to get the guard.
+            if drop < -WORD_DIGITS {
+                return None;
+            }
             let append = *POW10.get((-drop) as usize)?;
             let unit = BASE / append;
             let prefix = self.head * append + low / unit;
-            (prefix / 5, (prefix % 5) * unit + low % unit, 5 * unit)
+            let offset = (prefix % 5) * unit + low % unit;
+            (prefix / 5, offset != 0 && offset + width < 5 * unit)
         };
-        (offset != 0 && offset + width < edge).then_some((cell * 5, scale + drop))
+        inside.then_some((cell * 5, scale + drop))
     }
 }
 
@@ -135,17 +142,161 @@ pub(super) fn retry_guard(
         // Equal heads leave fewer than 35 digits in the magnitude.
         return None;
     };
-    let (guard, exp) = Split::with_carry(head, low)?.guard((error + 1) as u128, scale)?;
+    let (guard, exp) = Split::with_carry(head, low)?.guard((error + 1) as u128, scale, 35)?;
     // Leave room for a carry at Emax and a full guard digit at Emin.
     normal_exponents
         .contains(&(exp + 34))
         .then_some((neg, guard, exp))
 }
 
+/// The factors' normalized prefixes, their product and its scale.
+struct Product<'a> {
+    /// The two factors, retained for a third-word retry.
+    factors: [Prefix<'a>; 2],
+    /// Leading product and cross-product remainder.
+    leading: ProductPrefix,
+    /// Exponent of the leading two words.
+    exp: i64,
+    /// Sign, including subtraction for the second product.
+    neg: bool,
+}
+
+impl<'a> Product<'a> {
+    /// Read the two normalized factors and form their leading product.
+    fn new(x: &'a Decimal, y: &'a Decimal, buffers: &'a mut [[u64; 3]; 2], subtract: bool) -> Self {
+        let [a_buf, b_buf] = buffers;
+        let a = Prefix::new(x.coeff.words(a_buf));
+        let b = Prefix::new(y.coeff.words(b_buf));
+        let exp = x.exp + y.exp + (a.digits + b.digits) as i64 - 2 * WORD_DIGITS;
+        Self {
+            leading: ProductPrefix::new(&a, &b),
+            factors: [a, b],
+            exp,
+            neg: x.neg ^ y.neg ^ subtract,
+        }
+    }
+
+    /// A lower bound and strict error in units of the aligned two-word grid.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the common scale is at least self.exp, and only gaps below 38 index the table"
+    )]
+    const fn coarse(&self, scale: i64) -> (u128, u128) {
+        let gap = scale - self.exp;
+        if gap == 0 {
+            // The cross-product remainder is below B and the omitted
+            // terms are below 3 B in units of the next word.
+            (self.leading.high, 4)
+        } else if gap < 2 * WORD_DIGITS {
+            (self.leading.high / POW10[gap as usize], 2)
+        } else {
+            // The unrounded normalized product is strictly below B².
+            (0, 1)
+        }
+    }
+
+    /// A lower bound and strict error in units of the aligned third word.
+    fn fine(&self, scale: i64) -> Option<(Split, u128)> {
+        let [a, b] = &self.factors;
+        let bound = Split::with_carry(
+            self.leading.high,
+            i128::from(self.leading.low) + correction(a, b) as i128,
+        )?;
+        let gap = scale - self.exp;
+        // A positive shift makes the omitted portion less than half a
+        // unit and flooring the aligned lower bound costs less than one.
+        let error = if gap == 0 {
+            5
+        } else if gap < 3 * WORD_DIGITS {
+            2
+        } else {
+            1
+        };
+        Some((bound.shift(gap)?, error))
+    }
+}
+
+/// Certify a rounded signed pair of products at a normal exponent.
+/// Both products have nonzero finite factors. The output is the left
+/// edge of a half-ulp cell and must be rounded with sticky set.
+pub(super) fn product_pair_guard(
+    [a, b, c, d]: [&Decimal; 4],
+    subtract: bool,
+    precision: usize,
+    normal_exponents: Range<i64>,
+) -> Option<(bool, u128, i64)> {
+    let mut first = [[0; 3]; 2];
+    let mut second = [[0; 3]; 2];
+    let x = Product::new(a, b, &mut first, false);
+    let y = Product::new(c, d, &mut second, subtract);
+    let scale = x.exp.max(y.exp);
+    let (a, a_error) = x.coarse(scale);
+    let (b, b_error) = y.coarse(scale);
+    let (neg, low) = if x.neg == y.neg {
+        (x.neg, a + b)
+    } else if a >= b {
+        (x.neg, a.saturating_sub(b + b_error))
+    } else {
+        (y.neg, b.saturating_sub(a + a_error))
+    };
+    let width = a_error + b_error;
+    if low != 0
+        && let Some(drop) = compact_digits(low).checked_sub(precision + 1)
+    {
+        let exp = scale + drop as i64;
+        let cell = 5 * POW10.get(drop)?;
+        let quotient = low / cell;
+        let offset = low - quotient * cell;
+        if offset != 0 && offset + width < cell {
+            return normal_exponents
+                .contains(&(exp + precision as i64))
+                .then_some((neg, quotient * 5, exp));
+        }
+    }
+
+    // The extra word cannot provide a guard if even the upper
+    // magnitude has too few digits after cancellation.
+    let minimum = POW10.get(precision.saturating_sub(WORD_DIGITS as usize))?;
+    if low + width <= *minimum {
+        return None;
+    }
+    retry_pair(&x, &y, scale, precision, normal_exponents)
+}
+
+/// Recompute the enclosure after extending both products by one word.
+#[cold]
+fn retry_pair(
+    x: &Product<'_>,
+    y: &Product<'_>,
+    scale: i64,
+    precision: usize,
+    normal_exponents: Range<i64>,
+) -> Option<(bool, u128, i64)> {
+    let (a, a_error) = x.fine(scale)?;
+    let (b, b_error) = y.fine(scale)?;
+    let (al, bl) = (i128::from(a.low), i128::from(b.low));
+    // An opposite-sign lower bound subtracts the high endpoint of
+    // the smaller magnitude. Borrowing across zero rejects the sign.
+    let (neg, head, low) = if x.neg == y.neg {
+        (x.neg, a.head + b.head, al + bl)
+    } else if a.head > b.head {
+        (x.neg, a.head - b.head, al - bl - b_error as i128)
+    } else if b.head > a.head {
+        (y.neg, b.head - a.head, bl - al - a_error as i128)
+    } else {
+        return None;
+    };
+    let (guard, exp) =
+        Split::with_carry(head, low)?.guard(a_error + b_error, scale, precision + 1)?;
+    normal_exponents
+        .contains(&(exp + precision as i64))
+        .then_some((neg, guard, exp))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BASE, MIN_HEAD, Prefix, ProductPrefix, Split, retry_guard};
-    use crate::{Decimal, Operand};
+    use super::{BASE, MIN_HEAD, Prefix, ProductPrefix, Split, product_pair_guard, retry_guard};
+    use crate::{BigUint, Decimal, Operand};
 
     #[test]
     fn shifts_across_word_boundaries() {
@@ -182,14 +333,14 @@ mod tests {
             head: MIN_HEAD - 1,
             low: BASE as u64 - 1,
         };
-        assert_eq!(below.guard(1, 20), None);
+        assert_eq!(below.guard(1, 20, 35), None);
         for (low, width, accepted) in [(10, 1, false), (11, 1, true), (11, 4, false)] {
             let value = Split {
                 head: MIN_HEAD,
                 low,
             };
             assert_eq!(
-                value.guard(width, 20),
+                value.guard(width, 20, 35),
                 accepted.then_some((10_u128.pow(34) + 10, 1))
             );
         }
@@ -199,7 +350,7 @@ mod tests {
                 low,
             };
             assert_eq!(
-                value.guard(6, 20),
+                value.guard(6, 20, 35),
                 accepted.then_some((10_u128.pow(34) + 5, 21))
             );
         }
@@ -251,6 +402,26 @@ mod tests {
                 assert_eq!(retry(0..44), None);
                 assert_eq!(retry(45..100), None);
             }
+        }
+        Ok(())
+    }
+
+    /// Force the wider cell comparison to resolve a midpoint or defer it.
+    #[test]
+    fn pair_retry_certifies_both_sides_of_a_one_digit_tie()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let padding = BigUint::from(10u8).pow(100u32);
+        let perturbation = BigUint::from(10u8).pow(60u32);
+        let a = Decimal::from_parts(false, 125u8 * &padding, -102)?;
+        let middle = 25u8 * padding;
+        for (n, want) in [
+            (&middle - &perturbation, Some((false, 10, -1))),
+            (middle.clone(), None),
+            (middle + perturbation, Some((false, 15, -1))),
+        ] {
+            let b = Decimal::from_parts(false, n, -102)?;
+            let inputs = [&a, &Decimal::ONE, &b, &Decimal::ONE];
+            assert_eq!(product_pair_guard(inputs, false, 1, -2..2), want);
         }
         Ok(())
     }

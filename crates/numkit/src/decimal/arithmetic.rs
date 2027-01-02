@@ -3,6 +3,7 @@
 pub(crate) mod assign;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod destination;
+mod fused_prefix;
 mod product_division;
 
 use core::cmp::Ordering;
@@ -338,11 +339,22 @@ impl Context {
         if let Some(n) = self.nan(&[a, b, c, d]) {
             return n;
         }
+        let inputs = [a, b, c, d];
         if !(Self::inline_product(a, b) && Self::inline_product(c, d))
-            && [a, b, c, d].iter().all(|x| x.is_finite())
-            && let Some(z) = self.products_limbs([a, b, c, d], sub)
+            && inputs.iter().all(|x| x.is_finite())
         {
-            return z;
+            if let Some(z) = self.products_limbs(inputs, sub) {
+                return z;
+            }
+            if self.p <= 34
+                && !self.exact
+                && inputs.iter().any(|x| x.precision() > 70)
+                && inputs.iter().all(|x| !x.is_zero())
+                && let Some((neg, guard, exp)) =
+                    fused_prefix::product_pair_guard(inputs, sub, self.p, self.emin..self.emax)
+            {
+                return self.finish(Decimal::raw(neg, Small(guard), exp), true);
+            }
         }
         let x = self.product(a, b);
         let y = self.product(c, d);
