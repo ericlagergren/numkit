@@ -988,6 +988,14 @@ impl Context {
             && self.try_high_fma(out, x, y, v, scratch).is_some()
         {
             return;
+        } else if !self.exact
+            && let Some(v) = z
+            && v.neg != neg
+            && let Some((witness, exp, reverse)) =
+                scratch.high_product_difference(x.limbs, y.limbs, exp, v, self.p)
+        {
+            out.coeff = Small(witness);
+            return self.finish_in(out, neg ^ reverse, exp, false);
         } else if z.is_none()
             && !self.exact
             && let Some((q, drop, sticky)) =

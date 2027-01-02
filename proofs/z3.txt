@@ -302,6 +302,14 @@ Barrett block quotient fits
 direct fused prefix has the reported sticky bit
 fused magnitude stays strictly inside its cell
 fused witness preserves both sides of every grid boundary
+refined cut owns each omitted term once
+refined bound adds one alternating digit and fits
+refined column and interval fit the workspace
+refined residual starts below one
+refined residual grows by at most one prefix digit
+refined interval nests and narrows at the next diagonal
+refined zero check catches exact cancellation
+refined difference and witness share a sign and open cell
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1

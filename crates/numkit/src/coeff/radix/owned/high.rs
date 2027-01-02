@@ -13,6 +13,8 @@ use crate::coeff::radix::{B, BASE, column_split, mul, square};
 
 mod wide;
 
+mod difference;
+
 /// Above this output width, a recursive prefix product better bounds the work.
 pub(super) const DIAGONAL_LIMIT: usize = 64;
 /// At smaller widths the extra doubling and center checks cost more

@@ -138,6 +138,10 @@ fn main() {
         (1216, 1216),
         (4096, 4096),
         (10_000, 3072),
+        // All three lengths have 54 words, with 1, 9 and 17 digits
+        // in the leading word at 1008, 1016 and 1024 digits respectively.
+        (1008, 34),
+        (1016, 34),
     ] {
         fused(digits, p, &mut seed);
     }
@@ -209,12 +213,34 @@ fn fused(digits: usize, p: usize, seed: &mut u64) {
     let z: Decimal = format!("{}e{exp}", &head[..p]).parse().unwrap();
     let mut ctx = Context::new(p).unwrap();
     let count = (1_000_000 / (n * n)).clamp(8, 4096);
-    for (name, addend) in [
+    let mut cases = vec![
         ("fma", z.clone()),
         ("fma_sub", z.with_sign(true)),
         ("fma_tiny", Decimal::new(-1, 10_000)),
-        ("fma_cancel", product.with_sign(true)),
-    ] {
+        ("fma_cancel", product.clone().with_sign(true)),
+    ];
+    if p == 34 && digits >= 1008 {
+        // Cancel a known prefix, including depths beyond the retry budget.
+        for (name, width) in [
+            ("fma_cancel_20", 20),
+            ("fma_cancel_34", 34),
+            ("fma_cancel_47", 47),
+            ("fma_cancel_60", 60),
+            ("fma_cancel_80", 80),
+            ("fma_cancel_120", 120),
+        ] {
+            let mut down = Context::new(width)
+                .unwrap()
+                .with_rounding(numkit::Rounding::Down);
+            cases.push((name, down.round(&product).with_sign(true)));
+        }
+        // Round the addend up to make the residual change sign.
+        let mut up = Context::new(47)
+            .unwrap()
+            .with_rounding(numkit::Rounding::Up);
+        cases.push(("fma_above_47", up.round(&product).with_sign(true)));
+    }
+    for (name, addend) in cases {
         let (q, t) = timed(count, || {
             ctx.fma(black_box(&x), black_box(&y), black_box(&addend))
         });
