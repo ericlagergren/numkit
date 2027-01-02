@@ -380,10 +380,113 @@ impl Context {
         self.seal(z.neg, z.m, z.exp, false)
     }
 
-    /// Square root of a positive number, with a guard digit.
+    /// Round to at most 38 digits using the integer square-root remainder.
+    /// Exponent limits and ambiguous midpoints use the guarded path.
+    #[inline]
+    fn root_pair(&mut self, x: &Decimal, mode: Rounding) -> Option<Decimal> {
+        const _: () = assert!(double::TEN.len() >= 2 * PAIR);
+        let p = self.p;
+        if p > PAIR {
+            return None;
+        }
+        // Keep 2p or 2p - 1 radicand digits and make the exponent even.
+        let places = 2 * p as i64 - x.precision() as i64;
+        let places = places - ((x.exp - places) & 1);
+        let mut exp = (x.exp - places) / 2;
+        let adjusted = exp + p as i64 - 1;
+        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+            return None;
+        }
+        let ideal = x.exp.div_euclid(2);
+        if exp < ideal
+            && let Small(n) = x.coeff
+            && let Ok(n) = u64::try_from(n)
+            && let Some(m) = n.checked_mul(if x.exp & 1 == 0 { 1 } else { 10 })
+            && let Some(q) = limbs::square_root(m)
+        {
+            // A short square already has the preferred exponent.
+            return Some(self.finish(Decimal::raw(false, Small(u128::from(q)), ideal), false));
+        }
+        let (q, rem, lost) = if p <= 18 {
+            let (n, lost) = if places >= 0 {
+                // The scaled radicand has at most 36 digits, so the input
+                // is inline and the power fits u128.
+                let Small(n) = x.coeff else { return None };
+                (n * POW10[places as usize], false)
+            } else {
+                let (v, lost) = x.coeff.binary_prefix::<2>(-places);
+                (limbs::pair(v?), lost)
+            };
+            // A root below 10^18 has three spare bits in a word.
+            let ([q], [rem]) = limbs::decimal_root(([n as u64], [(n >> 64) as u64]));
+            ([q, 0], u128::from(rem), lost)
+        } else {
+            let (m, lost) = if places >= 0 {
+                let m = match &x.coeff {
+                    Small(n) => mul_wide(limbs::unpair(*n), &double::TEN[places as usize]),
+                    Large(_) => {
+                        // A promoted coefficient has at least 39 digits.
+                        // At most 37 more places fit in the radicand.
+                        let [a, b, c, d] = x.coeff.binary_limbs::<4>()?;
+                        mul_wide(limbs::unpair(POW10[places as usize]), &([a, b], [c, d]))
+                    }
+                };
+                (m, false)
+            } else {
+                let (v, lost) = x.coeff.binary_prefix::<4>(-places);
+                let [a, b, c, d] = v?;
+                (([a, b], [c, d]), lost)
+            };
+            if is_zero(&m.1) {
+                let [a, b] = m.0;
+                let [q] = limbs::root(([a], [b]));
+                let rem = limbs::pair(m.0) - u128::from(q) * u128::from(q);
+                ([q, 0], rem, lost)
+            } else if p < PAIR {
+                // Below 10^37 the root has three spare bits in two words.
+                let (q, rem) = limbs::decimal_root(m);
+                (q, limbs::pair(rem), lost)
+            } else {
+                let q = limbs::root(m);
+                // The remainder is at most 2q < 2^128.
+                let rem = limbs::sub(m.0, limbs::mul_low(q, q), false).0;
+                (q, limbs::pair(rem), lost)
+            }
+        };
+        if rem == 0 && !lost {
+            // Remove only zeros introduced by scaling. A cut in the other
+            // direction discarded only zeros from the exact root.
+            let (q, zeros) = limbs::strip_by_inverse(q, ideal - exp);
+            if exp > ideal {
+                self.flags |= Status::ROUNDED;
+            }
+            return Some(self.finish(
+                Decimal::raw(false, Small(limbs::pair(q)), exp + zeros),
+                false,
+            ));
+        }
+        // For a truncated root q, halfway squares to q² + q + 1/4.
+        // A discarded fraction can change the decision only when rem = q.
+        let n = limbs::pair(q);
+        if rem == n && lost {
+            return None;
+        }
+        let mut n = n + u128::from(limbs::increments(false, &q, rem <= n, false, mode));
+        if n == POW10[p] {
+            n = POW10[p - 1];
+            exp += 1;
+        }
+        self.flags |= Status::ROUNDED | Status::INEXACT;
+        Some(Decimal::raw(false, Small(n), exp))
+    }
+
+    /// Square root of a positive number, with a guard digit when needed.
     pub(crate) fn root_limbs(&mut self, x: &Decimal, r: Rounding) -> Option<Decimal> {
         if !self.short() {
             return None;
+        }
+        if let Some(z) = self.root_pair(x, r) {
+            return Some(z);
         }
         let a = x.coeff.quad()?;
         let odd = x.exp.rem_euclid(2);

@@ -131,6 +131,29 @@ fn functions() {
     }
 }
 
+/// Short square roots across the one-word and two-word kernels.
+fn square_roots() {
+    let digits = "9876543210123456789098765432101234567890";
+    for p in [16, 18, 19, 20, 21, 34, 37, 38, 39] {
+        let x: Decimal = format!("{}e-3", digits.chars().take(p).collect::<String>())
+            .parse()
+            .unwrap();
+        let mut cx = Context::new(p).unwrap();
+        bench(&format!("sqrt {p} digits p{p}"), || cx.sqrt(black_box(&x)));
+    }
+    let square: Decimal = "0.0400".parse().unwrap();
+    let long: Decimal = format!("2.{}", "0123456789".repeat(102)).parse().unwrap();
+    for p in [16, 34] {
+        let mut cx = Context::new(p).unwrap();
+        bench(&format!("sqrt short square p{p}"), || {
+            cx.sqrt(black_box(&square))
+        });
+        bench(&format!("sqrt 1021 digits p{p}"), || {
+            cx.sqrt_round(black_box(&long), Rounding::Ceiling)
+        });
+    }
+}
+
 /// Binary messages of a small and of a full-width value.
 fn postgres() {
     use numkit::PostgresNumeric;
@@ -153,6 +176,10 @@ fn postgres() {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--square-roots") {
+        square_roots();
+        return;
+    }
     let zero = [Decimal::new(0, 100_000)];
     bench("mean 0e-100000", || {
         Decimal::mean(black_box(&zero)).unwrap()
@@ -504,5 +531,6 @@ fn main() {
     rounded_products(operand);
     widths();
     functions();
+    square_roots();
     postgres();
 }

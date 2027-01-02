@@ -322,6 +322,113 @@ fn root(x: &Exact, p: usize) -> Exact {
     (false, q, e + zeros as i64)
 }
 
+fn check_root(cx: Context, n: BigUint, e: i64) {
+    let x = Decimal::from_parts(false, n.clone(), e).unwrap();
+    let (_, q, e) = root(&(false, n, e), cx.precision());
+    let approximation = Decimal::from_parts(false, q, e).unwrap();
+    for mode in MODES {
+        let mut reference = cx.with_rounding(mode);
+        let want = reference.round(&approximation);
+        let mut actual = cx.with_rounding(Rounding::Floor);
+        actual.raise(Status::DIVISION_BY_ZERO);
+        let got = if mode == Rounding::HalfEven {
+            actual.sqrt(&x)
+        } else {
+            actual.sqrt_round(&x, mode)
+        };
+        assert!(
+            got.total_cmp(&want).is_eq(),
+            "sqrt({x}) p={} {mode:?}: {got} vs {want}",
+            cx.precision()
+        );
+        assert_eq!(
+            actual.status(),
+            reference.status() | Status::DIVISION_BY_ZERO,
+            "sqrt({x}) p={} {mode:?}",
+            cx.precision()
+        );
+        assert_eq!(actual.rounding, Rounding::Floor);
+    }
+}
+
+#[test]
+fn roots_round_around_squares_and_midpoints() {
+    for p in [1, 7, 16, 18, 19, 20, 21, 34, 37, 38, 39] {
+        let cx = Context::new(p).unwrap();
+        let decade = ten(p as i64 - 1);
+        for q in [&decade + 1u8, &decade * 5u8, &decade * 10u8 - 1u8] {
+            let square = &q * &q;
+            let boundary = &square + &q;
+            for (n, e) in [
+                (&square - 1u8, 0),
+                (square.clone(), 0),
+                (&square + 1u8, 0),
+                (boundary.clone(), 0),
+                (&boundary + 1u8, 0),
+                (&square * 100u8, -2),
+                (&square * 100u8 + 1u8, -2),
+                (&square * ten(100), -100),
+            ] {
+                check_root(cx, n, e);
+            }
+            // Leave a fraction below, exactly at and above 1/4 after
+            // cutting the radicand. Include an odd exponent and a sticky
+            // digit far below the leading coefficient limbs.
+            for places in [2, 3, 100] {
+                let midpoint = &boundary * ten(places) + ten(places - 2) * 25u8;
+                check_root(cx, &midpoint - 1u8, -places);
+                check_root(cx, midpoint.clone(), -places);
+                check_root(cx, midpoint + 1u8, -places);
+            }
+        }
+    }
+    for p in [16, 34, 38] {
+        // Exercise the highest power indices for either exponent parity,
+        // and preserve the preferred exponent of short exact squares.
+        for n in [1u8, 2u8, 9u8, 250u8] {
+            for e in [-3, -2, 2, 3] {
+                check_root(Context::new(p).unwrap(), n.into(), e);
+            }
+        }
+    }
+}
+
+#[test]
+fn roots_cross_binary_word_limits() {
+    for (p, bits) in [(10, 64u32), (19, 126), (20, 128), (38, 250), (38, 252)] {
+        let boundary = BigUint::from(1u8) << bits;
+        for e in [-3, -2] {
+            for n in [&boundary - 1u8, boundary.clone(), &boundary + 1u8] {
+                check_root(Context::new(p).unwrap(), n, e);
+            }
+        }
+    }
+}
+
+#[test]
+fn roots_near_exponent_limits() {
+    for p in [1, 16, 34, 38] {
+        let top = 20 - p as i64 + 1;
+        let cx = Context::new(p)
+            .unwrap()
+            .with_exponents(-20, 20)
+            .unwrap()
+            .with_clamp(true);
+        for e in [2 * top - 1, 2 * top, 2 * top + 1, 2 * top + 2] {
+            check_root(cx, 4u8.into(), e);
+            check_root(cx, 2u8.into(), e);
+        }
+        let decade = ten(2 * p as i64);
+        // Either side of minimum normal and maximum finite, with a
+        // possible carry into the next decade.
+        for e in [-40 - 2 * p as i64, 40 - 2 * p as i64, 42 - 2 * p as i64] {
+            check_root(cx, &decade - 1u8, e);
+            check_root(cx, decade.clone(), e);
+            check_root(cx, &decade + 1u8, e);
+        }
+    }
+}
+
 /// Coefficients around the limits of one, two and four limbs, decades,
 /// ties and long runs of equal digits.
 fn coefficients(next: &mut impl FnMut(u64) -> u64) -> BigUint {
