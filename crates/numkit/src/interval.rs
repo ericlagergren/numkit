@@ -1129,7 +1129,11 @@ mod tests {
             let mut calls = [0; 2];
             let _ = a
                 .corners(&b, |x, _, rounding| {
-                    calls[usize::from(rounding == Rounding::Ceiling)] += 1;
+                    if rounding == Rounding::Ceiling {
+                        calls[1] += 1;
+                    } else {
+                        calls[0] += 1;
+                    }
                     Ok(*x)
                 })
                 .unwrap();
