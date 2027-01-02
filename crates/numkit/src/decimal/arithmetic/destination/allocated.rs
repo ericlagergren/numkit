@@ -394,7 +394,7 @@ impl Context {
             if gap == 1 {
                 // All digits are available at the preferred exponent.
                 // Deep cancellation can still leave a subnormal.
-                return Some(self.finish_inline(neg, q * 10 + r, exp));
+                return Some(self.finish_inline::<false>(neg, q * 10 + r, exp));
             }
             // The finer operand is below 10^(p-2) at the padded
             // exponent, so one digit restores full precision.
