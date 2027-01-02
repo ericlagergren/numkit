@@ -122,6 +122,9 @@ fn main() {
     ] {
         candidates(n, p, &mut seed);
     }
+    for n in [8, 16, 32, 53, 106, 264, 512, 1024, 2048, 4096] {
+        short_answer(n, &mut seed);
+    }
 }
 
 /// For rounded division, n and m count input and result words respectively.
@@ -215,5 +218,26 @@ fn candidates(n: usize, p: usize, seed: &mut u64) {
         let digest = fingerprint(&value);
         println!("{op},{n},{p},{ns:.3},{digest:x}-{status:?}");
         println!("{op}_scratch,{n},{p},{warm:.3},{digest:x}-{status:?}");
+    }
+}
+
+/// Ratios with a short terminating answer and long dense operands.
+fn short_answer(n: usize, seed: &mut u64) {
+    let mut exact = Context::UNLIMITED;
+    let g: Decimal = text(n, seed).parse().unwrap();
+    let d = exact.mul(&g, &Decimal::from(125));
+    let x = exact.mul(&g, &Decimal::from(13));
+    let mut c = Context::new(19 * n).unwrap();
+    for (op, numerator, want) in [
+        ("div_one_over_125", &g, "0.008"),
+        ("div_thirteen_over_125", &x, "0.104"),
+    ] {
+        let (value, ns) = timed((60000 / n).clamp(8, 2048), || {
+            c.div(black_box(numerator), black_box(&d))
+        });
+        assert!(value.total_cmp(&want.parse().unwrap()).is_eq());
+        let status = c.clear_status();
+        assert_eq!(status, numkit::Status::EMPTY);
+        println!("{op},{n},{n},{ns:.3},{:x}-{status:?}", fingerprint(&value));
     }
 }

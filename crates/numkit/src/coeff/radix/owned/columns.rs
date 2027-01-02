@@ -392,12 +392,6 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
     let mut out = Vec::new();
     let mut scratch = Scratch::new();
     let p = 19 * 2048;
-    radix::school(&mut b, &a, &[125]);
-    assert!(
-        scratch
-            .column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false)
-            .is_none()
-    );
     let (hi, lo) = split(1u128 << 120);
     let saturated = [lo, hi, 1];
     assert!(
@@ -407,6 +401,14 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
     );
     assert_eq!(out.capacity(), 0);
     assert_eq!(scratch.scratch.0.capacity(), 0);
+    radix::school(&mut b, &a, &[125]);
+    assert!(matches!(
+        scratch.column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false),
+        Some(ColumnQuotient::Exact { places: 3 })
+    ));
+    assert_eq!(out, [8]);
+    assert_eq!(scratch.scratch.0.capacity(), 0);
+    out.clear();
     radix::school(&mut b, &a, &[126]);
     assert!(matches!(
         scratch.column_quotient(&mut out, &a, &b[..3], p, p as i64 + 3, |_, _| false),
@@ -416,6 +418,31 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
         })
     ));
     assert_eq!(out.len(), 2048);
+}
+
+#[test]
+fn terminating_scalar_preflight_uses_only_a_short_destination() {
+    let g = [radix::BASE - 1; 64];
+    let mut b = [0; 65];
+    radix::school(&mut b, &g, &[125]);
+    let digits = |x: &[u64]| (19 * (x.len() - 1) + 1 + x[x.len() - 1].ilog10() as usize) as i64;
+    for (n, t) in [(1, 8), (13, 104)] {
+        let mut a = [0; 65];
+        radix::school(&mut a, &g, &[n]);
+        let a = &a[..radix::len(&a)];
+        for p in [19 * 32 - 18, 19 * 32 - 17, 19 * 32] {
+            let mut out = Vec::new();
+            let mut scratch = Scratch::new();
+            let shift = p as i64 + 1 + digits(&b) - digits(a);
+            assert!(matches!(
+                scratch.column_quotient(&mut out, a, &b, p, shift, |_, _| panic!()),
+                Some(ColumnQuotient::Exact { places: 3 })
+            ));
+            assert_eq!(out, [t]);
+            assert!(out.capacity() < p.div_ceil(19));
+            assert_eq!(scratch.scratch.0.capacity(), 0);
+        }
+    }
 }
 
 #[test]
@@ -570,21 +597,33 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         }
         let less = head_x < head_y;
         let first = top - usize::from(!less);
-        if short {
-            let dy = 19 * (m - 1) + b[m - 1].ilog10() as usize + 1;
-            if shift > 4 * dy as i64 {
-                // A saturated low valuation can hide a long exact
-                // fraction beyond the prefix, such as 1 / 2^120.
-                if b[0].trailing_zeros() >= 19 || b[0].is_multiple_of(TEN[19] >> 19) {
-                    return None;
+        let high_scale =
+            short && shift > 4 * (19 * (m - 1) + 1 + b[m - 1].ilog10() as usize) as i64;
+        if high_scale || (k >= 32 && a.len().abs_diff(m) <= 1) {
+            // A saturated low valuation can hide a long exact fraction
+            // beyond the short-divisor prefix, such as 1 / 2^120.
+            if high_scale && (b[0].trailing_zeros() >= 19 || b[0].is_multiple_of(TEN[19] >> 19)) {
+                return None;
+            }
+            let cols = if high_scale { 2 } else { 3 };
+            let (mut u, mut d, mut q) = ([0; 5], [0; 4], [0; 3]);
+            let (u, d, q) = (&mut u[..cols + 2], &mut d[..cols + 1], &mut q[..cols]);
+            leading_window(a, first, u);
+            leading_window(b, 19, d);
+            let stop = certified_columns(u, d, q, 0, None);
+            if let Err(ColumnStop::Candidate(count)) = stop {
+                // Later columns do not change this candidate. Use the
+                // same scale as the full pass, including the less bit.
+                let places = shift - 2 + i64::from(less) - 19 * (k - count) as i64;
+                if let Some((t, places)) = exact_scalar_prefix(a, b, &q[cols - count..], places) {
+                    out.push(t);
+                    return Some(ColumnQuotient::Exact { places });
                 }
-                // At the fallback's high-scale cutoff, look for a short
-                // terminating prefix before reserving the full precision.
-                // A failed digit here would also fail in the full pass.
-                let (mut u, mut d) = ([0; 4], [0; 3]);
-                leading_window(a, first, &mut u);
-                leading_window(b, 19, &mut d);
-                certified_columns(&u, &d, &mut [0; 2], 0, None).ok()?;
+            }
+            if high_scale {
+                // Leave the remaining uncertain high-scale prefixes
+                // to the general divider.
+                stop.ok()?;
             }
         }
         let mut local = [0; 48];
@@ -814,25 +853,105 @@ enum Candidate {
     Rounded(Ordering),
 }
 
-/// Compare t*b with f*a modulo B^m, enough by the candidate bound.
-/// Let c be the carry in the difference plus f. The sum t*b_i +
-/// f*(B-1-a_i) + c must be divisible by B. Adding B-1 in place of c
-/// gives a split whose low word has to be B-1-c. Each split is independent.
+/// Remove trailing zeros through the preferred exponent and verify any
+/// candidate that reduces to one coefficient word and one scale word.
+fn exact_scalar_prefix(a: &[u64], b: &[u64], q: &[u64], places: i64) -> Option<(u64, i64)> {
+    let places = usize::try_from(places).ok()?;
+    let zeros = radix::trailing(q, places);
+    let places = places - zeros;
+    if places >= 19 {
+        return None;
+    }
+    let f = TEN[places];
+    let div = TEN[zeros % 19];
+    let t = match q[zeros / 19..] {
+        [lo] => lo / div,
+        [lo, hi] if hi < div => lo / div + hi * TEN[19 - zeros % 19],
+        _ => return None,
+    };
+    (0 < t && t <= radix::BASE - f && word_equal(a, b, t, f)).then_some((t, places as i64))
+}
+
+/// Compare t*b with f*a. Both factors fit one word, so equal products
+/// can only come from operands whose lengths differ by at most one.
 fn word_equal(a: &[u64], b: &[u64], t: u64, f: u64) -> bool {
-    let mut c = f;
-    for (i, &x) in b.iter().enumerate() {
-        let y = a.get(i).copied().unwrap_or(0);
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    // The prediction needs two rounded multipliers. Keep the direct
+    // split for short inputs and for weights outside its error bound.
+    if b.len() >= 32 && t + f <= 1 << 56 {
+        return predicted_word_equal(a, b, t, f);
+    }
+    let mut carry = f;
+    let step = |x, y, carry| {
+        // The carry in the signed difference is biased by f. Adding B-1
+        // in place of the true carry allows independent radix splits.
         let z = u128::from(t) * u128::from(x)
             + u128::from(f) * u128::from(radix::BASE - 1 - y)
             + radix::B
             - 1;
         let (hi, lo) = split(z);
-        if lo != radix::BASE - 1 - c {
+        (lo == radix::BASE - 1 - carry).then_some(hi)
+    };
+    for (&x, &y) in b.iter().zip(a) {
+        let Some(next) = step(x, y, carry) else {
+            return false;
+        };
+        carry = next;
+    }
+    if a.len() == b.len() {
+        return carry == f;
+    }
+    let end = a.len().min(b.len());
+    step(
+        b.get(end).copied().unwrap_or(0),
+        a.get(end).copied().unwrap_or(0),
+        carry,
+    ) == Some(f)
+}
+
+/// Verify the same product identity with an independent carry prediction.
+/// For each weight w, round 4*2^64*w/B to an integer. The high words
+/// of the weighted products then estimate 4*z/B, where z is the
+/// biased column sum. Centering the two truncations leaves error below
+/// (1+B/2^64)/4. The incoming carry contributes less than 1/128
+/// because t+f <= 2^56. With the final rounding, the estimate differs
+/// from (z+carry)/B by strictly less than one. Hence the difference
+/// between the predicted multiple of B and z+carry is below B < 2^64,
+/// so a wrapping comparison certifies equality.
+fn predicted_word_equal(a: &[u64], b: &[u64], t: u64, f: u64) -> bool {
+    use radix::{B, BASE};
+
+    let magic = |weight| split((u128::from(weight) << 66) + B / 2).0;
+    let (t_magic, f_magic) = (magic(t), magic(f));
+    let mulhi = |x, y| ((u128::from(x) * u128::from(y)) >> 64) as u64;
+    let mut carry = f;
+    let mut step = |x: u64, y| {
+        let complement = BASE - 1 - y;
+        let next = (mulhi(x, t_magic) + mulhi(complement, f_magic) + 3) >> 2;
+        let sum = x
+            .wrapping_mul(t)
+            .wrapping_add(complement.wrapping_mul(f))
+            .wrapping_add(carry);
+        carry = next;
+        sum == next.wrapping_mul(BASE)
+    };
+    for (&x, &y) in b.iter().zip(a) {
+        if !step(x, y) {
             return false;
         }
-        c = hi;
     }
-    true
+    let end = a.len().min(b.len());
+    if a.len() != b.len()
+        && !step(
+            b.get(end).copied().unwrap_or(0),
+            a.get(end).copied().unwrap_or(0),
+        )
+    {
+        return false;
+    }
+    carry == f
 }
 
 /// Round a certified inexact floor. Report a carry into the exponent.
@@ -1254,4 +1373,40 @@ fn cyclic_residual_shifts_after_the_transform() {
             }
         }
     }
+}
+
+#[test]
+fn predicted_scalar_products_match_exact_products() {
+    use radix::BASE;
+
+    let mut g = [BASE - 1; 64];
+    for word in g.iter_mut().step_by(3) {
+        *word = 0;
+    }
+    for (t, f) in [(8, 1000), (104, 1000), ((1 << 56) - 1, 1), (1 << 56, 1)] {
+        let (mut a, mut b) = ([0; 65], [0; 65]);
+        radix::school(&mut a, &g, &[t]);
+        radix::school(&mut b, &g, &[f]);
+        let (a_len, b_len) = (radix::len(&a), radix::len(&b));
+        let (a, b) = (&mut a[..a_len], &b[..b_len]);
+        assert!(word_equal(a, b, t, f));
+        for i in [0, a.len() / 2, a.len() - 1] {
+            let word = a[i];
+            // Also exercise changes that vanish modulo 2^19.
+            for delta in [1, 1 << 19] {
+                a[i] = if word < delta {
+                    word + delta
+                } else {
+                    word - delta
+                };
+                assert!(!word_equal(a, b, t, f));
+            }
+            a[i] = word;
+        }
+    }
+    // Here 3*b-a differs from a multiple of B by 2^64. A wrapping
+    // comparison against that multiple alone would wrongly accept.
+    let b = 7_000_000_000_000_000_000u64;
+    let a = (3 * u128::from(b) - (1u128 << 64)) as u64;
+    assert!(!predicted_word_equal(&[a], &[b], 3, 1));
 }
