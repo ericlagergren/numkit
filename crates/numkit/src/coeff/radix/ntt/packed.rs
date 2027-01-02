@@ -2,16 +2,22 @@
 use super::{P, Q, mont, pow, scaled, sub, table, window};
 use crate::limbs::TEN;
 
+/// Decimal places per packed digit.
 const DIGITS: usize = 16;
+/// Base of the temporary packed coefficients.
 const RADIX: u128 = TEN[DIGITS] as u128;
+/// Combined range of the two transform primes.
 const MODULUS: u128 = P as u128 * Q as u128;
+/// Inverse of P modulo Q in Montgomery form.
 const INV_P: u64 = scaled(pow(P, Q - 2, Q), Q);
 
 /// Each unwrapped coefficient contains at most this many products of digits.
 const MAX_PACKED: usize = ((MODULUS - 1) / ((RADIX - 1) * (RADIX - 1))) as usize;
+/// Largest native width that packs into MAX_PACKED digits.
 const LIMIT: usize = MAX_PACKED * DIGITS / 19;
 const _: () = assert!(MAX_PACKED * 2 <= 1 << 19);
 
+/// Number of packed digits covering a full native input.
 const fn words(n: usize) -> usize {
     (19 * n).div_ceil(DIGITS)
 }
