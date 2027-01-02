@@ -58,6 +58,7 @@ fn aligned_word(a: &[u64], first: usize, index: usize) -> u64 {
     shift.join(shift.quotient(word(index)), prev, shift.quotient(prev))
 }
 
+/// First quotient width in radix words to use a recursive middle product.
 const COLUMN_SPLIT: usize = 1024;
 
 /// Three CRT bands, two transform buffers and, if needed, one
