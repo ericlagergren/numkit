@@ -101,6 +101,18 @@ fn quotient_columns_guard_carry_and_midpoints() {
             }
         }
     };
+    for p in [39, 57, 58, 114, 128, 500] {
+        for leading in [1u8, 2, 7, 9] {
+            let d = ten(p - 1) * leading + 123456789u32;
+            for delta in [1u64, 7, 250, 123456789, 9_999_999_999_000_000_000] {
+                check(&(&d - delta), &d, p as usize);
+                check(&(&d + delta), &d, p as usize);
+            }
+            let exact = &d * 13u8;
+            check(&exact, &d, p as usize);
+            check(&(&exact + 1u8), &d, p as usize);
+        }
+    }
     // The near-one case caused a speculative increment past the most
     // significant word in an earlier quotient-only implementation.
     for p in [38, 39, 56, 57, 58, 75, 76, 77, 95, 96, 128, 300] {
