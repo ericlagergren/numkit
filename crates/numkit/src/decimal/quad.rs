@@ -20,7 +20,10 @@ use crate::{
     bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
     decimal::arithmetic::assign,
-    interchange::quad::{CUT, FAR, FIRST, TEN, increments},
+    interchange::{
+        double,
+        quad::{CUT, FAR, FIRST, TEN, increments},
+    },
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
 };
 
@@ -37,6 +40,56 @@ const EXACT: usize = 2 * LONGEST + 2;
 const _: () = assert!(TEN.len() >= EXACT + 2);
 /// Longest coefficient of the arithmetic in two limbs.
 const PAIR: usize = 38;
+
+/// Additional powers of ten for two-limb products. Smaller cuts can reuse
+/// the decimal128 factors, even when they need two corrections.
+const PRODUCT_CUTS: [limbs::Reciprocal<2>; PAIR + 1 - double::CUT.len()] = {
+    let mut table = [double::CUT[0]; PAIR + 1 - double::CUT.len()];
+    // Three divisors, and twice the precision limit, fit two limbs.
+    assert!(POW10[PAIR] <= u128::MAX / 3);
+    let mut k = double::CUT.len();
+    while k <= PAIR {
+        let d = POW10[k];
+        let shift = d.ilog2();
+        let scale = 1u128 << shift;
+        assert!(d / 2 < scale && scale < d);
+        let divisor = limbs::unpair(d);
+        let numerator = ([0; 2], limbs::unpair(scale));
+        let factor = limbs::divide(numerator, divisor).quotient;
+        // Verify factor = floor(2^(128 + shift) / d).
+        let (rest, borrow) = limbs::sub_pair(numerator, &limbs::mul(factor, divisor));
+        assert!(!borrow && is_zero(&rest.1) && limbs::pair(rest.0) < d);
+        table[k - double::CUT.len()] = limbs::Reciprocal {
+            divisor,
+            factor,
+            shift,
+        };
+        k += 1;
+    }
+    table
+};
+
+/// Divide M by d = 10^k for 1 <= k <= 38 and a quotient below 10^38.
+///
+/// Write W = 2^128, u = 2^shift, n = floor(M/u), c = floor(Wu/d).
+/// Since d/2 < u < d and M < d * 10^38, n < 2 * 10^38 < W.
+/// The estimate before its final floor falls short by less than
+/// u/d + n/W < 2. The integer estimate is therefore at most two low.
+/// The residual is below 3d < W, so its low half is the entire residual.
+#[inline]
+fn split_product(m: limbs::Pair<2>, t: &limbs::Reciprocal<2>) -> ([u64; 2], [u64; 2]) {
+    let (lo, hi) = m;
+    let n = limbs::shift_right(lo, hi, t.shift);
+    let mut q = limbs::pair(limbs::mul(n, t.factor).1);
+    let d = limbs::pair(t.divisor);
+    let mut rem = limbs::pair(lo).wrapping_sub(q.wrapping_mul(d));
+    for _ in 0..2 {
+        let correct = rem >= d;
+        rem -= if correct { d } else { 0 };
+        q += u128::from(correct);
+    }
+    (limbs::unpair(q), limbs::unpair(rem))
+}
 
 /// Store a magnitude inline if it fits.
 #[inline]
@@ -194,6 +247,15 @@ impl Term {
     }
 }
 
+/// A nonzero coefficient that fits decimal128, regardless of the context precision.
+#[inline]
+fn pair_factor(x: &Decimal) -> Option<[u64; 2]> {
+    let Small(n) = x.coeff else {
+        return None;
+    };
+    (n != 0 && n < POW10[double::DIGITS]).then_some(limbs::unpair(n))
+}
+
 impl Context {
     /// Whether every rounded coefficient fits four limbs.
     #[inline]
@@ -294,6 +356,9 @@ impl Context {
         if !self.short() {
             return None;
         }
+        if let Some(z) = self.fused_pair(a, b, c, None, false) {
+            return Some(z);
+        }
         self.combine(Term::product(a, b)?, Term::new(c)?)
     }
 
@@ -307,9 +372,78 @@ impl Context {
         if !self.short() {
             return None;
         }
+        if let Some(z) = self.fused_pair(a, b, c, Some(d), subtract) {
+            return Some(z);
+        }
         let mut y = Term::product(c, d)?;
         y.neg ^= subtract;
         self.combine(Term::product(a, b)?, y)
+    }
+
+    /// Reuse decimal128 alignment and multiply in two limbs at precision 34.
+    /// With at most 70 digits in the aligned sum, a single cut suffices.
+    /// The fourth operand is absent for FMA.
+    #[inline]
+    fn fused_pair(
+        &mut self,
+        a: &Decimal,
+        b: &Decimal,
+        c: &Decimal,
+        d: Option<&Decimal>,
+        subtract: bool,
+    ) -> Option<Decimal> {
+        if self.p != double::DIGITS || self.exact {
+            return None;
+        }
+        let (x, y, z) = (pair_factor(a)?, pair_factor(b)?, pair_factor(c)?);
+        let second = match d {
+            Some(d) => (
+                c.neg ^ d.neg ^ subtract,
+                limbs::mul(z, pair_factor(d)?),
+                c.exp + d.exp,
+            ),
+            None => (c.neg, (z, [0; 2]), c.exp),
+        };
+        let first = (a.neg ^ b.neg, limbs::mul(x, y), a.exp + b.exp);
+        let (neg, m, exp) = double::sum(first, second, d.is_none());
+        self.seal_fused_pair(neg, m, exp)
+    }
+
+    /// Round an aligned sum under the runtime exponent limits. A result
+    /// outside the fast path leaves the status flags untouched.
+    #[inline]
+    fn seal_fused_pair(&mut self, neg: bool, m: limbs::Pair<2>, exp: i64) -> Option<Decimal> {
+        use double::{CUT, DIGITS, TEN};
+        let len = digits(m, TEN);
+        if len == 0 {
+            let zero = Decimal::raw(self.rounding == Rounding::Floor, Small(0), exp);
+            return Some(self.finish(zero, false));
+        }
+        let places = len.saturating_sub(DIGITS);
+        let adjusted = exp + len as i64 - 1;
+        let mut exp = exp + places as i64;
+        // The general path handles tininess, overflow and clamping. Leave
+        // room for rounding to carry into the next decade.
+        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+            return None;
+        }
+        let mut q = m.0;
+        if places > 0 {
+            // The aligned sum has at most 2 * DIGITS + 2 digits.
+            let t = &CUT[places];
+            let (z, rem) = split(m, t);
+            let lost = !is_zero(&rem);
+            self.flags |= Status::ROUNDED;
+            if lost {
+                self.flags |= Status::INEXACT;
+            }
+            q = limbs::nearest(neg, z, rem, &t.divisor, lost, true, self.rounding);
+            if q == TEN[DIGITS].0 {
+                q = TEN[DIGITS - 1].0;
+                exp += 1;
+            }
+        }
+        Some(Decimal::raw(neg, Small(limbs::pair(q)), exp))
     }
 
     /// Multiply finite numbers.
@@ -318,7 +452,7 @@ impl Context {
             return None;
         }
         if let (Small(a), Small(b)) = (&x.coeff, &y.coeff)
-            && self.p <= 34
+            && self.p <= PAIR
             && let Some(z) = self.product_pair(x.neg ^ y.neg, *a, *b, x.exp + y.exp)
         {
             return Some(z);
@@ -327,10 +461,113 @@ impl Context {
         self.seal(z.neg, z.m, z.exp, false)
     }
 
-    /// Square root of a positive number, with a guard digit.
+    /// Round to at most 38 digits using the integer square-root remainder.
+    /// Exponent limits and ambiguous midpoints use the guarded path.
+    #[inline]
+    fn root_pair(&mut self, x: &Decimal, mode: Rounding) -> Option<Decimal> {
+        const _: () = assert!(double::TEN.len() >= 2 * PAIR);
+        let p = self.p;
+        if p > PAIR {
+            return None;
+        }
+        // Keep 2p or 2p - 1 radicand digits and make the exponent even.
+        let places = 2 * p as i64 - x.precision() as i64;
+        let places = places - ((x.exp - places) & 1);
+        let mut exp = (x.exp - places) / 2;
+        let adjusted = exp + p as i64 - 1;
+        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+            return None;
+        }
+        let ideal = x.exp.div_euclid(2);
+        if exp < ideal
+            && let Small(n) = x.coeff
+            && let Ok(n) = u64::try_from(n)
+            && let Some(m) = n.checked_mul(if x.exp & 1 == 0 { 1 } else { 10 })
+            && let Some(q) = limbs::square_root(m)
+        {
+            // A short square already has the preferred exponent.
+            return Some(self.finish(Decimal::raw(false, Small(u128::from(q)), ideal), false));
+        }
+        let (q, rem, lost) = if p <= 18 {
+            let (n, lost) = if places >= 0 {
+                // The scaled radicand has at most 36 digits, so the input
+                // is inline and the power fits u128.
+                let Small(n) = x.coeff else { return None };
+                (n * POW10[places as usize], false)
+            } else {
+                let (v, lost) = x.coeff.binary_prefix::<2>(-places);
+                (limbs::pair(v?), lost)
+            };
+            // A root below 10^18 has three spare bits in a word.
+            let ([q], [rem]) = limbs::decimal_root(([n as u64], [(n >> 64) as u64]));
+            ([q, 0], u128::from(rem), lost)
+        } else {
+            let (m, lost) = if places >= 0 {
+                let m = match &x.coeff {
+                    Small(n) => mul_wide(limbs::unpair(*n), &double::TEN[places as usize]),
+                    Large(_) => {
+                        // A promoted coefficient has at least 39 digits.
+                        // At most 37 more places fit in the radicand.
+                        let [a, b, c, d] = x.coeff.binary_limbs::<4>()?;
+                        mul_wide(limbs::unpair(POW10[places as usize]), &([a, b], [c, d]))
+                    }
+                };
+                (m, false)
+            } else {
+                let (v, lost) = x.coeff.binary_prefix::<4>(-places);
+                let [a, b, c, d] = v?;
+                (([a, b], [c, d]), lost)
+            };
+            if is_zero(&m.1) {
+                let [a, b] = m.0;
+                let [q] = limbs::root(([a], [b]));
+                let rem = limbs::pair(m.0) - u128::from(q) * u128::from(q);
+                ([q, 0], rem, lost)
+            } else if p < PAIR {
+                // Below 10^37 the root has three spare bits in two words.
+                let (q, rem) = limbs::decimal_root(m);
+                (q, limbs::pair(rem), lost)
+            } else {
+                let q = limbs::root(m);
+                // The remainder is at most 2q < 2^128.
+                let rem = limbs::sub(m.0, limbs::mul_low(q, q), false).0;
+                (q, limbs::pair(rem), lost)
+            }
+        };
+        if rem == 0 && !lost {
+            // Remove only zeros introduced by scaling. A cut in the other
+            // direction discarded only zeros from the exact root.
+            let (q, zeros) = limbs::strip_by_inverse(q, ideal - exp);
+            if exp > ideal {
+                self.flags |= Status::ROUNDED;
+            }
+            return Some(self.finish(
+                Decimal::raw(false, Small(limbs::pair(q)), exp + zeros),
+                false,
+            ));
+        }
+        // For a truncated root q, halfway squares to q² + q + 1/4.
+        // A discarded fraction can change the decision only when rem = q.
+        let n = limbs::pair(q);
+        if rem == n && lost {
+            return None;
+        }
+        let mut n = n + u128::from(limbs::increments(false, &q, rem <= n, false, mode));
+        if n == POW10[p] {
+            n = POW10[p - 1];
+            exp += 1;
+        }
+        self.flags |= Status::ROUNDED | Status::INEXACT;
+        Some(Decimal::raw(false, Small(n), exp))
+    }
+
+    /// Square root of a positive number, with a guard digit when needed.
     pub(crate) fn root_limbs(&mut self, x: &Decimal, r: Rounding) -> Option<Decimal> {
         if !self.short() {
             return None;
+        }
+        if let Some(z) = self.root_pair(x, r) {
+            return Some(z);
         }
         let a = x.coeff.quad()?;
         let odd = x.exp.rem_euclid(2);
@@ -498,27 +735,40 @@ impl Context {
     /// Round the product of two inline coefficients in two limbs.
     #[inline]
     fn product_pair(&mut self, neg: bool, a: u128, b: u128, exp: i64) -> Option<Decimal> {
-        use crate::interchange::double::{CUT, TEN};
+        use double::{CUT, DIGITS, TEN};
         let m = limbs::mul::<2>(limbs::unpair(a), limbs::unpair(b));
         if is_zero(&m.1) {
             return None;
         }
+        // A four-limb product with a nonzero high half has at least 39 digits.
         let len = digits(m, TEN);
         let places = len - self.p;
-        if places >= CUT.len() {
-            return None;
-        }
         let adjusted = exp + len as i64 - 1;
-        let mut exp = exp + places as i64;
-        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+        let rounded_exp = exp + places as i64;
+        if adjusted < self.emin || adjusted >= self.emax || rounded_exp >= self.etop() {
             return None;
         }
-        let t = &CUT[places];
-        let (mut q, rem) = split(m, t);
+        if places > PAIR {
+            // The wider rounding kernel can reuse the exact product.
+            let ([a, b], [c, d]) = m;
+            return self.seal(neg, ([a, b, c, d], [0; 4]), exp, false);
+        }
+        let mut exp = rounded_exp;
+        let (mut q, rem, divisor) = match CUT.get(places) {
+            Some(t) if self.p <= DIGITS => {
+                let (q, rem) = split(m, t);
+                (q, rem, &t.divisor)
+            }
+            t => {
+                let t = t.unwrap_or_else(|| &PRODUCT_CUTS[places - CUT.len()]);
+                let (q, rem) = split_product(m, t);
+                (q, rem, &t.divisor)
+            }
+        };
         self.flags |= Status::ROUNDED;
         if !is_zero(&rem) {
             self.flags |= Status::INEXACT;
-            q = limbs::nearest(neg, q, rem, &t.divisor, true, true, self.rounding);
+            q = limbs::nearest(neg, q, rem, divisor, true, true, self.rounding);
             if q == TEN[self.p].0 {
                 q = TEN[self.p - 1].0;
                 exp += 1;
@@ -560,7 +810,96 @@ impl Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, Decimal, Status};
+    use super::{Context, Decimal, Rounding, Status};
+
+    #[test]
+    fn fused_pair_rounding_flags() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?;
+        let n = 10i128.pow(33);
+        let x = Decimal::new(n, 0);
+        let full_exponent = Decimal::new(n, -33);
+        let tiny = Decimal::new(1, 100);
+        for (z, d, expected, flags) in [
+            (&full_exponent, None, 2 * n, Status::ROUNDED),
+            (&x, Some(&x), 2 * n, Status::ROUNDED),
+            (&tiny, None, n, Status::ROUNDED | Status::INEXACT),
+        ] {
+            let result = ctx.fused_pair(&x, &x, z, d, false).unwrap();
+            assert_eq!(result.mantissa(), Some(expected as u128));
+            assert_eq!(result.exponent(), 33);
+            assert_eq!(ctx.clear_status(), flags);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fused_pair_declines_without_changing_flags() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?
+            .with_exponents(-100, 100)?
+            .with_clamp(true);
+        ctx.raise(Status::DIVISION_BY_ZERO);
+        let n = 10i128.pow(33);
+        let a = Decimal::new(n + 1, 0);
+        let b = Decimal::new(n - 1, 0);
+        let c = Decimal::new(n, 0);
+        let too_wide = Decimal::new(10 * n, 0);
+        let tiny = Decimal::new(n + 1, 169);
+        let at_maximum = Decimal::new(n + 1, -34);
+        for (x, z) in [
+            (&too_wide, &c),
+            (&a, &Decimal::ZERO),
+            (&tiny, &Decimal::new(n, 169)),
+            (&at_maximum, &Decimal::new(n, -34)),
+        ] {
+            assert!(ctx.fused_pair(x, &b, z, None, false).is_none());
+            assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+        }
+        assert!(ctx.fused_pair(&a, &b, &c, Some(&too_wide), false).is_none());
+        // The residual is -1E+68, above the clamped quantum limit.
+        let a_high = Decimal::new(n + 1, -68);
+        let c_high = Decimal::new(n, -68);
+        assert!(
+            ctx.fused_pair(&a_high, &b, &c_high, Some(&c), true)
+                .is_none()
+        );
+        assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+        for mut ctx in [Context::new(33)?, Context::new(35)?, Context::UNLIMITED] {
+            assert!(ctx.fused_pair(&a, &b, &c, Some(&c), true).is_none());
+            assert_eq!(ctx.status(), Status::EMPTY);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fused_pair_cancellation_preserves_sign_and_quantum() -> Result<(), crate::InvalidContext> {
+        let n = 10i128.pow(33);
+        let b = Decimal::new(n, 0);
+        let d = Decimal::new(n + 1, 0);
+        for mode in [Rounding::HalfEven, Rounding::Floor] {
+            let mut ctx = Context::new(34)?
+                .with_exponents(-50, 50)?
+                .with_clamp(true)
+                .with_rounding(mode);
+            for (exponent, expected, flags) in [
+                (-84, -83, Status::CLAMPED),
+                (-83, -83, Status::EMPTY),
+                (17, 17, Status::EMPTY),
+                (18, 17, Status::CLAMPED),
+            ] {
+                let a = Decimal::new(n, -exponent);
+                let summand = Decimal::new(-n, -exponent - 33);
+                let c = Decimal::new(n / 10, -exponent - 1);
+                for (b, c, d) in [(&b, &summand, None), (&d, &c, Some(&d))] {
+                    let zero = ctx.fused_pair(&a, b, c, d, d.is_some()).unwrap();
+                    assert!(zero.is_zero());
+                    assert_eq!(zero.is_sign_negative(), mode == Rounding::Floor);
+                    assert_eq!(zero.exponent(), expected);
+                    assert_eq!(ctx.clear_status(), flags);
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn exact_quotients_stay_in_two_limbs() -> Result<(), crate::InvalidContext> {

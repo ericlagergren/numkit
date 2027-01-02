@@ -7,14 +7,28 @@ mod normal;
 use super::{bounds, quotient, term};
 use crate::{
     Coeff, Context, Decimal, Rounding, Small, Status,
+    coeff::fits,
     math::{constants::circle, gaussian::tail_levels},
 };
 
-/// Largest supported working precision of an endpoint.
-const PLACES: usize = Context::MAX_PRECISION;
-
 /// Ordered lower and upper magnitudes on a common decimal grid.
 type Endpoints = (Coeff, Coeff);
+
+/// Check the working context and the widest fixed-point coefficients.
+/// The largest powers use three grid widths. Allow 64 more digits
+/// for integer parts of up to three word-sized factors and carries.
+fn grid_fits(w: usize) -> bool {
+    w <= Context::MAX_PRECISION
+        && w.checked_mul(3)
+            .and_then(|digits| digits.checked_add(64))
+            .and_then(|digits| u64::try_from(digits).ok())
+            .is_some_and(fits)
+}
+
+/// Double the precision, including a final trial at the type's capacity.
+fn next_width(w: usize, capacity: usize) -> Option<usize> {
+    (w < capacity).then(|| w.saturating_mul(2).min(capacity))
+}
 
 /// In units of 10^-w enclose |x| 10^-s and x². Keeping s separate
 /// preserves relative accuracy even at the smallest input exponent.
@@ -50,16 +64,18 @@ fn series_recurrence(z: &Endpoints, w: usize) -> Option<Endpoints> {
     let mut lo = Small(1).scale(w);
     let mut hi = lo.clone();
     let (mut t, mut u) = (lo.clone(), hi.clone());
-    for n in 1..=6 * w + 16 {
-        t = term(&t, &a, 2 * n + 1, w, false);
-        u = term(&u, &b, 2 * n + 1, w, true);
-        if u <= Small(1) && b.add(&b) <= Small((2 * n + 3) as u128).scale(w) {
+    let mut divisor = 3usize;
+    loop {
+        let next = divisor.checked_add(2)?;
+        t = term(&t, &a, divisor, w, false);
+        u = term(&u, &b, divisor, w, true);
+        if u <= Small(1) && b.add(&b) <= Small(next as u128).scale(w) {
             return Some((lo, hi.add(&u.add(&u))));
         }
         lo = lo.add(&t);
         hi = hi.add(&u);
+        divisor = next;
     }
-    None
 }
 
 /// For I_n = ∫₀^∞ tⁿ exp(−t²−2xt) dt, integration by parts gives
@@ -68,7 +84,7 @@ fn series_recurrence(z: &Endpoints, w: usize) -> Option<Endpoints> {
 /// Every depth encloses the true denominator. The depth estimate
 /// only controls the width and work, never validity.
 fn denominator(x: &Endpoints, square: u64, w: usize) -> Endpoints {
-    let depth = tail_levels(square, 4 * w).min(8 * w as u64 + 8);
+    let depth = tail_levels(square, 4 * w);
     let (a, b) = x;
     // Divide the exact scaled numerator k·10^(2w)/2 by each endpoint.
     // Subtract a shared step to advance both outward divisions together.
@@ -250,8 +266,12 @@ fn saturated(cx: &mut Context, neg: bool, complement: bool) -> Decimal {
 }
 
 impl Context {
-    /// Correctly round the Gaussian error function using the caller's
-    /// rounding mode. See [`Self::erf_certified_with_limit`] for limits.
+    /// Correctly round the Gaussian error function in the context's
+    /// rounding mode. NaNs, infinities and zeros follow the usual rules.
+    /// Other inputs need a finite destination precision. Refinement can
+    /// use several times the working precision for intermediate products.
+    /// If rounding or flags remain undecided at the workspace capacity,
+    /// return a quiet NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal, Rounding};
@@ -261,38 +281,18 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn erf_certified(&mut self, x: &Decimal) -> Decimal {
-        self.erf_certified_with_limit(x, PLACES)
+        self.certified_gaussian(x, false)
     }
 
-    /// As [`Self::erf_certified`], limiting working decimal places to
-    /// `max_precision`. Exact integer scratch can take three
-    /// times this width plus guards. NaNs, infinities and zeros bypass
-    /// the limit. Other inputs need finite destination precision within
-    /// budget. If the bounds cannot decide the result and its conditions,
-    /// return a quiet NaN and add only [`Status::INSUFFICIENT_STORAGE`].
-    pub fn erf_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_gaussian(x, false, max_precision)
-    }
-
-    /// Correctly round the complementary error function. Use a direct
-    /// positive tail for large arguments. See [`Self::erfc_certified_with_limit`].
+    /// Correctly round the complementary error function, evaluating small
+    /// positive tails directly. See [`Self::erf_certified`] for refinement
+    /// and workspace behavior.
     pub fn erfc_certified(&mut self, x: &Decimal) -> Decimal {
-        self.erfc_certified_with_limit(x, PLACES)
+        self.certified_gaussian(x, true)
     }
 
-    /// As [`Self::erfc_certified`] with the same caller-selected limit, scratch
-    /// requirements and exhaustion behavior as [`Self::erf_certified_with_limit`].
-    pub fn erfc_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_gaussian(x, true, max_precision)
-    }
-
-    /// Deal with exact cases, then refine within the requested budget.
-    fn certified_gaussian(
-        &mut self,
-        x: &Decimal,
-        complement: bool,
-        max_precision: usize,
-    ) -> Decimal {
+    /// Deal with exact cases and strict cells before enclosing the result.
+    fn certified_gaussian(&mut self, x: &Decimal, complement: bool) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -311,8 +311,7 @@ impl Context {
             };
             return self.round(&value);
         }
-        let limit = max_precision.min(PLACES);
-        if !self.refinable() || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if complement && x.adjusted() < -(self.p as i64) - 2 {
@@ -323,15 +322,25 @@ impl Context {
             // 0 < erfc(|x|) < exp(−4·10¹⁸), below every possible Etiny.
             return saturated(self, x.neg, complement);
         }
-        let mut w = (self.p + 24).min(limit);
-        loop {
-            if let Some(answer) = attempt(self, x, complement, w) {
+        self.refine_gaussian(|cx, w| attempt(cx, x, complement, w))
+    }
+
+    /// Refine the directed forward enclosures until projection decides the
+    /// result or the next working grid exceeds available capacity.
+    fn refine_gaussian(
+        &mut self,
+        mut attempt: impl FnMut(&mut Self, usize) -> Option<Decimal>,
+    ) -> Decimal {
+        let mut w = self.p.saturating_add(24).min(Self::MAX_PRECISION);
+        while grid_fits(w) {
+            if let Some(answer) = attempt(self, w) {
                 return answer;
             }
-            if w == limit {
-                return self.limit();
-            }
-            w = (2 * w).min(limit);
+            let Some(next) = next_width(w, Self::MAX_PRECISION) else {
+                break;
+            };
+            w = next;
         }
+        self.limit()
     }
 }

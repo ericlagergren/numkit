@@ -1,0 +1,37 @@
+name: Native gaussian benchmarks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/limits-gaussian.yml
+      - crates/numkit/tests/certified_gaussian_bench.rs
+permissions:
+  contents: read
+concurrency:
+  group: limits-gaussian-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: uname -sm && lscpu && rustc -Vv
+      - name: Benchmark proposed kernels
+        run: cargo test --locked -p numkit --no-default-features --features apd --release --test certified_gaussian_bench -- --ignored --nocapture
+      - run: cargo test --release --locked -p numkit --features apd --test certified_erf --test certified_normal --test certified_gaussian_inverse
+      - name: Benchmark base kernels with the same harness
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CARGO_TARGET_DIR: target-base
+        run: |
+          git restore --source="$BASE" -- crates/numkit/src
+          cargo test --locked -p numkit --no-default-features --features apd --release --test certified_gaussian_bench -- --ignored --nocapture

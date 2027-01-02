@@ -1,8 +1,7 @@
 //! Certified standard normal probabilities and density.
 
 use super::{
-    Endpoints, PLACES, argument, positive, project, quotient, restore, root_pi, scaled_exp,
-    square_floor,
+    Endpoints, argument, positive, project, quotient, restore, root_pi, scaled_exp, square_floor,
 };
 use crate::{Context, Decimal, Small};
 
@@ -83,7 +82,9 @@ fn attempt(cx: &mut Context, x: &Decimal, q: Quantity, w: usize) -> Option<Decim
 
 impl Context {
     /// Correctly round the standard normal CDF Φ(x) = P(Z ≤ x) in
-    /// the caller's mode. See [`Self::normal_cdf_certified_with_limit`].
+    /// the context's rounding mode. Signed zeros and infinities give exact
+    /// probabilities. See [`Self::erf_certified`] for refinement and workspace
+    /// behavior.
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -95,55 +96,26 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn normal_cdf_certified(&mut self, x: &Decimal) -> Decimal {
-        self.normal_cdf_certified_with_limit(x, PLACES)
+        self.certified_normal(x, probability(x, false))
     }
 
-    /// As [`Self::normal_cdf_certified`] with working decimal places
-    /// limited to `max_precision`. Integer scratch can use
-    /// three times that width plus guards. NaNs, infinities and signed
-    /// zeros bypass this budget. Other inputs require finite destination
-    /// precision within budget. If rounding or conditions are unresolved,
-    /// return a quiet NaN and add only [`crate::Status::INSUFFICIENT_STORAGE`].
-    pub fn normal_cdf_certified_with_limit(
-        &mut self,
-        x: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
-        self.certified_normal(x, probability(x, false), max_precision)
-    }
-
-    /// Correctly round the standard normal survival probability P(Z > x).
-    /// Evaluate a small tail directly. See [`Self::normal_sf_certified_with_limit`].
+    /// Correctly round the standard normal survival probability P(Z > x),
+    /// evaluating small tails directly. See [`Self::normal_cdf_certified`]
+    /// for refinement and workspace behavior.
     pub fn normal_sf_certified(&mut self, x: &Decimal) -> Decimal {
-        self.normal_sf_certified_with_limit(x, PLACES)
-    }
-
-    /// As [`Self::normal_sf_certified`] with the same caller-selected limit
-    /// and exhaustion rules as [`Self::normal_cdf_certified_with_limit`].
-    pub fn normal_sf_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_normal(x, probability(x, true), max_precision)
+        self.certified_normal(x, probability(x, true))
     }
 
     /// Correctly round the standard normal density exp(−x²/2)/√(2π).
-    /// See [`Self::normal_pdf_certified_with_limit`].
+    /// All finite arguments, including signed zeros, require finite
+    /// destination precision. See [`Self::normal_cdf_certified`] for
+    /// refinement and workspace behavior.
     pub fn normal_pdf_certified(&mut self, x: &Decimal) -> Decimal {
-        self.normal_pdf_certified_with_limit(x, PLACES)
-    }
-
-    /// As [`Self::normal_pdf_certified`] with the caller-selected limit and
-    /// exhaustion rules of [`Self::normal_cdf_certified_with_limit`].
-    /// The density requires a finite budgeted precision for **all**
-    /// finite arguments, including signed zeros.
-    pub fn normal_pdf_certified_with_limit(
-        &mut self,
-        x: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
-        self.certified_normal(x, Quantity::Density, max_precision)
+        self.certified_normal(x, Quantity::Density)
     }
 
     /// Handle exact and open-cell cases before the refinement loop.
-    fn certified_normal(&mut self, x: &Decimal, q: Quantity, max_precision: usize) -> Decimal {
+    fn certified_normal(&mut self, x: &Decimal, q: Quantity) -> Decimal {
         if let Some(n) = self.nan(&[x]) {
             return n;
         }
@@ -155,8 +127,7 @@ impl Context {
         if q != Quantity::Density && x.is_zero() {
             return self.round(&half);
         }
-        let limit = max_precision.min(PLACES);
-        if !self.refinable() || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         if q != Quantity::Density && x.adjusted() < -(self.p as i64) - 2 {
@@ -172,15 +143,6 @@ impl Context {
                 self.extreme(false, false)
             };
         }
-        let mut w = (self.p + 24).min(limit);
-        loop {
-            if let Some(answer) = attempt(self, x, q, w) {
-                return answer;
-            }
-            if w == limit {
-                return self.limit();
-            }
-            w = (2 * w).min(limit);
-        }
+        self.refine_gaussian(|cx, w| attempt(cx, x, q, w))
     }
 }
