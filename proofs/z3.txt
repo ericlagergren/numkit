@@ -216,6 +216,10 @@ fused column fits the same accumulator
 complemented subtraction recurrence
 final column permits a full radix borrow
 full borrow skips one limb
+[radix_high.py]
+flat omitted diagonal induction
+flat carry budget fits two guard words
+flat guard equality excludes a carry
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
