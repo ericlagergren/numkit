@@ -329,6 +329,7 @@ fn budget_over_128_with_a_wide_corner_and_width() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "run with --release --ignored --exact --nocapture"]
 fn benchmark_rectangle_isolation() -> Test {
