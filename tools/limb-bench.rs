@@ -194,13 +194,20 @@ fn fused(digits: usize, p: usize, seed: &mut u64) {
             ("fma_cancel_20", 20),
             ("fma_cancel_34", 34),
             ("fma_cancel_47", 47),
+            ("fma_cancel_60", 60),
             ("fma_cancel_80", 80),
+            ("fma_cancel_120", 120),
         ] {
             let mut down = Context::new(width)
                 .unwrap()
                 .with_rounding(numkit::Rounding::Down);
             cases.push((name, down.round(&product).with_sign(true)));
         }
+        // Round the addend up to make the residual change sign.
+        let mut up = Context::new(47)
+            .unwrap()
+            .with_rounding(numkit::Rounding::Up);
+        cases.push(("fma_above_47", up.round(&product).with_sign(true)));
     }
     for (name, addend) in cases {
         let (q, t) = timed(count, || {
