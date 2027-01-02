@@ -601,23 +601,32 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 
     /// Reuse a plan only for a product already eligible for the transform.
-    fn plan(&mut self, m: usize, n: usize) -> bool {
-        let m = if m == n {
-            super::ntt::prefix(m)
+    fn plan(&mut self, m: usize, n: usize, square: bool) -> bool {
+        use super::ntt::{MAX_PLAN, packed, prefix, prepare};
+
+        let balanced = m == n;
+        let n = m.min(n);
+        let native = if balanced { prefix(n) } else { n };
+        let use_transform = if square {
+            super::square::use_transform(native)
         } else {
-            m.min(n)
+            super::use_transform(n)
         };
-        if !self.retain || !super::use_transform(m) {
+        if !self.retain || !use_transform {
             return false;
         }
-        let length = super::transform_len(m);
-        if length > super::ntt::MAX_PLAN {
+        let length = if !square && balanced && packed::preferred(n, native) {
+            packed::length(n)
+        } else {
+            super::transform_len(native)
+        };
+        if length > MAX_PLAN {
             return false;
         }
         if self.roots.len() < 3 * length {
             let mut roots = vec_in!(3 * length, self.temp.allocator().clone());
             roots.resize(3 * length, 0);
-            super::ntt::prepare(&mut roots);
+            prepare(&mut roots);
             self.roots = roots;
         }
         true
@@ -627,7 +636,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     fn temp_product(&mut self, a: &[u64], b: &[u64]) {
         self.temp.clear();
         self.temp.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
         super::write_planned(
             &mut self.temp,
             a,
@@ -670,7 +679,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
         super::write_planned(
             words,
             a,
@@ -944,17 +953,30 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) 
 #[test]
 fn plan_retention() {
     let mut s = Scratch::new();
-    assert!(!s.plan(32, 32));
+    assert!(!s.plan(32, 32, false));
     assert!(s.roots.is_empty());
-    assert!(s.plan(16384, 16384));
+    // Reuse the same stride for a packed cyclic plan and a native plan.
+    let packed = 863;
+    let native = 576;
+    assert!(super::ntt::packed::preferred(packed, packed));
+    assert!(!super::ntt::packed::preferred(native, native));
+    assert!(s.plan(packed, packed, false));
+    assert_eq!(s.roots.len(), 3 * 2048);
+    let small = s.roots.as_ptr();
+    assert!(s.plan(native, native, false));
+    assert_eq!(s.roots.as_ptr(), small);
+    assert!(s.plan(16384, 16384, false));
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let ptr = s.roots.as_ptr();
-    assert!(!s.plan(20485, 20485));
-    assert!(s.plan(1024, 3072));
+    assert!(s.plan(20485, 20485, false));
+    assert!(!s.plan(20700, 20700, false));
+    assert!(s.plan(1024, 3072, false));
+    assert!(!s.plan(20485, 20485, true));
+    assert!(s.plan(1024, 1024, true));
     assert_eq!(s.roots.as_ptr(), ptr);
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let mut once = Scratch::new().transient();
-    assert!(!once.plan(1024, 3072));
+    assert!(!once.plan(1024, 3072, false));
     assert!(once.roots.is_empty());
 }
 

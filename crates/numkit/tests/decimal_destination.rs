@@ -131,6 +131,7 @@ fn exact_specials_cancellation_and_tiny_results() {
     ]
     .map(|s| s.parse::<Decimal>().unwrap());
     for ctx in [
+        Context::DECIMAL128,
         Context::UNLIMITED,
         Context::new(40)
             .unwrap()
@@ -212,7 +213,7 @@ fn unavailable_alignment_signals_storage_failure() -> Result<(), Box<dyn std::er
 fn transform_products_with_reused_destinations() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::new();
-    for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
+    for n in [512, 833, 863, 1024, 1025, 1086, 1281, 1280, 576, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
         let y = Decimal::from_decimal_limbs(true, &vec![7_654_321_098_765_432_109; n], 4).unwrap();
@@ -254,6 +255,118 @@ fn transform_products_with_reused_destinations() {
             );
             assert_eq!(destination.status(), control.status());
         }
+    }
+}
+
+#[test]
+fn long_fma_matches_exact_sum_rounded_once() -> Result<(), Box<dyn std::error::Error>> {
+    let wide = Context::DECIMAL128;
+    let narrow = wide.with_exponents(-49, 49)?;
+    let x: Decimal = "12345678901234567890123456789012345678901234567890".parse()?;
+    let y = Decimal::from(7);
+    let one = Decimal::ONE;
+    let thousand: Decimal = "9876543210".repeat(102).parse()?;
+    let other: Decimal = "9876543201".repeat(102).parse()?;
+    let shifted: Decimal = "-98765432109876543210987654321098765432109876543210e40".parse()?;
+    let large_addend: Decimal =
+        "98765432109876543210987654321098765432109876543210e1990".parse()?;
+    let nearly_cancel: Decimal = "-12345678901234567890123456789012345678901234567889".parse()?;
+    let midpoint: Decimal = "12345678901234567890123456789012344999999999999999".parse()?;
+    let carry: Decimal = "99999999999999999999999999999999996999999999999999".parse()?;
+    let tiny: Decimal = "12345678901234567890123456789012345678901234567890e-100".parse()?;
+    let cases = [
+        (wide, &x, &y, &Decimal::from(3)),
+        (wide, &x, &y, &shifted),
+        // The aligned heads sum to 39 digits, beyond the range of i128.
+        (wide, &thousand, &other, &large_addend),
+        // Cancellation exposes the low digits of the product.
+        (wide, &x, &one, &-&x),
+        (wide, &x, &one, &nearly_cancel),
+        // Exact midpoint and a carry from 34 nines into the next decade.
+        (wide, &midpoint, &one, &one),
+        (wide, &carry, &one, &one),
+        // The carry overflows a narrower context. Tiny results take a wider cut.
+        (narrow, &carry, &one, &one),
+        (narrow, &tiny, &one, &"1e-151".parse()?),
+    ];
+    let mut scratch = Scratch::new();
+    let mut out = thousand.clone();
+    for (context, x, y, z) in cases {
+        for mode in [
+            Rounding::HalfEven,
+            Rounding::HalfUp,
+            Rounding::HalfDown,
+            Rounding::HalfCeiling,
+            Rounding::HalfFloor,
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::ZeroFiveUp,
+            Rounding::Down,
+            Rounding::Up,
+        ] {
+            let exact = Context::UNLIMITED.with_rounding(mode).fma(x, y, z);
+            let mut reference = context.with_rounding(mode);
+            reference.raise(Status::DIVISION_BY_ZERO);
+            let mut returning = reference;
+            let mut destination = reference;
+            let expected = reference.round(&exact);
+
+            assert_eq!(returning.fma(x, y, z).total_cmp(&expected), Ordering::Equal);
+            assert_eq!(
+                destination
+                    .fma_into_with_scratch(&mut out, x, y, z, &mut scratch)
+                    .total_cmp(&expected),
+                Ordering::Equal
+            );
+            assert_eq!(returning.status(), reference.status());
+            assert_eq!(destination.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn promoted_squares_with_reused_destinations() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    // Keep a large root table warm for smaller transforms, including the
+    // cyclic repair range and its boundary for the retained prefix.
+    for n in [
+        2048, 13, 14, 127, 128, 383, 384, 511, 512, 959, 960, 1024, 1025, 1280, 1281, 1284, 1285,
+    ] {
+        let mut limbs = vec![9_999_999_999_999_999_999; n];
+        for (i, word) in limbs.iter_mut().enumerate().step_by(5) {
+            *word -= i as u64 + 1;
+        }
+        let x = Decimal::from_decimal_limbs(true, &limbs, -7).unwrap();
+        let expected = Decimal::from_parts(false, x.coefficient().pow(2), -14).unwrap();
+        let mut exact = Context::UNLIMITED;
+        assert_eq!(
+            exact.mul(&x, &x).total_cmp(&expected),
+            Ordering::Equal,
+            "{n}"
+        );
+        assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        let other = x.clone();
+        for y in [&x, &other] {
+            exact.mul_into_with_scratch(&mut out, &x, y, &mut scratch);
+            assert_eq!(out.total_cmp(&expected), Ordering::Equal, "{n}");
+            assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        }
+        for p in [16, 73] {
+            let mut rounded = Context::new(p).unwrap().with_rounding(Rounding::Ceiling);
+            let mut reference = rounded;
+            let want = reference.round(&expected);
+            rounded.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "{n}, p={p}");
+            assert_eq!(rounded.status(), reference.status(), "{n}, p={p}");
+        }
+        let residual = Decimal::from_parts(false, 1u8.into(), -14).unwrap();
+        let correction = exact.sub(&residual, &expected);
+        let mut fused = Context::new(16).unwrap();
+        fused.fma_into_with_scratch(&mut out, &x, &x, &correction, &mut scratch);
+        assert_eq!(out.total_cmp(&residual), Ordering::Equal, "{n}");
+        assert_eq!(fused.status(), Status::EMPTY, "{n}");
     }
 }
 

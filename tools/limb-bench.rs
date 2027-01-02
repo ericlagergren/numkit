@@ -106,11 +106,28 @@ fn main() {
     }
     for n in [
         3, 6, 11, 27, 53, 106, 264, 512, 1023, 1024, 1025, 1040, 1041, 2048, 2049, 2064, 2065,
-        4096, 5264,
+        4095, 4096, 4097, 5264, 8192, 16384,
     ] {
         rounded(n, n, &mut seed);
     }
-    for (n, m) in [(216, 432), (2048, 54), (2048, 1000), (1024, 2048)] {
+    for (n, m) in [
+        (2, 25),
+        (3, 7),
+        (3, 100),
+        (8, 512),
+        (27, 120),
+        (53, 211),
+        (128, 512),
+        (216, 432),
+        (216, 433),
+        (256, 1024),
+        (512, 2048),
+        (768, 3072),
+        (769, 3076),
+        (2048, 54),
+        (2048, 1000),
+        (1024, 2048),
+    ] {
         rounded(n, m, &mut seed);
     }
     for (digits, p) in [
@@ -156,8 +173,22 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
 
     if n == m {
         let mut exact = Context::UNLIMITED;
+        if n <= 2048 {
+            let factor: Decimal = text(n.div_ceil(2), seed).parse().unwrap();
+            let product = exact.mul(&y, &factor);
+            let scaled = exact.mul(&y, &Decimal::from(125));
+            for (name, d) in [("div_product", &y), ("div_decimal", &scaled)] {
+                let (q, t) = timed(count, || c.div(black_box(&product), black_box(d)));
+                println!(
+                    "{name},{n},{m},{t:.3},{:x}-{:?}",
+                    fingerprint(&q),
+                    c.clear_status()
+                );
+            }
+        }
         for (name, a) in [
             ("div_exact", exact.mul(&y, &Decimal::from(13))),
+            ("div_above", exact.add(&y, &Decimal::ONE)),
             ("div_near", exact.sub(&y, &Decimal::ONE)),
         ] {
             let (q, t) = timed(count, || c.div(black_box(&a), black_box(&y)));

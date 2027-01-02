@@ -26,6 +26,7 @@ mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
 pub use radix::Scratch;
+pub(crate) use radix::prefix;
 #[cfg(feature = "apd")]
 pub(crate) mod uint;
 pub(crate) mod wide;
@@ -48,6 +49,22 @@ pub(crate) enum Coeff<#[cfg(has_allocator_api)] A: Allocator = Global> {
     /// Canonical promoted limbs in the selected allocator.
     #[cfg(has_allocator_api)]
     Large(Vec<u64, A>),
+}
+
+/// Completed column quotient, with its adjustment to the Decimal exponent.
+pub(crate) enum ColumnQuotient {
+    /// A certified inexact result after applying the context's rounding mode.
+    Rounded {
+        /// The normalized dividend is smaller than the divisor.
+        less: bool,
+        /// Rounding increased the adjusted exponent.
+        carry: bool,
+    },
+    /// The verified coefficient at the nearest usable preferred exponent.
+    Exact {
+        /// The power of ten by which the raw ratio was scaled.
+        places: i64,
+    },
 }
 
 /// Square-free screen for nonterminating denominators.

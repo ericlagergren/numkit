@@ -11,18 +11,18 @@ from transcendental import DOWN, UP, Real, finish, lib, modes, set_decimal
 
 
 @contextmanager
-def real():
+def real(bits=1024):
     x = Real()
-    lib.mpfr_init2(c.byref(x), 1024)
+    lib.mpfr_init2(c.byref(x), bits)
     try:
         yield x
     finally:
         lib.mpfr_clear(c.byref(x))
 
 
-def bound(op, x, direction, *, places=160):
+def bound(op, x, direction, *, bits=1024, places=160):
     opposite = UP if direction == DOWN else DOWN
-    with real() as a, real() as b:
+    with real(bits) as a, real(bits) as b:
         u, v = c.byref(a), c.byref(b)
         if op == "pdf":
             # exp(−x²/2) decreases in |x|. Bound the denominator

@@ -258,7 +258,7 @@ impl Context {
         let mut y_buf = [0; 5];
         let z_owned;
         let mut z_buf = [0; 5];
-        self.product_in(
+        self.fma_in(
             out,
             if is_binary(x) {
                 x_owned = x.as_decimal();
@@ -272,12 +272,12 @@ impl Context {
             } else {
                 y.decimal_ref(&mut y_buf)
             },
-            Some(if is_binary(z) {
+            if is_binary(z) {
                 z_owned = z.as_decimal();
                 z_owned.decimal_ref(&mut z_buf)
             } else {
                 z.decimal_ref(&mut z_buf)
-            }),
+            },
             scratch,
         );
         out
