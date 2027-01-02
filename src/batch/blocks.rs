@@ -1,6 +1,6 @@
 //! Fixed-size blocks without branches on the rows, which the compiler can
-//! vectorize. One unusual row slows down only its own block. A kernel returns `None` if any row needs the scalar
-//! method, whose results it otherwise matches.
+//! vectorize. A kernel returns `None` if any row needs the scalar method,
+//! whose results it otherwise matches.
 
 use crate::{ConversionError, Fixed32, Fixed64, Fixed128, Rounding};
 
@@ -98,10 +98,10 @@ macro_rules! scales {
                 let mut out = [$t::<OUT>::ZERO; N];
                 let (mut lost, mut i) = (false, 0);
                 while i < N {
-                    let (x, y) = (a[i].raw(), b[i].raw());
-                    let negative = (x ^ y) < 0;
-                    let m = x.unsigned_abs() as u64 * y.unsigned_abs() as u64;
-                    let q = offset.divide(m, d, negative) as i64;
+                    // The block bound lets us take the magnitude once per product.
+                    let product = a[i].raw() as i64 * b[i].raw() as i64;
+                    let negative = product < 0;
+                    let q = offset.divide(product.unsigned_abs(), d, negative) as i64;
                     let n = if negative { -q } else { q };
                     lost |= n as $n as i64 != n;
                     out[i] = $t::from_raw(n as $n);

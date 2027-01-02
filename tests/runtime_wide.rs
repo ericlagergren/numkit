@@ -56,14 +56,12 @@ fn signed_product_and_retry() -> Result<(), ConversionError> {
 }
 
 #[test]
-fn const_batch_product() {
-    const OUTPUT: [D; 1] = {
-        let mut out = [D::ZERO];
-        let a = [D::from_i128(15, 1)];
-        assert!(D::batch_mul(&a, &a, &mut out, Rounding::HalfEven).is_ok());
-        out
-    };
-    assert_eq!(OUTPUT, [D::from_i128(225, 2)]);
+fn batch_product() -> Result<(), numkit::batch::BatchError> {
+    let mut out = [D::ZERO];
+    let a = [D::from_i128(15, 1)];
+    D::batch_mul(&a, &a, &mut out, Rounding::HalfEven)?;
+    assert_eq!(out, [D::from_i128(225, 2)]);
+    Ok(())
 }
 
 #[test]

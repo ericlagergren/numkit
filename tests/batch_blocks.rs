@@ -210,36 +210,38 @@ fn sums_past_the_range() {
     assert_eq!(Fixed64::<2>::batch_sum(&[]), Ok(Fixed64::ZERO));
 }
 
-/// The same kernels run in constant expressions.
+/// Exercise both block sizes and a partial tail in one call.
 #[test]
-fn constants() {
+fn add_then_rescale() -> Result<(), BatchError> {
     type T = Fixed64<2>;
     const ROWS: usize = 75;
-    const fn half(x: T) -> [Fixed64<0>; ROWS] {
-        let mut out = [Fixed64::ZERO; ROWS];
-        let mut sum = [T::ZERO; ROWS];
-        assert!(T::batch_add(&[x; ROWS], &[x; ROWS], &mut sum).is_ok());
-        assert!(T::batch_rescale(&sum, &mut out, Rounding::HalfEven).is_ok());
-        out
-    }
-    const OUT: [Fixed64<0>; ROWS] = half(T::from_raw(125));
-    assert_eq!(OUT, [Fixed64::from_raw(2); ROWS]);
+    let input = [T::from_raw(125); ROWS];
+    let mut sum = [T::ZERO; ROWS];
+    let mut out = [Fixed64::<0>::ZERO; ROWS];
+    T::batch_add(&input, &input, &mut sum)?;
+    T::batch_rescale(&sum, &mut out, Rounding::HalfEven)?;
+    assert_eq!(out, [Fixed64::from_raw(2); ROWS]);
+    Ok(())
 }
 
-/// A failure in a later block keeps its position in the whole slice.
+/// Errors in full blocks, smaller retries and scalar tails all use the
+/// original index and leave the failing row and the rest untouched.
 #[test]
 fn failed_row() {
-    let a = vec![Fixed64::<2>::MAX; 1000];
-    let mut b = vec![Fixed64::ZERO; 1000];
-    b[777] = Fixed64::from_raw(1);
-    let mut out = vec![Fixed64::ZERO; 1000];
-    let error = BatchError::Row {
-        index: 777,
-        error: ConversionError::Range,
-    };
-    assert_eq!(Fixed64::batch_add(&a, &b, &mut out), Err(error));
-    assert_eq!(out[..777], a[..777]);
-    assert!(out[777..].iter().all(|x| *x == Fixed64::ZERO));
+    type T = Fixed64<2>;
+    let a = [T::MAX; 139];
+    for index in [0, 7, 8, 63, 64, 73, 127, 128, 135, 136, 138] {
+        let mut b = [T::ZERO; 139];
+        b[index] = T::from_raw(1);
+        let mut out = [T::ZERO; 139];
+        let error = BatchError::Row {
+            index,
+            error: ConversionError::Range,
+        };
+        assert_eq!(T::batch_add(&a, &b, &mut out), Err(error));
+        assert_eq!(out[..index], a[..index]);
+        assert!(out[index..].iter().all(|x| *x == T::ZERO));
+    }
 }
 
 /// Products on both sides of 2^63, where the fast path must stop.
@@ -270,25 +272,16 @@ fn product_limit() {
 /// scales it still passes through the block unchanged.
 #[test]
 fn minimum_at_equal_scales() -> Result<(), BatchError> {
-    const fn copy() -> Result<[Fixed32<2>; 9], BatchError> {
-        let mut out = [Fixed32::ZERO; 9];
-        match Fixed32::batch_rescale(&[Fixed32::<2>::MIN; 9], &mut out, Rounding::HalfEven) {
-            Ok(()) => Ok(out),
-            Err(e) => Err(e),
-        }
-    }
-    const COPY: Result<[Fixed32<2>; 9], BatchError> = copy();
-    assert_eq!(COPY?, [Fixed32::MIN; 9]);
     for mode in MODES {
-        let mut out = [Fixed32::<2>::ZERO; 3];
-        Fixed32::batch_rescale(&[Fixed32::<2>::MIN; 3], &mut out, mode)?;
-        assert_eq!(out, [Fixed32::MIN; 3]);
-        let mut out = [Fixed64::<2>::ZERO; 3];
-        Fixed64::batch_rescale(&[Fixed64::<2>::MIN; 3], &mut out, mode)?;
-        assert_eq!(out, [Fixed64::MIN; 3]);
-        let mut out = [Fixed128::<2>::ZERO; 3];
-        Fixed128::batch_rescale(&[Fixed128::<2>::MIN; 3], &mut out, mode)?;
-        assert_eq!(out, [Fixed128::MIN; 3]);
+        let mut out = [Fixed32::<2>::ZERO; 9];
+        Fixed32::batch_rescale(&[Fixed32::<2>::MIN; 9], &mut out, mode)?;
+        assert_eq!(out, [Fixed32::MIN; 9]);
+        let mut out = [Fixed64::<2>::ZERO; 9];
+        Fixed64::batch_rescale(&[Fixed64::<2>::MIN; 9], &mut out, mode)?;
+        assert_eq!(out, [Fixed64::MIN; 9]);
+        let mut out = [Fixed128::<2>::ZERO; 9];
+        Fixed128::batch_rescale(&[Fixed128::<2>::MIN; 9], &mut out, mode)?;
+        assert_eq!(out, [Fixed128::MIN; 9]);
     }
     Ok(())
 }

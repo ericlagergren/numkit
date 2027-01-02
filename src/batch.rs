@@ -5,9 +5,8 @@
 //! status per row, even for exceptional results, and continues.
 //!
 //! Use the associated methods on the input type. The output slice selects
-//! the destination scale. Runtime and const variants call their respective
-//! scalar kernels. Methods without a separate const variant are themselves
-//! constant-evaluable.
+//! the destination scale. Batch methods run at runtime. For constant
+//! expressions, use the scalar methods in a loop.
 //!
 //! ```
 //! use numkit::{Fixed64, Rounding};
@@ -56,8 +55,7 @@ impl core::error::Error for BatchError {
     }
 }
 
-/// A single traversal for unary, binary and ternary kernels. Slice patterns
-/// let the const and runtime paths share the same bounds and commit point.
+/// A single traversal for unary, binary and ternary kernels.
 macro_rules! rows {
     ($out:ident; $($input:ident => $x:ident),+; $op:expr) => {{
         let len = $out.len();
@@ -69,29 +67,24 @@ macro_rules! rows {
     }};
     // Number the rows from the start of the caller's slice.
     (@from $start:expr; $out:ident; $($input:ident => $x:ident),+; $op:expr) => {{
-        let end = $start + $out.len();
-        let mut dst = $out;
-        $(let mut $input = $input;)+
-        while let [slot, rest @ ..] = dst {
+        $(let mut $input = $input.iter();)+
+        for (i, slot) in $out.iter_mut().enumerate() {
             $(
-                let Some((&$x, tail)) = $input.split_first() else {
+                let Some(&$x) = $input.next() else {
                     return Err(BatchError::Length);
                 };
-                $input = tail;
             )+
-            let index = end - rest.len() - 1;
             match $op {
                 Ok(value) => *slot = value,
-                Err(error) => return Err(BatchError::Row { index, error }),
+                Err(error) => return Err(BatchError::Row { index: $start + i, error }),
             }
-            dst = rest;
         }
     }};
 }
 
-/// Try a kernel on blocks of decreasing size, where the row names stand for
-/// the whole block. The kernel returns its results by value, so a rejected
-/// block is still unchanged when the scalar rows start.
+/// Retry a rejected 64-row block in groups of eight so one wide row
+/// limits scalar fallback to its own group. Kernels return results by
+/// value, leaving the destination unchanged until the block succeeds.
 macro_rules! blocks {
     ($out:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
         let len = $out.len();
@@ -119,7 +112,7 @@ macro_rules! blocks {
         }
         Ok(())
     }};
-    (@pass $size:literal, $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {
+    (@pass $size:tt, $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {
         while $dst.len() >= $size {
             let start = $len - $dst.len();
             let Some((block, rest)) = $dst.split_first_chunk_mut::<$size>() else {
@@ -134,24 +127,32 @@ macro_rules! blocks {
             if let Some(values) = $block {
                 *block = values;
             } else {
-                let block = block.as_mut_slice();
-                $(let $input = $x.as_slice();)+
-                rows!(@from start; block; $($input => $x),+; $op);
+                blocks!(@retry $size, start; block; $($input => $x),+; $block; $op);
             }
             $dst = rest;
         }
     };
+    (@retry 64, $start:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+        let end = $start + 64;
+        let mut dst = $dst.as_mut_slice();
+        $(let mut $input = $x.as_slice();)+
+        blocks!(@pass 8, end; dst; $($input => $x),+; $block; $op);
+    }};
+    (@retry 8, $start:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+        $(let $input = $x;)+
+        rows!(@from $start; $dst; $($input => $x),+; $op);
+    }};
 }
 
 /// Fixed-point results have no exceptional encodings.
 macro_rules! fixed_ops {
-    ($name:ident, $kernel:ident, $doc:literal $(, $qual:ident)?; $($arg:ident => $row:ident),+) => {
+    ($name:ident, $kernel:ident, $doc:literal; $($arg:ident => $row:ident),+) => {
         #[doc = $doc]
         ///
         /// # Errors
         ///
         /// Returns a length mismatch or the first scalar error. See [crate::batch].
-        pub $($qual)? fn $name(a: &[Self], $($arg: &[Self],)+ out: &mut [Self], mode: Rounding)
+        pub fn $name(a: &[Self], $($arg: &[Self],)+ out: &mut [Self], mode: Rounding)
             -> Result<(), BatchError>
         {
             rows!(out; a => x, $($arg => $row),+; x.$kernel($($row,)+ mode))
@@ -161,13 +162,13 @@ macro_rules! fixed_ops {
 
 /// Interchange results include all status flags, including inexact rounding.
 macro_rules! ieee_op {
-    ($name:ident, $kernel:ident, $doc:literal $(, $qual:ident)?; $($arg:ident => $row:ident),+) => {
+    ($name:ident, $kernel:ident, $doc:literal; $($arg:ident => $row:ident),+) => {
         #[doc = $doc]
         ///
         /// # Errors
         ///
         /// Rejects mismatched lengths before writing any results.
-        pub $($qual)? fn $name(a: &[Self], $($arg: &[Self],)+ out: &mut [(Self, Status)], mode: Rounding)
+        pub fn $name(a: &[Self], $($arg: &[Self],)+ out: &mut [(Self, Status)], mode: Rounding)
             -> Result<(), BatchError>
         {
             rows!(out; a => x, $($arg => $row),+; Ok(x.$kernel($($row,)+ mode)))
@@ -184,11 +185,6 @@ macro_rules! arithmetic {
             ieee_op!(batch_mul_round, mul_round, "Multiply with per-row flags."; b => y);
             ieee_op!(batch_div_round, div_round, "Divide with per-row flags."; b => y);
             ieee_op!(batch_mul_add_round, mul_add_round, "Fuse a × b + c with per-row flags."; b => y, c => z);
-            ieee_op!(const_batch_add_round, const_add_round, "Add in constant expressions.", const; b => y);
-            ieee_op!(const_batch_sub_round, const_sub_round, "Subtract in constant expressions.", const; b => y);
-            ieee_op!(const_batch_mul_round, const_mul_round, "Multiply in constant expressions.", const; b => y);
-            ieee_op!(const_batch_div_round, const_div_round, "Divide in constant expressions.", const; b => y);
-            ieee_op!(const_batch_mul_add_round, const_mul_add_round, "Fuse a × b + c in constant expressions.", const; b => y, c => z);
         }
     };
     ($t:ident $(<$($s:ident),+>)? $(where $prec:ident)?, $kind:ident) => {
@@ -198,7 +194,7 @@ macro_rules! arithmetic {
             /// # Errors
             ///
             /// Rejects mismatched lengths or the first overflowing row.
-            pub const fn batch_add(a: &[Self], b: &[Self], out: &mut [Self]) -> Result<(), BatchError> {
+            pub fn batch_add(a: &[Self], b: &[Self], out: &mut [Self]) -> Result<(), BatchError> {
                 arithmetic!(@sum $t, add_block, checked_add, out, a, b)
             }
 
@@ -207,7 +203,7 @@ macro_rules! arithmetic {
             /// # Errors
             ///
             /// Rejects mismatched lengths or the first overflowing row.
-            pub const fn batch_sub(a: &[Self], b: &[Self], out: &mut [Self]) -> Result<(), BatchError> {
+            pub fn batch_sub(a: &[Self], b: &[Self], out: &mut [Self]) -> Result<(), BatchError> {
                 arithmetic!(@sum $t, sub_block, checked_sub, out, a, b)
             }
 
@@ -229,7 +225,7 @@ macro_rules! arithmetic {
         /// # Errors
         ///
         /// Returns a length mismatch or the first scalar error. See [crate::batch].
-        pub const fn batch_mul(a: &[Self], b: &[Self], out: &mut [Self], mode: Rounding) -> Result<(), BatchError> {
+        pub fn batch_mul(a: &[Self], b: &[Self], out: &mut [Self], mode: Rounding) -> Result<(), BatchError> {
             blocks!(out; a => x, b => y; Self::mul_block(x, y, mode); x.checked_mul(y, mode))
         }
         arithmetic!(@quotient checked_div);
@@ -240,26 +236,16 @@ macro_rules! arithmetic {
     (@kernels dotnet, $t:ident) => {
         arithmetic!(@rounded checked_mul_round, checked_div_round);
     };
-    (@kernels scaled, Scaled256) => {
-        fixed_ops!(batch_mul, checked_mul, "Multiply corresponding rows.", const; b => y);
-        arithmetic!(@quotient checked_div);
-    };
-    (@kernels scaled, $t:ident) => {
-        arithmetic!(@rounded checked_mul, checked_div);
-    };
-    (@kernels fixed, $t:ident) => {
+    (@kernels $kind:ident, $t:ident) => {
         arithmetic!(@rounded checked_mul, checked_div);
     };
     (@rounded $mul:ident, $div:ident) => {
-        fixed_ops!(batch_mul, $mul, "Multiply corresponding rows.", const; b => y);
+        fixed_ops!(batch_mul, $mul, "Multiply corresponding rows."; b => y);
         arithmetic!(@quotient $div);
     };
     (@quotient $div:ident) => {
-        fixed_ops!(batch_div, $div, "Divide corresponding rows.", const; b => y);
-        fixed_ops!(batch_mul_add, checked_mul_add, "Fuse a × b + c with one rounding per row.", const; b => y, c => z);
-        fixed_ops!(const_batch_mul, const_mul, "Multiply in constant expressions.", const; b => y);
-        fixed_ops!(const_batch_div, const_div, "Divide in constant expressions.", const; b => y);
-        fixed_ops!(const_batch_mul_add, const_mul_add, "Fuse a × b + c in constant expressions.", const; b => y, c => z);
+        fixed_ops!(batch_div, $div, "Divide corresponding rows."; b => y);
+        fixed_ops!(batch_mul_add, checked_mul_add, "Fuse a × b + c with one rounding per row."; b => y, c => z);
     };
 }
 crate::traits::decompose::formats!(arithmetic);
@@ -298,7 +284,7 @@ macro_rules! mixed {
             /// # Errors
             ///
             /// Rejects mismatched lengths or the first overflowing row.
-            pub const fn batch_rescale<const OUT:i16>(
+            pub fn batch_rescale<const OUT:i16>(
                 a: &[Self], out: &mut [crate::$t<$($p,)? OUT>], mode: Rounding,
             ) -> Result<(), BatchError> {
                 mixed!(@rescale $t, out, a, mode)
@@ -309,27 +295,22 @@ macro_rules! mixed {
             /// # Errors
             ///
             /// Returns a length mismatch or the first scalar error. See [crate::batch].
-            pub const fn batch_mul_to<const B:i16, const OUT:i16>(
+            pub fn batch_mul_to<const B:i16, const OUT:i16>(
                 a: &[Self], b: &[crate::$t<$($p,)? B>], out: &mut [crate::$t<$($p,)? OUT>], mode: Rounding,
             ) -> Result<(), BatchError> {
                 mixed!(@product $t, out, a, b, mode)
             }
 
-            mixed!(@op $t $(<$p>)?, batch_div_to, checked_div_to, "Divide directly to the output scale.");
-            mixed!(@op $t $(<$p>)?, const_batch_mul_to, const_mul_to, "Multiply to scale in constant expressions.");
-            mixed!(@op $t $(<$p>)?, const_batch_div_to, const_div_to, "Divide to scale in constant expressions.");
-        }
-    };
-    (@op $t:ident $(<$p:ident>)?, $name:ident, $kernel:ident, $doc:literal) => {
-        #[doc = $doc]
-        ///
-        /// # Errors
-        ///
-        /// Returns a length mismatch or the first scalar error. See [crate::batch].
-        pub const fn $name<const B:i16, const OUT:i16>(
-            a: &[Self], b: &[crate::$t<$($p,)? B>], out: &mut [crate::$t<$($p,)? OUT>], mode: Rounding,
-        ) -> Result<(), BatchError> {
-            rows!(out; a => x, b => y; x.$kernel(y, mode))
+            /// Divide directly to the output scale.
+            ///
+            /// # Errors
+            ///
+            /// Returns a length mismatch or the first scalar error. See [crate::batch].
+            pub fn batch_div_to<const B:i16, const OUT:i16>(
+                a: &[Self], b: &[crate::$t<$($p,)? B>], out: &mut [crate::$t<$($p,)? OUT>], mode: Rounding,
+            ) -> Result<(), BatchError> {
+                rows!(out; a => x, b => y; x.checked_div_to(y, mode))
+            }
         }
     };
 }

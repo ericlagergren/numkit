@@ -873,7 +873,10 @@ The IEEE interval-checked functions listed above retain their own checks.
 
 ## Batch arithmetic
 
-All 21 bounded types write into caller-owned slices. Fixed point provides
+Batch methods operate on caller-owned slices at runtime. For constant
+expressions, use scalar methods in a loop.
+
+All 21 bounded types support batch arithmetic. Fixed point provides
 `batch_add`, `batch_sub`, `batch_mul`, `batch_div` and `batch_mul_add`.
 Pass the rounding mode last for products, quotients and fused operations.
 `Fixed*` and `Numeric` also accept different input and output scales with
@@ -887,10 +890,13 @@ See [the module example](src/batch.rs) and `cargo bench --bench batch`.
 
 For `Fixed32`, `Fixed64` and `Fixed128`, multiplication and rescaling run in
 small blocks without branches. So do addition and subtraction for the
-first two. A block takes the scalar path if a row could overflow, if a product or
-coefficient needs more than 63 bits before rounding, or with `ZeroFiveUp`.
-The results are the same either way. These types also have `batch_sum`,
-where only the total has to fit. To compare two columns, write a loop
+first two. If a 64-row block might overflow or needs more than 63 bits
+before rounding, the operation retries it in groups of eight. Groups
+that still need wider arithmetic or rounding with `ZeroFiveUp` use the
+scalar methods. The results are the same either way.
+
+These types also have `batch_sum`, where only the total has to fit.
+To compare two columns, write a loop
 with `<`, which the compiler already vectorizes.
 
 ## Batch parsing
@@ -900,8 +906,7 @@ Pass borrowed fields and a mutable output slice to `T::batch_parse_exact`,
 the value or both value and quantum respectively. For rounded input, pass
 a rounding mode last. IEEE destinations use a slice of `(T, Status)` pairs
 and map malformed input to `ConversionError::Invalid`. All methods use
-the same length and prefix rules as batch arithmetic, and have a `const fn`
-with the prefix `const_`.
+the same length and prefix rules as batch arithmetic.
 
 ## Vector instructions
 

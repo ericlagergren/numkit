@@ -6,20 +6,17 @@ use numkit::{
 };
 
 #[test]
-fn constexpr_and_failure_boundaries() {
+fn exact_and_failure_boundaries() {
     type T = Fixed64<2>;
-    const VALUES: [T; 3] = {
-        let mut out = [T::ZERO; 3];
-        assert!(T::const_batch_parse_exact(&["12.340", "-5e-2", "0"], &mut out).is_ok());
-        out
-    };
-    assert_eq!(VALUES.map(T::raw), [1234, -5, 0]);
-    let mut out = VALUES;
+    let mut values = [T::ZERO; 3];
+    T::batch_parse_exact(&["12.340", "-5e-2", "0"], &mut values).unwrap();
+    assert_eq!(values.map(T::raw), [1234, -5, 0]);
+    let mut out = values;
     assert_eq!(
         T::batch_parse_exact(&["bad"], &mut out),
         Err(BatchError::Length)
     );
-    assert_eq!(out, VALUES);
+    assert_eq!(out, values);
     for (s, error) in [
         ("", ConversionError::Invalid),
         ("💸", ConversionError::Invalid),
@@ -27,12 +24,12 @@ fn constexpr_and_failure_boundaries() {
         ("1e30", ConversionError::Range),
         ("Infinity", ConversionError::NonFinite),
     ] {
-        let mut dst = VALUES;
+        let mut dst = values;
         assert_eq!(
             T::batch_parse_exact(&["1", s, "?"], &mut dst),
             Err(BatchError::Row { index: 1, error })
         );
-        assert_eq!(dst, [T::from_raw(100), VALUES[1], VALUES[2]]);
+        assert_eq!(dst, [T::from_raw(100), values[1], values[2]]);
     }
     for s in ["-0.00", "1.000"] {
         assert_eq!(
@@ -42,7 +39,7 @@ fn constexpr_and_failure_boundaries() {
                 error: ConversionError::Inexact
             })
         );
-        assert_eq!(out, VALUES);
+        assert_eq!(out, values);
     }
     T::batch_parse_exact(&[], &mut []).unwrap();
 }

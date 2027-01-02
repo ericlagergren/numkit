@@ -74,21 +74,20 @@ fn fixed_scales_and_fused_cancellation() {
             let a = ["1.25", "-2.75", "0.05"].map(|s| T::parse_exact(s).unwrap());
             let b = ["0.50", "0.50", "0.30"].map(|s| T::parse_exact(s).unwrap());
             let mut out = a;
-            let mut ct = a;
             T::batch_sub(&a, &b, &mut out).unwrap();
             for i in 0..3 {
                 assert_eq!(out[i], a[i].checked_sub(b[i]).unwrap());
             }
             for mode in MODES {
                 T::batch_mul(&a, &b, &mut out, mode).unwrap();
-                T::const_batch_mul(&a, &b, &mut ct, mode).unwrap();
-                assert_eq!(out, ct);
+                for i in 0..3 {
+                    assert_eq!(out[i], a[i].const_mul(b[i], mode).unwrap());
+                }
                 T::batch_div(&a, &b, &mut out, mode).unwrap();
-                T::const_batch_div(&a, &b, &mut ct, mode).unwrap();
-                assert_eq!(out, ct);
+                for i in 0..3 {
+                    assert_eq!(out[i], a[i].const_div(b[i], mode).unwrap());
+                }
                 T::batch_mul_add(&a, &b, &a, &mut out, mode).unwrap();
-                T::const_batch_mul_add(&a, &b, &a, &mut ct, mode).unwrap();
-                assert_eq!(out, ct);
                 for i in 0..3 {
                     assert_eq!(out[i], a[i].checked_mul_add(b[i], a[i], mode).unwrap());
                 }
@@ -127,12 +126,9 @@ fn mixed_scales_round_once() {
     type C = Fixed64<2>;
     const A1: [A; 3] = [A::from_raw(1255), A::from_raw(-1255), A::from_raw(15)];
     const B1: [B; 3] = [B::from_raw(3); 3];
-    const PRODUCT: [C; 3] = {
-        let mut out = [C::ZERO; 3];
-        assert!(A::const_batch_mul_to(&A1, &B1, &mut out, Rounding::HalfEven).is_ok());
-        out
-    };
-    assert_eq!(PRODUCT.map(C::raw), [376, -376, 4]);
+    let mut product = [C::ZERO; 3];
+    A::batch_mul_to(&A1, &B1, &mut product, Rounding::HalfEven).unwrap();
+    assert_eq!(product.map(C::raw), [376, -376, 4]);
     for mode in MODES {
         let mut out = [C::ZERO; 3];
         A::batch_mul_to(&A1, &B1, &mut out, mode).unwrap();
@@ -164,15 +160,11 @@ fn ieee_keeps_each_status_and_does_not_stop_on_exceptions() {
             let b = [T::ZERO, T::ZERO, T::parse_exact("3").unwrap(), T::ONE];
             for mode in MODES {
                 let mut out = [(T::ZERO, Status::EMPTY); 4];
-                let mut ct = out;
                 T::batch_div_round(&a, &b, &mut out, mode).unwrap();
-                T::const_batch_div_round(&a, &b, &mut ct, mode).unwrap();
                 for i in 0..4 {
                     let (value, status) = a[i].div_round(b[i], mode);
-                    for (x, flags) in [out[i], ct[i]] {
-                        assert_eq!(x.to_bits(), value.to_bits());
-                        assert_eq!(flags, status);
-                    }
+                    assert_eq!(out[i].0.to_bits(), value.to_bits());
+                    assert_eq!(out[i].1, status);
                 }
                 assert!(out[0].1.contains(Status::DIVISION_BY_ZERO));
                 assert!(out[1].0.is_nan());
