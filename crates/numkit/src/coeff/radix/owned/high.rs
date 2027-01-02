@@ -11,6 +11,8 @@ use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, len};
 use crate::coeff::radix::{B, BASE, column_split, mul, square};
 
+mod wide;
+
 /// Above this output width, a recursive prefix product better bounds the work.
 const DIAGONAL_LIMIT: usize = 64;
 
@@ -40,7 +42,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if h > DIAGONAL_LIMIT {
             let keep = h + 3;
             if longer / 2 < keep {
-                return None;
+                return self.recursive_high_product(a, b, precision, destination);
             }
             let (low_a, a) = a.split_at(a.len().saturating_sub(keep));
             let (low_b, b) = b.split_at(b.len().saturating_sub(keep));

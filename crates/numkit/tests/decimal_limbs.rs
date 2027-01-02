@@ -871,3 +871,94 @@ fn long_exact_and_fused_products_keep_the_low_words() {
     assert_eq!(cx.fma(&x, &y, &z).total_cmp(&Decimal::ONE), Ordering::Equal);
     assert_eq!(cx.status(), Status::EMPTY);
 }
+
+#[test]
+fn balanced_rounded_products_and_squares_match_integer_rounding() {
+    let p = 4096;
+    let a = ten(4095) * 9u8 + ten(3085) * 7u8 + ten(1056) * 71u8 + 83u8;
+    let b = ten(4095) * 3u8 + ten(3915) * 2u8 + ten(1367) * 13u8 + 67u8;
+    let partial = ten(4085) * 3u8 + ten(3085) * 2u8 + ten(1016) * 84u8 + 57u8;
+    let tie = (ten(2048) * 3u8 + 5u8) * ten(2050);
+    let dense = ten(4096) - 1u8;
+    let one = BigUint::from(1u8);
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    for (a, b, p) in [
+        (a.clone(), Some(b.clone()), p),
+        (a, Some(b), 4600),
+        (partial, None, 4086),
+        (ten(4095) * 8u8, None, p),
+        (dense.clone(), Some(&dense - 412u32), p),
+        (dense, None, p),
+        (&tie - 1u8, None, p),
+        (tie.clone(), None, p),
+        (&tie + 1u8, None, p),
+    ] {
+        let product = &a * b.as_ref().unwrap_or(&a);
+        let b = b.map(|b| Decimal::from_parts(false, b, 7).unwrap());
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), -4).unwrap();
+            let y = b.as_ref().unwrap_or(&x);
+            let exp = if b.is_some() { 3 } else { -8 };
+            let exact = (b.is_some() && neg, product.clone(), exp);
+            for mode in MODES {
+                let (want, flags) = rounded(exact.clone(), &one, p, mode);
+                let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                cx.raise(Status::DIVISION_BY_ZERO);
+                assert_eq!(
+                    cx.mul(&x, y).total_cmp(&want),
+                    Ordering::Equal,
+                    "{p} {mode:?}"
+                );
+                assert_eq!(cx.clear_status(), flags | Status::DIVISION_BY_ZERO);
+                cx.mul_into_with_scratch(&mut out, y, &x, &mut scratch);
+                assert_eq!(out.total_cmp(&want), Ordering::Equal, "{p} {mode:?}");
+                assert_eq!(cx.status(), flags);
+            }
+        }
+    }
+}
+
+#[test]
+fn balanced_rounded_products_at_exponent_limits() {
+    let a = ten(4095) * 7u8 + ten(3262) * 29u8 + 53u8;
+    let b = ten(4095) * 3u8 + ten(1107) * 41u8 + 71u8;
+    let product = &a * &b;
+    let digits = product.to_string().len() as i64;
+    let y = Decimal::from(b);
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    for adjusted in [-4121, -22, -21, -20, 19, 20, 21] {
+        let exp = adjusted - digits + 1;
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
+            let exact = Decimal::from_parts(neg, product.clone(), exp).unwrap();
+            for mode in MODES {
+                let mut reference = Context::new(4096)
+                    .unwrap()
+                    .with_exponents(-20, 20)
+                    .unwrap()
+                    .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
+                    .with_clamp(true)
+                    .with_rounding(mode);
+                let mut cx = reference;
+                let want = reference.round(&exact);
+                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                assert_eq!(
+                    out.total_cmp(&want),
+                    Ordering::Equal,
+                    "{adjusted} {neg} {mode:?}"
+                );
+                assert_eq!(cx.status(), reference.status());
+                assert_eq!(cx.check(), reference.check());
+            }
+        }
+    }
+
+    let x = Decimal::from(a);
+    let z = Decimal::from_parts(true, product - 1u8, 0).unwrap();
+    let mut cx = Context::new(4096).unwrap();
+    cx.fma_into_with_scratch(&mut out, &x, &y, &z, &mut scratch);
+    assert_eq!(out.total_cmp(&Decimal::ONE), Ordering::Equal);
+    assert_eq!(cx.status(), Status::EMPTY);
+}
