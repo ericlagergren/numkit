@@ -253,6 +253,12 @@ CRT range
 CRT uniqueness after coprime lifts
 decimal CRT carry accounting
 CRT splits below B squared
+packed coefficient and carry headroom
+packed CRT lifts to both primes
+packed CRT unique representative
+packed decimal shifts and final output length
+packed suffix contains every wrapped pair
+packed high window is free of cyclic aliases
 prefix reciprocal size
 signed Newton residual identity
 signed Newton residual capacity
