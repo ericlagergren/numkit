@@ -6,7 +6,7 @@ use numkit::{
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn tolerance() -> super::Goal {
+const fn tolerance() -> super::Goal {
     super::Goal::relative(D::new(1, 35))
 }
 
