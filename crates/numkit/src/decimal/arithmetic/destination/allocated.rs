@@ -608,7 +608,84 @@ impl Context {
         self.accumulate_in(out, y, false);
     }
 
-    /// Multiply, keeping the full product if a third operand will be added.
+    /// Certify a signed prefix before acquiring destination storage or
+    /// committing any flags. A failed proof leaves full FMA available.
+    fn try_high_fma<
+        #[cfg(has_allocator_api)] D: DecimalAllocator,
+        #[cfg(has_allocator_api)] A: Allocator + Clone,
+    >(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+        x: DecimalRef<'_>,
+        y: DecimalRef<'_>,
+        z: DecimalRef<'_>,
+        scratch: &mut allocated!(A, Scratch),
+    ) -> Option<()> {
+        let p = self.p;
+        let neg = x.neg ^ y.neg;
+        let exp = x.exp + y.exp;
+        if z.zero() {
+            // Enough digits are retained for a precision cut, so the
+            // preferred exponent of a zero addend cannot affect it.
+            let (q, drop, sticky) =
+                scratch.high_product(x.limbs, y.limbs, p, || out.result_words())?;
+            out.coeff = q;
+            self.finish_in(out, neg, exp + drop, sticky);
+            return Some(());
+        }
+
+        let (dx, dy, dz) = (x.digits(), y.digits(), z.digits());
+        let gap = z.exp.checked_sub(exp)?;
+        // The upper bound on the product's digit count is dx+dy. Avoid
+        // extending a temporary coefficient for a much larger addend.
+        if gap > dx + dy + 19 - dz {
+            return None;
+        }
+        let subtract = neg != z.neg;
+        // At wide output and comparable input widths, retrying a large
+        // leading product is costly. Use leading digits to predict deep
+        // cancellation. This check only selects the exact fallback.
+        if subtract && p >= 200 && dx.min(dy) <= 2 * p as i64 {
+            let scale = dx + dy - dz - gap;
+            if (-1..=2).contains(&scale) {
+                let a = x.leading_digits(dx, false)? / 100;
+                let b = y.leading_digits(dy, false)? / 100;
+                let c = z.leading_digits(dz, false)? / 100;
+                if (a * b).abs_diff(c * 10u128.pow((18 - scale) as u32)) < 10u128.pow(25) {
+                    return None;
+                }
+            }
+        }
+
+        scratch.high_fma(
+            x.limbs,
+            y.limbs,
+            p,
+            (z.limbs, gap, subtract),
+            |q, drop, reversed, sticky| {
+                match q {
+                    Small(n) => out.coeff = Small(*n),
+                    Large(src) => {
+                        if let Large(dest) = &mut out.coeff {
+                            dest.try_reserve_exact(src.len().saturating_sub(dest.len()))
+                                .ok()?;
+                            dest.clear();
+                            dest.extend_from_slice(src);
+                        } else {
+                            let mut dest = vec_in!(0, out.alloc.clone());
+                            dest.try_reserve_exact(src.len()).ok()?;
+                            dest.extend_from_slice(src);
+                            out.coeff = Large(dest);
+                        }
+                    }
+                }
+                self.finish_in(out, neg ^ reversed, exp + drop, sticky);
+                Some(())
+            },
+        )
+    }
+
+    /// Multiply, adding an optional third operand before rounding.
     pub(super) fn product_in<
         #[cfg(has_allocator_api)] D: DecimalAllocator,
         #[cfg(has_allocator_api)] A: Allocator + Clone,
@@ -653,6 +730,11 @@ impl Context {
             }
         {
             return out.set_inline(result);
+        } else if !self.exact
+            && let Some(v) = z
+            && self.try_high_fma(out, x, y, v, scratch).is_some()
+        {
+            return;
         } else if z.is_none()
             && !self.exact
             && let Some((q, drop, sticky)) =

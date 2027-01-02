@@ -12,7 +12,7 @@ use super::{Coeff, SHIFTS, Scratch, len};
 use crate::coeff::radix::{B, BASE, column_split, mul};
 
 /// Above this output width, a recursive prefix product better bounds the work.
-const DIAGONAL_LIMIT: usize = 64;
+pub(super) const DIAGONAL_LIMIT: usize = 64;
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Return the exact leading coefficient, the number of omitted decimal
