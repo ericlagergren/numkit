@@ -259,6 +259,17 @@ Barrett high word bound
 Barrett residual below 3D
 two corrections give the Euclidean remainder
 Barrett block quotient fits
+[radix_prefix.py]
+normalized product decomposition
+omitted column upper bound
+zero error characterizes an exact prefix
+refinement column fits u128
+refinement error decomposition
+cross terms of the tails
+next column leaves fewer than five units
+first guard cannot carry
+refined guard remains strictly inside cell
+refined guard crosses exactly one edge
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1
