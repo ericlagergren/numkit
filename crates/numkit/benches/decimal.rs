@@ -227,6 +227,25 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     }
 }
 
+/// Product division from inline factors and long coefficients.
+fn rounded_product_divisions(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
+    for (n, m, k, p) in [
+        (7, 7, 7, 16),
+        (34, 34, 7, 34),
+        (34, 34, 34, 34),
+        (1024, 1024, 1024, 34),
+        (10_000, 10_000, 10_000, 34),
+    ] {
+        let a = operand(n, None);
+        let b = operand(m, None);
+        let d = operand(k, None);
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("{n} × {m} / {k} p{p} mul_div"), || {
+            ctx.mul_div(black_box(&a), black_box(&b), black_box(&d))
+        });
+    }
+}
+
 /// Balanced products and shared-coefficient squares at operand precision.
 fn balanced_rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     for p in [2432, 3040, 4096, 9728, 14_592] {
@@ -714,7 +733,8 @@ fn main() {
             .unwrap()
     });
     balanced_rounded_products(&mut operand);
-    rounded_products(operand);
+    rounded_products(&mut operand);
+    rounded_product_divisions(operand);
     widths();
     interval_corners();
     functions();
