@@ -147,7 +147,7 @@ fn exact_and_rounded_singularities() -> Test {
         assert!(rotate(&near).atan_at(80)?.re.center() > &D::ONE);
     }
     let zero = point(D::ZERO, D::ZERO)?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(zero.atanh_at(p), Err(RealError::Limit));
         assert_eq!(zero.atan_at(p), Err(RealError::Limit));
     }

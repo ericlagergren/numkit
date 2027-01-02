@@ -66,7 +66,7 @@ impl ComplexBallPolynomial {
     /// covering the domain cannot be certified free of poles. Even a
     /// point away from a pole can fail this test. Propagates bounds
     /// from [`Self::truncated_sin_cos_on`] and [`Self::tan_series_at`],
-    /// including orders above 64 or precision outside 1 through 4096.
+    /// including orders above 64 or unsupported precision.
     pub fn truncated_tan_on(
         &self,
         order: usize,
@@ -102,7 +102,7 @@ impl ComplexBallPolynomial {
         precision: usize,
     ) -> Result<(Self, Decimal), RealError> {
         let mut out = context(precision, order)?;
-        let work = (precision + 24).min(4096);
+        let work = super::guarded_context::<Context>(precision, 24)?.precision();
         let (s, c, tail) = if let Some(z) = domain {
             match pair {
                 Pair::Circular => self.truncated_sin_cos_on(order, z, work)?,
@@ -142,7 +142,7 @@ fn remainder(
     domain: &Coefficient,
     out: &mut Context,
 ) -> Result<Decimal, RealError> {
-    let cx = &mut Context::new(out.precision() + 24).map_err(|_| RealError::Limit)?;
+    let cx = &mut super::guarded_context::<Context>(out.precision(), 24)?;
     let r = modulus(domain, cx)?;
     let b = Bounds::singleton(tail)?;
     let cosine = variation(c, &r, cx)?;

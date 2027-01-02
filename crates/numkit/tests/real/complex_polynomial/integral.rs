@@ -97,7 +97,7 @@ fn invalid_coordinates_and_precision() -> Test {
             Err(RealError::Domain)
         );
     }
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(empty.integral_between(&a, &a, p), Err(RealError::Limit));
     }
     Ok(())
@@ -220,7 +220,7 @@ fn path_shape_precision_and_domain() -> Test {
     assert_eq!(P::integral_along(&vertices, &pieces, 16), limit);
     assert_eq!(P::integral_along(&vertices[..65], &pieces, 16), limit);
     assert_eq!(P::integral_along(&vertices, &pieces[..64], 16), limit);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(P::integral_along(&vertices[..1], &[], p), limit);
     }
     Ok(())

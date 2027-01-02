@@ -40,7 +40,7 @@ fn retain_relative_accuracy_near_zero() -> Test {
         let input = D::new(sign, 500);
         let x = Real::try_from(input.clone())?;
         for f in [Real::exp_m1, Real::ln_1p] {
-            let goal = numkit::real::Accuracy::relative(D::new(1, 10));
+            let goal = super::Goal::relative(D::new(1, 10));
             let mut report = f(x.clone()).evaluator();
             report.step()?;
             assert!(goal.satisfied(
@@ -70,7 +70,7 @@ fn lazy_domain_and_shared_work() -> Test {
     assert_eq!(short, Err(RealError::Unresolved));
     assert!(x.at_width(2, 64)?.contains(D::from(-50)));
 
-    let goal = numkit::real::Accuracy::absolute(D::new(1, 8));
+    let goal = super::Goal::absolute(D::new(1, 8));
     for f in [Real::exp_m1, Real::ln_1p] {
         let z = f(Real::try_from(-D::ZERO)?);
         let mut report = z.evaluator();

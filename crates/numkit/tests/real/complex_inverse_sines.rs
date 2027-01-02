@@ -146,7 +146,7 @@ fn wide_box_clipping_and_real_branch_points() -> Test {
 #[test]
 fn precision_and_working_range_limits() -> Test {
     let zero = point(D::ZERO, D::ZERO)?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(zero.asin_at(p), Err(RealError::Limit));
         assert_eq!(zero.acos_at(p), Err(RealError::Limit));
         assert_eq!(zero.asinh_at(p), Err(RealError::Limit));

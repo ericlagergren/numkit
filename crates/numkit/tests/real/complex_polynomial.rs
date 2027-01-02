@@ -199,7 +199,7 @@ fn maximum_degree_precision_and_truncation() -> Test {
         empty.mul_truncated_at(&empty, usize::MAX, 12),
         Err(RealError::Limit)
     );
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(empty.add_at(&empty, p), Err(RealError::Limit));
         assert_eq!(empty.mul_at(&empty, p), Err(RealError::Limit));
         assert_eq!(f.taylor_shift_at(&i, p), Err(RealError::Limit));

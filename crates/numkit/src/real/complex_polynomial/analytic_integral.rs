@@ -40,8 +40,8 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Domain`] for nonfinite coordinates and
-    /// [`RealError::Limit`] for order above 64 or precision outside
-    /// 1 through 4096 digits. Composition, exponential certification
+    /// [`RealError::Limit`] for order above 64 or unsupported precision.
+    /// Composition, exponential certification
     /// and intermediate arithmetic limits propagate.
     pub fn integral_exp_between(
         &self,
@@ -239,8 +239,8 @@ impl ComplexBallPolynomial {
         if from == to {
             return Ok(None);
         }
-        let digits = (precision + 24).min(4096);
-        let mut work = context(digits, order)?;
+        let mut work = super::guarded_context::<Context>(precision, 24)?;
+        let digits = work.precision();
         let (path, displacement) = parameterize(from, to, &mut work)?;
         Ok(Some(Segment {
             argument: self.compose_at(&path, digits)?,
