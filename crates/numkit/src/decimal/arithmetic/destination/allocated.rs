@@ -892,6 +892,12 @@ impl Context {
         let bound = 4 * dy;
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
+        if self.p > 38
+            && let Some(q) = Coeff::exact_word_ratio(a, b)
+        {
+            out.coeff = Small(u128::from(q));
+            return self.finish_in(out, neg, exp, false);
+        }
         let adjusted = exp + (self.p as i64 + 1 - shift);
         if !self.exact
             && self.p > 38
