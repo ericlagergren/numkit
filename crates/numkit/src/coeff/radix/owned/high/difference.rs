@@ -12,10 +12,22 @@ use crate::{
     traits::number::DecimalRef,
 };
 
-/// Start with three diagonals, then refine by up to two additional diagonals.
-const DIAGONALS: usize = 5;
+/// Maximum number of diagonals when the difference interval excludes zero.
+const DIAGONALS: usize = 7;
+/// Stop at this depth if the difference interval still contains zero.
+const ZERO_CHECK_DEPTH: usize = 5;
 /// One word above the first diagonal and one to hold interval endpoint carries.
 const WORDS: usize = DIAGONALS + 2;
+
+/// Outcome of comparing the difference interval to a rounding half-cell.
+enum HalfCell {
+    /// The closed difference interval includes zero.
+    ContainsZero,
+    /// The interval excludes zero but does not fit inside an open half-cell.
+    Inconclusive,
+    /// An interior coefficient, its decimal shift, and whether it was reflected.
+    Witness(u128, usize, bool),
+}
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Return a rounding witness for |xy| - |z|, its decimal exponent and
@@ -93,12 +105,15 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 let words = if depth.is_multiple_of(2) { y } else { x };
                 bound += u128::from(words[words.len() - 1 - depth / 2]);
             }
-            if depth >= 3
-                && let Some((witness, extra, reverse)) =
-                    half_cell(product, addend, start, bound, precision)
-            {
-                let exp = top.checked_add(extra as i64 - 19 * (depth as i64 - 1))?;
-                return Some((witness, exp, reverse));
+            if depth >= 3 {
+                match half_cell(product, addend, start, bound, precision) {
+                    HalfCell::Witness(witness, extra, reverse) => {
+                        let exp = top.checked_add(extra as i64 - 19 * (depth as i64 - 1))?;
+                        return Some((witness, exp, reverse));
+                    }
+                    HalfCell::ContainsZero if depth == ZERO_CHECK_DEPTH => return None,
+                    HalfCell::ContainsZero | HalfCell::Inconclusive => {}
+                }
             }
         }
         None
@@ -114,7 +129,7 @@ fn half_cell(
     start: usize,
     bound: u128,
     precision: usize,
-) -> Option<(u128, usize, bool)> {
+) -> HalfCell {
     let reverse = product[start..]
         .iter()
         .rev()
@@ -136,28 +151,29 @@ fn half_cell(
         (&[1], &bound)
     };
     if update::<true>(&mut lower[start..], below) {
-        return None;
+        return HalfCell::ContainsZero;
+    }
+    let n = len(&lower[start..]);
+    if n == 0 {
+        return HalfCell::ContainsZero;
+    }
+    let top = lower[start + n - 1];
+    if 19 * (n - 1) + (top.ilog10() as usize) < precision {
+        return HalfCell::Inconclusive;
     }
     let overflow = update::<false>(&mut upper[start..], above);
     debug_assert!(!overflow);
-    let lower = &lower[start..];
-    let upper = &upper[start..];
-    let n = len(lower);
-    let &top = lower.get(n.checked_sub(1)?)?;
-    if 19 * (n - 1) + (top.ilog10() as usize) < precision {
-        return None;
-    }
-    let (lo, drop, tail) = inline_guard(lower, precision + 1);
-    let (hi, upper_drop, _) = inline_guard(upper, precision + 1);
+    let (lo, drop, tail) = inline_guard(&lower[start..], precision + 1);
+    let (hi, upper_drop, _) = inline_guard(&upper[start..], precision + 1);
     let cell = lo / 5;
     if drop != upper_drop || cell != hi / 5 || (!tail && lo.is_multiple_of(5)) {
-        return None;
+        return HalfCell::Inconclusive;
     }
     // Half-cells determine both inexactness and the side of the midpoint.
     // Coarser Etiny units have grid points and midpoints on the same
     // boundaries. An interior witness therefore has the same outcome for
     // every rounding mode, including when the context cuts at Etiny.
-    Some((5 * cell + 2, drop, reverse))
+    HalfCell::Witness(5 * cell + 2, drop, reverse)
 }
 
 #[cfg(test)]
@@ -184,6 +200,12 @@ mod tests {
     /// Construct a power of ten in the independent integer representation.
     fn ten(places: usize) -> BigUint {
         BigUint::from(10u8).pow(places as u32)
+    }
+
+    /// Dense factors of the same decimal width with different leading words.
+    fn aligned_factors(width: usize) -> (BigUint, BigUint) {
+        let power = ten(width);
+        (&power * 2u8 / 7u8, power * 8u8 / 9u8)
     }
 
     #[test]
@@ -265,6 +287,96 @@ mod tests {
             }
         }
         assert!(certificates > 300 && subnormal_certificates > 110 && refinements > 25);
+    }
+
+    #[test]
+    fn refined_cancellation_across_leading_word_widths() {
+        let mut scratch = Scratch::new();
+        let mut out = Decimal::ZERO;
+        // The 47-digit cancellations first fit a half-cell at depths 7, 6,
+        // and 5, respectively, for either side of the exact product.
+        for width in [1008, 1016, 1024] {
+            let (a, b) = aligned_factors(width);
+            let product = &a * &b;
+            let shift = product.to_str_radix(10).len() - 47;
+            let scale = ten(shift);
+            let prefix = &product / &scale;
+            let y = Decimal::from_parts(false, b, 0).unwrap();
+            for negative in [false, true] {
+                let x = Decimal::from_parts(negative, a.clone(), 0).unwrap();
+                for reverse in [false, true] {
+                    let head = &prefix + u8::from(reverse);
+                    let aligned = &head * &scale;
+                    let magnitude = if reverse {
+                        aligned - &product
+                    } else {
+                        &product - aligned
+                    };
+                    let z = Decimal::from_parts(!negative, head, shift as i64).unwrap();
+                    let exact = Decimal::from_parts(negative ^ reverse, magnitude, 0).unwrap();
+                    let (coefficient, exponent, reflected) = scratch
+                        .high_product_difference(
+                            x.decimal_ref(&mut [0; 5]).limbs,
+                            y.decimal_ref(&mut [0; 5]).limbs,
+                            0,
+                            z.decimal_ref(&mut [0; 5]),
+                            34,
+                        )
+                        .unwrap();
+                    assert_eq!(reflected, reverse);
+                    let witness =
+                        Decimal::from_parts(negative ^ reflected, coefficient.into(), exponent)
+                            .unwrap();
+                    for mode in MODES {
+                        let mut ctx = Context::new(34).unwrap().with_rounding(mode);
+                        let mut oracle = ctx;
+                        let mut certify = ctx;
+                        let expected = oracle.round(&exact);
+                        let rounded_witness = certify.round(&witness);
+                        assert_eq!(
+                            rounded_witness.total_cmp(&expected),
+                            core::cmp::Ordering::Equal
+                        );
+                        assert_eq!(certify.status(), oracle.status());
+                        ctx.fma_into_with_scratch(&mut out, &x, &y, &z, &mut scratch);
+                        assert_eq!(out.total_cmp(&expected), core::cmp::Ordering::Equal);
+                        assert_eq!(ctx.status(), oracle.status());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_sign_stops_refinement() {
+        let scratch = Scratch::new();
+        let (a, b) = aligned_factors(1008);
+        let product = &a * &b;
+        // Both 60-digit cancellations could be certified at depth seven.
+        // Their depth-five intervals still contain zero, as does the exact
+        // cancellation's interval, so the adaptive path must fall back.
+        let scale = ten(product.to_str_radix(10).len() - 60);
+        let prefix = &product / &scale;
+        let below = &prefix * &scale;
+        let above = (prefix + 1u8) * scale;
+        for negative in [false, true] {
+            let x = Decimal::from_parts(negative, a.clone(), 0).unwrap();
+            let y = Decimal::from_parts(false, b.clone(), 0).unwrap();
+            for coefficient in [&below, &product, &above] {
+                let z = Decimal::from_parts(!negative, coefficient.clone(), 0).unwrap();
+                assert!(
+                    scratch
+                        .high_product_difference(
+                            x.decimal_ref(&mut [0; 5]).limbs,
+                            y.decimal_ref(&mut [0; 5]).limbs,
+                            0,
+                            z.decimal_ref(&mut [0; 5]),
+                            34,
+                        )
+                        .is_none(),
+                );
+            }
+        }
     }
 
     #[test]
