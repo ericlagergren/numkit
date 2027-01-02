@@ -6,7 +6,7 @@ dir=tools/destination
 out=${OUT:-target/destination}
 mkdir -p "$out"
 if [[ -z "${TARGET:-}" ]]; then
-    cargo build --release --locked --lib --features alloc
+    cargo build --release --locked --lib --features apd
     TARGET="${CARGO_TARGET_DIR:-target}/release"
 fi
 lib="$TARGET/libnumkit.rlib"
