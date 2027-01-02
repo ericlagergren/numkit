@@ -193,6 +193,17 @@ gives 60.
   and cosine of ±½ before scaling. A zero scale gives signed zero for
   inputs in the domain.
 
-These functions use guard digits and approximate rounding. Their
-half-turn workspaces are limited to 99,900 digits. Unsupported work
-returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+These functions use 32 guard digits and approximate rounding. The forward
+conversion adds the significant digits of the exact residue to the
+destination precision before adding the guard digits. This leaves a
+full result after cancellation near a zero or pole. The inverse conversion
+starts at the destination precision. Working contexts must fit
+[`Context::MAX_PRECISION`](../../crates/numkit/src/decimal/context.rs) and
+coefficient storage. If the guarded precision or workspace cannot be
+supplied, the result is a quiet NaN with `INSUFFICIENT_STORAGE`.
+
+The [full-turn tests](../../crates/numkit/tests/trig_units.rs) include directed
+[MPFR and libmpdec references](../../tools/trig_units.py) on both sides of a
+tangent pole and directed rounding near inverse-function axes at 100,000
+digits. Run the full-turn conversion benchmark with
+`cargo bench --locked -p numkit --features apd --bench trig_units`.

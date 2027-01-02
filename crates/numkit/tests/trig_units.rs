@@ -258,3 +258,144 @@ fn tangent_preserves_the_side_of_a_pole_after_conversion() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn directed_rounding_with_a_long_residue() -> Test {
+    let mut c = Context::new(24)?;
+    let error = Decimal::new(1, 100_000);
+    let below = Decimal::from(90) - &error;
+    let above = Decimal::from(90) + &error;
+    // Directed MPFR and libmpdec bounds from tools/trig_units.py.
+    let cos_floor: Decimal = "1.74532925199432957692369e-100002".parse()?;
+    let cos_ceiling: Decimal = "1.74532925199432957692370e-100002".parse()?;
+    let tan_floor: Decimal = "5.72957795130823208767981e100001".parse()?;
+    let tan_ceiling: Decimal = "5.72957795130823208767982e100001".parse()?;
+    let flags = Status::INEXACT | Status::ROUNDED;
+    for (mode, angle, cos, tan) in [
+        (
+            Rounding::Floor,
+            &below,
+            cos_floor.clone(),
+            tan_floor.clone(),
+        ),
+        (
+            Rounding::Ceiling,
+            &below,
+            cos_ceiling.clone(),
+            tan_ceiling.clone(),
+        ),
+        (Rounding::Floor, &above, -cos_ceiling, -tan_ceiling),
+        (Rounding::Ceiling, &above, -cos_floor, -tan_floor),
+    ] {
+        c.rounding = mode;
+        assert_eq!(c.cos_u(angle, 360), cos);
+        assert_eq!(c.clear_status(), flags);
+        assert_eq!(c.tan_u(angle, 360), tan);
+        assert_eq!(c.clear_status(), flags);
+        // sin(π/2 ± t) = cos(t), and 0 < 1 − cos(t) < t²/2.
+        let sin = if mode == Rounding::Floor {
+            c.next_minus(&Decimal::ONE)
+        } else {
+            Decimal::ONE
+        };
+        assert_eq!(c.sin_u(angle, 360), sin);
+        assert_eq!(c.clear_status(), flags);
+    }
+    Ok(())
+}
+
+#[test]
+fn pole_cancellation_preserves_destination_digits() -> Test {
+    // Independently rounded by tools/trig_units.py. Merely keeping the
+    // longer of the input and result widths loses the last 18 digits.
+    let mut c = Context::new(50)?;
+    let x = Decimal::from(90) + Decimal::new(1, 100_000);
+    let cos: Decimal = "-1.7453292519943295769236907684886127134428718885417e-100002".parse()?;
+    let tan: Decimal = "-5.7295779513082320876798154814105170332405472466564e100001".parse()?;
+    assert_eq!(c.cos_u(&x, 360), cos);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert_eq!(c.tan_u(&x, 360), tan);
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
+fn directed_rounding_with_a_wide_destination() -> Test {
+    let mut c = Context::new(100_000)?;
+    let tiny = Decimal::new(1, 100_100);
+    let below_one = Decimal::ONE - Decimal::new(1, 200_100);
+    let above_one = Decimal::ONE + &tiny;
+    let one = Decimal::ONE;
+    let quarter = Decimal::from(90);
+    let eighth = Decimal::from(45);
+    let flags = Status::INEXACT | Status::ROUNDED;
+    for mode in [Rounding::Floor, Rounding::Ceiling] {
+        c.rounding = mode;
+        let floor = mode == Rounding::Floor;
+        let below = |c: &mut Context, exact: &Decimal| {
+            if floor {
+                c.next_minus(exact)
+            } else {
+                exact.clone()
+            }
+        };
+        let above = |c: &mut Context, exact: &Decimal| {
+            if floor {
+                exact.clone()
+            } else {
+                c.next_plus(exact)
+            }
+        };
+
+        // The cosine's displacement is quadratic. For asin, the
+        // endpoint displacement in radians is less than 2√(1 − x).
+        let expected = below(&mut c, &one);
+        assert_eq!(c.cos_u(&tiny, 360), expected);
+        assert_eq!(c.clear_status(), flags);
+        let expected = below(&mut c, &quarter);
+        assert_eq!(c.asin_u(&below_one, 360), expected);
+        assert_eq!(c.clear_status(), flags);
+
+        // Each displacement is positive and less than 360 · tiny
+        // using the slopes of asin near zero and atan on the real line.
+        let expected = above(&mut c, &quarter);
+        assert_eq!(c.acos_u(&-&tiny, 360), expected);
+        assert_eq!(c.clear_status(), flags);
+        assert_eq!(c.atan2_u(&one, &-&tiny, 360), expected);
+        assert_eq!(c.clear_status(), flags);
+        let expected = above(&mut c, &eighth);
+        assert_eq!(c.atan_u(&above_one, 360), expected);
+        assert_eq!(c.clear_status(), flags);
+    }
+    assert_eq!(c.atan_u(&one, 360), eighth);
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn guard_digits_must_fit_the_context() -> Test {
+    let mut c = Context::new(Context::MAX_PRECISION - 31)?;
+    assert!(c.sin_u(&Decimal::ONE, 7).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.atan_u(&Decimal::from(2), 360).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.sin_u(&Decimal::from(30), 360), Decimal::new(5, 1));
+    assert_eq!(c.asin_u(&Decimal::new(5, 1), 360), Decimal::from(30));
+    assert_eq!(c.clear_status(), Status::EMPTY);
+    Ok(())
+}
+
+#[test]
+fn units_below_guarded_grid_keep_direction_and_flags() -> Test {
+    let x: Decimal = "1e-1000000000000000800".parse()?;
+    for mode in [Rounding::Ceiling, Rounding::Floor] {
+        let mut c = Context::new(16)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.signal_underflow(false);
+        assert_eq!(c.atan_u(&x, 360), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+        assert_eq!(c.tan_u(&x, 360), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+    }
+    Ok(())
+}
