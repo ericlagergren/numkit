@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use numkit::{BigUint, Context, Decimal, Rounding, Scratch, Status};
+use numkit::{BigUint, Context, Decimal, Rounding, Status};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -726,7 +726,7 @@ fn inline_quotients_round_once() {
 fn leading_products_round_like_exact_integers() {
     let one = BigUint::from(1u8);
     let mut out = Decimal::ZERO;
-    let mut scratch = Scratch::new();
+    let mut scratch = numkit::Scratch::new();
     for p in [1, 16, 18, 19, 34, 37, 38, 39, 760, 1216, 1217, 1536] {
         let scale = ten(if p > 1216 { 2800 } else { 280 });
         let factor = &scale * 10u8;
@@ -771,7 +771,7 @@ fn leading_products_round_like_exact_integers() {
 
 #[test]
 fn leading_products_at_exponent_limits() {
-    let mut scratch = Scratch::new();
+    let mut scratch = numkit::Scratch::new();
     let mut out = Decimal::ZERO;
     let scale = ten(300);
     let b = ten(290);
