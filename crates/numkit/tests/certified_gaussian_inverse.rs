@@ -6,9 +6,9 @@ mod certified_gaussian;
 use certified_gaussian::{Function, MODES, Test, inexact};
 use numkit::{Context, Decimal, Rounding, Status};
 
-const ERF: Function = Context::erf_inv_certified_with_limit;
-const ERFC: Function = Context::erfc_inv_certified_with_limit;
-const NORMAL: Function = Context::normal_inv_certified_with_limit;
+const ERF: Function = Context::erf_inv_certified;
+const ERFC: Function = Context::erfc_inv_certified;
+const NORMAL: Function = Context::normal_inv_certified;
 
 #[test]
 fn directed_mpfr() -> Test {
@@ -24,29 +24,29 @@ fn exact_centers_poles_and_domain() -> Test {
     ] {
         let mut cx = Context::UNLIMITED;
         let x = center.parse()?;
-        let exact = f(&mut cx, &x, 0);
+        let exact = f(&mut cx, &x);
         assert_eq!(exact.to_string(), output);
         assert_eq!(cx.status(), Status::EMPTY);
         let mut clipped = Context::new(8)?.with_exponents(-2, 1)?.with_clamp(true);
-        assert_eq!(f(&mut clipped, &x, 0).exponent(), -6);
+        assert_eq!(f(&mut clipped, &x).exponent(), -6);
         assert_eq!(clipped.status(), Status::CLAMPED);
         for (text, negative) in [(a, neg), (b, !neg)] {
-            let answer = f(&mut cx, &text.parse()?, 0);
+            let answer = f(&mut cx, &text.parse()?);
             assert!(answer.is_infinite());
             assert_eq!(answer.is_sign_negative(), negative);
             assert_eq!(cx.clear_status(), Status::DIVISION_BY_ZERO);
         }
         for text in [low, high, "-Infinity", "Infinity"] {
-            assert!(f(&mut cx, &text.parse()?, 0).is_nan());
+            assert!(f(&mut cx, &text.parse()?).is_nan());
             assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         }
-        assert_eq!(f(&mut cx, &"-NaN7".parse()?, 0).to_string(), "-NaN7");
+        assert_eq!(f(&mut cx, &"-NaN7".parse()?).to_string(), "-NaN7");
         assert_eq!(cx.clear_status(), Status::EMPTY);
-        assert_eq!(f(&mut cx, &"sNaN3".parse()?, 0).to_string(), "NaN3");
+        assert_eq!(f(&mut cx, &"sNaN3".parse()?).to_string(), "NaN3");
         assert_eq!(cx.clear_status(), Status::INVALID_OPERATION);
         {
             let mut cx = Context::UNLIMITED;
-            assert!(f(&mut cx, &"0.125".parse()?, usize::MAX).is_nan());
+            assert!(f(&mut cx, &"0.125".parse()?).is_nan());
             assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
         }
     }
@@ -77,7 +77,7 @@ fn exact_long_complements() -> Test {
             "2.506628274631001E-10000",
         ),
     ] {
-        let actual = f(&mut cx, &x.parse()?, 96);
+        let actual = f(&mut cx, &x.parse()?);
         assert_eq!(actual.to_string(), expected);
         assert_eq!(cx.clear_status(), inexact());
     }
@@ -121,7 +121,7 @@ fn extreme_tails_and_signed_underflow() -> Test {
             let mut cx = Context::new(4)?.with_exponents(-1, 1)?.with_rounding(mode);
             let expected = cx.round(&proxy);
             let flags = cx.clear_status();
-            assert!(f(&mut cx, &value, 4).total_cmp(&expected).is_eq());
+            assert!(f(&mut cx, &value).total_cmp(&expected).is_eq());
             assert_eq!(cx.clear_status(), flags);
         }
     }
@@ -129,7 +129,7 @@ fn extreme_tails_and_signed_underflow() -> Test {
 }
 
 #[test]
-fn budget_and_interior_projection() -> Test {
+fn refine_interior_projection() -> Test {
     // These targets lie just below and above erfc(0.125).
     for x in [
         "0.85968379519866618260697055347837660181302041685015452688582697356",
@@ -139,22 +139,10 @@ fn budget_and_interior_projection() -> Test {
         let mut cx = Context::new(3)?;
         cx.traps = Status::INEXACT | Status::INSUFFICIENT_STORAGE;
         cx.raise(Status::OVERFLOW);
-        assert_eq!(
-            cx.checked(|c| ERFC(c, &x, 40)),
-            Err(Status::INSUFFICIENT_STORAGE)
-        );
-        assert_eq!(
-            cx.clear_status(),
-            Status::OVERFLOW | Status::INSUFFICIENT_STORAGE
-        );
-        assert_eq!(ERFC(&mut cx, &x, 160).to_string(), "0.125");
-        assert_eq!(cx.check(), Err(Status::INEXACT));
+        assert_eq!(cx.checked(|c| ERFC(c, &x)), Err(Status::INEXACT));
+        assert_eq!(cx.clear_status(), Status::OVERFLOW | inexact());
+        assert_eq!(ERFC(&mut cx, &x).to_string(), "0.125");
         assert_eq!(cx.clear_status(), inexact());
-    }
-    for f in [ERF, ERFC, NORMAL] {
-        let mut cx = Context::new(16)?;
-        assert!(f(&mut cx, &Decimal::new(1, 1), 15).is_nan());
-        assert_eq!(cx.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     Ok(())
 }
@@ -185,7 +173,7 @@ fn directed_overflow_after_sign_restore() -> Test {
             let expected = cx.round(&Decimal::from(proxy));
             let flags = cx.clear_status();
             assert_eq!(flags, inexact() | Status::OVERFLOW);
-            let value = f(&mut cx, &tail, 64);
+            let value = f(&mut cx, &tail);
             assert!(
                 value.total_cmp(&expected).is_eq(),
                 "{mode:?} {value} vs {expected}"
