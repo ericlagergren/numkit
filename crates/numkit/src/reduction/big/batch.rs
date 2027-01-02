@@ -5,6 +5,7 @@ use core::cmp::Ordering;
 use super::{stream::DecimalDot, sum_zero};
 use crate::{Context, ConversionError, Decimal, Rounding, coeff, limbs};
 
+mod columns;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,9 @@ impl DecimalDot {
         cx: &mut Context,
     ) -> Result<Decimal, ConversionError> {
         if let Some(sum) = inline_dot(x, y, cx.rounding) {
+            return Ok(cx.finish(sum, false));
+        }
+        if let Some(sum) = columns::try_dot(x, y, cx.rounding) {
             return Ok(cx.finish(sum, false));
         }
         let mut dot = Self::new();
