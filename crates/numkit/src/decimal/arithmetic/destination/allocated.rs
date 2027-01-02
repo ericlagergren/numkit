@@ -47,7 +47,11 @@ impl DecimalRef<'_> {
         clippy::indexing_slicing,
         reason = "a top decimal word has 1 to 19 digits"
     )]
-    fn leading_digits(self, digits: i64, wide: bool) -> Option<u128> {
+    pub(in crate::decimal::arithmetic) fn leading_digits(
+        self,
+        digits: i64,
+        wide: bool,
+    ) -> Option<u128> {
         use crate::limbs::TEN;
 
         let (&top, lower) = self.limbs.split_last()?;
