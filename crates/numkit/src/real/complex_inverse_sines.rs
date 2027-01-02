@@ -8,7 +8,7 @@ use crate::{
 type BoxValue<T> = Complex<Ball<T>>;
 
 /// Enclose inverse sines and cosines in radians on Cartesian boxes.
-/// The methods take 1 through 4096 significant digits. Values on a cut
+/// Precision is in the endpoint's radix. Values on a cut
 /// use the same side for both signs of zero. A single result box may
 /// fill gaps between the limits on opposite sides.
 ///
@@ -97,11 +97,9 @@ fn inverse<T: RealEndpoint>(
     precision: usize,
     f: Function,
 ) -> Result<BoxValue<T>, RealError> {
-    if !(1..=4096).contains(&precision) {
-        return Err(RealError::Limit);
-    }
-    let digits = (precision + 24).min(4096);
-    let mut work = T::Context::new(digits).map_err(|_| RealError::Limit)?;
+    let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
+    let mut work = super::complex::guarded_context::<T::Context>(precision, 24)?;
+    let digits = work.precision();
     let (a, b) = coordinates(z, &mut work)?;
     let image = match f {
         Function::Asin => RealSet::from(b).asin_at(digits)?,
@@ -125,7 +123,6 @@ fn inverse<T: RealEndpoint>(
     } else {
         upper.clone().hull(upper.try_neg()?)
     };
-    let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
     Ok(Complex::new(
         Ball::from_interval_with(re, &mut out)?,
         Ball::from_interval_with(im, &mut out)?,

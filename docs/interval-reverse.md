@@ -6,7 +6,7 @@ b·x ∈ C. The [operations](../crates/numkit/src/extended/quotient.rs) use
 the argument order and decoration rules of
 [IEEE 1788-2015](https://doi.org/10.1109/IEEESTD.2015.7140721) for
 `mulRevToPair` and `mulRev`. They support all 21 bounded endpoint
-formats and, with `alloc`, `Decimal`. Finite bounds must fit the format. This subset makes no
+formats and, with `apd`, `Decimal`. Finite bounds must fit the format. This subset makes no
 general conformance claim.
 
 | Call | Result for valid inputs |

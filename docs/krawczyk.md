@@ -47,8 +47,10 @@ inclusion cannot pass the contraction test.
 
 ## Cost and failure modes
 
-The API supports one through `krawczyk::MAX_DIMENSION` coordinates and 1
-through `krawczyk::MAX_PRECISION` significant digits per operation. Each
+The box must have at least one coordinate. `krawczyk::MAX_DIMENSION`
+comes from the largest addressable square matrix of interval bounds.
+Actual storage can run out sooner. Precision ranges from 1 through
+`Context::MAX_PRECISION` significant digits per operation. Each
 callback runs at most once and receives a fresh context. The remaining work
 uses O(N³) interval operations and O(N²) entries. The caller controls callback
 cost, input coefficient sizes and the number of refinements. Arithmetic or
@@ -85,4 +87,4 @@ if not (arb(n) / 10**80 < w < arb(n + 1) / 10**80):
 ```
 
 Run the checks from the repository root with
-`cargo test --locked --features alloc --test real krawczyk::`.
+`cargo test --locked --features real,solve --test real krawczyk::`.

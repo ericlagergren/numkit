@@ -1,6 +1,6 @@
 # Real roots of decimals
 
-With `alloc`, [`Context::nth_root` and `Context::recip_nth_root`](../../crates/numkit/src/math/roots.rs)
+With `apd`, [`Context::nth_root` and `Context::recip_nth_root`](../../crates/numkit/src/math/roots.rs)
 use the caller's rounding mode. The reciprocal is rounded directly, even when
 the root itself would overflow or underflow the context. Existing square and
 cube root methods keep their rounding rules.
@@ -55,9 +55,11 @@ results. No intermediate rounding conditions reach the caller.
 
 ## Limits and verification
 
-The integer certificate handles degrees up to 1024 when M and the scaled
-radicand together have at most 100,000 digits. Beyond that its cost grows
-too fast, and a second method gives the same results.
+The general integer certificate handles degrees through 1,024 when
+the estimated radicand size fits 100,000 digits. The estimate counts
+the digits of M plus n(p + 1) for rounded contexts. Larger requests
+switch to the following method. Square and cube roots also have
+specialized integer kernels.
 
 Write |x| = 2^u 5^v a with gcd(a, 10) = 1. The
 [classification](../../crates/numkit/src/math/certified_exp/pow/exact.rs) finds
@@ -67,11 +69,11 @@ one that repeats or is irrational, is neither representable nor a midpoint.
 Enclose exp(±ln|x|/n) with directed logarithms, outward integer division
 and exponential bounds. Double the working precision until both endpoints
 agree on destination representation and flags. The value lies at a positive distance from
-every rounding boundary, so this ends.
+every rounding boundary, so sufficiently narrow enclosures decide it.
 
-No limit applies to the degree, the precision or the operands. If the
-allocator refuses the space, or an exact context needs a longer exact
-result than the allocator can supply, the result is a quiet NaN with
+The degree can be any nonzero `u32`. The context bounds precision,
+and intermediate sizes must fit the target and available memory.
+Exhausting working storage or precision gives a quiet NaN with
 `INSUFFICIENT_STORAGE`.
 
 [The test vectors](../../crates/numkit/tests/decimal_roots.txt) cover all ten
@@ -89,7 +91,7 @@ Regenerate on GNU/Linux with `libmpfr.so.6` installed.
 
 ```sh
 python3 -B tools/decimal_roots.py > crates/numkit/tests/decimal_roots.txt
-cargo test --locked --features alloc --test decimal_roots
+cargo test --locked --features apd --test decimal_roots
 ```
 
 ## Interchange words
@@ -192,7 +194,7 @@ the same bounded path when `alloc` is enabled.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context --test fixed_roots
-cargo test --locked -p numkit --features alloc --test workspace fixed_sqrt_allocates_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_sqrt_allocates_nothing
 ```
 
 ### Rounding argument
@@ -382,5 +384,5 @@ using the [generator](../../tools/word_ratio.py).
 
 ```sh
 python3 -B tools/word_ratio.py > crates/numkit/tests/word_ratio.txt
-cargo test --locked -p numkit --features alloc --test word_ratio --test word_functions
+cargo test --locked -p numkit --features apd --test word_ratio --test word_functions
 ```

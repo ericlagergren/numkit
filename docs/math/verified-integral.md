@@ -99,6 +99,6 @@ the following runs met the requested width.
 Run from the workspace root. Only regeneration needs python-flint 0.9.0.
 
 ```sh
-cargo test --locked --features alloc --test adaptive --test verified_integral -- --nocapture
+cargo test --locked --features solve --test adaptive --test verified_integral -- --nocapture
 python3 tools/verified_integral.py | cmp crates/numkit/tests/verified_integral.txt -
 ```

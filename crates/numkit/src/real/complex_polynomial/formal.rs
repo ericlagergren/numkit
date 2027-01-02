@@ -22,7 +22,7 @@ pub(super) fn off_cut(c: &Coefficient) -> Result<(), RealError> {
 
 /// Formal coefficients about zero through degree `order` (0 to 64).
 /// The constant term selects the local branch. No convergence radius
-/// or bound for discarded terms is implied. Use 1 through 4096 digits.
+/// or bound for discarded terms is implied. Precision is in significant decimal digits.
 ///
 /// ```
 /// use numkit::{Ball, Complex, Decimal};
@@ -146,8 +146,7 @@ impl Series {
     /// Keep the powers of `f` that affect the result through `order`.
     fn new(f: &ComplexBallPolynomial, order: usize, precision: usize) -> Result<Self, RealError> {
         let output = context(precision, order)?;
-        // Limit the working precision to the range of the complex kernels.
-        let work = context((precision + 24).min(4096), order)?;
+        let work = super::guarded_context::<Context>(precision, 24)?;
         let mut terms = f.coefficients.iter().rev();
         let constant = match terms.next() {
             Some(c) => c.clone(),

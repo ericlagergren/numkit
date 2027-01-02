@@ -23,8 +23,13 @@ fn all_quadrants_in_both_radices() -> Test {
             let inverse = Real::from(q.checked_recip()?);
             let r = Real::from(q);
             let phase = k.rem_euclid(4) as usize;
-            let s = Real::from([0, 1, 0, -1][phase]);
-            let c = Real::from([1, 0, -1, 0][phase]);
+            let (s, c) = match phase {
+                0 => (0, 1),
+                1 => (1, 0),
+                2 => (0, -1),
+                _ => (-1, 0),
+            };
+            let (s, c) = (Real::from(s), Real::from(c));
             for x in [&r * &pi, &pi * &r, &pi / inverse] {
                 assert_eq!(x.clone().sin().compare(&s)?, Equal);
                 assert_eq!(x.clone().cos().compare(&c)?, Equal);
@@ -142,8 +147,12 @@ fn small_offsets_survive_large_negative_quarter_turns() -> Test {
                 (&x - &turn, -1, (4 - k) % 4),
                 (&turn - &x, 1, k),
             ] {
-                let s = [sign, 1, -sign, -1][phase as usize];
-                let c = [1, -sign, -1, sign][phase as usize];
+                let (s, c) = match phase {
+                    0 => (sign, 1),
+                    1 => (1, -sign),
+                    2 => (-sign, -1),
+                    _ => (-1, sign),
+                };
                 assert_eq!(angle.clone().sin().sign()?, s.cmp(&0));
                 assert_eq!(angle.clone().cos().sign()?, c.cmp(&0));
                 assert_eq!(angle.tan().sign()?, (s * c).cmp(&0));

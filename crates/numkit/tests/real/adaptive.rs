@@ -3,7 +3,7 @@ use core::cmp::Ordering;
 
 use numkit::{
     Context, Decimal, Rational, Rounding, binary,
-    real::{Accuracy, BinaryReal, DecimalReal as Real, RealError},
+    real::{BinaryReal, DecimalReal as Real, RealError},
 };
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -60,18 +60,18 @@ fn absolute_relative_and_mixed_width() -> Test {
     let x = Real::from(Rational::new(1, 3)?);
     for v in [x.clone(), -x] {
         let b = v.bounds_with(&cx)?;
-        assert!(Accuracy::relative(Decimal::new(1, 14)).satisfied(&b, &mut { cx })?);
-        assert!(!Accuracy::absolute(Decimal::ZERO).satisfied(&b, &mut { cx })?);
+        assert!(super::Goal::relative(Decimal::new(1, 14)).satisfied(&b, &mut { cx })?);
+        assert!(!super::Goal::absolute(Decimal::ZERO).satisfied(&b, &mut { cx })?);
         assert!(
-            Accuracy::relative(-Decimal::ONE)
+            super::Goal::relative(-Decimal::ONE)
                 .satisfied(&b, &mut { cx })
                 .is_err()
         );
     }
     let two = Real::from(1) + Real::from(1);
     let near = (Real::pi() * two).sin().bounds_with(&cx)?;
-    assert!(!Accuracy::relative(Decimal::ONE).satisfied(&near, &mut { cx })?);
-    assert!(Accuracy::mixed(Decimal::new(1, 10), Decimal::ONE).satisfied(&near, &mut { cx })?);
+    assert!(!super::Goal::relative(Decimal::ONE).satisfied(&near, &mut { cx })?);
+    assert!(super::Goal::mixed(Decimal::new(1, 10), Decimal::ONE).satisfied(&near, &mut { cx })?);
     Ok(())
 }
 

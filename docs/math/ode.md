@@ -1,6 +1,6 @@
 # Adaptive decimal initial value problems
 
-With `alloc`, [`ode::solve`](../../crates/numkit/src/ode.rs),
+With `solve`, [`ode::solve`](../../crates/numkit/src/ode.rs),
 [`ode::solve_rk45`](../../crates/numkit/src/ode/rk45.rs) and
 [`ode::solve_rk78`](../../crates/numkit/src/ode/rk78.rs) advance
 y′ = f(t, y) from an initial time and nonempty state toward a target.
@@ -217,7 +217,7 @@ y′ = t + y² in both directions. Regenerate from the repository root.
 
 ```sh
 python3 -B tools/rk78.py | diff -u crates/numkit/tests/rk78.txt -
-cargo test --locked -p numkit --features alloc --test ode --test stiff --test rk45 --test rk78
+cargo test --locked -p numkit --features solve --test ode --test stiff --test rk45 --test rk78
 ```
 
 ## Stiff systems with a supplied Jacobian

@@ -29,8 +29,8 @@ impl ComplexBallPolynomial {
     /// Requires a constant box disjoint from the closed nonpositive
     /// real axis, even at order zero. Returns [`RealError::Domain`] for
     /// a box entirely on this cut, [`RealError::Unresolved`] for partial
-    /// contact and [`RealError::Limit`] for an order above 64 or precision
-    /// outside 1 through 4096. Propagates unrepresentable bounds.
+    /// contact and [`RealError::Limit`] for an order above 64 or unsupported precision.
+    /// Propagates unrepresentable bounds.
     pub fn sqrt_series_at(&self, order: usize, precision: usize) -> Result<Self, RealError> {
         Ok(self.root(Root::Direct, order, None, precision)?.0)
     }
@@ -106,7 +106,7 @@ impl ComplexBallPolynomial {
         precision: usize,
     ) -> Result<(Self, Decimal), RealError> {
         let mut out = context(precision, order)?;
-        let cx = &mut Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let cx = &mut super::guarded_context::<Context>(precision, 24)?;
         let mut coefficients = self.coefficients.iter().rev();
         let constant = coefficients.next().ok_or(RealError::Domain)?;
         off_cut(constant)?;
@@ -168,7 +168,7 @@ impl Root {
         domain: &Coefficient,
         out: &mut Context,
     ) -> Result<Decimal, RealError> {
-        let cx = &mut Context::new(out.precision() + 24).map_err(|_| RealError::Limit)?;
+        let cx = &mut super::guarded_context::<Context>(out.precision(), 24)?;
         let r = modulus(domain, cx)?;
         let inputs = variation(p, &r, cx)?;
         let constant = p.coefficients.last().ok_or(RealError::Domain)?;

@@ -8,12 +8,60 @@ use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
 use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
 
+/// The least scale that supplies the divisor's uncancelled twos and fives.
+/// The low word gives each valuation exactly below 19 because all higher
+/// words are multiples of 10^19. The numerator only needs that many factors.
+fn minimum_termination_scale(mut dividend_low: u64, mut divisor_low: u64) -> Option<i64> {
+    let twos = divisor_low.trailing_zeros();
+    if twos >= 19 {
+        return None;
+    }
+    let twos = twos.saturating_sub(dividend_low.trailing_zeros());
+    let mut fives = 0;
+    while divisor_low.is_multiple_of(5) {
+        fives += 1;
+        if fives == 19 {
+            return None;
+        }
+        divisor_low /= 5;
+    }
+    while fives > 0 && dividend_low.is_multiple_of(5) {
+        fives -= 1;
+        dividend_low /= 5;
+    }
+    Some(i64::from(twos.max(fives)))
+}
+
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
     const fn digits(self) -> i64 {
         match self.limbs {
             [low @ .., high] if *high != 0 => (19 * low.len() + high.ilog10() as usize + 1) as i64,
             _ => 1,
+        }
+    }
+
+    /// Read 20 or 38 leading digits from at most three words, padding
+    /// short coefficients on the right with zeros.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a top decimal word has 1 to 19 digits"
+    )]
+    fn leading_digits(self, digits: i64, wide: bool) -> Option<u128> {
+        use crate::limbs::TEN;
+
+        let (&top, lower) = self.limbs.split_last()?;
+        let (mid, low) = match lower {
+            [.., low, mid] => (*mid, *low),
+            &[mid] => (mid, 0),
+            [] => (0, 0),
+        };
+        let cut = digits as usize - 19 * lower.len() - 1;
+        if wide {
+            let head = u128::from(top) * u128::from(TEN[19]) + u128::from(mid);
+            Some(head * u128::from(TEN[18 - cut]) + u128::from(low / TEN[cut + 1]))
+        } else {
+            Some(u128::from(top) * u128::from(TEN[19 - cut]) + u128::from(mid / TEN[cut]))
         }
     }
 
@@ -26,6 +74,47 @@ impl DecimalRef<'_> {
     fn zero(self) -> bool {
         self.kind == Kind::Finite && self.small == Some(0)
     }
+}
+
+/// Prove a guarded quotient and a nonzero tail using one bounded division.
+/// The caller has already handled equal and zero coefficients.
+fn leading_quotient(
+    p: usize,
+    x: DecimalRef<'_>,
+    y: DecimalRef<'_>,
+    dx: i64,
+    dy: i64,
+) -> Option<u128> {
+    use crate::{bounded::compact::POW10, limbs};
+
+    let wide = p > 17;
+    let a = x.leading_digits(dx, wide)?;
+    let b = y.leading_digits(dy, wide)?;
+    let scale = *POW10.get(p + 1)?;
+
+    // The scaled ratio is scale * (a + alpha) / (b + beta), with both
+    // fractions in [0, 1). Equal heads put it within one unit of scale
+    // because scale < b. Compare the tails to decide the side of scale.
+    if a == b {
+        return (dx == dy).then(|| {
+            let ord = x.limbs.iter().rev().cmp(y.limbs.iter().rev());
+            scale - u128::from(ord.is_lt())
+        });
+    }
+
+    let (q, r) = if wide {
+        // The guarded quotient is below 10^(p+2), so it fits two limbs.
+        let n = limbs::mul::<2>(limbs::unpair(a), limbs::unpair(scale));
+        let z = limbs::divide(n, limbs::unpair(b));
+        (limbs::pair(z.quotient), limbs::pair(z.rem) >> z.shift)
+    } else {
+        let n = a * scale;
+        let q = n / b;
+        (q, n - q * b)
+    };
+    // The residual r + scale*alpha - q*beta is strictly positive if
+    // r >= q, and strictly below b + beta if r + scale <= b.
+    (r >= q && r + scale <= b).then_some(q)
 }
 
 impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
@@ -76,7 +165,51 @@ impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
 /// when the exact value fits u128 or the precision suits the binary kernels.
 /// Every method returns `None`, with no flags changed, for all other cases.
 impl Context {
+    /// An exact coefficient below 10^p needs no rounding. Inside this
+    /// conservative exponent range even a p-digit result fits, no result
+    /// is subnormal and even a clamped context leaves the exponent alone.
+    #[inline]
+    fn finish_inline(&mut self, neg: bool, n: u128, exp: i64) -> Decimal {
+        use crate::bounded::compact::POW10;
+        let value = Decimal::raw(neg, Small(n), exp);
+        let upper = self.emax - self.p as i64 + 1;
+        if exp >= self.emin && exp <= upper {
+            let Some(&limit) = POW10.get(self.p) else {
+                return value;
+            };
+            if n < limit {
+                return value;
+            }
+            // An inline sum commonly needs to discard just its carry digit.
+            // Leave an extra exponent position for a rounding carry.
+            if exp <= upper - 2 && !self.exact {
+                return self.finish_inline_carry(value, n, limit);
+            }
+        }
+        self.finish(value, false)
+    }
+
+    /// Round a single excess digit, with room in the exponent for a carry.
+    /// Defer wider cuts to the general finishing path.
+    #[inline(never)]
+    fn finish_inline_carry(&mut self, value: Decimal, n: u128, limit: u128) -> Decimal {
+        let q = n / 10;
+        if q >= limit {
+            return self.finish(value, false);
+        }
+        let r = n % 10;
+        self.flags |= Status::ROUNDED;
+        if r != 0 {
+            self.flags |= Status::INEXACT;
+        }
+        // After division by ten, incrementing q cannot overflow u128.
+        let q = crate::midpoint::round_parts(q, r, 10, value.neg, self.rounding).unwrap_or(q);
+        let (q, shift) = if q == limit { (limit / 10, 2) } else { (q, 1) };
+        Decimal::raw(value.neg, Small(q), value.exp + shift)
+    }
+
     /// Add y, or -y when subtracting, with one rounding of the exact sum.
+    #[inline]
     pub(in crate::decimal::arithmetic) fn short_sum(
         &mut self,
         x: &Decimal,
@@ -124,6 +257,11 @@ impl Context {
         }
         let (neg, n) = if x.neg == ys {
             let Some(n) = a.checked_add(b) else {
+                // At equal exponents use the caller's storage for a sum
+                // that might need a promoted result.
+                if x.exp == y.exp && self.p > 38 {
+                    return None;
+                }
                 return self.sum_limbs(x, y, ys);
             };
             (ys, n)
@@ -132,10 +270,11 @@ impl Context {
         } else {
             (x.neg ^ (a < b), a.abs_diff(b))
         };
-        Some(self.finish(Decimal::raw(neg, Small(n), x.exp.min(y.exp)), false))
+        Some(self.finish_inline(neg, n, x.exp.min(y.exp)))
     }
 
     /// Multiply once, before adding an optional third operand.
+    #[inline]
     pub(in crate::decimal::arithmetic) fn short_product(
         &mut self,
         x: &Decimal,
@@ -151,10 +290,11 @@ impl Context {
                 Some(z) => self.fused_limbs(x, y, z),
             };
         };
-        let product = Decimal::raw(x.neg ^ y.neg, Small(n), x.exp + y.exp);
+        let neg = x.neg ^ y.neg;
+        let exp = x.exp + y.exp;
         match z {
-            None => Some(self.finish(product, false)),
-            Some(z) => self.short_sum(&product, z, false),
+            None => Some(self.finish_inline(neg, n, exp)),
+            Some(z) => self.short_sum(&Decimal::raw(neg, Small(n), exp), z, false),
         }
     }
 
@@ -426,6 +566,22 @@ impl Context {
         }
         let mut y = y;
         y.neg ^= subtract;
+        if x.exp == y.exp && x.limbs.len().max(y.limbs.len()) <= 3 {
+            let opposite = x.neg != y.neg;
+            let Some((q, reversed)) =
+                Coeff::sum_stack_words(x.limbs, y.limbs, opposite, || out.result_words())
+            else {
+                self.flags |= Status::INSUFFICIENT_STORAGE;
+                return out.special(Kind::Quiet, false);
+            };
+            let neg = if opposite && matches!(q, Small(0)) {
+                self.rounding == Rounding::Floor
+            } else {
+                x.neg ^ reversed
+            };
+            out.coeff = q;
+            return self.finish_in(out, neg, x.exp, false);
+        }
         if x.exp != y.exp {
             let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
             if self.sum_at_precision(out, a, b).is_some() {
@@ -559,7 +715,9 @@ impl Context {
             out.coeff = Small(1);
             return self.finish_in(out, neg, exp, false);
         }
-        let shift = self.p as i64 + 1 + y.digits() - x.digits();
+        let dx = x.digits();
+        let dy = y.digits();
+        let shift = self.p as i64 + 1 + dy - dx;
         if let (Some(a), Some(b)) = (x.small, y.small) {
             if let Some((Small(q), places)) = Small(a).terminating(b) {
                 out.coeff = Small(q);
@@ -588,8 +746,14 @@ impl Context {
             {
                 return out.set_inline(q);
             }
+        } else if !self.exact
+            && self.p <= 34
+            && let Some(q) = leading_quotient(self.p, x, y, dx, dy)
+        {
+            out.coeff = Small(q);
+            return self.finish_in(out, neg, exp - shift, true);
         }
-        let bound = 4 * y.digits();
+        let bound = 4 * dy;
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
         if self.p > 38
@@ -623,8 +787,22 @@ impl Context {
             out.coeff = q;
             return self.finish_in(out, neg, exp - shift, true);
         }
+        let probe_termination = self.exact || shift > bound;
+        let minimum_places =
+            if probe_termination && let (Some(&low_a), Some(&low_b)) = (a.first(), b.first()) {
+                minimum_termination_scale(low_a, low_b)
+            } else {
+                None
+            };
         // An integer quotient in a wide context needs no scale expansion.
-        if self.p >= 128 && y.small.is_none() && a.len() >= b.len() {
+        // A negative shift already discards digits in a rounded context.
+        // A certified scale covers the integer probe or rules out an integer.
+        if self.p >= 128
+            && (shift >= 0 || self.exact)
+            && y.small.is_none()
+            && a.len() >= b.len()
+            && minimum_places.is_none()
+        {
             let (q, sticky, _) = scratch.write_quotient(&mut words, a, b, 0);
             if !sticky {
                 out.coeff = q;
@@ -634,20 +812,25 @@ impl Context {
                 words = w;
             }
         }
-        if self.exact || shift > bound {
-            let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, bound);
-            if !sticky {
-                // As in exact_ratio, the divisor already supplies every
-                // factor behind these places, so no budget applies.
-                let places = bound - removed as i64;
-                out.coeff = q;
-                return self.finish_in(out, neg, exp - places, false);
+        if probe_termination {
+            let scale = minimum_places.unwrap_or(bound);
+            // A positive scaled dividend smaller than the divisor has a
+            // nonzero remainder. The kernel requires at least its width.
+            if x.digits() + scale >= y.digits() {
+                let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, scale);
+                if !sticky {
+                    // As in exact_ratio, the divisor already supplies every
+                    // factor behind these places, so no budget applies.
+                    let places = scale - removed as i64;
+                    out.coeff = q;
+                    return self.finish_in(out, neg, exp - places, false);
+                }
+                if let Large(w) = q {
+                    words = w;
+                }
             }
             if self.exact {
                 return self.invalid_in(out);
-            }
-            if let Large(w) = q {
-                words = w;
             }
         }
         let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, shift);
@@ -716,5 +899,26 @@ impl Context {
         }
         self.flags |= Status::DIVISION_IMPOSSIBLE;
         self.invalid_in(out);
+    }
+}
+
+#[test]
+fn low_words_certify_termination_scale() {
+    for (a, b, want) in [
+        (11, 7, Some(0)),
+        (2, 40, Some(2)),
+        (10, 40, Some(2)),
+        (12, 125, Some(3)),
+        (25, 125, Some(1)),
+        (0, 40, Some(0)),
+        (1, 1 << 18, Some(18)),
+        (1, 1 << 19, None),
+        (1, 1 << 20, None),
+        (1, 5u64.pow(18), Some(18)),
+        (1, 5u64.pow(19), None),
+        (1, 5u64.pow(20), None),
+        (1, 0, None),
+    ] {
+        assert_eq!(minimum_termination_scale(a, b), want, "{a} / {b}");
     }
 }

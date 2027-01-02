@@ -85,5 +85,5 @@ alternating series for exp(−x), signed remainders, both t = 6 endpoint
 panels and the ordinary unweighted case.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test real -- power_log:: arcsine::
+cargo test --locked -p numkit --features real,solve --test real -- power_log:: arcsine::
 ```

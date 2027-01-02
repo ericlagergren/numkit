@@ -1,6 +1,6 @@
 # Binary normalized sinc
 
-With `alloc`, [`binary::Context::sinc_pi`](../../crates/numkit/src/binary/float/math/trig/sinc.rs)
+With `apb`, [`binary::Context::sinc_pi`](../../crates/numkit/src/binary/float/math/trig/sinc.rs)
 evaluates sin(πx)/(πx). `Float::sinc_pi` uses the default 53-bit
 context. As for [decimal normalized sinc](../../crates/numkit/src/math/trig/half_turn.rs),
 both signed zeros give one and every nonzero integer gives positive
@@ -83,5 +83,5 @@ inputs, sparse exponents, traps and parity.
 
 ```sh
 python3 -B tools/binary_sinc.py | diff -u crates/numkit/tests/binary_sinc.txt -
-cargo test --locked --features alloc --test binary_sinc
+cargo test --locked --features apb --test binary_sinc
 ```

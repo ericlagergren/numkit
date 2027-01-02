@@ -9,7 +9,7 @@ use numkit::{
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
-fn charged(p: Progress) -> usize {
+const fn charged(p: Progress) -> usize {
     p.nodes_evaluated + p.reductions + p.series_terms
 }
 

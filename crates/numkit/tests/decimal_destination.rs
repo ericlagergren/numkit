@@ -295,8 +295,123 @@ fn exact_division_needs_no_padding() {
     }
 }
 
+#[test]
+fn same_exponent_sums_carry_into_third_and_fourth_words() {
+    const NINES: u64 = 9_999_999_999_999_999_999;
+    let mut ctx = Context::new(60).unwrap();
+    let mut out = Decimal::ZERO;
+    let unit = Decimal::new(1, 2);
+    for (top, words) in [(4, &[0, 0, 5][..]), (NINES, &[0, 0, 0, 1][..])] {
+        let x = Decimal::from_decimal_limbs(false, &[NINES, NINES, top], -2).unwrap();
+        let expected = Decimal::from_decimal_limbs(false, words, -2).unwrap();
+        for (a, b) in [(&x, &unit), (&unit, &x)] {
+            assert!(ctx.add_into(&mut out, a, b).total_cmp(&expected).is_eq());
+        }
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_differences_follow_magnitude_and_preserve_zero_sign() {
+    let lower = Decimal::from_decimal_limbs(false, &[1, 0, 4], -2).unwrap();
+    let higher = Decimal::from_decimal_limbs(false, &[0, 0, 5], -2).unwrap();
+    let magnitude = Decimal::new(10_i128.pow(38) - 1, 2);
+    let mut out = Decimal::ZERO;
+    for mode in [Rounding::HalfEven, Rounding::Floor] {
+        let mut ctx = Context::new(60).unwrap().with_rounding(mode);
+        assert!(
+            ctx.sub_into(&mut out, &lower, &higher)
+                .total_cmp(&-&magnitude)
+                .is_eq()
+        );
+        assert!(
+            ctx.add_into(&mut out, &-&lower, &higher)
+                .total_cmp(&magnitude)
+                .is_eq()
+        );
+        let zero = Decimal::new(0, 2).with_sign(mode == Rounding::Floor);
+        assert!(
+            ctx.sub_into(&mut out, &higher, &higher)
+                .total_cmp(&zero)
+                .is_eq()
+        );
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_sum_rounds_a_four_word_carry() {
+    let x = Decimal::from_decimal_limbs(false, &[9_999_999_999_999_999_999; 3], -2).unwrap();
+    let mut out = Decimal::ZERO;
+    let rounded = Status::ROUNDED;
+    let inexact = rounded | Status::INEXACT;
+    for (addend, mode, low, flags) in [
+        (1, Rounding::HalfEven, 0, rounded),
+        (6, Rounding::HalfEven, 0, inexact),
+        (6, Rounding::HalfUp, 1, inexact),
+    ] {
+        let mut ctx = Context::new(57).unwrap().with_rounding(mode);
+        let expected = Decimal::from_decimal_limbs(false, &[low, 0, 10u64.pow(18)], -1).unwrap();
+        ctx.add_into(&mut out, &x, &Decimal::new(addend, 2));
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(ctx.status(), flags);
+    }
+}
+
+#[test]
+fn wide_product_and_exact_quotient_cross_inline_boundary() {
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    let mut cx = Context::new(60).unwrap();
+    for coefficient in [u128::MAX, u128::MAX - 5] {
+        let input = Decimal::from(coefficient);
+        let expected_product = Decimal::from(BigUint::from(coefficient) * 2u8);
+        let mut restored = input.clone();
+        for _ in 0..3 {
+            cx.mul_into_with_scratch(&mut product, &restored, &two, &mut scratch);
+            assert_eq!(product.total_cmp(&expected_product), Ordering::Equal);
+            cx.div_into_with_scratch(&mut restored, &product, &two, &mut scratch);
+            assert_eq!(restored.total_cmp(&input), Ordering::Equal);
+            assert_eq!(cx.status(), Status::EMPTY);
+        }
+    }
+
+    // The quotient can also stay promoted after a terminating division,
+    // or require rounding when a nonzero remainder survives scaling.
+    let odd = Decimal::from(BigUint::from(u128::MAX) * 2u8 + 1u8);
+    let mut out = Decimal::ZERO;
+    for divisor in [2u64, 7, 12_345_678_901] {
+        let divisor = Decimal::from(divisor);
+        let mut reference = cx;
+        let expected = reference.div(&odd, &divisor);
+        cx.div_into_with_scratch(&mut out, &odd, &divisor, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.clear_status(), reference.status());
+    }
+}
+
+#[test]
+fn stack_quotient_removes_whole_words_of_scale() {
+    let q = BigUint::from(10u8).pow(36) + 1u8;
+    let d = BigUint::from(10u8).pow(19) + 1u8;
+    let x = Decimal::from(&q * &d);
+    let d = Decimal::from(d);
+    let expected = Decimal::from(q);
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    // The guarded quotient has 19 or 20 appended zeros in three words.
+    for precision in [54, 55] {
+        let mut cx = Context::new(precision).unwrap();
+        cx.div_into_with_scratch(&mut out, &x, &d, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+}
+
 /// A full inverse window starts at 2048 words with four quotient blocks.
-/// Change just the least significant word, then restore the previous key.
+/// Reuse a warm inverse at shorter precisions. Changing just the low
+/// word must miss, without evicting the original on a short division.
 #[test]
 fn repeated_inverse_windows() {
     let mut digits = vec![8_000_000_000_000_000_003; 2048];
@@ -306,10 +421,19 @@ fn repeated_inverse_windows() {
     #[cfg(not(has_allocator_api))]
     let mut scratch = Scratch::new();
     let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
-    for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
+    let cases = [
+        (11, 4),
+        (11, 1),
+        (13, 1),
+        (11, 2),
+        (11, 4),
+        (13, 4),
+        (11, 4),
+    ];
+    for (i, (digit, windows)) in cases.into_iter().enumerate() {
         digits[0] = digit;
         let d = Decimal::from_decimal_limbs(i % 2 == 0, &digits, i as i64).unwrap();
-        let mut c = Context::new(2048 * 19 * 4 + 7)
+        let mut c = Context::new(2048 * 19 * windows + 7)
             .unwrap()
             .with_rounding(Rounding::Ceiling);
         let mut reference = c;

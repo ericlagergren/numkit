@@ -1,6 +1,6 @@
 # Correct rounding of the natural exponential
 
-With `alloc`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
+With `apd`, [`Context::exp_certified`](../../crates/numkit/src/math/certified_exp.rs)
 uses the caller's rounding mode. The existing `Context::exp` keeps its
 half-even rounding rule and uses the same directed bounds. Working places grow until the result is
 certified. If the allocator refuses the space, the result is a quiet NaN
@@ -223,7 +223,7 @@ Run from the repository root with GNU/Linux libmpfr.so.6 installed.
 
 ```sh
 python3 tools/certified_exp.py > crates/numkit/tests/certified_exp.txt
-cargo test --locked --features alloc --test certified_exp
+cargo test --locked --features apd --test certified_exp
 ```
 
 [The bit-burst generator](../../tools/certified_exp_burst.py) additionally
@@ -237,15 +237,15 @@ decimal digits for that input.
 
 ```sh
 python3 -B tools/certified_exp_burst.py | cmp - crates/numkit/src/math/certified_exp/burst_vectors.txt
-cargo test --locked --features alloc --lib math::certified_exp::
-cargo test --locked --features alloc --test workspace certified_exp
-cargo test --locked --features alloc --test slow_inputs exp_
+cargo test --locked --features apd --lib math::certified_exp::
+cargo test --locked --all-features --test workspace certified_exp
+cargo test --locked --features apd --test slow_inputs exp_
 lean -DwarningAsError=true proofs/ExpBurst.lean
 ```
 
 ## Shifted functions on decimal intervals and balls
 
-With `alloc`, [`exp_m1_with` and `ln_1p_with`](../../crates/numkit/src/interval/functions/shifted.rs)
+With `apd`, [`exp_m1_with` and `ln_1p_with`](../../crates/numkit/src/interval/functions/shifted.rs)
 enclose exp(x) − 1 and ln(1 + x). Both increase, so evaluate the lower
 endpoint downward and the upper endpoint upward. For the logarithm,
 reject a finite interval reaching −1 before arithmetic. Balls use the outward

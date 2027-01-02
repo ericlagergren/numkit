@@ -28,8 +28,10 @@ pub use self::context::{Context, InvalidContext};
 /// Maximum absolute adjusted exponent for configurable contexts.
 pub const MAX_EXPONENT: i64 = 999_999_999_999_999_999;
 
-/// Largest precision of large fixed-point values. The decimal and binary
-/// floating-point contexts each expose their own `MAX_PRECISION`.
+/// Legacy precision constant still used by the sparse summation fast path.
+/// For decimal contexts and [`crate::BigFixed`] coefficients use
+/// [`Context::MAX_PRECISION`]. Binary contexts count bits with
+/// `binary::Context::MAX_PRECISION`.
 pub const MAX_PRECISION: usize = 10_000_000;
 
 /// An arbitrary-precision decimal floating-point number.

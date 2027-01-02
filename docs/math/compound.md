@@ -2,7 +2,7 @@
 
 
 
-With `alloc`, [`Context::compound(x, n)`](../../crates/numkit/src/math/compound.rs)
+With `apd`, [`Context::compound(x, n)`](../../crates/numkit/src/math/compound.rs)
 rounds (1+x)^n and `Context::compound_m1(x, n)` rounds (1+x)^n − 1.
 Use the latter for the growth per unit of initial principal. Both take
 the original decimal rate per period and an `i32` period count. Neither
@@ -224,5 +224,5 @@ exact decimal arithmetic.
 
 ```sh
 python3 -B tools/decimal_compound.py > crates/numkit/tests/compound.txt
-cargo test --locked --features alloc --test compound
+cargo test --locked --features apd,apr --test compound
 ```

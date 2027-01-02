@@ -708,6 +708,23 @@ const fn add(x: u64, y: u64, carry: bool) -> (u64, bool) {
     (if over { z } else { z.wrapping_add(BASE) }, over)
 }
 
+/// Write the quotient and return whether the remainder is nonzero.
+/// Only the last window can discard its remainder. Earlier windows
+/// feed the next dividend, and Barrett needs the residual for correction.
+fn divide_sticky(u: &mut [u64], d: &[u64], q: &mut [u64], s: &mut [u64]) -> bool {
+    let m = d.len();
+    if s.is_empty() || use_inverse(u.len(), m) {
+        divide_many(u, d, q, s);
+    } else {
+        let w = (q.len() - 1).min(m);
+        inverse::windows(&mut u[w..], d, &mut q[w..], None, s);
+        if fit_window::<true>(&mut u[..m + w], d, &mut q[..w], s) {
+            return true;
+        }
+    }
+    len(&u[..m]) != 0
+}
+
 /// Increment a rounded coefficient without copying its words.
 pub(super) fn increment<#[cfg(has_allocator_api)] A: Allocator>(
     words: &mut allocated!(A, Vec, u64),
@@ -1183,12 +1200,14 @@ const fn subtract_tail(u: &mut [u64], tail: &[u64], q: &[u64], s: &mut [u64]) {
 
 /// Consume k digits when the high m digits of u are below v. The high prefix
 /// D has k+1 digits, so q < B^k <= D. At most one full correction is needed.
-const fn block(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) {
+/// With STICKY, true certifies a nonzero remainder without writing it.
+/// False always leaves the exact remainder, including when it is zero.
+const fn block<const STICKY: bool>(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) -> bool {
     let m = v.len();
     let k = q.len();
     if k < 2 || m <= k + 1 {
         long(u, v, q);
-        return;
+        return false;
     }
     let t = m - k - 1;
     let (tail, d) = v.split_at(t);
@@ -1196,6 +1215,15 @@ const fn block(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) {
     let prefix = high.split_at(k).1;
     if less(prefix, d) {
         fit(high, d, q, s);
+        if STICKY {
+            // For V = d*T + tail, the residual is r*T + low - q*tail,
+            // where T = B^t, low < T, tail < T and 0 <= r < d.
+            // It is below V, and strictly positive if r >= q and r > 0.
+            let (r, top) = high.split_at(k);
+            if top[0] != 0 || (!less(r, q) && len(r) != 0) {
+                return true;
+            }
+        }
         u[m] = 0;
     } else {
         // Prefix equality. Clamping B^k to B^k-1 leaves D + the next k digits.
@@ -1216,6 +1244,7 @@ const fn block(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) {
         update::<false>(signed, v);
     }
     debug_assert!(signed[m] == 0);
+    false
 }
 
 /// Long tails amortize the setup of a truncated block earlier. Four
@@ -1227,26 +1256,37 @@ const fn skinny(k: usize, m: usize) -> bool {
 /// Divide a window of m+k limbs by m, k <= m. Split the quotient, including
 /// odd widths, with no rounding up to a multiple of the recursion depth.
 const fn fit(u: &mut [u64], v: &[u64], q: &mut [u64], s: &mut [u64]) {
+    fit_window::<false>(u, v, q, s);
+}
+
+/// Return true only when a terminal block certified a nonzero remainder.
+const fn fit_window<const STICKY: bool>(
+    u: &mut [u64],
+    v: &[u64],
+    q: &mut [u64],
+    s: &mut [u64],
+) -> bool {
     let k = q.len();
     let m = v.len();
     if k < 8 {
         long(u, v, q);
-        return;
+        return false;
     }
     if k <= m / 2 {
         if k >= TRUNCATED || skinny(k, m) {
-            block(u, v, q, s);
+            return block::<STICKY>(u, v, q, s);
         } else {
             long(u, v, q);
         }
     } else if k >= RECURSIVE {
         let h = k / 2;
         let (q0, q1) = q.split_at_mut(h);
-        block(u.split_at_mut(h).1, v, q1, s);
-        block(u.split_at_mut(m + h).0, v, q0, s);
+        block::<false>(u.split_at_mut(h).1, v, q1, s);
+        return block::<STICKY>(u.split_at_mut(m + h).0, v, q0, s);
     } else {
         long(u, v, q);
     }
+    false
 }
 
 /// A full Barrett window reuses the inverse. Near a padding boundary
@@ -1465,5 +1505,69 @@ fn scratch_lends_exact_dirty_prefixes() {
         assert_eq!(scratch.words(n).len(), n);
         assert_eq!(scratch.0.as_ptr(), storage);
         scratch.0.fill(u64::MAX);
+    }
+}
+
+#[test]
+fn sticky_block_boundaries() {
+    // D = B^3 + B - 1. For a trial quotient of 3, the residual
+    // is (r - 3)*B + low + 3. Exercise the proof at equality,
+    // exact division and a decrement, then a clamped estimate.
+    let d = [BASE - 1, 0, 0, 1];
+    for (mut u, skip) in [
+        ([0, 3, 0, 3, 0, 0], true),
+        ([BASE - 3, 2, 0, 3, 0, 0], false),
+        ([BASE - 4, 2, 0, 3, 0, 0], false),
+        ([BASE - 2, 2, 0, 3, 0, 0], false),
+        ([0; 6], false),
+        ([0, 1, 0, 0, 0, 0], true),
+        ([BASE - 1, BASE - 1, BASE - 2, 0, 0, 1], false),
+    ] {
+        let mut exact = u;
+        let mut want = [0; 2];
+        long(&mut exact, &d, &mut want);
+        let mut q = [0; 2];
+        assert_eq!(block::<true>(&mut u, &d, &mut q, &mut [0; 6]), skip);
+        assert_eq!(q, want);
+        if skip {
+            assert_ne!(len(&exact[..4]), 0);
+        } else {
+            assert_eq!(u[..4], exact[..4]);
+        }
+    }
+}
+
+#[test]
+fn last_window_only_needs_sticky() {
+    use num_bigint::BigUint;
+    use num_integer::Integer;
+
+    let base = BigUint::from(BASE);
+    let value = |x: &[u64]| x.iter().rev().fold(BigUint::ZERO, |a, &b| a * &base + b);
+    for m in [32, 63, 64, 65, 97, 129] {
+        let mut d = vec![BASE - 1; m];
+        d[0] = 317;
+        d[m - 1] = 1;
+        let divisor = value(&d);
+        for k in [16, m / 2, m - 1, m, m + 1, 2 * m, 2 * m + 7] {
+            let mut u = vec![0; m + k];
+            let mut q = vec![0; k + 1];
+            let mut s = vec![BASE - 1; division_space(k, m)];
+            for low in [0, 1, BASE - 1, 37] {
+                q.fill(BASE - 1);
+                u.fill(low);
+                if low == 37 {
+                    for (i, x) in u.iter_mut().enumerate() {
+                        *x = (i as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) % BASE;
+                    }
+                } else {
+                    u[k..].copy_from_slice(&d);
+                }
+                let (floor, rem) = value(&u).div_rem(&divisor);
+                let sticky = divide_sticky(&mut u, &d, &mut q, &mut s);
+                assert_eq!(value(&q), floor);
+                assert_eq!(sticky, rem != BigUint::ZERO);
+            }
+        }
     }
 }

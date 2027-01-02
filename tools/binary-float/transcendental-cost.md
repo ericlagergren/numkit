@@ -28,9 +28,9 @@ value/direction pairs and 216 decimal results.
 
 The target is specific to these inputs. Matching the rounded result
 can require extra decimal digits near a binary midpoint. The binary
-lab allows 16,448 fractional work bits and 8,192 output bits. Decimal
-allows 100,000 working places. A failed check or undecided rounding
-aborts the comparison.
+lab allows 16,448 fractional work bits and 8,192 output bits. The
+decimal kernels refine within [context and storage bounds](../../SUPPORT.md#working-storage).
+A failed check or undecided rounding aborts the comparison.
 
 ## Reproduce
 

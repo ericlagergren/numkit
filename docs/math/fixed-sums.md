@@ -61,5 +61,5 @@ checks cancellation and a gap from `i32::MIN` through `i32::MAX`.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context_sums
-cargo test --locked -p numkit --features alloc --test workspace fixed_sums_allocate_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_sums_allocate_nothing
 ```
