@@ -26,6 +26,9 @@ mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
 pub use radix::Scratch;
+pub(crate) use radix::prefix;
+#[cfg(all(feature = "apd", any(feature = "solve", test)))]
+pub(crate) use radix::{column_split, scale_words};
 #[cfg(feature = "apd")]
 pub(crate) mod uint;
 pub(crate) mod wide;
@@ -922,10 +925,7 @@ impl Coeff {
     }
 
     /// Certify an inexact floor quotient after applying a signed decimal shift.
-    /// Truncating the magnitudes to leading words gives x in [a,a+1)
-    /// and y in [b,b+1), in their respective units. For positive x,y,
-    /// a/(b+1) < x/y < (a+1)/b. A common integer part proves the
-    /// quotient and a nonzero remainder, without reading either low tail.
+    /// The leading remainder bounds the effect of both omitted tails.
     pub(crate) fn inexact_prefix(&self, divisor: &Self, shift: i64, digits: usize) -> Option<Self> {
         let (Large(x), Large(y)) = (self, divisor) else {
             return None;

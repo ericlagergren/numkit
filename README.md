@@ -54,8 +54,8 @@ cash flows and bonds live in the companion `numkit-finance` crate.
   Treasury prices or estimate clock drift from the included data.
 - [Look up an operation](SUPPORT.md) or [choose Cargo features](SUPPORT.md#cargo-features)
   for Serde, JSON numbers, PostgreSQL and other integrations.
-- [Enclose real expressions](docs/real/README.md) and refine bounds within a
-  [working budget](docs/real/README.md#handle-an-unsuccessful-evaluation).
+- [Enclose real expressions](docs/real/README.md) or use `bounds_with`
+  for a single pass at the context precision.
 - [Handle tagged money, day counts, cash flows and bonds](crates/finance/README.md)
   with `numkit-finance`.
 - [Check planar orientation and circle membership](crates/geometry/README.md)

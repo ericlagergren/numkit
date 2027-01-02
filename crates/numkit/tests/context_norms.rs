@@ -156,6 +156,138 @@ fn exact_sums() -> Test {
     Ok(())
 }
 
+fn compare_hypot_with_root(cx: Context, x: &Decimal, y: &Decimal) {
+    let mut exact = Context::UNLIMITED;
+    let xx = exact.mul(x, x);
+    let yy = exact.mul(y, y);
+    let sum = exact.add(&xx, &yy);
+    assert_eq!(exact.status(), Status::EMPTY);
+    for mode in MODES {
+        let mut norm = cx.with_rounding(mode);
+        let mut root = norm;
+        let got = norm.hypot(x, y);
+        let want = root.sqrt_round(&sum, mode);
+        assert_eq!(
+            (got.to_string(), norm.status()),
+            (want.to_string(), root.status()),
+            "hypot({x}, {y}) at {cx:?}, {mode:?}"
+        );
+    }
+}
+
+#[test]
+fn hypot_prefix_boundaries() -> Test {
+    // With equal coordinates the prefix radius is sqrt(2) times the
+    // truncated coordinate. The two cases per precision have q mod half
+    // equal to half - 3 and half - 2 respectively. The discarded digits
+    // increase the radius past q + 2, crossing the boundary only in the
+    // second case.
+    for (p, inputs) in [
+        (16, ["2000000000000000.2799", "2000000000000000.6399"]),
+        (17, ["20000000000000000.016899", "20000000000000002.845399"]),
+        (
+            34,
+            [
+                "2000000000000000000000000000000000.24199",
+                "2000000000000000000000000000000002.36399",
+            ],
+        ),
+        (
+            35,
+            [
+                "20000000000000000000000000000000000.6499",
+                "20000000000000000000000000000000001.7199",
+            ],
+        ),
+    ] {
+        for input in inputs {
+            let x: Decimal = input.parse()?;
+            compare_hypot_with_root(Context::new(p)?, &x, &-&x);
+        }
+    }
+
+    let three = "3.000".parse()?;
+    let zeros = format!("3.{}", "0".repeat(128)).parse()?;
+    for p in [7, 16, 17, 25, 34, 35] {
+        let cx = Context::new(p)?;
+        let power = 10_i128.pow(u32::try_from(p - 1)?);
+        let base = 2 * power + 10;
+        // An exact 3-4-5 triangle scaled to radii on an integer and on
+        // a midpoint. Move one leg just far enough to break exact ties.
+        let epsilon = Decimal::new(1, i32::try_from(p + 8)?);
+        for tenth in [2 * base, 2 * base + 1] {
+            let x = Decimal::new(3 * tenth, 1);
+            let y = Decimal::new(-4 * tenth, 1);
+            for x in [&x - &epsilon, x.clone(), &x + &epsilon] {
+                compare_hypot_with_root(cx, &x, &y);
+            }
+        }
+        // Revisit both exact radii with legs whose nonzero tails extend
+        // below the grid. These two unit legs come from (3 + 4i)^8 / 5^8.
+        let mut exact = Context::UNLIMITED;
+        for radius in [Decimal::from(base), Decimal::new(2 * base + 1, 1)] {
+            let x = exact.mul(&Decimal::new(42_197_248, 8), &radius);
+            let y = exact.mul(&Decimal::new(90_660_864, 8), &radius);
+            compare_hypot_with_root(cx, &x, &y);
+        }
+        for x in [&three, &zeros] {
+            compare_hypot_with_root(cx, x, &Decimal::from(-4));
+        }
+
+        let cx = cx.with_exponents(-2, 2)?.with_clamp(true);
+        let x = Decimal::new(6, 3);
+        let y = Decimal::new(-8, 3);
+        // The radius lies below, on, or above Emin before rounding.
+        for x in [&x - &epsilon, x.clone(), &x + &epsilon] {
+            compare_hypot_with_root(cx, &x, &y);
+        }
+        let p = i32::try_from(p)?;
+        let y = Decimal::new(1, p + 12);
+        for x in [Decimal::new(10 * power - 5, p + 2), Decimal::new(5, p + 2)] {
+            compare_hypot_with_root(cx, &x, &y);
+        }
+        let x = Decimal::new(100 * power - 5, p - 2);
+        for x in [&x - &epsilon, x.clone(), &x + &epsilon] {
+            compare_hypot_with_root(cx, &x, &y);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn hypot_wide_operands() -> Test {
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut operand = |digits, exp| {
+        let text = (0..digits)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                char::from(if i == 0 {
+                    b'1' + (seed % 9) as u8
+                } else {
+                    b'0' + (seed % 10) as u8
+                })
+            })
+            .collect::<String>();
+        format!("{text}e{exp}").parse::<Decimal>()
+    };
+    for p in [1, 7, 16, 17, 18, 25, 34, 35, 36] {
+        let cx = Context::new(p)?;
+        let long: Decimal = "9".repeat(1024).parse()?;
+        compare_hypot_with_root(cx, &long, &-&long);
+        for digits in [p, p + 5, 240, 1024] {
+            let exp = -i64::try_from(digits)?;
+            let x = operand(digits, exp)?;
+            for gap in [0, 3, 24, 100] {
+                let y = operand(digits, exp - gap)?;
+                compare_hypot_with_root(cx, &-&x, &y);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The General Decimal Arithmetic square root ignores the context mode.
 #[test]
 fn square_root_stays_half_even() -> Test {

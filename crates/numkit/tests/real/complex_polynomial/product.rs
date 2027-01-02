@@ -92,7 +92,7 @@ fn degree_128_zero_and_exact_domain_checks() -> Test {
     let outside = rect("1", "1e-20", "0", "0")?;
     assert_eq!(m.bounds_on(&outside, 1), Err(RealError::Domain));
     assert_eq!(m.bounds_at(0), Err(RealError::Limit));
-    for (order, p) in [(65, 1), (usize::MAX, 1), (0, 0), (0, 4097)] {
+    for (order, p) in [(65, 1), (usize::MAX, 1), (0, 0), (0, usize::MAX)] {
         assert_eq!(
             f.truncated_product_on(&empty, order, &domain, p),
             Err(RealError::Limit)

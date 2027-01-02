@@ -49,9 +49,10 @@ nearest-even rounding. The callback is responsible for checking arithmetic
 conditions and returning a finite result. The transformation uses p + 12
 digits, adding the negated adjusted exponent of q for the final endpoint
 addition or subtraction. A node reaching an endpoint stops the calculation
-before that callback. Precision is limited to 1 through 99,956 to allow
-the elementary functions their guard digits. Arithmetic, storage and
-exponent limits still apply.
+before that callback. Set p between 1 and `Context::MAX_PRECISION - 44`
+to leave 12 working digits and 32 elementary-function guard digits.
+The endpoint calculation can need additional digits. Arithmetic,
+storage and exponent limits also apply.
 
 ## Grid and diagnostics
 
@@ -79,7 +80,7 @@ or callback errors. The tail samples alone cannot bound the omitted area.
 
 ## Analytic checks
 
-Run `cargo test --locked -p numkit --features alloc --test tanh_sinh -- --nocapture`
+Run `cargo test --locked -p numkit --features special --test tanh_sinh -- --nocapture`
 to reproduce these [checks](../../crates/numkit/tests/tanh_sinh.rs).
 The table gives evaluations and observed absolute error on [0, 1]. A
 zero means that the returned decimal agrees exactly with the reference.

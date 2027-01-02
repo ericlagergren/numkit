@@ -39,6 +39,8 @@ mod polylog;
 /// Increasing it can reduce arithmetic error without reducing the
 /// input uncertainty. Binary operations use independent values even when
 /// passed the same set twice. Use [`Self::square_at`] for a repeated variable.
+/// Specialized operations can have additional restrictions on precision,
+/// parameters and argument range. Check the method's error conditions.
 ///
 /// ```
 /// use numkit::Decimal;

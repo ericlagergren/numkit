@@ -79,6 +79,20 @@ fn directed_and_fused() {
 }
 
 #[test]
+fn dotnet_corners_keep_signed_zeros() -> Result<(), ConversionError> {
+    let neg = DotNetDecimal::new(true, 0, 0)?;
+    let pos = DotNetDecimal::ZERO;
+    let zeros = Interval::new(neg, pos)?;
+    let range = Interval::new(DotNetDecimal::ONE, DotNetDecimal::new(false, 20, 1)?)?;
+    for (a, b) in [(zeros, range), (range, zeros)] {
+        let (lo, hi) = a.try_mul(b)?.bounds();
+        assert_eq!(lo.to_bits(), neg.to_bits());
+        assert_eq!(hi.to_bits(), pos.to_bits());
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_rational_grid() {
     for a in -4..=4 {
         for b in a..=4 {

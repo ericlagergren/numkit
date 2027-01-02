@@ -86,20 +86,23 @@ pub(crate) fn mul_assign<
     }
 }
 
-/// Divide a scaled inline coefficient by a two-limb divisor. The scale
-/// gives 17 or 18 quotient digits, so a single quotient word suffices.
-/// The normalized dividend therefore fits three limbs and its upper two
-/// are strictly less than the normalized divisor.
+/// Divide a scaled inline coefficient by a two-limb divisor when the
+/// quotient fits one word. The normalized dividend fits three limbs and
+/// its upper two are strictly less than the normalized divisor.
 #[inline]
-const fn short_quotient(a: u128, b: u128, scale: u64) -> (u128, bool) {
-    const _: () = assert!(Context::DEFAULT.p + 2 <= 19);
+pub(in crate::decimal) const fn short_quotient(a: u128, b: u128, scale: u64) -> limbs::Quotient<2> {
     let ([lo, mid], hi) = limbs::scale(limbs::unpair(a), scale, 0);
     let shift = b.leading_zeros();
     let d = b << shift;
     // b exceeds u64::MAX, so the shift is less than one limb.
     let top = (limbs::pair([mid, hi]) << shift) | (((lo as u128) << shift) >> 64);
     let (q, rem) = limbs::three_by_two(top, lo << shift, d, limbs::inverse_pair(d));
-    (q as u128, rem != 0)
+    limbs::Quotient {
+        quotient: [q, 0],
+        rem: limbs::unpair(rem),
+        divisor: limbs::unpair(d),
+        shift,
+    }
 }
 
 /// Reuse a promoted dividend for the remainder. For inline operands of
@@ -111,6 +114,7 @@ pub(crate) fn div_assign<
     x: &mut allocated!(A, Decimal),
     y: &allocated!(B, Decimal),
 ) {
+    const _: () = assert!(Context::DEFAULT.p + 2 <= 19);
     let mut ctx = Context::DEFAULT;
     if !x.is_finite() || !y.is_finite() || y.is_zero() || x.is_zero() {
         *x = &*x / y;
@@ -124,7 +128,8 @@ pub(crate) fn div_assign<
         && shift >= 0
         && let Some(&scale) = limbs::TEN.get(shift as usize)
     {
-        short_quotient(*a, *b, scale)
+        let z = short_quotient(*a, *b, scale);
+        (limbs::pair(z.quotient), !limbs::is_zero(&z.rem))
     } else {
         *x = &*x / y;
         return;

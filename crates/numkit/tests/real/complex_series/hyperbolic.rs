@@ -137,7 +137,7 @@ fn exact_shortcuts_and_limits() -> Test {
         D::ZERO
     );
     assert_eq!(linear.truncated_sinh_cosh_on(2, &zero, 8)?.2, D::ZERO);
-    for (n, p) in [(65, 16), (usize::MAX, 1), (0, 0), (0, 4097)] {
+    for (n, p) in [(65, 16), (usize::MAX, 1), (0, 0), (0, usize::MAX)] {
         for f in [&constant, &linear] {
             assert_eq!(f.sinh_cosh_series_at(n, p), Err(RealError::Limit));
             assert_eq!(f.truncated_sinh_cosh_on(n, &zero, p), Err(RealError::Limit));

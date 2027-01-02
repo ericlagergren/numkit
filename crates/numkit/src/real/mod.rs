@@ -2,7 +2,8 @@
 //!
 //! [`Real`] builds lazy expressions from integers, finite floats, rationals
 //! and quadratic surds. [`Real::enclose`] computes bounds to a requested absolute
-//! width. Use [`Real::evaluator`] to pause between refinement passes.
+//! width. [`Real::bounds_with`] gives one pass at a chosen precision. Use
+//! [`Real::evaluator`] to inspect or pause refinement.
 //! [`interval_newton`] refines scalar root candidates using function and
 //! derivative enclosures supplied by the caller.
 //!
@@ -22,7 +23,7 @@
 //! # Ok::<(), numkit::real::RealError>(())
 //! ```
 //!
-//! This module requires `alloc` and works without `std`.
+//! Enable `real` to use this module. It works without `std`.
 
 use alloc::{rc::Rc, vec::Vec};
 use core::{
@@ -43,7 +44,9 @@ pub mod global;
 
 mod adaptive;
 use adaptive::Limits;
-pub use adaptive::{Accuracy, Evaluator, Progress};
+#[cfg(all(test, feature = "solve"))]
+pub(crate) use adaptive::Progress;
+pub use adaptive::{Accuracy, Evaluator};
 #[cfg(feature = "real")]
 mod affine;
 #[cfg(feature = "real")]
@@ -138,7 +141,7 @@ pub use ray::{
     integrate_ray,
 };
 
-/// Evaluation failed to establish an enclosure.
+/// Evaluation failed to establish an enclosure or certify a decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RealError {
     /// The expression is provably outside the operation's domain.
@@ -209,6 +212,28 @@ pub trait ComputableReal<T: RealEndpoint = Decimal> {
 /// `Real<Decimal>` uses decimal digits and `Real<binary::Float>` uses bits.
 /// When the type cannot be inferred, use [`DecimalReal`] or [`BinaryReal`]
 /// to select the radix at construction.
+///
+/// # Termination
+///
+/// The evaluator checks domain conditions before applying known identities,
+/// including shared-expression cancellation, squaring a square root, and
+/// `exp(ln(x))` for positive `x`. Algebraic separation can prove equality
+/// for expressions built from arithmetic and roots. It can also resolve
+/// context rounding at algebraic boundaries. A separate exact test
+/// recognizes cancellation among rational multiples of logs of positive
+/// rationals.
+///
+/// Other equalities, exact rounding boundaries and domain conditions can
+/// require unbounded refinement. This includes some expressions mixing
+/// `exp`, `ln`, π and trigonometric functions. The termination proof for
+/// Richardson's general zero test for elementary constants is conditional
+/// on Schanuel's conjecture. This evaluator uses directed bounds and
+/// selected exact rules. Refinement can exhaust memory or reach a
+/// representation limit.
+///
+/// [Self::bounds_with] performs one pass at a chosen precision. Use
+/// [Evaluator::step_with_budget] to advance in work slices and the
+/// evaluator's `try_*` methods to inspect the current result.
 ///
 /// ```
 /// use numkit::real::DecimalReal;
@@ -674,7 +699,8 @@ impl<T: RealEndpoint> Real<T> {
     /// would make the interval too wide.
     ///
     /// For [`BinaryReal`], `enclose(n)` guarantees width at most `2^(-n)`.
-    /// For [`DecimalReal`] the width is at most `10^(-n)`. Refinement can continue indefinitely for undecided domains.
+    /// For [`DecimalReal`] the width is at most `10^(-n)`. An undecided
+    /// domain condition can require unbounded refinement.
     ///
     /// # Errors
     ///
@@ -692,8 +718,8 @@ impl<T: RealEndpoint> Real<T> {
     /// # Ok::<(), RealError>(())
     /// ```
     ///
-    /// Squaring an enclosure for √2 can put the endpoints on opposite
-    /// sides of 2. The width guarantee still applies.
+    /// Squaring a lazy square root of a known nonnegative value can
+    /// give an exact result through a domain-checked identity.
     ///
     /// ```
     /// use numkit::Decimal;
@@ -702,9 +728,8 @@ impl<T: RealEndpoint> Real<T> {
     /// let root = DecimalReal::from(2).sqrt();
     /// let square = root.clone() * root;
     /// let bounds = square.enclose(3)?;
-    /// let (lo, hi) = bounds.as_bounds();
+    /// assert!(bounds.is_singleton());
     /// assert!(bounds.contains(Decimal::from(2)));
-    /// assert!(hi - lo <= Decimal::new(1, 3));
     /// # Ok::<(), RealError>(())
     /// ```
     pub fn enclose(&self, digits: usize) -> Result<Bounds<T>, RealError> {

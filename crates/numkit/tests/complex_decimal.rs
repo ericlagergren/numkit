@@ -77,6 +77,45 @@ fn magnitude_uses_directed_root() -> Result {
 }
 
 #[test]
+fn magnitude_preserves_quantum_and_flags() -> Result {
+    let coarse: Decimal = "-0.0".parse()?;
+    let fine: Decimal = "-0.00000".parse()?;
+    let rounded_zero: Decimal = "0.0000".parse()?;
+    let axis = Z::new(fine.clone(), "-1.2300".parse()?);
+    let rounded_axis: Decimal = "1.23".parse()?;
+    for mode in [Rounding::Floor, Rounding::Ceiling] {
+        let mut cx = Context::new(3)?.with_exponents(-2, 2)?.with_rounding(mode);
+        cx.traps = Status::CLAMPED | Status::OVERFLOW;
+        cx.raise(Status::OVERFLOW);
+        for (a, b) in [(&coarse, &fine), (&fine, &coarse)] {
+            let z = Z::new(a.clone(), b.clone());
+            assert!(z.abs_with(&mut cx)?.total_cmp(&rounded_zero).is_eq());
+            assert_eq!(cx.check(), Err(Status::CLAMPED | Status::OVERFLOW));
+        }
+        assert_eq!(cx.clear_status(), Status::CLAMPED | Status::OVERFLOW);
+        assert!(axis.abs_with(&mut cx)?.total_cmp(&rounded_axis).is_eq());
+        assert_eq!(cx.clear_status(), Status::ROUNDED);
+    }
+
+    let z = Z::new("3.0".parse()?, "-4.000".parse()?);
+    let exact_magnitude: Decimal = "5.000".parse()?;
+    for mut cx in [Context::DEFAULT, Context::UNLIMITED] {
+        assert!(z.abs_with(&mut cx)?.total_cmp(&exact_magnitude).is_eq());
+        assert_eq!(cx.status(), Status::EMPTY);
+    }
+    let large = Z::new("3e3".parse()?, "4e3".parse()?);
+    let mut cx = Context::new(3)?
+        .with_exponents(-2, 2)?
+        .with_rounding(Rounding::Down);
+    assert_eq!(large.abs_with(&mut cx), Err(ConversionError::Range));
+    assert_eq!(
+        cx.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    Ok(())
+}
+
+#[test]
 fn squares_outside_exponent_limits() -> Result {
     for e in [5, -5, MAX_EXPONENT, -MAX_EXPONENT] {
         let make = |n| format!("{n}e{e}").parse::<Decimal>();
@@ -177,6 +216,44 @@ fn rejected_inputs_and_distant_components() -> Result {
     let huge = Z::new("1e999999999999999".parse()?, "1e-999999999999999".parse()?);
     assert_eq!(huge.abs_with(&mut cx)?, huge.re);
     assert_eq!(huge.div_with(&huge, &mut cx)?.re, Decimal::ONE);
+
+    let huge = Z::new(
+        format!("1e{MAX_EXPONENT}").parse()?,
+        format!("1e-{MAX_EXPONENT}").parse()?,
+    );
+    let mut cx = Context::new(3)?.with_rounding(Rounding::Floor);
+    let lower: Decimal = format!("1.00e{MAX_EXPONENT}").parse()?;
+    let upper: Decimal = format!("1.01e{MAX_EXPONENT}").parse()?;
+    assert!(huge.abs_with(&mut cx)?.total_cmp(&lower).is_eq());
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    cx.rounding = Rounding::Ceiling;
+    assert!(huge.abs_with(&mut cx)?.total_cmp(&upper).is_eq());
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    let mut cx = Context::UNLIMITED;
+    assert_eq!(huge.abs_with(&mut cx), Err(ConversionError::Range));
+    assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    Ok(())
+}
+
+#[test]
+fn magnitude_of_promoted_coefficients_matches_exact_squares() -> Result {
+    let re: Decimal = "780123468901234567890".repeat(4).parse()?;
+    let digits = "129876543209876543210".repeat(4);
+    let mut exact = Context::UNLIMITED;
+    for gap in [0, 19, 20, 150] {
+        let im = format!("-{digits}e-{gap}").parse()?;
+        let z = Z::new(re.clone(), im);
+        let norm = exact.mul_add_mul(&z.re, &z.re, &z.im, &z.im);
+        for p in [16, 34, 70] {
+            for mode in [Rounding::Ceiling, Rounding::HalfEven, Rounding::ZeroFiveUp] {
+                let mut cx = Context::new(p)?.with_rounding(mode);
+                let mut reference = cx;
+                let want = reference.sqrt_round(&norm, mode);
+                assert!(z.abs_with(&mut cx)?.total_cmp(&want).is_eq());
+                assert_eq!(cx.status(), reference.status());
+            }
+        }
+    }
     Ok(())
 }
 

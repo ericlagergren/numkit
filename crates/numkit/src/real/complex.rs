@@ -14,12 +14,11 @@ type BoxValue<T> = Complex<Ball<T>>;
 /// Outward enclosures of entire functions on finite Cartesian boxes.
 ///
 /// The components vary independently throughout their balls. Each output
-/// component is a ball rounded outward at `precision` significant digits
-/// (1 through 4096). The image radius also depends on the input width and
-/// sensitivity. Retain the original input for a higher-precision retry.
+/// component is a ball rounded outward at the requested radix precision.
+/// The image radius also depends on the input width and sensitivity. Retain the original input for a higher-precision retry.
 ///
-/// The circular and hyperbolic kernels allow up to 32 halvings. A wide
-/// circular input may use the full range [−1, 1] without reduction.
+/// A circular input may use the full range [−1, 1] when the working
+/// precision cannot locate its reduced argument.
 ///
 /// ```
 /// use numkit::{Ball, Complex, Decimal};
@@ -95,7 +94,7 @@ impl<T: RealEndpoint> ComplexBoxFunctions for BoxValue<T> {
 
 /// Outward tangent enclosures on finite Cartesian boxes.
 ///
-/// Use 1 through 4096 significant digits per output component. A successful
+/// The context determines the supported precision per component. A successful
 /// result covers every point of the original box. Near poles, try increasing
 /// precision to distinguish a small divisor from zero.
 ///
@@ -197,12 +196,21 @@ fn tangent<T: RealEndpoint>(
 
 /// Working context for `precision` output digits.
 fn context<T: RealEndpoint>(precision: usize) -> Result<T::Context, RealError> {
-    if !(1..=4096).contains(&precision) {
+    // Guard digits reduce widening through repeated doubling. The bounds
+    // include their own rounding and truncation errors.
+    guarded_context(precision, 24)
+}
+
+/// Build a working context with room for cancellation or composition.
+pub(super) fn guarded_context<C: FloatContext>(
+    precision: usize,
+    guard: usize,
+) -> Result<C, RealError> {
+    if precision == 0 {
         return Err(RealError::Limit);
     }
-    // Guard digits reduce widening through repeated doubling. All bounds
-    // include their own rounding and truncation errors regardless of this choice.
-    T::Context::new(precision + 24).map_err(|_| RealError::Limit)
+    let work = precision.checked_add(guard).ok_or(RealError::Limit)?;
+    C::new(work).map_err(|_| RealError::Limit)
 }
 
 /// Round two components outward to `precision` digits.

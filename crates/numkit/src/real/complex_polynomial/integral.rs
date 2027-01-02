@@ -31,7 +31,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Domain`] for nonfinite coordinates and
-    /// [`RealError::Limit`] for precision outside 1 through 4096 digits.
+    /// [`RealError::Limit`] for unsupported precision.
     /// Propagates unrepresentable intermediate or final results.
     pub fn integral_between(
         &self,
@@ -43,7 +43,7 @@ impl ComplexBallPolynomial {
         if !finite(from) || !finite(to) {
             return Err(RealError::Domain);
         }
-        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut work = super::guarded_context::<Context>(precision, 24)?;
         let value = self.segment(from, to, &mut work)?;
         Ok(value.add_with(&real(Decimal::ZERO)?, &mut out)?)
     }
@@ -77,8 +77,7 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for precision outside 1 through 4096
-    /// digits, more than 64 pieces or more than 65 vertices. Returns
+    /// Returns [`RealError::Limit`] for unsupported precision, more than 64 pieces or more than 65 vertices. Returns
     /// [`RealError::Domain`] for inconsistent lengths or nonfinite
     /// coordinates. Arithmetic limits propagate.
     pub fn integral_along(
@@ -93,7 +92,7 @@ impl ComplexBallPolynomial {
         if vertices.len() != pieces.len() + 1 || !vertices.iter().all(finite) {
             return Err(RealError::Domain);
         }
-        let mut work = Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+        let mut work = super::guarded_context::<Context>(precision, 24)?;
         let mut re = Bounds::singleton(Decimal::ZERO)?;
         let mut im = re.clone();
         let edges = vertices.iter().zip(vertices.iter().skip(1));

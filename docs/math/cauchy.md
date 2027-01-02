@@ -1,6 +1,6 @@
 # Cauchy distribution
 
-With `alloc`, the [Decimal methods](../../crates/numkit/src/math/cauchy.rs)
+With `special`, the [Decimal methods](../../crates/numkit/src/math/cauchy.rs)
 take the variate or probability first, followed by the location μ and
 scale s. The location is the median. The scale is half the interquartile
 range. A Cauchy distribution has no finite mean or variance.

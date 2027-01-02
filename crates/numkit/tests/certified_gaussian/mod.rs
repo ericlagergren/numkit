@@ -17,13 +17,17 @@ pub(super) const MODES: [Rounding; 10] = [
 
 pub(super) type Test = Result<(), Box<dyn std::error::Error>>;
 
-pub(super) type Function = fn(&mut Context, &Decimal, usize) -> Decimal;
+pub(super) type Function = fn(&mut Context, &Decimal) -> Decimal;
 
 pub(super) fn inexact() -> Status {
     Status::INEXACT | Status::ROUNDED
 }
 
 pub(super) fn check(cases: &str, expected_count: usize) -> Test {
+    check_modes(cases, expected_count, &MODES)
+}
+
+pub(super) fn check_modes(cases: &str, expected_count: usize, modes: &[Rounding]) -> Test {
     let mut count = 0;
     for line in cases.lines() {
         let mut fields = line.split_whitespace();
@@ -41,14 +45,14 @@ pub(super) fn check(cases: &str, expected_count: usize) -> Test {
             .parse()?;
         let op = fields.next().ok_or("missing Gaussian reference field")?;
         let f = match op {
-            "erf" => Context::erf_certified_with_limit,
-            "erfc" => Context::erfc_certified_with_limit,
-            "cdf" => Context::normal_cdf_certified_with_limit,
-            "sf" => Context::normal_sf_certified_with_limit,
-            "pdf" => Context::normal_pdf_certified_with_limit,
-            "erf_inv" => Context::erf_inv_certified_with_limit,
-            "erfc_inv" => Context::erfc_inv_certified_with_limit,
-            "normal_inv" => Context::normal_inv_certified_with_limit,
+            "erf" => Context::erf_certified,
+            "erfc" => Context::erfc_certified,
+            "cdf" => Context::normal_cdf_certified,
+            "sf" => Context::normal_sf_certified,
+            "pdf" => Context::normal_pdf_certified,
+            "erf_inv" => Context::erf_inv_certified,
+            "erfc_inv" => Context::erfc_inv_certified,
+            "normal_inv" => Context::normal_inv_certified,
             _ => return Err(format!("unknown operation {op}").into()),
         };
         let x: Decimal = fields
@@ -58,7 +62,7 @@ pub(super) fn check(cases: &str, expected_count: usize) -> Test {
         let mut cx = Context::new(p)?
             .with_exponents(emin, emax)?
             .with_clamp(true);
-        for mode in MODES {
+        for &mode in modes {
             cx.rounding = mode;
             let (number, bits) = fields
                 .next()
@@ -79,7 +83,7 @@ pub(super) fn check(cases: &str, expected_count: usize) -> Test {
                     expected |= flag;
                 }
             }
-            let got = f(&mut cx, &x, 512);
+            let got = f(&mut cx, &x);
             let flags = cx.clear_status();
             assert_eq!(got.to_string(), number, "{op} {x} {mode:?} {flags:?}");
             assert_eq!(flags, expected, "{op} {x} {mode:?}");

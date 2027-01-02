@@ -535,6 +535,81 @@ impl Context {
         self.norm(&x.as_decimal(), &y.as_decimal())
     }
 
+    /// Bound the norm using only the leading digits of the magnitudes.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the scale added to either coefficient is at most p + guard - 1, at most 36"
+    )]
+    fn prefix_norm(&mut self, a: &Decimal, b: &Decimal) -> Option<Decimal> {
+        use crate::{bounded::compact::POW10, limbs};
+
+        if self.exact {
+            return None;
+        }
+        let (guard, half) = match self.p {
+            1..=16 | 35 => (2, 50),
+            // The two-limb root needs a nonzero high half of the square.
+            17 => (4, 5000),
+            18..=34 => (3, 500),
+            _ => return None,
+        };
+        let exp = a.adjusted() - self.p as i64 + 1 - guard;
+        let prefix = |x: &Decimal| -> Option<(u128, bool)> {
+            if x.exp >= exp {
+                let Small(c) = x.coeff else { return None };
+                Some((c * POW10[(x.exp - exp) as usize], false))
+            } else if x.adjusted() < exp {
+                Some((0, true))
+            } else {
+                let (v, lost) = x.coeff.binary_prefix::<2>(exp - x.exp);
+                Some((limbs::pair(v?), lost))
+            }
+        };
+        let (x, tx) = prefix(a)?;
+        let (y, ty) = prefix(b)?;
+        // Each prefix fits 18 digits for the one-limb root and 37 for
+        // the two-limb root. Their norm leaves at least three spare bits.
+        let (q, r) = if self.p <= 16 {
+            let m = x * x + y * y;
+            let ([q], [r]) = limbs::decimal_root(([m as u64], [(m >> 64) as u64]));
+            (u128::from(q), u128::from(r))
+        } else {
+            let square = |v| {
+                let v = limbs::unpair::<2>(v);
+                limbs::mul(v, v)
+            };
+            let (lo, hi, _) = limbs::accumulate(square(x), square(y), false);
+            let (q, r) = limbs::decimal_root((lo, hi));
+            (limbs::pair(q), limbs::pair(r))
+        };
+
+        if tx || ty {
+            // Truncating the nonnegative coordinates reduces the norm by
+            // strictly less than sqrt(2) grid units, so q < norm < q + 3.
+            // The endpoints must enclose no rounding boundary in between.
+            if q % half > half - 3 {
+                return None;
+            }
+        } else if r == 0 {
+            // An exact norm preserves the finer input exponent. Leave a
+            // preferred exponent below the working grid to the exact sum.
+            let ideal = a.exp.min(b.exp);
+            if ideal < exp {
+                return None;
+            }
+            let (z, zeros) = limbs::strip_by_inverse(limbs::unpair::<2>(q), ideal - exp);
+            return Some(self.finish(
+                Decimal::raw(false, Small(limbs::pair(z)), exp + zeros),
+                false,
+            ));
+        }
+        // The irrational root of exact prefixes is in (q, q + 1).
+        // Both open intervals certify the same cell as q plus a sticky
+        // tail. Powers of ten and every coarser half-ulp, including at
+        // Etiny, fall on cell boundaries, so this preserves tininess too.
+        Some(self.finish(Decimal::raw(false, Small(q), exp), true))
+    }
+
     /// Align exact squares or bound the contribution of a distant operand.
     fn norm(&mut self, x: &Decimal, y: &Decimal) -> Decimal {
         if x.is_signaling() || y.is_signaling() {
@@ -550,9 +625,8 @@ impl Context {
         if b.is_zero() {
             return self.round(&a.abs());
         }
-        let aa = Decimal::raw(false, a.coeff.square(), 2 * a.exp);
-        let bb = Decimal::raw(false, b.coeff.square(), 2 * b.exp);
-        let e = aa.exp.min(bb.exp);
+        let (ae, be) = (2 * a.exp, 2 * b.exp);
+        let e = ae.min(be);
         // Both the alignment and the magnitude must be out of reach. b may
         // be comparable to a while carrying many more fractional digits.
         let unit = a
@@ -560,18 +634,22 @@ impl Context {
             .min(a.adjusted().saturating_sub_unsigned(self.p as u64))
             - 4;
         if !self.exact
-            && aa.exp - e > 2 * (a.precision() + self.p) as i64
+            && ae - e > 2 * (a.precision() + self.p) as i64
             && 2 * (b.adjusted() + 1) - a.adjusted() <= unit
         {
             return self.add(&a.abs(), &Decimal::raw(false, Small(1), unit));
         }
-        if self.exact && !fits(aa.exp.abs_diff(bb.exp)) {
+        if let Some(result) = self.prefix_norm(a, b) {
+            return result;
+        }
+        if self.exact && !fits(ae.abs_diff(be)) {
             return self.limit();
         }
-        let m = aa
+        let m = a
             .coeff
-            .scale((aa.exp - e) as usize)
-            .add(&bb.coeff.scale((bb.exp - e) as usize));
+            .square()
+            .scale((ae - e) as usize)
+            .add(&b.coeff.square().scale((be - e) as usize));
         self.sqrt_with(&Decimal::raw(false, m, e), self.rounding)
     }
 }

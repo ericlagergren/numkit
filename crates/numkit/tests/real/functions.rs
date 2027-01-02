@@ -3,7 +3,7 @@ use core::{cmp::Ordering, f64::consts::FRAC_PI_2};
 
 use numkit::{
     Bid32, Context, Decimal, Rounding,
-    real::{Accuracy, Bounds, DecimalReal as Real, RealError},
+    real::{Bounds, DecimalReal as Real, RealError},
 };
 
 use super::Probe;
@@ -31,7 +31,7 @@ fn circular_reconstruction_respects_the_unit_range() -> Test {
                 pass.refine_with(&cx)?;
                 let bounds = pass.bounds().ok_or(RealError::Unresolved)?;
                 assert_eq!(pass.progress().passes, 1);
-                assert!(Accuracy::absolute(T::from(2 * maximum)).satisfied(bounds, &mut cx)?);
+                assert!(super::Goal::absolute(T::from(2 * maximum)).satisfied(bounds, &mut cx)?);
                 let range = Bounds::new(-T::from(maximum), T::from(maximum))?;
                 assert!(range.encloses(bounds.clone()));
             }
@@ -46,7 +46,7 @@ fn circular_reconstruction_respects_the_unit_range() -> Test {
     // endpoint up to −0.56, enough for the requested width on this pass.
     let bounds = Real::<Decimal>::from(3)
         .sin()
-        .at_accuracy(Accuracy::absolute(Decimal::new(16, 1)), 2)?;
+        .at_accuracy(super::Goal::absolute(Decimal::new(16, 1)), 2)?;
     // MPFR sin(3), rounded outward to 16 decimal places.
     assert!(bounds.encloses(Bounds::new(
         Decimal::new(1411200080598672, 16),
@@ -122,7 +122,7 @@ fn exact_signed_zeros_and_tiny_nonzero_arguments() -> Test {
     let small = Decimal::new(-1, 200_000);
     let x = Real::try_from(small.clone())?;
     for y in [x.clone().tan(), x.clone().sinh(), x.tanh()] {
-        let goal = Accuracy::relative(Decimal::new(1, 12));
+        let goal = super::Goal::relative(Decimal::new(1, 12));
         let bounds = y.at_accuracy(goal, 32)?;
         assert!(bounds.contains(small.clone()));
         assert!(!bounds.contains_zero());
@@ -174,7 +174,7 @@ fn inverse_endpoints_and_odd_symmetry() -> Test {
     let small = Decimal::new(-1, 200_000);
     let x = Real::try_from(small.clone())?;
     for y in [x.clone().asin(), x.atan()] {
-        let goal = Accuracy::relative(Decimal::new(1, 12));
+        let goal = super::Goal::relative(Decimal::new(1, 12));
         let bounds = y.at_accuracy(goal, 32)?;
         assert!(bounds.contains(small.clone()));
         assert!(!bounds.contains_zero());

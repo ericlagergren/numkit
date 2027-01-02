@@ -111,7 +111,7 @@ bits, multiply by 5ᵏ at decimal exponent −k. Even the largest unsigned
 input needs at most 213 bits for a 64-bit word or 426 bits for a 128-bit
 word before decimal rounding.
 
-With `alloc`, use the same `to_*` methods on `Decimal` and
+With `apd`, use the same `to_*` methods on `Decimal` and
 `Decimal::from(q)` to recover the exact terminating decimal. All binary
 grid points and midpoints through F = 64 are multiples of 10⁻⁶⁵.
 Keeping 65 fractional decimal digits and a flag for any nonzero tail

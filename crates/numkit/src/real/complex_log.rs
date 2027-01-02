@@ -58,7 +58,7 @@ impl<T: RealEndpoint> LogRange<T> {
 pub trait ComplexBoxLog<T = Decimal> {
     /// Enclose the principal natural logarithm in radians, with imaginary
     /// part π on the negative axis for either sign of an imaginary zero.
-    /// Supply 1 to 4096 significant digits. A box meeting the cut from
+    /// Precision is in the endpoint's radix. A box meeting the cut from
     /// below includes both sides, even at contact along a single edge.
     ///
     /// # Errors
@@ -81,9 +81,8 @@ impl<T: RealEndpoint> ComplexBoxLog<T> for Complex<Ball<T>> {
     fn ln_at(&self, precision: usize) -> Result<LogRange<T>, RealError> {
         // arg_at checks precision, the original box and the rounded domain.
         let angles = self.arg_at(precision)?;
-        let p = precision + 16;
-        let mut work = T::Context::new(p).map_err(|_| RealError::Limit)?;
-        let mut meter = Meter::new(Limits::new(p));
+        let mut work = super::complex::guarded_context::<T::Context>(precision, 16)?;
+        let mut meter = Meter::new(Limits::new(work.precision()));
         let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let x = self.re.interval_with(&mut work)?;
         let y = self.im.interval_with(&mut work)?;
