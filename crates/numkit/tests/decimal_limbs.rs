@@ -210,6 +210,102 @@ fn product(x: &Exact, y: &Exact) -> Exact {
     (x.0 != y.0, &x.1 * &y.1, x.2 + y.2)
 }
 
+#[test]
+fn decimal128_fused_rounding_matches_exact_integer_sum() {
+    use numkit::Scratch;
+
+    let n = ten(33);
+    let below = &n - 1u8;
+    let above = &n + 1u8;
+    let largest = ten(34) - 1u8;
+    let midpoint_factor = &n * 15u8 / 10u8;
+    let one = BigUint::from(1u8);
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    let term = |coefficient: &BigUint, exp| (false, coefficient.clone(), exp);
+    let decimal = |(neg, n, exp): &Exact| Decimal::from_parts(*neg, n.clone(), *exp).unwrap();
+
+    for (a, b, c, d) in [
+        // Severe cancellation and exact results that discard only zeros.
+        (term(&above, 0), term(&below, 0), term(&n, 33), None),
+        (
+            term(&above, 0),
+            term(&below, 0),
+            term(&n, 0),
+            Some(term(&n, 0)),
+        ),
+        (term(&n, 0), term(&n, 0), term(&n, 0), Some(term(&n, 0))),
+        // A 70-digit sum needs the largest available cut.
+        (
+            term(&largest, 1),
+            term(&largest, 0),
+            term(&largest, 0),
+            Some(term(&largest, 0)),
+        ),
+        // Perturb an exact midpoint with a tail below the accumulator.
+        (
+            term(&above, 0),
+            term(&midpoint_factor, 0),
+            term(&one, -100),
+            None,
+        ),
+        (
+            term(&above, 0),
+            term(&midpoint_factor, 0),
+            term(&n, -100),
+            Some(term(&n, 0)),
+        ),
+        (term(&largest, -100), term(&largest, 0), term(&n, 0), None),
+    ] {
+        let (x, y, z) = (decimal(&a), decimal(&b), decimal(&c));
+        let w = d.as_ref().map(decimal);
+        for mode in MODES {
+            let mut cx = Context::new(34).unwrap().with_rounding(mode);
+            for subtract in [false, true] {
+                let mut other = d.as_ref().map_or_else(|| c.clone(), |d| product(&c, d));
+                other.0 = subtract;
+                let exact = sum(&product(&a, &b), &other, mode);
+                let (want, flags) = rounded(exact, &one, 34, mode);
+                let got = if let Some(w) = &w {
+                    if subtract {
+                        cx.mul_sub_mul(&x, &y, &z, w)
+                    } else {
+                        cx.mul_add_mul(&x, &y, &z, w)
+                    }
+                } else {
+                    let z = z.clone().with_sign(subtract);
+                    let got = cx.fma(&x, &y, &z);
+                    assert_eq!(cx.clear_status(), flags);
+                    cx.fma_into_with_scratch(&mut out, &x, &y, &z, &mut scratch);
+                    assert_eq!(out.total_cmp(&got), Ordering::Equal);
+                    got
+                };
+                assert_eq!(
+                    got.total_cmp(&want),
+                    Ordering::Equal,
+                    "{got} vs {want}, {mode:?}"
+                );
+                assert_eq!(cx.clear_status(), flags);
+            }
+        }
+    }
+}
+
+#[test]
+fn decimal128_fused_handles_huge_exponent_gaps() {
+    let n = ten(33);
+    let x = Decimal::from(n.clone());
+    let tiny = Decimal::from_parts(false, n, -numkit::MAX_EXPONENT).unwrap();
+    let predecessor = Decimal::from_parts(false, ten(34) - 1u8, 32).unwrap();
+    let mut cx = Context::new(34).unwrap().with_rounding(Rounding::Floor);
+    let fma = cx.fma(&x, &x, &tiny.clone().with_sign(true));
+    assert_eq!(fma.total_cmp(&predecessor), Ordering::Equal);
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    let difference = cx.mul_sub_mul(&x, &x, &x, &tiny);
+    assert_eq!(difference.total_cmp(&predecessor), Ordering::Equal);
+    assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+}
+
 /// Square root with at least p + 2 digits. A final digit of one stands for
 /// the rest of an irrational root, and an exact root has the preferred exponent.
 fn root(x: &Exact, p: usize) -> Exact {

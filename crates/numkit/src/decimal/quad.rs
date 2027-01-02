@@ -20,7 +20,10 @@ use crate::{
     bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
     decimal::arithmetic::assign,
-    interchange::quad::{CUT, FAR, FIRST, TEN, increments},
+    interchange::{
+        double,
+        quad::{CUT, FAR, FIRST, TEN, increments},
+    },
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
 };
 
@@ -194,6 +197,15 @@ impl Term {
     }
 }
 
+/// A nonzero coefficient that fits decimal128, regardless of the context precision.
+#[inline]
+fn pair_factor(x: &Decimal) -> Option<[u64; 2]> {
+    let Small(n) = x.coeff else {
+        return None;
+    };
+    (n != 0 && n < POW10[double::DIGITS]).then_some(limbs::unpair(n))
+}
+
 impl Context {
     /// Whether every rounded coefficient fits four limbs.
     #[inline]
@@ -294,6 +306,9 @@ impl Context {
         if !self.short() {
             return None;
         }
+        if let Some(z) = self.fused_pair(a, b, c, None, false) {
+            return Some(z);
+        }
         self.combine(Term::product(a, b)?, Term::new(c)?)
     }
 
@@ -307,9 +322,78 @@ impl Context {
         if !self.short() {
             return None;
         }
+        if let Some(z) = self.fused_pair(a, b, c, Some(d), subtract) {
+            return Some(z);
+        }
         let mut y = Term::product(c, d)?;
         y.neg ^= subtract;
         self.combine(Term::product(a, b)?, y)
+    }
+
+    /// Reuse decimal128 alignment and multiply in two limbs at precision 34.
+    /// With at most 70 digits in the aligned sum, a single cut suffices.
+    /// The fourth operand is absent for FMA.
+    #[inline]
+    fn fused_pair(
+        &mut self,
+        a: &Decimal,
+        b: &Decimal,
+        c: &Decimal,
+        d: Option<&Decimal>,
+        subtract: bool,
+    ) -> Option<Decimal> {
+        if self.p != double::DIGITS || self.exact {
+            return None;
+        }
+        let (x, y, z) = (pair_factor(a)?, pair_factor(b)?, pair_factor(c)?);
+        let second = match d {
+            Some(d) => (
+                c.neg ^ d.neg ^ subtract,
+                limbs::mul(z, pair_factor(d)?),
+                c.exp + d.exp,
+            ),
+            None => (c.neg, (z, [0; 2]), c.exp),
+        };
+        let first = (a.neg ^ b.neg, limbs::mul(x, y), a.exp + b.exp);
+        let (neg, m, exp) = double::sum(first, second, d.is_none());
+        self.seal_fused_pair(neg, m, exp)
+    }
+
+    /// Round an aligned sum under the runtime exponent limits. A result
+    /// outside the fast path leaves the status flags untouched.
+    #[inline]
+    fn seal_fused_pair(&mut self, neg: bool, m: limbs::Pair<2>, exp: i64) -> Option<Decimal> {
+        use double::{CUT, DIGITS, TEN};
+        let len = digits(m, TEN);
+        if len == 0 {
+            let zero = Decimal::raw(self.rounding == Rounding::Floor, Small(0), exp);
+            return Some(self.finish(zero, false));
+        }
+        let places = len.saturating_sub(DIGITS);
+        let adjusted = exp + len as i64 - 1;
+        let mut exp = exp + places as i64;
+        // The general path handles tininess, overflow and clamping. Leave
+        // room for rounding to carry into the next decade.
+        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+            return None;
+        }
+        let mut q = m.0;
+        if places > 0 {
+            // The aligned sum has at most 2 * DIGITS + 2 digits.
+            let t = &CUT[places];
+            let (z, rem) = split(m, t);
+            let lost = !is_zero(&rem);
+            self.flags |= Status::ROUNDED;
+            if lost {
+                self.flags |= Status::INEXACT;
+            }
+            q = limbs::nearest(neg, z, rem, &t.divisor, lost, true, self.rounding);
+            if q == TEN[DIGITS].0 {
+                q = TEN[DIGITS - 1].0;
+                exp += 1;
+            }
+        }
+        Some(Decimal::raw(neg, Small(limbs::pair(q)), exp))
     }
 
     /// Multiply finite numbers.
@@ -560,7 +644,96 @@ impl Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{Context, Decimal, Status};
+    use super::{Context, Decimal, Rounding, Status};
+
+    #[test]
+    fn fused_pair_rounding_flags() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?;
+        let n = 10i128.pow(33);
+        let x = Decimal::new(n, 0);
+        let full_exponent = Decimal::new(n, -33);
+        let tiny = Decimal::new(1, 100);
+        for (z, d, expected, flags) in [
+            (&full_exponent, None, 2 * n, Status::ROUNDED),
+            (&x, Some(&x), 2 * n, Status::ROUNDED),
+            (&tiny, None, n, Status::ROUNDED | Status::INEXACT),
+        ] {
+            let result = ctx.fused_pair(&x, &x, z, d, false).unwrap();
+            assert_eq!(result.mantissa(), Some(expected as u128));
+            assert_eq!(result.exponent(), 33);
+            assert_eq!(ctx.clear_status(), flags);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fused_pair_declines_without_changing_flags() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?
+            .with_exponents(-100, 100)?
+            .with_clamp(true);
+        ctx.raise(Status::DIVISION_BY_ZERO);
+        let n = 10i128.pow(33);
+        let a = Decimal::new(n + 1, 0);
+        let b = Decimal::new(n - 1, 0);
+        let c = Decimal::new(n, 0);
+        let too_wide = Decimal::new(10 * n, 0);
+        let tiny = Decimal::new(n + 1, 169);
+        let at_maximum = Decimal::new(n + 1, -34);
+        for (x, z) in [
+            (&too_wide, &c),
+            (&a, &Decimal::ZERO),
+            (&tiny, &Decimal::new(n, 169)),
+            (&at_maximum, &Decimal::new(n, -34)),
+        ] {
+            assert!(ctx.fused_pair(x, &b, z, None, false).is_none());
+            assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+        }
+        assert!(ctx.fused_pair(&a, &b, &c, Some(&too_wide), false).is_none());
+        // The residual is -1E+68, above the clamped quantum limit.
+        let a_high = Decimal::new(n + 1, -68);
+        let c_high = Decimal::new(n, -68);
+        assert!(
+            ctx.fused_pair(&a_high, &b, &c_high, Some(&c), true)
+                .is_none()
+        );
+        assert_eq!(ctx.status(), Status::DIVISION_BY_ZERO);
+        for mut ctx in [Context::new(33)?, Context::new(35)?, Context::UNLIMITED] {
+            assert!(ctx.fused_pair(&a, &b, &c, Some(&c), true).is_none());
+            assert_eq!(ctx.status(), Status::EMPTY);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn fused_pair_cancellation_preserves_sign_and_quantum() -> Result<(), crate::InvalidContext> {
+        let n = 10i128.pow(33);
+        let b = Decimal::new(n, 0);
+        let d = Decimal::new(n + 1, 0);
+        for mode in [Rounding::HalfEven, Rounding::Floor] {
+            let mut ctx = Context::new(34)?
+                .with_exponents(-50, 50)?
+                .with_clamp(true)
+                .with_rounding(mode);
+            for (exponent, expected, flags) in [
+                (-84, -83, Status::CLAMPED),
+                (-83, -83, Status::EMPTY),
+                (17, 17, Status::EMPTY),
+                (18, 17, Status::CLAMPED),
+            ] {
+                let a = Decimal::new(n, -exponent);
+                let summand = Decimal::new(-n, -exponent - 33);
+                let c = Decimal::new(n / 10, -exponent - 1);
+                for (b, c, d) in [(&b, &summand, None), (&d, &c, Some(&d))] {
+                    let zero = ctx.fused_pair(&a, b, c, d, d.is_some()).unwrap();
+                    assert!(zero.is_zero());
+                    assert_eq!(zero.is_sign_negative(), mode == Rounding::Floor);
+                    assert_eq!(zero.exponent(), expected);
+                    assert_eq!(ctx.clear_status(), flags);
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn exact_quotients_stay_in_two_limbs() -> Result<(), crate::InvalidContext> {

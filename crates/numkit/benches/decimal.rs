@@ -54,6 +54,22 @@ fn widths() {
     bench("34 × 34 digits mul", || {
         c.mul(black_box(&a), black_box(&a))
     });
+    let n = 10i128.pow(33);
+    let b = Decimal::new(3 * n + 1, 34);
+    let addend = Decimal::new(2 * n + 3, 0);
+    bench("34 digits fma", || {
+        c.fma(black_box(&a), black_box(&b), black_box(&addend))
+    });
+    // Equal product exponents allow cancellation through the last digit.
+    let x = Decimal::new(n + 1, 0);
+    let y = Decimal::new(n - 1, 0);
+    let z = Decimal::new(n, 0);
+    bench("34 digits ab + cd", || {
+        c.mul_add_mul(black_box(&a), black_box(&x), black_box(&y), black_box(&z))
+    });
+    bench("34 digits ab - cd near zero", || {
+        c.mul_sub_mul(black_box(&x), black_box(&y), black_box(&z), black_box(&z))
+    });
     for zeros in [0, 3, 30] {
         let x = Decimal::from(7 * 10u128.pow(zeros));
         bench(&format!("reduce {zeros} zeros"), || c.reduce(black_box(&x)));
