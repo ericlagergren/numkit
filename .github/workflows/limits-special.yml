@@ -1,0 +1,35 @@
+name: Native special benchmarks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/limits-special.yml
+      - crates/numkit/tests/special_precision.rs
+      - crates/numkit/src/math/**
+permissions:
+  contents: read
+concurrency:
+  group: limits-special-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: uname -sm && lscpu && rustc -Vv
+      - name: Benchmark proposed kernels
+        run: cargo test --release --locked -p numkit --features special --test trig_integrals --test fresnel --test bessel_second --test bessel_large --test riemann_zeta --test special_precision native_benchmark -- --ignored --nocapture --test-threads=1
+      - name: Exercise directed special-function regressions
+        run: >-
+          cargo test --release --locked -p numkit --features special --no-fail-fast
+          --test trig_integrals --test fresnel --test bessel_second --test bessel_large --test bessel --test bessel_j_zeros --test riemann_zeta
+          --test special_precision --test elliptic_incomplete --test elliptic_integrals
+          --test elliptic_third --test jacobi_elliptic --test weierstrass_p --test polylog

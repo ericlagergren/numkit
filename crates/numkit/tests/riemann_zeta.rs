@@ -99,7 +99,7 @@ fn special_cases_and_limits() -> Test {
             assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
         }
     }
-    for mut c in [Context::UNLIMITED, Context::new(257)?] {
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.zeta(&Decimal::new(-15, 1)).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
@@ -276,6 +276,59 @@ fn all_roundings_and_maximum_precision() -> Test {
         assert_eq!(c.zeta(&Decimal::from(2)), reference.round(&expected));
         assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
         assert_eq!(c.rounding, r);
+    }
+    Ok(())
+}
+
+#[test]
+fn reflected_values_against_arb() -> Test {
+    let mut count = 0;
+    for line in include_str!("zeta_reflection.txt").lines() {
+        let mut fields = line.split_whitespace();
+        let s: Decimal = fields.next().unwrap().parse()?;
+        let p: usize = fields.next().unwrap().parse()?;
+        let lo: Decimal = fields.next().unwrap().parse()?;
+        let hi: Decimal = fields.next().unwrap().parse()?;
+        assert!(fields.next().is_none());
+        let modes: &[Rounding] = if p == 320 {
+            &[Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling]
+        } else {
+            &[Rounding::HalfEven]
+        };
+        for &mode in modes {
+            let mut c = Context::new(p)?.with_rounding(mode);
+            let mut oracle = c;
+            let expected = oracle.round(&lo);
+            assert!(expected.total_cmp(&oracle.round(&hi)).is_eq());
+            let got = c.zeta(&s);
+            assert!(got.total_cmp(&expected).is_eq(), "{s} {p} {mode:?}: {got}");
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 5);
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+#[ignore = "run optimized on native hosts"]
+fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    for (s, p) in [("-1.5", 34), ("-1.5", 257), ("-1025.5", 320)] {
+        let s: Decimal = s.parse()?;
+        let mut c = Context::new(p)?;
+        let mut times = [0; 5];
+        for elapsed in &mut times {
+            let start = Instant::now();
+            let z = black_box(c.zeta(black_box(&s)));
+            *elapsed = start.elapsed().as_nanos();
+            assert!(z.is_finite());
+            assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+        }
+        times.sort_unstable();
+        println!("{},{s},{p},{} ns", std::env::consts::ARCH, times[2]);
     }
     Ok(())
 }

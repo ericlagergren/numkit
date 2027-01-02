@@ -4,10 +4,6 @@ use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Round
 
 /// Skip period reduction when three extra doublings suffice.
 const DIRECT: u32 = 8;
-/// Maximum requested digits for nontrivial results.
-const PRECISION: usize = 96;
-/// Maximum working digits after refinement.
-const WORK: usize = 256;
 
 /// Outward decimal endpoints.
 type Bounds = Interval<Decimal>;
@@ -114,10 +110,8 @@ fn bounds(
     which: Component,
     p: usize,
 ) -> Result<Bounds, ConversionError> {
-    let c = &mut Context {
-        p,
-        ..Context::DEFAULT
-    };
+    let c =
+        &mut Context::wide_workspace(p, Rounding::HalfEven).map_err(|_| ConversionError::Range)?;
     let u = Bounds::singleton(x.clone())?;
     if *x <= Decimal::from(DIRECT) {
         return local(u.round_with(c)?, parameter, which, c);
@@ -216,8 +210,7 @@ impl Context {
     /// Jacobi elliptic sine sn(u|m), using parameter m (the squared modulus).
     /// At m = 0 this is sin(u), at m = 1 it is tanh(u). Preserve signed zero.
     ///
-    /// Supports finite u and 0 ≤ m ≤ 1. Nontrivial results require at most
-    /// 96 requested digits. Infinite inputs signal invalid operation.
+    /// Supports finite u and 0 ≤ m ≤ 1. Infinite inputs signal invalid operation.
     /// Exceeded limits and unresolved rounding return quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
@@ -266,13 +259,32 @@ impl Context {
                 self.round(&Decimal::ONE)
             };
         }
-        if self.exact || self.p > PRECISION {
+        if self.exact {
             return self.limit();
         }
-        if *m == Decimal::ONE && which == Component::Sn && x > Decimal::from(DIRECT) {
-            return self.tanh_certified(u);
+        if *m == Decimal::ONE && x > Decimal::from(DIRECT) {
+            if which == Component::Sn {
+                return self.tanh_certified(u);
+            }
+            // sech(x) < 2 exp(-x), and exp(3) > 10. Avoid forming an
+            // overflowing cosh when even the upper bound rounds tiny.
+            if x >= Decimal::from(3 * (2 - self.etiny())) {
+                return self.signal_underflow(false);
+            }
         }
-        let mut p = self.p + 24;
+        // Reduction modulo 2K requires the integral quotient and enough
+        // fractional digits to retain the requested residual.
+        let extra = if *m == Decimal::ONE {
+            0
+        } else {
+            let Ok(extra) = usize::try_from(x.adjusted().max(0)) else {
+                return self.limit();
+            };
+            extra
+        };
+        let Some(mut p) = self.places(extra) else {
+            return self.limit();
+        };
         loop {
             if let Ok(interval) = bounds(&x, m, which, p)
                 && !interval.contains_zero()
@@ -300,10 +312,10 @@ impl Context {
                     return a;
                 }
             }
-            if p == WORK {
+            let Some(next) = crate::math::finer(p) else {
                 return self.limit();
-            }
-            p = (p * 2).min(WORK);
+            };
+            p = next;
         }
     }
 }

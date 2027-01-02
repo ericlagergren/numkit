@@ -8,16 +8,29 @@ takes the order as a `u32` and a decimal argument. Its result is a
 | --- | --- | --- |
 | 1 | x ≤ 1 | Li₁(x) = −ln(1−x) for x < 1 |
 | 2 | x ≤ 1 | `dilog(x)` calls `polylog(2,x)`, with Li₂(1) = π²/6 |
-| 3 through 64 | −1 ≤ x ≤ 1 | Liₛ(1) = ζ(s), Li₃(1) is Apéry's constant |
+| 3 through `u32::MAX` | x ≤ 1 | Liₛ(1) = ζ(s), Li₃(1) is Apéry's constant |
 
 Both zero signs are preserved. Li₁(1) returns +∞ with
 `DIVISION_BY_ZERO`. The limit at −∞ is −∞. Arguments above one cross
 the branch cut and signal `INVALID_OPERATION`. NaNs propagate with
 signaling NaNs quieted and `INVALID_OPERATION` raised.
 
-Unsupported orders or finite arguments below −1 for s ≥ 3, exact
-contexts for nontrivial results, precision above 128 significant digits
-and unresolved rounding return quiet NaN with `INSUFFICIENT_STORAGE`.
+Order zero, exact contexts for nontrivial results and unavailable
+workspace return quiet NaN with `INSUFFICIENT_STORAGE`.
+
+For x = −exp(t) below −1, write Fₛ(t) = −Liₛ(−exp(t)). Then
+Pₛ(t) = Fₛ(t) + (−1)ˢ Fₛ(−t) has derivative Pₛ₋₁(t). Its constant
+term is zero for odd positive s and twice the alternating zeta value
+for even positive s. Starting with P₀ = 1, integrate the polynomial
+and evaluate by Horner's rule. Only the reciprocal argument needs a
+series. This costs O(s) polynomial stages.
+
+For very large orders, the positive series tail is at most 3x²/2ˢ
+by the integral test. For x = −u < 0, the integral for Fₛ has
+integrand u exp(−t) t^(s−1) / ((s−1)! (1+u exp(−t))). Dropping the
+last denominator factor gives u and bounds the difference by u²/2ˢ.
+Both corrections to x are strictly positive. If the bound is below
+both decimal grids, the sign alone decides the rounding direction.
 
 ## Real part across the branch cut
 
@@ -75,7 +88,7 @@ After d steps the residual is positive and below 2 · 2^(−2d), since
 
 ## Limits and verification
 
-Start p at 24 digits above the request and double to at most 320.
+Start p at 32 digits above the request and double on disagreement.
 A direct series has at most 10p terms and an Euler transform uses
 N = 4p terms. Up to 2p duplication steps are allowed per attempt.
 Round from inside both strict bounds. Require the same representation
@@ -94,3 +107,9 @@ limits, traps and exhausted workspaces.
 python3 -B tools/polylog.py
 cargo test --locked -p numkit --features special --test polylog
 ```
+
+The [extended tests](../../crates/numkit/tests/special_precision.rs)
+check both the value and status against strict [Arb and Acb brackets](../../tools/special_precision.py).
+Precision growth requires available coefficient storage and a working
+context within `Context::MAX_PRECISION`. Refinement has no general
+termination guarantee at a rounding boundary.

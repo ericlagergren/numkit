@@ -54,10 +54,15 @@ fn arb_bounds_in_all_modes() -> Test {
             if x == Decimal::from(64) {
                 check(Context::new(256)?);
             }
+            if x == Decimal::from(337) || x == Decimal::new(16_384_125, 3) {
+                for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+                    check(Context::new(390)?.with_rounding(mode));
+                }
+            }
         }
         count += 1;
     }
-    assert_eq!(count, 21);
+    assert_eq!(count, 27);
     Ok(())
 }
 
@@ -168,26 +173,96 @@ fn tiny_correction_and_narrow_context() -> Test {
 }
 
 #[test]
-fn limits_and_unresolved_rounding() -> Test {
+fn exact_context_and_deep_refinement() -> Test {
     let mut c = Context::DEFAULT;
-    for n in [65, -65, i32::MIN] {
-        assert!(c.bessel_y(n, &Decimal::from(70000)).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.bessel_k(n, &Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for x in ["1e1572865".parse::<Decimal>()?, "1e-1001".parse()?] {
-        assert!(c.bessel_y(1, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut c in [Context::UNLIMITED, Context::new(257)?] {
-        assert!(c.bessel_k(0, &Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    // K₁ is near 10^900. Its displacement is unresolved at 640 digits.
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.bessel_k(0, &Decimal::ONE).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // The perturbation resolves the side of 10^900 after the old work limit.
     let x: Decimal = format!("0.{}e-900", "9".repeat(800)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.bessel_k(1, &x).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.bessel_k(1, &x), "1e900".parse()?);
+    assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    let mut c = Context::DEFAULT.with_exponents(-10, 10)?;
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    assert_eq!(c.bessel_k(i32::MIN, &tiny), Decimal::INFINITY);
+    assert_eq!(
+        c.clear_status(),
+        Status::ROUNDED | Status::INEXACT | Status::OVERFLOW
+    );
+    Ok(())
+}
+
+#[test]
+fn sparse_work_exponents() -> Test {
+    let mut c = Context::DEFAULT;
+    let x: Decimal = "1e-1000000000000000000".parse()?;
+    // Arb at 120 digits for 2(γ + ln(x/2))/π. The first omitted
+    // correction is smaller than x²(1 + |ln(x)|), far below this grid.
+    let reference: Decimal =
+        "-1465871197758855481.8193791505871965783773300720750617106".parse()?;
+    for mode in MODES {
+        c.rounding = mode;
+        assert_eq!(c.bessel_y(0, &x), c.round(&reference));
+        assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    }
+    // exp(-x) cannot be reduced through a signed 64-bit integral
+    // argument here. The integral bound proves directed underflow.
+    for mode in MODES {
+        let mut wide = Context::wide_workspace(34, mode)?;
+        let mut oracle = wide;
+        let x: Decimal = "1.17e19".parse()?;
+        assert_eq!(wide.bessel_k(0, &x), oracle.signal_underflow(false));
+        assert_eq!(wide.status(), oracle.status());
+    }
+    let x = Decimal::from(3_000_000_000_000_000_000u64);
+    c.rounding = Rounding::HalfEven;
+    assert!(c.bessel_k(0, &x).is_zero());
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT)
+    );
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.bessel_k(0, &x), c.next_plus(&Decimal::ZERO));
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::SUBNORMAL | Status::INEXACT)
+    );
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+#[ignore = "native timing benchmark"]
+fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    println!("arch,operation,order,argument,digits,nanoseconds");
+    for (order, argument, precision) in [(1, "64", 40), (0, "337", 390), (1, "16384.125", 390)] {
+        let x: Decimal = argument.parse()?;
+        let mut c = Context::new(precision)?;
+        let operations = [
+            (
+                "y",
+                Context::bessel_y as fn(&mut Context, i32, &Decimal) -> Decimal,
+            ),
+            ("k", Context::bessel_k),
+        ];
+        for (operation, evaluate) in operations {
+            assert!(evaluate(&mut c, order, &x).is_finite());
+            let mut samples = [0; 5];
+            for sample in &mut samples {
+                let start = Instant::now();
+                let _ = black_box(evaluate(&mut c, order, black_box(&x)));
+                *sample = start.elapsed().as_nanos();
+            }
+            samples.sort_unstable();
+            println!(
+                "{},{operation},{order},{argument},{precision},{}",
+                std::env::consts::ARCH,
+                samples[2]
+            );
+        }
+    }
     Ok(())
 }

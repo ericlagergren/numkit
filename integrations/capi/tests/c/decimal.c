@@ -221,7 +221,13 @@ static void elementary(void) {
     check_decimal(numkit_decimal_zeta(two, 5, even), "1.6449", rounded);
     check_decimal(numkit_decimal_zeta(one, 5, even), "Infinity", NUMKIT_STATUS_DIVISION_BY_ZERO);
     decimal *neg_half = read("-1.5");
-    check_decimal(numkit_decimal_zeta(neg_half, 257, even), "NaN", NUMKIT_STATUS_INSUFFICIENT_STORAGE);
+    /* Both Arb endpoints in zeta_reflection.txt round to the same 257 digits. */
+    check_decimal(numkit_decimal_zeta(neg_half, 257, even),
+                  "-0.02548520188983303594954298691070474546902498460097299683464549834"
+                  "92493771883392785970925189475243606083956786090522338379231706922081"
+                  "48022659553473361998212878157813304526444309925194731869633113553722"
+                  "708551058384560061558703088094662104846353612732409181278",
+                  rounded);
     numkit_decimal_free(neg_half);
     numkit_decimal_result z129 = numkit_decimal_zeta(two, 129, even);
     CHECK(z129.value != NULL && z129.flags == rounded);

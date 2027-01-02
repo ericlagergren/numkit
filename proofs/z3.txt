@@ -6,6 +6,56 @@ atan burst tangent addition reconstructs the prefix
 atan burst terminal Lipschitz bound
 atan burst terminal widening
 atan burst outward decimal conversion
+[bessel_first.py]
+First-kind series geometric tail
+First-kind series normalized growth
+First-kind Hankel remainder tilt
+First-kind modified coefficient growth
+First-kind modified remote tail
+First-kind modified overflow term
+First-kind modified overflow threshold
+First-kind large-order underflow threshold
+[bessel_second.py]
+Bessel logarithmic tail geometric ratio
+Bessel logarithmic tail harmonic weight
+Bessel logarithmic derivative tail weight
+Bessel logarithmic tail sum fits three leading bounds
+Bessel Laplace coefficient is negative at order zero
+Bessel Laplace coefficient signs at order one
+Bessel K large argument exponential decay
+Bessel K underflow cutoff
+Bessel Y small argument starting signs
+Bessel Y small argument starting magnitude
+Bessel Y small argument derivative magnitude
+Bessel Y small argument order growth
+[oscillatory_tails.py]
+oscillatory geometric remainder sign 1
+oscillatory geometric remainder step 1
+oscillatory geometric remainder sign -1
+oscillatory geometric remainder step -1
+oscillatory two-factor moment recurrence
+oscillatory tail dispatch contracts through twice the precision
+oscillatory pair contraction beats one decimal digit
+Fresnel even axis approaches both limits from below
+Fresnel odd axis gives opposite correction signs
+Fresnel coefficient square preserves the half-turn residue
+Si and Ci Taylor term ratio decreases below one
+Fresnel integrated Taylor term ratio decreases below one
+[special_precision.py]
+polylog negative integral correction
+polylog positive integral majorant
+polylog four bits per decimal digit
+polylog order shortcut below rounding grid
+polylog inversion factorial recurrence
+elliptic doubled correction contracts
+incomplete elliptic sine denominator fits u128
+[zeta_reflection.py]
+zeta reflection early Dirichlet tail
+zeta reflection Dirichlet tail exponent
+zeta reflection four bits per decimal digit
+zeta reflection remote Dirichlet tail
+zeta reflection workspace on 32-bit targets
+zeta reflection workspace on 64-bit targets
 [coeff_divide.py]
 high prefix cannot exceed D
 strict prefix division fits

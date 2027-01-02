@@ -1,10 +1,11 @@
 # Large positive arguments for ordinary Bessel functions
 
 The [scalar expansion](../../crates/numkit/src/math/neumann/wave.rs)
-applies above 928 for [J](bessel.md) and above 672 for
+applies when x is large relative to order and working precision for
+[J](bessel.md), or when x exceeds twice the working precision for
 [Y](bessel-second.md). It also supplies both components of
-[Hankel functions](hankel.md) above 928. J can switch to the convergent
-power series when the Hankel remainder is too wide. The indexed zero
+[Hankel functions](hankel.md) above 928. Both can switch to their convergent
+series when the Hankel remainder is too wide. The indexed zero
 search and measured functions retain their separate domains.
 
 ## Continuation and normalization
@@ -65,22 +66,32 @@ orders zero and one are negative imaginary. The bound holds for every
 finite truncation, including past the least term. Stop before a term
 whose upper magnitude reaches the previous upper magnitude, drops below
 10^(−p) at p working digits or reaches the index limit. The index limit
-is 2(p+8) for J and 2,016 for Y. Since |W| = √2,
+is 2(p+8) for both J and Y. Since |W| = √2,
 add an absolute error of twice the first omitted upper magnitude on
 both sides of the projected sum. This gives strict bounds even if the
 asymptotic series alone cannot yield all requested digits.
 
+For J, the same integral and term formula also hold at higher orders.
+If N ≥ n, the same omitted-term bound applies. Otherwise
+log(1+s²) ≤ s for s ≥ 0, so the magnitude of the derivative factor
+is bounded by exp((α−N)t/(4x)). The remaining gamma integral gives
+a multiplier (1−q)^(−n−1/2−N), with q = (α−N)/(4x).
+When x ≥ max(n²/16, 8(n+1)), q < 1/2 and
+−log(1−q) ≤ 2q. The multiplier is at most e^8 since
+(n+1/2+N)(α−N) ≤ n². After projection the implementation uses
+20,000 times the first omitted upper magnitude for this case.
+
 ## Phase, recurrence and rounding
 
 Evaluate [certified sine and cosine](certified-trig.md) in both
-directions on the original decimal input. The adjusted exponent must
-be at most 1,572,864 and reduction must fit the available trigonometric
-working precision and storage. Rounding x before this reduction could
+directions on the original decimal input. Phase reduction must fit the available trigonometric working precision
+and storage. Rounding x before this reduction could
 change the phase by many periods. Only the amplitude and term ratios use the
 working enclosure of x.
 
-Use directed interval arithmetic for every term, the projection, and
-the recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
+Use directed interval arithmetic for every term and projection. The
+order-zero and order-one expansions can also be propagated through the
+recurrence Bⱼ₊₁ = (2j/x) Bⱼ − Bⱼ₋₁. The common scale 1/√(πx)
 can be applied after this linear recurrence. Use the [Chudnovsky bounds](constants.md)
 for π at p+8 places, directed multiplication and square root, and divide
 outward. Restore signs before rounding, including the odd-order J
@@ -89,11 +100,10 @@ reflections for either negative x or negative order.
 Start p at the request plus 48. Require a strict enclosure excluding
 zero. Round just inside both endpoints, checking that representation
 and flags agree, the result is inexact and lies outside the open
-enclosure. Double p on an unresolved rounding. J switches to the
-convergent power series when x ≤ 2p, adding ceil(x/2) places for
-cancellation in that series. This lets J continue when the smallest
-omitted term of the Hankel expansion cannot give a tight enough
-enclosure. Y uses up to 640 working digits. An unsupported phase,
+enclosure. Double p on an unresolved rounding. J and Y switch to their
+convergent series when x ≤ 2p, adding ceil(x/2) places for
+cancellation. This lets refinement continue when the smallest omitted
+Hankel term cannot give a tight enough enclosure. An unsupported phase,
 arithmetic failure or exhausted working precision or storage gives
 `INSUFFICIENT_STORAGE`.
 
@@ -103,9 +113,8 @@ The [tests](../../crates/numkit/tests/bessel_large.rs) use
 [Arb](../../tools/bessel_large.py) at 1,400 digits for J₀(70000)
 in all modes at 48 digits, sign reflections and both sides of the
 transitions at orders 256 and 64. Neighboring 80-place inputs around
-zeros check cancellation. A 550-place input near a zero of J₂₅₆
-exercises wider refinement. A 400-place input near a zero of Y₆₄
-still exhausts the Y work budget.
+zeros check cancellation. Closer inputs at 550 and 400 places exercise
+the deeper J and Y refinements.
 
 For 2^262143 and 3 · 2^262141, the [phase generator](../../tools/bessel_phase.py)
 uses gmpy2 2.3.2 and GNU MPFR 4.2.2 to bound J₀, J₁, Y₀ and Y₁ between

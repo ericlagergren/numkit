@@ -147,9 +147,10 @@ fn clipped_overflow_tiny_inputs_and_limits() -> Result {
         assert_eq!(crossing.polylog_at(2, p), Err(RealError::Limit));
     }
     let hard: D = format!("0.{}e-500", "9".repeat(400)).parse()?;
-    assert_eq!(
-        ball(hard, D::ZERO)?.polylog_at(2, 20),
-        Err(RealError::Limit)
-    );
+    // Li₂(x) = x + x²/4 + … lies strictly below 10⁻⁵⁰⁰.
+    let mut cx = Context::new(20)?;
+    let ceiling = D::new(1, 500);
+    let expected = Bounds::new(cx.next_minus(&ceiling), ceiling)?;
+    assert_eq!(defined(ball(hard, D::ZERO)?.polylog_at(2, 20)?)?, expected);
     Ok(())
 }

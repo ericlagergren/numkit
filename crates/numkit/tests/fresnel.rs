@@ -3,7 +3,7 @@
 
 use numkit::{Context, Decimal, Rounding, Status};
 
-type Test = Result<(), Box<dyn std::error::Error>>;
+type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -18,47 +18,66 @@ const MODES: [Rounding; 10] = [
     Rounding::ZeroFiveUp,
 ];
 
+fn row(line: &str) -> Test<[Decimal; 5]> {
+    let mut fields = line.split_whitespace();
+    let mut value =
+        || -> Test<Decimal> { Ok(fields.next().ok_or("missing Fresnel endpoint")?.parse()?) };
+    let row = [value()?, value()?, value()?, value()?, value()?];
+    assert!(fields.next().is_none());
+    Ok(row)
+}
+
+fn fixture(argument: &str) -> Test<[Decimal; 5]> {
+    let line = include_str!("fresnel.txt")
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(argument))
+        .ok_or("missing Fresnel argument")?;
+    row(line)
+}
+
+fn compare(mut cx: Context, [x, cl, ch, sl, sh]: &[Decimal; 5]) {
+    let mut oracle = cx;
+    let c = oracle.round(cl);
+    let s = oracle.round(sl);
+    assert_eq!(c, oracle.round(ch));
+    assert_eq!(s, oracle.round(sh));
+    assert!(
+        cx.fresnel_c(x).total_cmp(&c).is_eq(),
+        "C({x}) {:?} {:?}",
+        cx.rounding,
+        cx.status()
+    );
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+    assert!(
+        cx.fresnel_s(x).total_cmp(&s).is_eq(),
+        "S({x}) {:?} {:?}",
+        cx.rounding,
+        cx.status()
+    );
+    assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+}
+
 #[test]
 fn normalized_arb_intervals() -> Test {
     let mut count = 0;
     for line in include_str!("fresnel.txt").lines() {
-        let mut fields = line.split_whitespace();
-        let [x, cl, ch, sl, sh] =
-            [(); 5].map(|_| fields.next().unwrap().parse::<Decimal>().unwrap());
+        let row = row(line)?;
         for mode in MODES {
-            let mut cx = Context::new(40)?.with_rounding(mode);
-            let mut oracle = cx;
-            let c = oracle.round(&cl);
-            let s = oracle.round(&sl);
-            assert_eq!(c, oracle.round(&ch));
-            assert_eq!(s, oracle.round(&sh));
-            assert_eq!(cx.fresnel_c(&x), c, "C({x}) {mode:?} {:?}", cx.status());
-            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
-            assert_eq!(cx.fresnel_s(&x), s, "S({x}) {mode:?} {:?}", cx.status());
-            assert_eq!(cx.clear_status(), Status::INEXACT | Status::ROUNDED);
+            compare(Context::new(40)?.with_rounding(mode), &row);
         }
         count += 1;
     }
-    assert_eq!(count, 20);
+    assert_eq!(count, 27);
     Ok(())
 }
 
 #[test]
-fn cancellation_at_maximum_precision() -> Test {
-    let row = include_str!("fresnel.txt")
-        .lines()
-        .find(|line| line.starts_with("16 "))
-        .unwrap();
-    let mut fields = row.split_whitespace();
-    let [x, cl, ch, sl, sh] = [(); 5].map(|_| fields.next().unwrap().parse::<Decimal>().unwrap());
-    let mut c = Context::new(512)?;
-    let cosine = c.fresnel_c(&x);
-    let sine = c.fresnel_s(&x);
-    for bound in [cl, ch] {
-        assert_eq!(cosine, c.round(&bound));
-    }
-    for bound in [sl, sh] {
-        assert_eq!(sine, c.round(&bound));
+fn precision_beyond_former_limit() -> Test {
+    for (argument, precision) in [("16", 512), ("16.001", 730), ("500.0001", 730)] {
+        let row = fixture(argument)?;
+        for mode in [Rounding::HalfEven, Rounding::Floor, Rounding::Ceiling] {
+            compare(Context::new(precision)?.with_rounding(mode), &row);
+        }
     }
     Ok(())
 }
@@ -95,12 +114,7 @@ fn tiny_corrections_and_cubed_exponent() -> Test {
 
 #[test]
 fn narrow_exponents_traps_and_sticky_flags() -> Test {
-    let row = include_str!("fresnel.txt")
-        .lines()
-        .find(|line| line.starts_with("-1 "))
-        .unwrap();
-    let mut fields = row.split_whitespace();
-    let [x, cl, _, sl, _] = [(); 5].map(|_| fields.next().unwrap().parse::<Decimal>().unwrap());
+    let [x, cl, _, sl, _] = fixture("-1")?;
     for mode in MODES {
         let mut c = Context::new(3)?
             .with_exponents(0, 0)?
@@ -118,7 +132,7 @@ fn narrow_exponents_traps_and_sticky_flags() -> Test {
 }
 
 #[test]
-fn limits_nonfinite_operands_and_exhaustion() -> Test {
+fn nonfinite_operands_exact_context_and_deep_refinement() -> Test {
     let mut c = Context::DEFAULT;
     for z in [Decimal::ZERO, -Decimal::ZERO] {
         assert!(c.fresnel_c(&z).total_cmp(&z).is_eq());
@@ -139,22 +153,75 @@ fn limits_nonfinite_operands_and_exhaustion() -> Test {
         "NaN5"
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for x in [Decimal::new(16001, 3), Decimal::from(-17)] {
-        assert!(c.fresnel_s(&x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut c in [Context::UNLIMITED, Context::new(513)?] {
-        assert!(c.fresnel_c(&Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    // A perturbation past the work limit decides the rounding direction.
+    let mut exact = Context::UNLIMITED;
+    assert!(exact.fresnel_c(&Decimal::ONE).is_nan());
+    assert_eq!(exact.clear_status(), Status::INSUFFICIENT_STORAGE);
+    // The perturbation lies beyond the old working-precision limit.
     let hard: Decimal = format!("1.{}1e-400", "0".repeat(1099)).parse()?;
-    c.rounding = Rounding::Floor;
-    assert!(c.fresnel_c(&hard).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    // The nearest value is clear, but exactness is unresolved.
-    c.rounding = Rounding::HalfEven;
-    assert!(c.fresnel_c(&hard).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    for mode in [Rounding::Floor, Rounding::HalfEven] {
+        c.rounding = mode;
+        assert_eq!(c.fresnel_c(&hard), "1e-400".parse()?);
+        assert_eq!(c.clear_status(), Status::ROUNDED | Status::INEXACT);
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_phase_on_an_axis() -> Test {
+    let x: Decimal = "1e999999999999999999".parse()?;
+    let half = Decimal::new(5, 1);
+    let mut c = Context::new(30)?.with_rounding(Rounding::Floor);
+    assert_eq!(c.fresnel_c(&x), c.next_minus(&half));
+    assert_eq!(c.fresnel_s(&x), c.next_minus(&half));
+    assert_eq!(c.fresnel_c(&-&x), -&half);
+    assert_eq!(c.fresnel_s(&-&x), -&half);
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(c.fresnel_c(&x), half);
+    assert_eq!(c.fresnel_s(&x), half);
+    assert_eq!(c.fresnel_c(&-&x), c.next_plus(&-&half));
+    assert_eq!(c.fresnel_s(&-&x), c.next_plus(&-&half));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+#[ignore = "native timing benchmark"]
+fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    println!("arch,operation,argument,digits,nanoseconds");
+    for (argument, precision) in [
+        ("7.5", 40),
+        ("16.001", 730),
+        ("500.0001", 730),
+        ("1e100", 40),
+    ] {
+        let row = fixture(argument)?;
+        let mut c = Context::new(precision)?;
+        compare(c, &row);
+        let operations = [
+            (
+                "C",
+                Context::fresnel_c as fn(&mut Context, &Decimal) -> Decimal,
+            ),
+            ("S", Context::fresnel_s),
+        ];
+        for (operation, evaluate) in operations {
+            let mut samples = [0; 5];
+            for sample in &mut samples {
+                let start = Instant::now();
+                let _ = black_box(evaluate(&mut c, black_box(&row[0])));
+                *sample = start.elapsed().as_nanos();
+            }
+            samples.sort_unstable();
+            println!(
+                "{},{operation},{argument},{precision},{}",
+                std::env::consts::ARCH,
+                samples[2]
+            );
+        }
+    }
     Ok(())
 }

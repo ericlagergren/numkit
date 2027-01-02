@@ -1,13 +1,13 @@
-//! Normalized Fresnel integrals on a bounded real interval.
+//! Normalized Fresnel integrals from directed Taylor and oscillatory tails.
 
-use crate::{Context, Decimal, Operand, Rounding, Status};
+use super::{finer, oscillatory};
+use crate::{
+    Context, Decimal, Operand, Rounding, Status,
+    coeff::{fits, ten},
+};
 
-/// Supported digits in the destination.
-const PRECISION: usize = 512;
-/// Working digits, including those lost when terms cancel.
-const WORK: usize = 1024;
-/// Maximum number of paired power advances per evaluation.
-const STEPS: u32 = 4096;
+/// Both limits at positive infinity.
+const HALF: Decimal = Decimal::new(5, 1);
 
 /// Directed bound for the magnitudes in one of the Taylor series.
 /// Write z=πx²/2. Before integration the nth term is z^n/n!.
@@ -60,9 +60,11 @@ impl Side {
     }
 
     /// Advance from degree n−2 to degree n of the trigonometric expansion.
-    fn advance(&mut self, divisor: &Decimal, n: u32) {
+    fn advance(&mut self, divisor: &Decimal, n: u64) {
         self.power = self.c.mul_div(&self.power, &self.square, divisor);
-        self.term = self.c.div(&self.power, &Decimal::from(2 * n + 1));
+        self.term = self
+            .c
+            .div(&self.power, &Decimal::from(2 * u128::from(n) + 1));
     }
 }
 
@@ -84,7 +86,7 @@ fn leading(mut c: Context, x: &Decimal, sine: bool) -> Decimal {
 
 /// Once z² ≤ (n+1)(n+2), successive magnitudes decrease. The
 /// alternating tail has the first omitted sign and is no larger.
-fn bounds(x: &Decimal, sine: bool, p: usize) -> Option<(Decimal, Decimal, bool)> {
+fn taylor(x: &Decimal, sine: bool, p: usize) -> Option<(Decimal, Decimal, bool)> {
     let c = Context {
         p,
         ..Context::DEFAULT
@@ -99,13 +101,13 @@ fn bounds(x: &Decimal, sine: bool, p: usize) -> Option<(Decimal, Decimal, bool)>
     let mut lo = Side::new(down, x, sine);
     let mut hi = Side::new(up, x, sine);
     let cutoff = hi.term.adjusted() - p as i64;
-    let mut n = u32::from(sine);
-    for k in 0..STEPS {
-        let negative = k % 2 == 1;
+    let mut n = u64::from(sine);
+    let mut negative = false;
+    loop {
         lo.include(&hi, negative);
         hi.include(&lo, negative);
-        n += 2;
-        let divisor = Decimal::from(n * (n - 1));
+        n = n.checked_add(2)?;
+        let divisor = Decimal::from(u128::from(n) * u128::from(n - 1));
         lo.advance(&divisor, n);
         hi.advance(&divisor, n);
         if hi.term.adjusted() < cutoff && hi.square <= divisor {
@@ -123,17 +125,81 @@ fn bounds(x: &Decimal, sine: bool, p: usize) -> Option<(Decimal, Decimal, bool)>
             let b = hi.c.mul(&hi.sum, &hi.x);
             return Some((a, b, false));
         }
+        negative = !negative;
     }
-    None
+}
+
+/// At integer x, x²/2 modulo two is either zero or one half. For a
+/// fractional input compute only the residue needed by the half-turn
+/// kernel, with no large integer part in the squared phase.
+fn half_turn(x: &Decimal, odd: Option<bool>) -> Option<Decimal> {
+    if let Some(odd) = odd {
+        return Some(if odd { HALF } else { Decimal::ZERO });
+    }
+    let places = usize::try_from(-2 * x.exp).ok()?;
+    if !fits(2 * places as u64 + 8) {
+        return None;
+    }
+    let modulus = ten(places) * 4u8;
+    let residue = x.coeff.big() % &modulus;
+    let mut value = Decimal::from((residue.pow(2) % modulus) * 5u8);
+    value.exp = -(places as i64) - 1;
+    Some(value)
+}
+
+/// The rotated tail has reciprocal phase 2/(πx²) and prefactor
+/// 1/(πx). Use reciprocals before squaring to avoid phase overflow.
+fn tail(out: &mut Context, x: &Decimal, sine: bool, p: usize, neg: bool) -> Option<Decimal> {
+    let odd = if x.exp > 0 {
+        Some(false)
+    } else if x.is_integer() {
+        Some(x.coeff.discard(-x.exp, false).0.odd())
+    } else {
+        None
+    };
+    if let Some(odd) = odd
+        && x.adjusted() > p as i64
+    {
+        // A and B in the rotated tail are strictly positive. On the
+        // axes that fixes the side of ±1/2, even if 1/x² underflows.
+        return Some(out.near(&HALF.with_sign(neg), (sine || !odd) ^ neg));
+    }
+    let phase = half_turn(x, odd)?;
+    let mut work = Context {
+        p,
+        ..Context::DEFAULT
+    };
+    let sin = oscillatory::outward(&mut work, |c| c.sin_pi_certified(&phase)).ok()?;
+    let cos = oscillatory::outward(&mut work, |c| c.cos_pi_certified(&phase)).ok()?;
+    let half_pi = oscillatory::outward(&mut work, Context::frac_pi_2).ok()?;
+    let inverse_x = oscillatory::outward(&mut work, |c| c.div(&Decimal::ONE, x)).ok()?;
+    let inverse = inverse_x
+        .square_with(&mut work)
+        .ok()?
+        .div_with(&half_pi, &mut work)
+        .ok()?;
+    let scale = inverse_x
+        .mul_with(&oscillatory::point(HALF).ok()?, &mut work)
+        .ok()?
+        .div_with(&half_pi, &mut work)
+        .ok()?;
+    let part = oscillatory::components(&inverse, &sin, &cos, true, sine, &mut work).ok()?;
+    let correction = part.mul_with(&scale, &mut work).ok()?;
+    let (lo, hi) = oscillatory::point(HALF)
+        .ok()?
+        .sub_with(&correction, &mut work)
+        .ok()?
+        .into_bounds();
+    oscillatory::project(out, lo, hi, neg)
 }
 
 impl Context {
     /// Normalized Fresnel integral C(x), the integral of cos(πt²/2)
     /// from zero to x. Preserves signed zeros and maps ±∞ to ±1/2.
     ///
-    /// Nonzero finite arguments require |x| ≤ 16 and at most 512
-    /// requested digits. Unresolved rounding or an exceeded limit
-    /// returns NaN and signals [`Status::INSUFFICIENT_STORAGE`].
+    /// Working digits and the number of terms follow the argument and
+    /// requested precision. An exact context or exhausted storage returns
+    /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -163,47 +229,80 @@ impl Context {
             return self.round(x);
         }
         if x.is_infinite() {
-            return self.round(&Decimal::new(5, 1).with_sign(x.neg));
+            return self.round(&HALF.with_sign(x.neg));
         }
         let u = x.abs();
-        if self.exact || self.p > PRECISION || u > Decimal::from(16) {
+        let Some(mut p) = self.places(16) else {
             return self.limit();
-        }
+        };
         if sine && 3 * u.adjusted() + 4 < self.etiny() - 2 {
             // In this range 0 < S(u) < u³, far below one subnormal unit.
             return self.extreme(x.neg, false);
         }
-        let mut p = self.p + 48;
+        // Two inexpensive squares select the tail and size the series.
+        // A lower square saturated by overflow still selects the tail.
+        let mut down = Context::DEFAULT.with_rounding(Rounding::Floor);
+        let mut up = Context::DEFAULT.with_rounding(Rounding::Ceiling);
+        let a = down.round(&u);
+        let b = up.round(&u);
+        let lower_square = down.mul(&a, &a);
+        let upper_square = up.mul(&b, &b);
         loop {
-            if let Some((a, b, tiny)) = bounds(&u, sine, p) {
-                let round = |magnitude: &Decimal| {
-                    let mut out = *self;
-                    out.clear_status();
-                    let v = magnitude.clone().with_sign(x.neg);
-                    let z = if tiny {
-                        out.near(&v, !x.neg)
-                    } else {
-                        out.round(&v)
-                    };
-                    (z, out.status())
+            // π/2 > 4/3, so this implies πu²/2 > 16p.
+            let result = if lower_square >= Decimal::from(12 * p as u64) {
+                tail(self, &u, sine, p, x.neg)
+            } else {
+                let Some(extra) = usize::try_from(&up.ceil(&upper_square)).ok() else {
+                    return self.limit();
                 };
-                let (lo, flags) = round(&a);
-                let (hi, other) = round(&b);
-                if flags.contains(Status::INEXACT) && flags == other && lo.total_cmp(&hi).is_eq() {
-                    // Establish inexactness, too. In the tiny path
-                    // the magnitude is strictly below b and cannot
-                    // cross the preceding working digit below a.
-                    let y = lo.abs();
-                    if y < a || y > b || (tiny && y == b) {
-                        self.raise(flags);
-                        return lo;
+                // exp(πu²/2) < 10^(u²). Reserve the cancellation
+                // digits and check space for directed products.
+                let Some(w) = p
+                    .checked_add(extra)
+                    .filter(|w| *w <= Context::MAX_PRECISION && fits(4 * *w as u64 + 32))
+                else {
+                    return self.limit();
+                };
+                taylor(&u, sine, w).and_then(|(a, b, tiny)| {
+                    if tiny {
+                        self.fresnel_tiny(a, b, x.neg)
+                    } else {
+                        oscillatory::project(self, a, b, x.neg)
                     }
-                }
+                })
+            };
+            if let Some(value) = result {
+                return value;
             }
-            if p == WORK {
+            let Some(next) = finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
+    }
+
+    /// Each leading endpoint is displaced towards zero by less than one
+    /// working unit. The leading upper endpoint is itself excluded.
+    fn fresnel_tiny(&mut self, a: Decimal, b: Decimal, negative: bool) -> Option<Decimal> {
+        let round = |magnitude: &Decimal| {
+            let mut out = *self;
+            out.clear_status();
+            let v = magnitude.clone().with_sign(negative);
+            let z = out.near(&v, !negative);
+            (z, out.status())
+        };
+        let (lo, flags) = round(&a);
+        let (hi, other) = round(&b);
+        if flags.contains(Status::INEXACT) && flags == other && lo.total_cmp(&hi).is_eq() {
+            // Establish inexactness, too. In the tiny path
+            // the magnitude is strictly below b and cannot
+            // cross the preceding working digit below a.
+            let y = lo.abs();
+            if y < a || y >= b {
+                self.raise(flags);
+                return Some(lo);
+            }
+        }
+        None
     }
 }

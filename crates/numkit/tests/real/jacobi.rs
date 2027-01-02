@@ -206,7 +206,11 @@ fn signed_zero_empty_and_work_limits() -> Result {
     let large = ball(D::new(1, -400), D::new(1, 3000))?;
     let high = ball(D::ONE, D::new(1, 3000))?;
     let low = point(D::new(-1, 3000))?;
-    assert_eq!(large.jacobi_sn_at(&m, 8), Err(RealError::Limit));
+    // The phase is unresolved this far out, leaving the full range.
+    assert_eq!(
+        large.jacobi_sn_at(&m, 8)?,
+        SetImage::Defined(Bounds::new(-D::ONE, D::ONE)?)
+    );
     assert_eq!(m.jacobi_cn_at(&high, 8), Err(RealError::Limit));
     assert_eq!(m.jacobi_dn_at(&low, 8), Err(RealError::Limit));
     assert_eq!(large.jacobi_sn_at(&RealSet::Empty, 1)?, SetImage::Empty);

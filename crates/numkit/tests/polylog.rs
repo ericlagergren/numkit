@@ -129,20 +129,22 @@ fn domains_and_resource_limits() -> Test {
         assert!(c.dilog(&x).is_nan());
         assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
     }
-    for s in [0, 65, u32::MAX] {
-        assert!(c.polylog(s, &Decimal::ONE).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    assert!(c.polylog(3, &Decimal::from(-2)).is_nan());
+    assert!(c.polylog(0, &Decimal::ONE).is_nan());
     assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    for mut c in [Context::UNLIMITED, Context::new(129)?] {
+    c.rounding = Rounding::Ceiling;
+    assert_eq!(
+        c.polylog(u32::MAX, &Decimal::ONE),
+        c.next_plus(&Decimal::ONE)
+    );
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.dilog(&Decimal::ONE).is_nan());
         assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
     }
     let hard: Decimal = format!("0.{}e-500", "9".repeat(400)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.dilog(&hard).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.dilog(&hard), c.round(&hard));
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
 

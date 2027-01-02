@@ -16,7 +16,7 @@ Both signs of zero give positive infinity and `DIVISION_BY_ZERO`.
 NaNs propagate. Signaling NaNs and infinite inputs raise
 `INVALID_OPERATION`. Two zero invariants give 1/x² via
 [`pow_ratio`](roots.md) with its own limits and exact-context rules.
-Otherwise request 1 through 96 digits. Unsupported finite arguments,
+Unsupported finite arguments,
 unresolved rounding and exhausted arithmetic limits return quiet NaN
 with `INSUFFICIENT_STORAGE`.
 
@@ -69,8 +69,7 @@ Retaining r separately preserves the sign of tiny corrections near
 the pole. Restore the full scale by multiplying A by 16 and B by 64
 per step. Finally form (1+r)/x² with outward decimal arithmetic.
 
-Begin p 24 digits above the request and double up to 256 working
-digits. Require the enclosure to exclude zero. Round just inside
+Begin p 32 digits above the request and double on disagreement. Require the enclosure to exclude zero. Round just inside
 both strict endpoints and require agreement on flags and representation,
 with the rounded value outside the open bounds to establish inexactness.
 There is no formal proof of the implementation.
@@ -91,3 +90,9 @@ zero discriminant, overflow, traps and limits.
 python3 -B tools/weierstrass_p.py
 cargo test --locked -p numkit --features special --test weierstrass_p
 ```
+
+The [extended tests](../../crates/numkit/tests/special_precision.rs)
+check both the value and status against strict [Arb and Acb brackets](../../tools/special_precision.py).
+Precision growth requires available coefficient storage and a working
+context within `Context::MAX_PRECISION`. Refinement has no general
+termination guarantee at a rounding boundary.

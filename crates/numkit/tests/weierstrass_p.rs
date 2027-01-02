@@ -133,13 +133,31 @@ fn work_limits_and_undecided_rounding() -> Test {
         assert!(c.weierstrass_p(&x, &x, &bad).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
-    for mut c in [Context::UNLIMITED, Context::new(97)?] {
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.weierstrass_p(&x, &x, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     let hard: Decimal = format!("1.{}1e-400", "0".repeat(300)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.weierstrass_p(&hard, &x, &x).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(
+        c.weierstrass_p(&hard, &x, &x),
+        c.next_minus(&"1e800".parse::<Decimal>()?)
+    );
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
+fn enclosure_crossing_validity_boundary_refines() -> Test {
+    let x: Decimal = format!("0.{}", "9".repeat(100)).parse()?;
+    let mut c = Context::new(20)?;
+    let mut oracle = c;
+    let g: Decimal = format!("4.{}1", "0".repeat(100)).parse()?;
+    let result = c.weierstrass_p(&x, &g, &Decimal::ZERO);
+    assert!(result.is_finite());
+    assert_eq!(
+        result,
+        oracle.weierstrass_p(&Decimal::ONE, &Decimal::from(4), &Decimal::ZERO)
+    );
     Ok(())
 }

@@ -2,11 +2,6 @@
 
 use crate::{BigUint, Context, ConversionError, Decimal, Interval, Operand, Status};
 
-/// Maximum requested digits outside the exact and degenerate cases.
-const PRECISION: usize = 96;
-/// Maximum working digits after refinement.
-const WORK: usize = 256;
-
 /// Outward decimal endpoints.
 type Bounds = Interval<Decimal>;
 /// A working enclosure or a failed arithmetic step.
@@ -76,8 +71,11 @@ fn bounds(x: &Decimal, g2: &Decimal, g3: &Decimal, p: usize) -> Evaluation {
             .mul_with(power, c)?
             .div_with(&point(4)?, c)?;
         let (lo, hi) = v.as_bounds();
-        if *lo < -Decimal::ONE || *hi > Decimal::ONE {
+        if *hi < -Decimal::ONE || *lo > Decimal::ONE {
             return Err(ConversionError::Range);
+        }
+        if *lo < -Decimal::ONE || *hi > Decimal::ONE {
+            return Err(ConversionError::Inexact);
         }
         Ok(v)
     };
@@ -95,7 +93,7 @@ impl Context {
     /// positive infinity and [`Status::DIVISION_BY_ZERO`]. For two zero
     /// invariants, use [`Self::pow_ratio`] with exponent −2.
     ///
-    /// Other evaluations support up to 96 requested digits. Infinite
+    /// Infinite
     /// inputs signal invalid operation. Unsupported finite arguments,
     /// exceeded work limits and undecided rounding return quiet NaN
     /// with [`Status::INSUFFICIENT_STORAGE`].
@@ -127,12 +125,18 @@ impl Context {
         if g2.is_zero() && g3.is_zero() {
             return self.pow_ratio(x.as_ref(), -2, 1);
         }
-        if self.exact || self.p > PRECISION {
+        if self.exact {
             return self.limit();
         }
-        let mut p = self.p + 24;
+        let Some(mut p) = self.places(0) else {
+            return self.limit();
+        };
         loop {
-            if let Ok(interval) = bounds(&x, &g2, &g3, p)
+            let enclosure = bounds(&x, &g2, &g3, p);
+            if matches!(enclosure, Err(e) if e != ConversionError::Inexact) {
+                return self.limit();
+            }
+            if let Ok(interval) = enclosure
                 && !interval.contains_zero()
             {
                 let (lo, hi) = interval.as_bounds();
@@ -153,10 +157,10 @@ impl Context {
                     return a;
                 }
             }
-            if p == WORK {
+            let Some(next) = crate::math::finer(p) else {
                 return self.limit();
-            }
-            p = (p * 2).min(WORK);
+            };
+            p = next;
         }
     }
 }

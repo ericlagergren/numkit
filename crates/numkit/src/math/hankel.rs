@@ -6,10 +6,9 @@ use crate::{Complex, Context, Decimal, Operand};
 impl Context {
     /// Integer-order Hankel function Hₙ⁽¹⁾(x) = Jₙ(x) + i Yₙ(x).
     ///
-    /// Each component uses the context's rounding mode. For positive
-    /// finite x the limits are x ≥ 10⁻¹⁰⁰⁰ with adjusted exponent at
-    /// most 1,572,864, |n| ≤ 64 and 1 through 256 digits, as for [`Self::bessel_y`]. Unresolved rounding or
-    /// exceeded limits give two NaNs with [`crate::Status::INSUFFICIENT_STORAGE`].
+    /// Each component uses the context's rounding mode. Exhausted
+    /// working storage, unresolved rounding and exact contexts give two
+    /// NaNs with [`crate::Status::INSUFFICIENT_STORAGE`].
     ///
     /// Both signs of zero use the right-hand limit with division by zero.
     /// Positive infinity gives signed zeros. Negative nonzero arguments
@@ -31,12 +30,12 @@ impl Context {
     ///
     /// Round the signed imaginary component in the requested direction.
     /// Conjugating an already rounded [`Self::hankel_1`] may give a
-    /// different result. The domain and limits match [`Self::hankel_1`].
+    /// different result. The domain matches [`Self::hankel_1`].
     pub fn hankel_2(&mut self, n: i32, x: &impl Operand) -> Complex<Decimal> {
         self.hankel(n, &x.as_decimal(), true)
     }
 
-    /// Evaluate Y first since it has the stricter limits. At either
+    /// Evaluate Y first and skip J if Y is unresolved. At either
     /// zero, J must also use the limit from the positive side.
     fn hankel(&mut self, n: i32, x: &Decimal, second: bool) -> Complex<Decimal> {
         let x = if x.is_zero() { &Decimal::ZERO } else { x };

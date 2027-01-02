@@ -27,16 +27,22 @@ fn arb_points_and_maximum_precision() -> Result {
         let mut row = line.split_whitespace();
         let x = decimal(&mut row)?;
         let p = if x == D::from(16) { 256 } else { 34 };
+        let outside = x.abs() > D::from(16);
         let input = RealSet::from(Bounds::singleton(x)?);
         for evaluate in BOTH {
             let target = Bounds::new(decimal(&mut row)?, decimal(&mut row)?)?;
+            count += 1;
+            // The scalar references extend past the measured domain.
+            if outside {
+                assert_eq!(evaluate(&input, p), Err(RealError::Limit));
+                continue;
+            }
             let got = defined(evaluate(&input, p)?)?;
             assert_eq!(got, target.round_with(&mut Context::new(p)?)?);
-            count += 1;
         }
         assert_eq!(row.next(), None);
     }
-    assert_eq!(count, 40);
+    assert_eq!(count, 54);
     Ok(())
 }
 

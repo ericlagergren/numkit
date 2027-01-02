@@ -28,17 +28,6 @@ fn check_arb(data: &str, expected: usize) -> Test {
         let n = order.parse()?;
         let x: Decimal = arg.parse()?;
         let p = digits.parse()?;
-        if group == "limit" {
-            let mut cx = Context::new(p)?;
-            let result = match kind {
-                "j" => cx.bessel_j(n, &x),
-                "y" => cx.bessel_y(n, &x),
-                _ => return Err("unexpected limit case".into()),
-            };
-            assert!(result.is_nan());
-            assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
-            continue;
-        }
         let modes: &[Rounding] = match group {
             "all" | "tiny" => &MODES,
             "directed" => &[Rounding::Ceiling, Rounding::Floor],
@@ -89,7 +78,7 @@ fn check_arb(data: &str, expected: usize) -> Test {
 
 #[test]
 fn strict_arb_enclosures() -> Test {
-    check_arb(include_str!("bessel_large.txt"), 107)
+    check_arb(include_str!("bessel_large.txt"), 108)
 }
 
 #[test]
@@ -98,7 +87,12 @@ fn large_orders_and_subnormal_midpoints() -> Test {
 }
 
 #[test]
-fn large_order_limits_and_parity() -> Test {
+fn first_kind_without_fixed_order_or_argument_limits() -> Test {
+    check_arb(include_str!("bessel_first.txt"), 83)
+}
+
+#[test]
+fn large_order_parity() -> Test {
     let mut c = Context::new(12)?;
     let x = Decimal::from(17);
     let positive = c.bessel_j(257, &x);
@@ -106,16 +100,6 @@ fn large_order_limits_and_parity() -> Test {
     assert_eq!(c.bessel_j(257, &-&x), -&positive);
     assert_eq!(c.bessel_j(-257, &-&x), positive);
     assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
-    for n in [i32::MIN, i32::MAX, -1_539_949, 1_539_949] {
-        assert!(c.bessel_j(n, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.bessel_i(n, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    // Large orders still require the power series, even at its first
-    // excluded argument. The exponent product must not wrap for tiny x.
-    assert!(c.bessel_j(257, &Decimal::new(92801, 2)).is_nan());
-    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     let tiny: Decimal = "-1e-999999999999999999".parse()?;
     let z = c.bessel_j(1_539_947, &tiny);
     assert!(z.is_zero() && z.is_sign_negative());
@@ -126,21 +110,22 @@ fn large_order_limits_and_parity() -> Test {
 #[test]
 fn guard_budgets_and_sparse_input() -> Test {
     let mut c = Context::new(34)?;
-    let huge: Decimal = "1e999999999".parse()?;
-    for x in [Decimal::new(92801, 2), huge.clone()] {
-        assert!(c.bessel_i(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for x in ["1e1572865".parse()?, huge.clone()] {
-        assert!(c.bessel_j(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-        assert!(c.bessel_y(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for x in [Decimal::new(33601, 2), huge] {
-        assert!(c.bessel_k(0, &x).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
+    let huge: Decimal = "1e999999999999999999".parse()?;
+    assert_eq!(c.bessel_i(0, &huge), Decimal::INFINITY);
+    assert_eq!(
+        c.clear_status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    assert!(c.bessel_j(0, &huge).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    assert!(c.bessel_y(0, &huge).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let z = c.bessel_k(0, &huge);
+    assert!(z.is_zero() && !z.is_sign_negative());
+    assert!(
+        c.clear_status()
+            .contains(Status::UNDERFLOW | Status::INEXACT | Status::SUBNORMAL)
+    );
     Ok(())
 }
 
@@ -175,5 +160,84 @@ fn exact_dyadic_phases() -> Test {
         count += 1;
     }
     assert_eq!(count, 8);
+    Ok(())
+}
+
+#[test]
+fn first_kind_directed_extremes() -> Test {
+    let x: Decimal = "-1e999999999999999999".parse()?;
+    let tiny: Decimal = "1e-999999999999999999".parse()?;
+    for mode in MODES {
+        let mut c = Context::new(7)?
+            .with_exponents(-96, 96)?
+            .with_rounding(mode);
+        let mut reference = c;
+        let over: Decimal = "-1e1000".parse()?;
+        let want = reference.round(&over);
+        assert_eq!(c.bessel_i(i32::MAX, &x), want);
+        assert_eq!(c.clear_status(), reference.clear_status());
+        let under: Decimal = "-1e-1000".parse()?;
+        let want = reference.round(&under);
+        assert!(c.bessel_j(-i32::MAX, &tiny).total_cmp(&want).is_eq());
+        assert_eq!(c.clear_status(), reference.status());
+
+        let mut narrow_reference = c;
+        let want = narrow_reference.round(&under);
+        let order = 3000;
+        assert!(
+            c.bessel_j(-order - 1, &Decimal::from(1500))
+                .total_cmp(&want)
+                .is_eq()
+        );
+        assert_eq!(c.clear_status(), narrow_reference.status());
+    }
+    let x: Decimal = "1.17e19".parse()?;
+    let mut wide = Context::wide_workspace(34, Rounding::Ceiling)?;
+    assert_eq!(wide.bessel_i(0, &x), Decimal::INFINITY);
+    assert_eq!(
+        wide.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+#[ignore = "native timing benchmark"]
+fn native_benchmark() -> Test {
+    use std::{hint::black_box, time::Instant};
+
+    println!("arch,operation,order,argument,digits,nanoseconds");
+    for (kind, n, arg, p) in [
+        ("j", 257, "928.01", 34),
+        ("j", 70000, "1e10", 48),
+        ("j", i32::MIN, "1", 48),
+        ("i", 0, "928.01", 34),
+        ("i", 257, "-20000", 48),
+        ("i", i32::MAX, "-17", 48),
+    ] {
+        let x: Decimal = arg.parse()?;
+        let mut c = Context::new(p)?;
+        let mut evaluate = || {
+            if kind == "j" {
+                c.bessel_j(n, black_box(&x))
+            } else {
+                c.bessel_i(n, black_box(&x))
+            }
+        };
+        assert!(evaluate().is_finite());
+        let mut samples = [0; 5];
+        for sample in &mut samples {
+            let start = Instant::now();
+            let _ = black_box(evaluate());
+            *sample = start.elapsed().as_nanos();
+        }
+        samples.sort_unstable();
+        println!(
+            "{},{kind},{n},{arg},{p},{}",
+            std::env::consts::ARCH,
+            samples[2]
+        );
+    }
     Ok(())
 }

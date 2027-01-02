@@ -17,7 +17,6 @@ exactly one when m = 0. These special cases use ordinary context
 rounding. NaNs propagate. Infinite operands and signaling NaNs
 raise `INVALID_OPERATION`.
 
-Nontrivial evaluations require 1 through 96 requested digits.
 Finite inputs outside the supported range, excessive precision and
 unresolved evaluations return quiet NaN with `INSUFFICIENT_STORAGE`.
 
@@ -96,8 +95,8 @@ cn(2t|m) = (c² − s² d²) / D
 dn(2t|m) = (d² − m s² c²) / D.
 ```
 
-Apply odd symmetry to sn before rounding. Start p 24 digits above
-the requested precision and double up to 256 working digits. Round
+Apply odd symmetry to sn before rounding. Start p with 32 guard digits
+plus room for the integer part of the period count. Double on disagreement. Round
 just inside each strict bound and accept only if the enclosure excludes
 zero, both ends yield the same representation and flags, and the rounded
 value is outside the open bounds to establish inexactness. The private
@@ -116,3 +115,9 @@ and work limits.
 python3 -B tools/jacobi_elliptic.py
 cargo test --locked -p numkit --features special --test jacobi_elliptic
 ```
+
+The [extended tests](../../crates/numkit/tests/special_precision.rs)
+check both the value and status against strict [Arb and Acb brackets](../../tools/special_precision.py).
+Precision growth requires available coefficient storage and a working
+context within `Context::MAX_PRECISION`. Refinement has no general
+termination guarantee at a rounding boundary.

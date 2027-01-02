@@ -209,9 +209,10 @@ numkit_decimal_free(two.value);
 - `gamma` handles nonintegers using the corresponding Rust limits.
   `log_gamma` returns ln|Γ(x)|; its `sign` field gives the sign of Γ(x),
   or zero for a NaN result.
-- `zeta` uses the corresponding Rust limits (reflection for negative
-  arguments supports up to 256 requested digits). Unsupported arguments
-  and working precision limits can return a NaN with
+- `zeta` uses [directed reflection](../../docs/math/riemann-zeta.md)
+  for negative arguments outside the exact cases. It refines at increasing
+  precision until the result and flags are decided. If the required
+  workspace is unavailable, it can return a NaN with
   `NUMKIT_STATUS_INSUFFICIENT_STORAGE`. See the
   [MPFR adapter experiment](../mpfr/README.md) for a real consumer.
 - Calculations never change their operands. A null operand reads as a quiet

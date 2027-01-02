@@ -45,13 +45,21 @@ fn singleton_bounds_match_directed_arb_references() -> Result {
         let mut out = Context::new(p)?;
         let y = Bounds::new(yl, yh)?.round_with(&mut out)?;
         let k = Bounds::new(kl, kh)?.round_with(&mut out)?;
+        // The scalar references extend past the measured domain.
+        let outside = n.abs() > 64 || x > D::from(64) || x < D::new(1, 1000);
         for arg in [Bounds::singleton(x.clone())?.into(), ball(x, D::ZERO)?] {
+            if outside {
+                assert_eq!(arg.bessel_y_at(n, p), Err(RealError::Limit));
+                assert_eq!(arg.bessel_k_at(n, p), Err(RealError::Limit));
+                count += 2;
+                continue;
+            }
             assert_eq!(defined(arg.bessel_y_at(n, p)?)?, y);
             assert_eq!(defined(arg.bessel_k_at(n, p)?)?, k);
             count += 2;
         }
     }
-    assert_eq!(count, 84);
+    assert_eq!(count, 108);
     Ok(())
 }
 
@@ -185,7 +193,11 @@ fn nonpositive_inputs_and_work_limits() -> Result {
         }
     }
     let hard = ball(format!("0.{}e-900", "9".repeat(800)).parse()?, D::ZERO)?;
-    assert_eq!(hard.bessel_k_at(1, 34), Err(RealError::Limit));
+    // K₁(x) is just above 1/x, itself just above 10⁹⁰⁰.
+    let mut cx = Context::new(34)?;
+    let floor = D::new(1, -900);
+    let expected = Bounds::new(floor.clone(), cx.next_plus(&floor))?;
+    assert_eq!(defined(hard.bessel_k_at(1, 34)?)?, expected);
     Ok(())
 }
 
@@ -209,10 +221,10 @@ fn hankel_singletons_match_complex_k() -> Result {
             .try_into()
             .map_err(|_| "expected five columns")?;
         let p = if x == D::from(64) { 256 } else { 40 };
-        let outside = x > D::from(64);
+        let outside = n.abs() > 64 || x > D::from(64) || x < D::new(1, 1000);
         let arg = ball(x, D::ZERO)?;
         if outside {
-            // The measured domain still ends at 64.
+            // The measured domain is narrower than the scalar one.
             assert_eq!(arg.hankel_1_at(n, p), Err(RealError::Limit));
             assert_eq!(arg.hankel_2_at(n, p), Err(RealError::Limit));
             count += 2;
@@ -229,7 +241,7 @@ fn hankel_singletons_match_complex_k() -> Result {
         assert_eq!(second.im, im.try_neg()?.round_with(&mut cx)?);
         count += 2;
     }
-    assert_eq!(count, 48);
+    assert_eq!(count, 56);
     Ok(())
 }
 

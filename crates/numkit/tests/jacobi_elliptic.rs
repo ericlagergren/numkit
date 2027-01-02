@@ -164,21 +164,37 @@ fn limits_and_unresolved_rounding() -> Test {
     let m = Decimal::new(5, 1);
     let mut high = Context::new(300)?;
     let k = high.elliptic_k(&m);
-    // Both the period count and cancellation near 10K can exceed the budget.
+    // A quotient too large for a context fails before materialization.
     let huge = Decimal::from_parts(false, 1u8.into(), MAX_EXPONENT)?;
-    for u in [huge, high.mul(&k, &Decimal::from(10))] {
-        assert!(u.is_finite());
-        assert!(c.jacobi_sn(&u, &m).is_nan());
-        assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
-    }
-    for mut c in [Context::UNLIMITED, Context::new(97)?] {
+    assert!(c.jacobi_sn(&huge, &m).is_nan());
+    assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
+    let near = high.mul(&k, &Decimal::from(10));
+    let sn = c.jacobi_sn(&near, &m);
+    assert!(sn.is_finite() && !sn.is_zero() && sn.abs() < Decimal::new(1, 295));
+    assert_eq!(c.clear_status(), Status::INEXACT | Status::ROUNDED);
+    for mut c in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(c.jacobi_dn(&x, &x).is_nan());
         assert_eq!(c.clear_status(), Status::INSUFFICIENT_STORAGE);
     }
     // The input is above a rounding boundary by less than 256 digits can resolve.
     let hard: Decimal = format!("1.{}1e-400", "0".repeat(300)).parse()?;
     c.rounding = Rounding::Floor;
-    assert!(c.jacobi_sn(&hard, &x).is_nan());
-    assert_eq!(c.status(), Status::INSUFFICIENT_STORAGE);
+    assert_eq!(c.jacobi_sn(&hard, &x), c.round(&hard));
+    assert_eq!(c.status(), Status::INEXACT | Status::ROUNDED);
+    Ok(())
+}
+
+#[test]
+fn sech_beyond_exponential_range() -> Test {
+    let huge: Decimal = "1e100".parse()?;
+    for mode in MODES {
+        let mut c = Context::new(40)?.with_rounding(mode);
+        let mut oracle = c;
+        let expected = oracle.signal_underflow(false);
+        assert_eq!(c.jacobi_cn(&huge, &Decimal::ONE), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+        assert_eq!(c.jacobi_dn(&huge, &Decimal::ONE), expected);
+        assert_eq!(c.clear_status(), oracle.status());
+    }
     Ok(())
 }

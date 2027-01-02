@@ -7,12 +7,6 @@ use crate::{
     BigInt, BigUint, Context, ConversionError, Decimal, Interval, Operand, Status, coeff::ten,
 };
 
-/// Maximum exponent in the exact integer denominators.
-const ORDER: u32 = 64;
-/// Maximum requested significant digits.
-const PRECISION: usize = 128;
-/// Maximum digits in one working context.
-const WORK: usize = 320;
 /// Boundary for direct geometric summation.
 const DIRECT: Decimal = Decimal::new(75, 2);
 
@@ -138,10 +132,10 @@ fn alternating(u: &Bounds, s: u32, w: usize) -> Evaluation {
 
 /// Li_s(1) = −Li_s(−1)/(1−2^(1−s)) for s ≥ 2.
 fn at_one(s: u32, c: &mut Context) -> Evaluation {
-    let factor = 1u64 << (s - 1);
+    let factor = BigUint::from(1u8) << (s - 1);
     let eta = alternating(&point(1)?, s, c.p)?;
-    eta.mul_with(&Bounds::singleton(Decimal::from(factor))?, c)?
-        .div_with(&Bounds::singleton(Decimal::from(factor - 1))?, c)
+    eta.mul_with(&Bounds::singleton(Decimal::from(factor.clone()))?, c)?
+        .div_with(&Bounds::singleton(Decimal::from(factor - 1u8))?, c)
 }
 
 /// Duplicate until the argument admits geometric summation. At s ≥ 3,
@@ -149,7 +143,7 @@ fn at_one(s: u32, c: &mut Context) -> Evaluation {
 fn duplicate(mut u: Bounds, s: u32, c: &mut Context) -> Evaluation {
     let mut sum = point(0)?;
     let mut weight = point(1)?;
-    let divisor = Bounds::singleton(Decimal::from(1u64 << (s - 1)))?;
+    let divisor = Bounds::singleton(Decimal::from(BigUint::from(1u8) << (s - 1)))?;
     for _ in 0..2 * c.p {
         if *u.as_bounds().1 <= DIRECT {
             let remainder = direct(&u, s, false, c)?;
@@ -161,6 +155,42 @@ fn duplicate(mut u: Bounds, s: u32, c: &mut Context) -> Evaluation {
         u = u.square_with(c)?;
     }
     weight.mul_add_with(&point(0)?.hull(point(2)?), &sum, c)
+}
+
+/// Put F_s(t) = -Li_s(-exp(t)). Then P_s(t) = F_s(t) +
+/// (-1)^s F_s(-t) satisfies P_s'(t) = P_{s-1}(t), P_0 = 1.
+/// P_s(0) is 2 eta(s) for even s and zero otherwise. Horner evaluation
+/// of the integrated polynomial uses the exact integer divisors.
+fn inverted(u: &Bounds, s: u32, c: &mut Context) -> Evaluation {
+    let reciprocal = point(1)?.div_with(u, c)?;
+    let tail = if u64::from(s) >= 4 * c.p as u64 {
+        // 0 < v - F_s(ln v) < v² / 2^s ≤ 10^-p for v = 1/u.
+        let epsilon = interval(BigInt::ZERO, BigInt::from(1), c.p)?;
+        reciprocal.sub_with(&epsilon, c)?
+    } else if *reciprocal.as_bounds().1 <= DIRECT {
+        direct(&reciprocal, s, true, c)?
+    } else {
+        alternating(&reciprocal, s, c.p)?
+    };
+    let t = logarithm(u, c.p)?;
+    let mut sum = point(1)?;
+    for j in 1..=s {
+        sum = sum.mul_with(&t, c)?.div_with(&point(s - j + 1)?, c)?;
+        if j % 2 == 0 {
+            let eta = if u64::from(j) >= 4 * c.p as u64 {
+                let epsilon = interval(BigInt::ZERO, BigInt::from(1), c.p)?;
+                point(1)?.sub_with(&epsilon, c)?
+            } else {
+                alternating(&point(1)?, j, c.p)?
+            };
+            sum = sum.add_with(&eta.add_with(&eta, c)?, c)?;
+        }
+    }
+    if s.is_multiple_of(2) {
+        tail.sub_with(&sum, c)
+    } else {
+        sum.add_with(&tail, c)?.try_neg()
+    }
 }
 
 /// Reduce orders one and two by the logarithm, reflection and inversion.
@@ -189,6 +219,9 @@ fn bounds(x: &Decimal, s: u32, p: usize) -> Evaluation {
     if x.neg {
         if *x >= -Decimal::ONE {
             return alternating(&u, s, p)?.try_neg();
+        }
+        if s > 2 {
+            return inverted(&u, s, c);
         }
         // Li₂(−u) + Li₂(−1/u) = −Li₂(1) − ln²(u)/2.
         let reciprocal = point(1)?.div_with(&u, c)?;
@@ -262,16 +295,14 @@ impl Context {
         self.polylog_series(2, &x)
     }
 
-    /// Real polylogarithm Liₛ(x) for positive integer orders 1 through 64.
+    /// Real polylogarithm Liₛ(x) for positive integer orders.
     /// On |x| < 1 its defining series sums xᵏ/kˢ over k ≥ 1.
-    /// Orders one and two support all finite x ≤ 1. Higher orders
-    /// support −1 ≤ x ≤ 1. Both zero signs are preserved. At x = 1,
+    /// All orders support finite x ≤ 1. Both zero signs are preserved. At x = 1,
     /// Li₁ returns +∞ with division by zero. At −∞ every supported
     /// order gives −∞. Arguments above one cross the real branch cut
     /// and signal invalid operation.
     ///
-    /// Nontrivial results require 1 to 128 requested digits. Unsupported
-    /// orders, exhausted limits and unresolved evaluations return quiet
+    /// Order zero, exhausted workspace and unresolved evaluations return quiet
     /// NaN with [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -286,7 +317,7 @@ impl Context {
         if let Some(nan) = self.nan(&[&x]) {
             return nan;
         }
-        if !(1..=ORDER).contains(&s) {
+        if s == 0 {
             return self.limit();
         }
         if *x > Decimal::ONE {
@@ -307,10 +338,27 @@ impl Context {
 
     /// Refine a finite nonzero argument until both endpoints round together.
     fn polylog_series(&mut self, s: u32, x: &Decimal) -> Decimal {
-        if self.exact || self.p > PRECISION || (s > 2 && *x < -Decimal::ONE) {
+        if self.exact {
             return self.limit();
         }
-        let mut p = self.p + 24;
+        // Near zero the magnitude is below 2|x|, with the same sign.
+        // Project below the destination grid before a scratch operation
+        // can enclose the nonzero argument by an interval touching zero.
+        if x.adjusted() < self.etiny() - 2 {
+            return self.signal_underflow(x.neg);
+        }
+        let Some(mut p) = self.places(0) else {
+            return self.limit();
+        };
+        // For 0 < x ≤ 1 the tail is bounded by 3 x² / 2^s for s ≥ 2
+        // (first term plus integral). For x < 0, use the integral for
+        // -Li_s(-u) with u = |x| and bound 1 - 1/(1+t) by t.
+        // A strict positive perturbation smaller than the input and
+        // output grids suffices even at a directed rounding boundary.
+        let places = x.precision().max(self.p) as i64 + x.adjusted().max(0) + 10;
+        if i64::from(s) / 4 >= places {
+            return self.near(x, false);
+        }
         loop {
             let Ok(estimate) = bounds(x, s, p) else {
                 return self.limit();
@@ -334,10 +382,10 @@ impl Context {
                     return a;
                 }
             }
-            if p == WORK {
+            let Some(next) = crate::math::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
         }
     }
 }

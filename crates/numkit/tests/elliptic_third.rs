@@ -99,7 +99,7 @@ fn boundaries_and_flags() -> Test {
         "NaN8"
     );
     assert_eq!(c.clear_status(), Status::INVALID_OPERATION);
-    for mut cx in [Context::UNLIMITED, Context::new(513)?] {
+    for mut cx in [Context::UNLIMITED, Context::new(Context::MAX_PRECISION)?] {
         assert!(cx.elliptic_pi(&D::new(5, 1), &D::ZERO).is_nan());
         assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
     }

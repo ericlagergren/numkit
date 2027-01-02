@@ -3,12 +3,12 @@ mod third;
 
 use crate::{Context, Decimal, Operand, Rounding, Small, Status};
 
-/// Maximum result precision, in digits.
-const PRECISION: usize = 512;
-/// Maximum working precision, including guard digits.
-const WORK: usize = 2048;
-/// Enough halvings even for the largest negative Decimal exponent.
-const STEPS: u32 = 96;
+/// Repeated square roots halve the exponent gap. Once the arguments
+/// are comparable the AGM gains roughly twice as many digits per step.
+/// This is a scheduling estimate. The enclosure test decides convergence.
+const fn steps(digits: usize) -> u32 {
+    i64::BITS + digits.ilog2() + 8
+}
 
 /// One directed side of a ≥ b > 0 and E/K, scaled to keep a of order one.
 struct Side {
@@ -60,7 +60,8 @@ impl Side {
         }
         let v = self.c.div(gap, &Decimal::from(2));
         let square = self.c.mul(&v, &v);
-        self.c.mul(&square, &Decimal::from(1u128 << k))
+        self.c
+            .mul(&square, &Decimal::from(crate::BigUint::from(1u8) << k))
     }
 
     /// The common limit lies between the current geometric and arithmetic
@@ -87,7 +88,7 @@ fn bounds(m: &Decimal, second: bool, p: usize) -> Option<(Decimal, Decimal)> {
     };
     let mut lo = Side::new(c.with_rounding(Rounding::Floor), m, e);
     let mut hi = Side::new(c.with_rounding(Rounding::Ceiling), m, e);
-    for k in 0..STEPS {
+    for k in 0..steps(p) {
         let upper_gap = hi.c.sub(&hi.a, &lo.b);
         if upper_gap.is_zero() || upper_gap.adjusted() < hi.a.adjusted() - p as i64 + 8 {
             if second {
@@ -125,8 +126,7 @@ impl Context {
     /// [`Status::DIVISION_BY_ZERO`]. At negative infinity the limit is zero.
     ///
     /// An argument above 1 signals [`Status::INVALID_OPERATION`].
-    /// Nontrivial evaluations allow at most 512 requested digits.
-    /// Exceeding work limits or unresolved rounding gives quiet NaN with
+    /// Exhausting representable or available workspace gives quiet NaN with
     /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
@@ -173,9 +173,9 @@ impl Context {
                 self.round(&Decimal::ZERO)
             };
         }
-        if self.exact || self.p > PRECISION {
+        let Some(mut p) = self.places(16) else {
             return self.limit();
-        }
+        };
         if m.is_zero() {
             return self.frac_pi_2();
         }
@@ -192,9 +192,9 @@ impl Context {
         }
         // 0 < E(−u)−sqrt(u) ≤ π/2. If this is below the last place
         // of both directed roots, only its positive sign is needed.
-        let large = second && m.neg && m.adjusted() > 2 * (c.p as i64 + 8);
-        let mut p = self.p + 48;
+
         loop {
+            let large = second && m.neg && m.adjusted() > 2 * (c.p as i64 + 8);
             let (a, b) = if large {
                 let u = m.abs();
                 (
@@ -222,10 +222,11 @@ impl Context {
                 self.raise(flags);
                 return left;
             }
-            if p == WORK || large {
+            let Some(next) = crate::math::finer(p) else {
                 return self.limit();
-            }
-            p = (2 * p).min(WORK);
+            };
+            p = next;
+            c.p = p;
         }
     }
 }

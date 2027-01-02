@@ -47,7 +47,7 @@ def rows():
                 yield "directed", kind, n, a, 34
                 yield "directed", kind, n, b, 34
             else:
-                yield "nearest" if kind == "j" else "limit", kind, n, a, p
+                yield "nearest", kind, n, a, p
     # mpmath only proposes adjacent inputs. Arb verifies the sign changes.
     mp.dps = 100
     for kind, n, zero in [
@@ -68,9 +68,6 @@ def evaluate(kind, n, text):
 def generate():
     ctx.dps = 1400
     for group, kind, n, text, digits in rows():
-        if group == "limit":
-            print(group, kind, n, text, digits, "-", "-")
-            continue
         y = evaluate(kind, n, text)
         exponent = int(y.abs_upper().log_base(10).mid().floor().unique_fmpz())
         scale = digits + 24 - exponent

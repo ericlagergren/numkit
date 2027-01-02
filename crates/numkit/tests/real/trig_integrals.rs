@@ -36,7 +36,15 @@ fn directed_arb_points_and_neighbours_of_ci_zero() -> Result {
         } else {
             34
         };
+        // The scalar references extend past the measured domain.
+        let outside = x.abs() > D::from(128);
         let input = RealSet::from(Bounds::singleton(x)?);
+        if outside {
+            assert_eq!(input.si_at(p), Err(RealError::Limit));
+            assert_eq!(input.ci_at(p), Err(RealError::Limit));
+            count += 2;
+            continue;
+        }
         for (target, got) in [(si, input.si_at(p)?), (ci, input.ci_at(p)?)] {
             let y = defined(got)?;
             assert!(y.encloses(target.clone()), "{input:?} at p={p}");
@@ -51,7 +59,7 @@ fn directed_arb_points_and_neighbours_of_ci_zero() -> Result {
             count += 1;
         }
     }
-    assert_eq!((count, roots), (34, 2));
+    assert_eq!((count, roots), (44, 2));
     Ok(())
 }
 
