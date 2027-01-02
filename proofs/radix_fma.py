@@ -58,3 +58,43 @@ prove("fused witness preserves both sides of every grid boundary",
       inputs + inside,
       z.Or(z.And(rem < j * step, rem + error < j * step),
            z.And(rem > j * step, rem + error > j * step)))
+
+# Cancellation retry in high/difference.rs. After d diagonals, the
+# first retained column f is n+m-1-d. The alternating prefix lengths
+# split omitted terms into a low rectangle and two sets of partial rows.
+n, m, d, u, v = z.Ints("n m depth u v")
+l, r = (d + 1) / 2, 1 + d / 2
+a, b = n - l, m - r
+f = n + m - 1 - d
+shape = [n >= 12, m >= 12, 1 <= d, d <= 5]
+prove("refined cut owns each omitted term once",
+      shape + [0 <= u, u < n, 0 <= v, v < m, u + v < f],
+      z.And(a + b == f, 0 < a, a < n, 0 < b, b < m,
+            z.PbEq([(z.And(u < a, v < b), 1), (u >= a, 1), (v >= b, 1)], 1)))
+prove("refined bound adds one alternating digit and fits",
+      shape + [d >= 2],
+      z.And(l == d / 2 + d % 2, r == 1 + (d - 1) / 2 + (1 - d % 2),
+            1 + (l + r) * (B - 1) < 2**128))
+
+# The omitted low rectangle contributes less than one unit at this
+# cut. Each prefix digit multiplies a fraction of the opposite operand.
+acc, bound, digit, frac = z.Reals("acc bound digit frac")
+prove("refined residual starts below one",
+      [0 <= x, x < 1, 0 <= y, y < 1], z.And(0 <= x * y, x * y < 1))
+prove("refined residual grows by at most one prefix digit",
+      [0 <= acc, acc < bound, 0 <= digit, digit < B, 0 <= frac, frac < 1],
+      z.And(0 <= acc + digit * frac, acc + digit * frac < bound + digit))
+
+# The signed prefix difference is w. Reflection swaps the margins.
+# Cell width is five times the place value of the first guard digit.
+w, g, bottom = z.Reals("difference guard_place bottom")
+lo = z.If(w < 0, -w - bound, w - 1)
+hi = z.If(w < 0, -w + 1, w + bound)
+exact = w + acc - y
+mag = z.If(w < 0, -exact, exact)
+witness = bottom + 2 * g
+prove("refined difference and witness share a sign and open cell",
+      [0 <= acc, acc < bound, 0 <= y, y < 1, g > 0, bottom >= 0,
+       bottom < lo, hi < bottom + 5 * g],
+      z.And((exact < 0) == (w < 0), lo < mag, mag < hi,
+            bottom < witness, witness < bottom + 5 * g))
