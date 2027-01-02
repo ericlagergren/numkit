@@ -2,18 +2,19 @@ name: Decimal radix
 on:
   pull_request:
     paths:
-      - src/coeff.rs
-      - src/coeff/inverse.rs
-      - src/coeff/recursive.rs
-      - src/coeff/words.rs
-      - src/coeff/ntt.rs
-      - src/coeff/convolution.rs
-      - src/coeff/bridge.rs
-      - src/coeff/radix.rs
-      - src/coeff/radix/**
+      - crates/numkit/src/coeff.rs
+      - crates/numkit/src/coeff/inverse.rs
+      - crates/numkit/src/coeff/recursive.rs
+      - crates/numkit/src/coeff/words.rs
+      - crates/numkit/src/coeff/ntt.rs
+      - crates/numkit/src/coeff/convolution.rs
+      - crates/numkit/src/coeff/bridge.rs
+      - crates/numkit/src/coeff/radix.rs
+      - crates/numkit/src/coeff/radix/**
       - proofs/radix_*.py
       - tools/radix-native.rs
       - tools/copy-probe.sh
+      - tools/numkit-dir.sh
       - tools/paired.py
       - tools/limb-bench.rs
       - .github/workflows/radix.yml
@@ -28,6 +29,11 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   contracts:
     runs-on: ubuntu-24.04
@@ -84,14 +90,15 @@ jobs:
           rustc -Vv
           if [[ -z "$SUITE" ]]; then
             SUITE=storage
-            if [[ -f after/src/coeff/radix/ntt.rs ]]; then SUITE=large; fi
+            if [[ -f after/crates/numkit/src/coeff/radix/ntt.rs ]]; then SUITE=large; fi
           fi
           driver=radix-native
           if [[ "$FOCUSED" == true ]]; then driver=limb-bench; fi
           for dir in before after; do
             git -C "$dir" rev-parse HEAD
             bash after/tools/copy-probe.sh "$dir" "after/tools/$driver.rs" radix_native
-            (cd "$dir" && cargo build --release --features alloc --locked --example radix_native)
+            if grep -q '^apd =' "$(bash after/tools/numkit-dir.sh "$dir")/Cargo.toml"; then rx_feat=apd; else rx_feat=alloc; fi
+            (cd "$dir" && cargo build --release --features "$rx_feat" --locked --example radix_native)
           done
           cpu=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
           taskset -c "$cpu" python3 after/tools/paired.py "$SUITE" \
@@ -99,7 +106,8 @@ jobs:
           if [[ -d original ]]; then
             git -C original rev-parse HEAD | tee main-sha.txt
             bash after/tools/copy-probe.sh original after/tools/radix-native.rs radix_native
-            (cd original && cargo build --release --features alloc --locked --example radix_native)
+            if grep -q '^apd =' "$(bash after/tools/numkit-dir.sh original)/Cargo.toml"; then orig_feat=apd; else orig_feat=alloc; fi
+            (cd original && cargo build --release --features "$orig_feat" --locked --example radix_native)
             mkdir main-results
             cd main-results
             taskset -c "$cpu" python3 ../after/tools/paired.py "$SUITE" \

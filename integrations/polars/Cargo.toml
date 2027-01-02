@@ -1,0 +1,16 @@
+[package]
+name = "numkit-polars"
+version = "0.1.0"
+description = "Decimal rounding expressions for Polars"
+edition.workspace = true
+rust-version = "1.95"
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+polars-core = { version = "=0.55.2", default-features = false, features = ["dtype-decimal", "dtype-u128"] }
+polars-lazy = { version = "=0.55.2", default-features = false, features = ["dtype-decimal", "dtype-u128"] }

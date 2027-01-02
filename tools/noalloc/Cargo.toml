@@ -9,7 +9,8 @@ publish = false
 
 [dependencies]
 # Exercise the published defaults so accidentally enabling alloc breaks the link.
-numkit = { path = "../.." }
+numkit = { path = "../../crates/numkit" }
+numkit-finance = { path = "../../crates/finance", default-features = false }
 serde = { version = "1.0.230", default-features = false, optional = true }
 
 [profile.release]
@@ -19,4 +20,41 @@ panic = "abort"
 # Link both optional integrations and deserialize borrowed input.
 serde = ["numkit/serde", "dep:serde", "numkit/num-traits"]
 # Run the same operations under a counting allocator on the host.
-count = ["numkit/alloc"]
+count = ["numkit/real"]
+
+[[example]]
+name = "exp_series"
+required-features = ["count"]
+
+[[example]]
+name = "rational_reuse"
+required-features = ["count"]
+
+[[example]]
+name = "rational_reductions"
+required-features = ["count"]
+
+[[example]]
+name = "q_conversion"
+required-features = ["count"]
+
+[[example]]
+name = "ball_cost"
+required-features = ["count"]
+
+[[example]]
+name = "wasm_parse"
+path = "../wasm-parse/driver.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "refinement_cost"
+required-features = ["count"]
+
+[[example]]
+name = "measured_odd"
+required-features = ["count"]
+
+[[example]]
+name = "resumption_cost"
+required-features = ["count"]

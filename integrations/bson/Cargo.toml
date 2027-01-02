@@ -1,0 +1,25 @@
+[package]
+name = "numkit-bson"
+version = "0.1.0"
+description = "Lossless BSON Decimal128 fields for numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+serde = ["dep:serde", "bson/serde"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+# bson refuses to build without its compatibility feature.
+bson = { version = "3.1", default-features = false, features = ["compat-3-0-0"] }
+serde = { version = "1", optional = true }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

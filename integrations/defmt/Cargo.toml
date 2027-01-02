@@ -1,0 +1,18 @@
+[package]
+name = "numkit-defmt"
+version = "0.1.0"
+description = "Allocation-free embedded logging of numkit decimal values and conditions"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+defmt = { version = "=1.2.0", default-features = false }
+
+[dev-dependencies]
+defmt = { version = "=1.2.0", features = ["unstable-test"] }

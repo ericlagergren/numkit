@@ -2,17 +2,23 @@ name: Coefficient squares
 on:
   pull_request:
     paths:
-      - src/coeff/radix/square.rs
-      - src/coeff/radix/ntt.rs
-      - src/coeff/convolution.rs
-      - src/coeff/recursive.rs
+      - crates/numkit/src/coeff/radix/square.rs
+      - crates/numkit/src/coeff/radix/ntt.rs
+      - crates/numkit/src/coeff/convolution.rs
+      - crates/numkit/src/coeff/recursive.rs
       - tools/copy-probe.sh
+      - tools/numkit-dir.sh
       - tools/paired.py
       - tools/square-native.rs
       - tools/square-probe.sh
       - .github/workflows/squares.yml
 permissions:
   contents: read
+concurrency:
+  # Pull requests cancel outdated runs. Main keeps the running commit and the
+  # newest waiting one. Scheduled and manual runs never replace each other.
+  group: ${{ github.workflow }}-${{ contains(fromJSON('["push","pull_request"]'), github.event_name) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   native:
     strategy:
@@ -45,7 +51,8 @@ jobs:
           for dir in before after; do
             git -C "$dir" rev-parse HEAD | tee -a machine.txt
             bash after/tools/square-probe.sh "$dir"
-            (cd "$dir" && cargo build --release --locked --features alloc --example square_native)
+            if grep -q '^apd =' "$dir/crates/numkit/Cargo.toml"; then sq_feat=apd; else sq_feat=alloc; fi
+            (cd "$dir" && cargo build --release --locked --features "$sq_feat" --example square_native)
             exe="$dir/target/release/examples/square_native"
             size -A "$exe" > "$dir-size.txt"
             nm -SC "$exe" | awk '/(numkit|decimal)::coeff::/' > "$dir-symbols.txt"

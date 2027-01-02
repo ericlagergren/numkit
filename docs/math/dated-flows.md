@@ -1,0 +1,97 @@
+# Cash flows on irregular dates
+
+With `alloc`, [`Context::xnpv` and `Decimal::xirr`](../../crates/finance/src/cash_flow/dated.rs)
+extend [`npv` and `irr`](cash-flows.md) to dated payments. Pass pairs of a
+date and an amount and a [day count](day-counts.md). There is no default
+convention. The rate r > −1 is an effective annual rate, and
+
+    NPV = c₀ + c₁ / (1 + r)^t₁ + … + cₙ / (1 + r)^tₙ,
+
+where tᵢ is the exact year fraction from the first entry's date to date i.
+The first entry sets the valuation date. The others can be in any order.
+A payment before the first date has a negative time and grows to it.
+Spreadsheet functions that use actual/365 correspond to `Actual365Fixed`.
+
+Special values, rate alignment and flags follow `npv`. If tᵢ = i for each entry starting at zero,
+both methods compute the same exact quotient. For skipped years, insert
+zero payments in the periodic schedule before calling `npv`. A zero rate, or payments all at time zero,
+give the undiscounted sum.
+
+## Which sums are rational
+
+Correct rounding needs to know when the sum is exact or on a midpoint.
+Put q = 1 + r and write every time as kᵢ/D with a common denominator D.
+Let e be the largest divisor of D such that q = sᵉ for a rational s, and
+let m = D/e. Then q^(−kᵢ/D) = s^(−kᵢ/m).
+
+The base s > 0 is not a pth power for any prime p dividing m. Otherwise
+pe would also divide D and q would be a power of degree pe. Therefore
+xᵐ − s is irreducible over the rationals, and the powers s^(−j/m) for
+0 ≤ j < m are linearly independent. Group the payments by j = kᵢ mod m.
+Each group is a rational multiple of s^(−j/m), so
+
+- the sum is rational exactly when every group with j ≠ 0 cancels, and
+- its value is then the group with j = 0.
+
+q is a terminating decimal, so any rational root also terminates. Exact
+root tests for the primes dividing D find s. Horner evaluation in powers of s
+decides each group exactly. A rational sum needs one division in the
+destination context. An exact context rejects an irrational sum, and allows
+exact powers up to allocator and exponent limits.
+
+## Rounding an irrational sum
+
+Enclose q^(−t) = exp(−t ln q) using the directed bounds of
+[`ln_certified`](certified-log.md) and [`exp_certified`](certified-exp.md).
+Near q = 1 with small exponents, split off the undiscounted sum and enclose
+`expm1(−t ln(1 + r))` with `ln_1p_certified` and `exp_m1_certified` to avoid
+cancellation against the constant term. Multiply and add outwards. Round both
+ends of the enclosure in copies of the destination context. Accept a result if
+they agree on it and on the flags, including inexactness, and the result lies
+outside the enclosure. Rounding is monotone, so the enclosed sum rounds to the
+same result. The last condition proves that it is inexact.
+
+Otherwise double the working precision, starting at the destination
+precision plus 20 digits, up to `Context::MAX_PRECISION` and allocator
+capacity. An irrational sum is never exact or a midpoint, so refinement
+decides once precision suffices. If the initial exact test exceeded its soft
+digit budget, retry it with a growing budget alongside refinement so exact
+values and midpoints still resolve. Exhausting `Context::MAX_PRECISION` or
+memory returns a quiet NaN with `INSUFFICIENT_STORAGE`. **Every other result
+is correctly rounded, once, in any rounding mode.**
+
+## Finding a return
+
+`xirr` bisects a bracket of rates as `irr` does. For whole-year times it
+first tries the exact numerator. For fractional times it first tries a
+32-digit enclosure, then checks for a rational sum if the sign is
+undecided. A logarithm that exhausts its precision budget cannot rule
+out an exact root.
+`RootStop::Exact` therefore certifies a return. Otherwise refine the
+enclosure up to `Context::MAX_PRECISION` and allocator capacity, retrying
+the exact test with a growing budget if it exceeded its initial soft
+budget. If the sign remains unknown, stop with `RootStop::UncertainSign`
+and keep the last valid bracket. An unknown sign at an endpoint returns
+`ConversionError::Inexact`.
+
+Several sign changes in the payments can give several returns. As with
+`irr`, use separate brackets. A bracket does not prove that a return is
+unique, and matching signs do not prove that there is none.
+
+Each evaluation takes one logarithm and one exponential per distinct time,
+at each end. Bisection adds about one digit to the growth factor per step.
+
+## Tests
+
+[Tests](../../crates/finance/tests/dated_flows.rs) compare every rounding
+mode at 1, 7, 34 and 70 digits with
+[mpmath references](../../crates/finance/tests/dated_flows.txt) computed at 400
+digits. They cover rates near −1, leap days, unsorted schedules, spans of
+9998 years and brackets around two returns. Whole-year schedules must match
+`npv` and `irr`, including flags. Other cases check perfect powers, midpoints
+and irrational terms that cancel.
+
+```sh
+python3 -B tools/dated_flows.py flows | diff - crates/finance/tests/dated_flows.txt
+cargo test --locked -p numkit-finance --features apd --test dated_flows
+```

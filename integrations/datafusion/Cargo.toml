@@ -1,0 +1,23 @@
+[package]
+name = "numkit-datafusion"
+version = "0.1.0"
+description = "Decimal rounding functions for Apache DataFusion"
+edition.workspace = true
+rust-version = "1.95"
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+numkit-arrow = { path = "../arrow" }
+arrow-array = "=60.3.0"
+arrow-schema = "=60.3.0"
+datafusion-common = { version = "=56.0.0", default-features = false }
+datafusion-expr = { version = "=56.0.0", default-features = false }
+
+[dev-dependencies]
+datafusion = { version = "=56.0.0", default-features = false, features = ["sql"] }
+tokio = { version = "1", features = ["macros", "rt"] }

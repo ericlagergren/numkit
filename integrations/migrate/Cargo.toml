@@ -1,0 +1,24 @@
+[package]
+name = "numkit-migrate"
+version = "0.1.0"
+description = "Exact decimal and rational conversions with numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+rust_decimal = ["dep:rust_decimal", "dep:numkit"]
+bigdecimal = ["dep:bigdecimal", "dep:numkit", "numkit/apd"]
+num-rational = ["dep:num-rational", "dep:num-bigint", "dep:numkit", "numkit/apr"]
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, optional = true }
+rust_decimal = { version = "=1.43.0", default-features = false, optional = true }
+bigdecimal = { version = "=0.4.11", default-features = false, optional = true }
+num-rational = { version = "=0.4.2", default-features = false, features = ["num-bigint"], optional = true }
+num-bigint = { version = "0.4", default-features = false, optional = true }

@@ -1,0 +1,20 @@
+[package]
+name = "numkit-clickhouse"
+version = "0.1.0"
+description = "Checked ClickHouse decimal fields for numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd"] }
+serde = "1"
+
+[dev-dependencies]
+clickhouse = { version = "0.15.3", default-features = false, features = ["test-util"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt"] }

@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+exclude = ["bounds"]
+
+[package]
+name = "numkit-downstream"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+# Test feature unification through a second, independently named dependency.
+bounds = { package = "downstream-bounds", path = "bounds", optional = true }
+json = { package = "serde_json", version = "1", default-features = false, optional = true }
+num-traits = { version = "0.2.19", default-features = false, optional = true }
+numbers = { package = "numkit", path = "../../crates/numkit", default-features = false }
+postcard = { version = "1.1.3", default-features = false, optional = true }
+serde = { version = "1", default-features = false, optional = true }
+
+[features]
+alloc = ["numbers/alloc"]
+apd = ["numbers/apd"]
+default = ["numbers/default"]
+json = ["dep:json", "dep:serde", "numbers/serde_json"]
+large-dpd-tables = ["numbers/large-dpd-tables"]
+num-traits = ["dep:num-traits", "numbers/num-traits"]
+real = ["dep:bounds"]
+serde = ["dep:postcard", "numbers/serde"]
+std = ["numbers/std"]
+wire = ["large-dpd-tables", "num-traits", "serde"]
+
+[[test]]
+name = "consumer"

@@ -1,0 +1,15 @@
+[package]
+name = "numkit-protobuf"
+version = "0.1.0"
+description = "Exact google.type.Decimal messages for numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd"] }
+prost = { version = "0.14", default-features = false, features = ["derive"] }

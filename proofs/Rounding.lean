@@ -14,6 +14,27 @@ theorem nearest_contract (q r d : Nat) (hr : r < d) :
   unfold nearest
   split <;> omega
 
+-- The two rows use even and odd quotients. The columns use proper,
+-- nonzero remainders below, at and above half of four.
+def halfEvenTable : List (List Bool) :=
+  [0, 1].map fun q => [1, 2, 3].map fun r => decide (nearest q r 4 = q + 1)
+
+-- Reading the row by the last decimal digit works for every quotient.
+-- A missing entry would give none, so each lookup must succeed.
+theorem nearest_table (q r d : Nat) :
+    let parity := (q % 10) % 2
+    let side := if 2*r < d then 0 else if 2*r = d then 1 else 2
+    halfEvenTable[parity]?.bind (fun row => row[side]?) =
+      some (decide (nearest q r d = q + 1)) := by
+  dsimp only
+  have hp : (q % 10) % 2 = 0 ∨ (q % 10) % 2 = 1 := by omega
+  rcases hp with h | h <;> rw [h]
+  all_goals
+    split
+    · rw [show nearest q r d = q by unfold nearest; split <;> omega]
+      simp [halfEvenTable, nearest]
+    · split <;> simp [halfEvenTable, nearest] <;> omega
+
 -- k is a positive half-divisor, so the radix divisor is 2*k.
 -- When an additional discarded tail t/d is in [0,1), only the
 -- exact-midpoint case needs to inspect whether this tail is nonzero.
@@ -48,3 +69,6 @@ theorem enclosure (q lo x hi d : Nat) (lower : lo ≤ x) (upper : x ≤ hi)
   omega
 
 end Decimal
+
+-- Regenerate proofs/half_even.inc with lean --run proofs/Rounding.lean.
+def main : IO Unit := IO.println Decimal.halfEvenTable

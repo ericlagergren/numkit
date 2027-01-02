@@ -1,0 +1,15 @@
+[package]
+name = "numkit-rayon"
+version = "0.1.0"
+description = "Parallel decimal batches, exact slice reductions and statistics with numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd", "apr"] }
+rayon = "=1.12.0"

@@ -1,0 +1,26 @@
+[package]
+name = "numkit-arrow"
+version = "0.1.0"
+description = "Exact nullable decimal arrays for numkit and Apache Arrow"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false }
+arrow-array = "=60.3.0"
+arrow-schema = "=60.3.0"
+num-traits = "0.2.19"
+
+[dev-dependencies]
+arrow-buffer = "=60.3.0"
+bytes = "1"
+parquet = { version = "=60.3.0", default-features = false, features = ["arrow"] }
+
+[[bench]]
+name = "columns"
+harness = false

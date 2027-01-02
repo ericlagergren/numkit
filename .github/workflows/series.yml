@@ -1,0 +1,31 @@
+name: Certified series benchmarks
+on:
+  pull_request:
+    paths:
+      - .github/workflows/series.yml
+      - tools/bench-series.sh
+      - tools/bench_series.rs
+      - tools/series-cases.txt
+permissions:
+  contents: read
+concurrency:
+  group: series-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: uname -sm && lscpu && rustc -Vv
+      - run: bash tools/bench-series.sh "$BASE" "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}

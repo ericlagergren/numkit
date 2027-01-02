@@ -1,0 +1,18 @@
+[package]
+name = "numkit-avro"
+version = "0.1.0"
+description = "Exact Avro decimal fields for numkit"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+numkit = { path = "../../crates/numkit", default-features = false, features = ["apd"] }
+apache-avro = { version = "0.23", default-features = false }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
