@@ -899,7 +899,7 @@ fn residual_rounding(
     if skip == 0 {
         // No missing words, so |E|/b < t/10^18.
         let low = residue.by_ref().take(m - 1).fold(0, |acc, word| acc | word);
-        let top = residue.next().unwrap();
+        let top = residue.next()?;
         return Some(match top {
             0 if low == 0 => (Ordering::Equal, 0, Ordering::Equal),
             top if top < radix::BASE / 2 => (Ordering::Greater, 0, Ordering::Less),
@@ -915,7 +915,7 @@ fn residual_rounding(
         .fold(0, |acc, word| acc | word);
     let mut words = [0; 3];
     for word in &mut words[2 - cut.min(2)..] {
-        *word = residue.next().unwrap();
+        *word = residue.next()?;
     }
     let mut top = words[2];
     let mut high_zero = true;
