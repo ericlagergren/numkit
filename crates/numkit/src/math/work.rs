@@ -32,7 +32,6 @@ const PACKED: usize = 34048;
 #[derive(Clone, Copy, Debug)]
 enum Constant {
     /// ln(2)
-    #[cfg(test)]
     Ln2 = 0,
     /// ln(10) / 4
     Ln10 = 1,
@@ -50,6 +49,19 @@ fn packed(which: Constant, bits: usize) -> Option<BigUint> {
     let skip = PACKED.checked_sub(bits)?;
     let tail = data.get(skip / 8..)?;
     Some(BigUint::from_bytes_le(tail) >> (skip % 8))
+}
+
+/// Enclose ln(2) or ln(10) in units of 2^-bits. Directed integer
+/// series in the tests certify the floors stored in the packed file.
+pub(super) fn packed_log_bounds(bits: usize, of_ten: bool) -> Option<(BigUint, BigUint)> {
+    let lo = if of_ten {
+        // The file stores ln(10)/4.
+        packed(Constant::Ln10, bits.checked_add(2)?)?
+    } else {
+        packed(Constant::Ln2, bits)?
+    };
+    let hi = &lo + 1u8;
+    Some((lo, hi))
 }
 
 /// Sum of 1 / ((2k+1) q^(2k+1)) over [lo, hi) as (b, p, t) with value
@@ -132,7 +144,6 @@ fn computed(which: Constant, bits: usize) -> BigUint {
     // smooth denominators. Sixteen guard bits absorb the multipliers.
     let wide = bits + 16;
     let z = match which {
-        #[cfg(test)]
         Constant::Ln2 => {
             atanh_inverse(26, wide) * 18u8 + atanh_inverse(8749, wide) * 8u8
                 - atanh_inverse(4801, wide) * 2u8
@@ -500,7 +511,9 @@ impl CubeRoot for usize {
 mod tests {
     use num_traits::Signed;
 
-    use super::{BigInt, Constant, PACKED, Work, computed, packed};
+    use super::{
+        BigInt, Constant, PACKED, Work, atanh_bounds, computed, packed, packed_log_bounds,
+    };
     use crate::Decimal;
 
     /// The logarithm stays within a few units at every
@@ -541,6 +554,33 @@ mod tests {
                 assert!(d.bits() <= 1, "{which:?} at {bits} bits: {d}");
             }
             assert!(packed(which, PACKED + 1).is_none());
+        }
+    }
+
+    /// Certify every stored bit using the wider integer enclosures of
+    /// ln(2) = 2 atanh(1/3) and ln(10) = 3 ln(2) + 2 atanh(1/9).
+    #[test]
+    fn packed_logarithms_are_directed() {
+        let guard = 64usize;
+        let (a, b) = atanh_bounds(3, PACKED + guard);
+        let (c, d) = atanh_bounds(9, PACKED + guard);
+        let two_lo = a << 1usize;
+        let two_hi = b << 1usize;
+        for (bits, of_ten, drop, lo, hi) in [
+            (PACKED, false, guard, two_lo.clone(), two_hi.clone()),
+            (
+                PACKED - 2,
+                true,
+                guard + 2,
+                3u8 * two_lo + 2u8 * c,
+                3u8 * two_hi + 2u8 * d,
+            ),
+        ] {
+            let (floor, ceil) = packed_log_bounds(bits, of_ten).unwrap();
+            assert_eq!(lo >> drop, floor);
+            assert_eq!(hi >> drop, floor);
+            assert_eq!(ceil, floor + 1u8);
+            assert!(packed_log_bounds(bits + 1, of_ten).is_none());
         }
     }
 }

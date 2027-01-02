@@ -10,7 +10,10 @@ mod plus_one;
 
 use num_integer::Integer;
 
-use super::{finer, work::atanh_bounds};
+use super::{
+    finer,
+    work::{atanh_bounds, packed_log_bounds},
+};
 use crate::{BigInt, BigUint, Context, Decimal, Status, coeff::ten};
 
 /// Enclose 2 atanh(z) in units of 2^-bits for 0 <= z <= 1/3.
@@ -72,25 +75,30 @@ fn reduce(x: &Decimal, places: usize, scale: &BigUint, bits: usize) -> (u32, Big
     (twos, lo, hi)
 }
 
-/// Enclose the result in decimal units of 10^-places. Compute the
-/// constants at the same precision as the argument, without tables.
+/// Enclose the result in decimal units of 10^-places.
 pub(super) fn bounds(x: &Decimal, places: usize, base10: bool) -> (BigInt, BigInt) {
     let scale = ten(places);
     let bits = scale.bits() as usize;
     let k = x.adjusted();
     let (twos, mut lo, mut hi) = reduce(x, places, &scale, bits);
-    let (two_lo, two_hi) = if twos != 0 || k != 0 || base10 {
-        let (a, b) = atanh_bounds(3, bits);
-        (a << 1usize, b << 1usize)
-    } else {
-        (BigUint::ZERO, BigUint::ZERO)
+    let two = || {
+        packed_log_bounds(bits, false).unwrap_or_else(|| {
+            let (a, b) = atanh_bounds(3, bits);
+            (a << 1usize, b << 1usize)
+        })
     };
-    lo += &two_lo * twos;
-    hi += &two_hi * twos;
+    let ln_two = (twos != 0).then(two);
+    if let Some((a, b)) = &ln_two {
+        lo += a * twos;
+        hi += b * twos;
+    }
     let (ten_lo, ten_hi) = if k != 0 || base10 {
-        // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
-        let (a, b) = atanh_bounds(9, bits);
-        (two_lo * 3u8 + (a << 1usize), two_hi * 3u8 + (b << 1usize))
+        packed_log_bounds(bits, true).unwrap_or_else(|| {
+            // 10 = 2^3 * 5/4, and (5/4 - 1)/(5/4 + 1) = 1/9.
+            let (two_lo, two_hi) = ln_two.unwrap_or_else(two);
+            let (a, b) = atanh_bounds(9, bits);
+            (two_lo * 3u8 + (a << 1usize), two_hi * 3u8 + (b << 1usize))
+        })
     } else {
         (BigUint::ZERO, BigUint::ZERO)
     };
