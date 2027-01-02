@@ -86,6 +86,78 @@ fn rounded((neg, n, e): Exact, d: &BigUint, p: usize, mode: Rounding) -> (Decima
     (z, Status::ROUNDED | Status::INEXACT)
 }
 
+#[test]
+fn quotient_columns_guard_carry_and_midpoints() {
+    let check = |n: &BigUint, d: &BigUint, p: usize| {
+        let y = Decimal::from(d.clone());
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, n.clone(), 0).unwrap();
+            for mode in MODES {
+                let mut c = Context::new(p).unwrap().with_rounding(mode);
+                let (want, flags) = rounded((neg, n.clone(), 0), d, p, mode);
+                let got = c.div(&x, &y);
+                assert_eq!(got.total_cmp(&want), Ordering::Equal, "{p} {mode:?}");
+                assert_eq!(c.status(), flags, "{p} {mode:?}");
+            }
+        }
+    };
+    // The near-one case caused a speculative increment past the most
+    // significant word in an earlier quotient-only implementation.
+    for p in [38, 39, 56, 57, 58, 75, 76, 77, 95, 96, 128, 300] {
+        let a = ten(p as i64) * 4u8;
+        let y = &a + 1u8;
+        check(&(&a - 1u8), &y, p);
+        check(&y, &(&a - 1u8), p);
+        let d = ten(p as i64) * 7u8 + 77u8;
+        let mid = (ten(p as i64) * 2u8 + 15u8) * &d;
+        check(&mid, &d, p);
+        check(&(&mid - 1u8), &d, p);
+        check(&(&mid + 1u8), &d, p);
+        check(&(&d * 13u8), &d, p);
+        check(&(&a + 37u8), &d, p);
+    }
+}
+#[test]
+fn columns_wider_than_the_divisor() {
+    use numkit::Scratch;
+
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (width, p) in [(39, 113), (57, 114), (4096, 8192)] {
+        let d = ten(width) * 3u8 + ten(width / 2) * 7u8 + 31u8;
+        let y = Decimal::from(d.clone());
+        for n in [&d / 3u8, &d * 13u8, &d + 1u8, &d * 2u8] {
+            let x = Decimal::from_parts(true, n.clone(), -3).unwrap();
+            for mode in [Rounding::HalfEven, Rounding::Floor] {
+                let (want, flags) = rounded((true, n.clone(), -3), &d, p, mode);
+                let mut c = Context::new(p).unwrap().with_rounding(mode);
+                assert_eq!(
+                    c.div(&x, &y).total_cmp(&want),
+                    Ordering::Equal,
+                    "{width} {p} {mode:?}"
+                );
+                assert_eq!(c.clear_status(), flags, "{width} {p} {mode:?}");
+                c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                assert_eq!(
+                    out.total_cmp(&want),
+                    Ordering::Equal,
+                    "{width} {p} {mode:?}"
+                );
+                assert_eq!(c.status(), flags, "{width} {p} {mode:?}");
+            }
+        }
+    }
+
+    // The coefficient ratio terminates with a preferred exponent.
+    let g = ten(300) + 77u8;
+    let x = Decimal::from(g.clone());
+    let y = Decimal::from(g * 125u8);
+    let mut c = Context::new(600).unwrap();
+    c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+    assert_eq!(out.total_cmp(&"0.008".parse().unwrap()), Ordering::Equal);
+    assert_eq!(c.status(), Status::EMPTY);
+}
+
 /// Exact sum with the preferred exponent.
 fn sum(x: &Exact, y: &Exact, mode: Rounding) -> Exact {
     let e = x.2.min(y.2);

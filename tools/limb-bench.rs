@@ -104,4 +104,49 @@ fn main() {
             c.status()
         );
     }
+    for n in [3, 6, 11, 27, 53, 106, 264, 512, 1023] {
+        rounded(n, n, &mut seed);
+    }
+    for (n, m) in [(216, 432), (2048, 54), (2048, 1000)] {
+        rounded(n, m, &mut seed);
+    }
+}
+
+/// For rounded division, n and m count input and result words respectively.
+fn rounded(n: usize, m: usize, seed: &mut u64) {
+    let x: Decimal = text(n, seed).parse().unwrap();
+    let y: Decimal = text(n, seed).parse().unwrap();
+    let mut c = Context::new(19 * m).unwrap();
+    let count = (350000 / (n * m)).clamp(2, 2048);
+    let (q, t) = timed(count, || c.div(black_box(&x), black_box(&y)));
+    println!(
+        "div,{n},{m},{t:.3},{:x}-{:?}",
+        fingerprint(&q),
+        c.clear_status()
+    );
+
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    let (_, t) = timed(count, || {
+        black_box(c.div_into_with_scratch(&mut out, black_box(&x), black_box(&y), &mut scratch));
+    });
+    println!(
+        "div_scratch,{n},{m},{t:.3},{:x}-{:?}",
+        fingerprint(&out),
+        c.clear_status()
+    );
+
+    if n == m {
+        for (name, a) in [
+            ("div_exact", Context::UNLIMITED.mul(&y, &Decimal::from(13))),
+            ("div_near", Context::UNLIMITED.sub(&y, &Decimal::ONE)),
+        ] {
+            let (q, t) = timed(count, || c.div(black_box(&a), black_box(&y)));
+            println!(
+                "{name},{n},{m},{t:.3},{:x}-{:?}",
+                fingerprint(&q),
+                c.clear_status()
+            );
+        }
+    }
 }

@@ -689,6 +689,25 @@ impl Context {
         let bound = 4 * dy;
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
+        let adjusted = exp + (self.p as i64 + 1 - shift);
+        if !self.exact
+            && self.p > 38
+            && adjusted > self.emin
+            && adjusted < self.emax
+            && adjusted - self.p as i64 + 1 < self.etop()
+            && exp < self.etop()
+            && let Some((less, carry)) =
+                scratch.column_quotient(&mut words, a, b, self.p, |last, half| {
+                    self.rounding.increment(neg, last, half)
+                })
+        {
+            self.flags |= Status::ROUNDED | Status::INEXACT;
+            out.kind = Kind::Finite;
+            out.neg = neg;
+            out.exp = adjusted - i64::from(less) - self.p as i64 + 1 + i64::from(carry);
+            out.coeff = Coeff::pack_reusing(&mut words);
+            return;
+        }
         if !self.exact
             && let Some(q) = scratch.inexact_prefix(&mut words, a, b, shift, self.p + 2)
         {
