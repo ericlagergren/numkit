@@ -4,7 +4,7 @@ use super::{Bin, Context, ConversionError, Decimal, Limits, Small, Total};
 use crate::{
     coeff,
     limbs::{self, Limbs, Tables},
-    reduction::big::bin_key,
+    reduction::big::{bin_key, sum_zero},
 };
 
 /// Exact sum of products of borrowed finite decimals. Neither the
@@ -167,6 +167,20 @@ impl DecimalDot {
     /// Round once and update the context's status. The empty result
     /// is positive zero. The accumulator remains available for reuse.
     pub fn finish_round(&self, cx: &mut Context) -> Decimal {
+        if let State::Inline(state) = &self.state {
+            let (mag, neg) = state.difference();
+            if limbs::is_zero(&mag) {
+                let zero = if state.count == 0 {
+                    Decimal::ZERO
+                } else {
+                    sum_zero(state.signs, state.low, cx.rounding)
+                };
+                return cx.finish(zero, false);
+            }
+            if state.exp == state.low {
+                return cx.finish_dot_limbs(neg, mag, state.exp);
+            }
+        }
         self.total().round(cx)
     }
 
@@ -299,6 +313,18 @@ impl Inline {
         true
     }
 
+    /// The exact sign and magnitude before accounting for zero inputs.
+    const fn difference(&self) -> ([u64; 6], bool) {
+        let [positive, negative] = self.banks;
+        let (mag, neg) = limbs::sub(positive, negative, false);
+        let mag = if neg {
+            limbs::sub(negative, positive, false).0
+        } else {
+            mag
+        };
+        (mag, neg)
+    }
+
     /// Materialize the exact occupied bin and all metadata without replay.
     fn total(&self) -> Total {
         let mut total = Total::new();
@@ -307,13 +333,7 @@ impl Inline {
         total.count = self.count;
         total.signs = self.signs;
         if self.bin_high != i64::MIN {
-            let [positive, negative] = self.banks;
-            let (mag, neg) = limbs::sub(positive, negative, false);
-            let mag = if neg {
-                limbs::sub(negative, positive, false).0
-            } else {
-                mag
-            };
+            let (mag, neg) = self.difference();
             total.key = bin_key(self.exp);
             total.near = Bin {
                 n: coeff::leaf(&mag),
@@ -330,7 +350,8 @@ impl Inline {
 mod tests {
     //! Boundary checks for the inline representation.
 
-    use super::{Context, ConversionError, Decimal, DecimalDot, State};
+    use super::{Context, ConversionError, Decimal, DecimalDot, Small, State};
+    use crate::{MAX_EXPONENT, Rounding, Status};
 
     /// Reject overflowing updates upon reaching the inline count limit.
     #[test]
@@ -363,6 +384,88 @@ mod tests {
         assert!(matches!(dot.state, State::Inline(_)));
         let mut cx = Context::UNLIMITED;
         assert_eq!(dot.finish_round(&mut cx), *one);
+        Ok(())
+    }
+
+    /// Compare binary-bank finalization with the former sparse-total path.
+    #[test]
+    fn finish_inline_rounding() -> Result<(), Box<dyn std::error::Error>> {
+        let modes = [
+            Rounding::HalfEven,
+            Rounding::HalfUp,
+            Rounding::HalfDown,
+            Rounding::HalfCeiling,
+            Rounding::HalfFloor,
+            Rounding::Down,
+            Rounding::Up,
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::ZeroFiveUp,
+        ];
+        let mut state = 1u128;
+        let mut next = || {
+            state = state
+                .wrapping_mul(0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645)
+                .wrapping_add(1);
+            state
+        };
+        let mut streams = vec![DecimalDot::new()];
+        for (exp, spread, n) in [
+            (0, 0, 1),
+            (-34, 0, 12),
+            (-34, 5, 12),
+            (-45, 19, 12),
+            (-115, 19, 12),
+            (MAX_EXPONENT, 0, 5),
+            (-MAX_EXPONENT, 0, 5),
+        ] {
+            for width in [16, 19, 34, 39] {
+                let mut dot = DecimalDot::new();
+                for i in 0..n {
+                    let limit = 10u128.checked_pow(width).unwrap_or(u128::MAX);
+                    let left = Decimal::raw(i % 3 == 0, Small(next() % limit), exp);
+                    let right = Decimal::raw(i % 4 == 0, Small(next() % limit), i % (spread + 1));
+                    dot.add_product(&left, &right)?;
+                }
+                assert!(matches!(dot.state, State::Inline(_)));
+                streams.push(dot);
+            }
+        }
+        for (a, b) in [
+            ("-0.000", "-0"),
+            ("1.23450", "-1.2345"),
+            ("-1.23500e-80", "0e-1000"),
+            ("12345678901234567890123456789012345000", "0"),
+            ("12345678901234567890123456789012345000", "0.00000"),
+            ("99999999999999999999999999999999999999", "1"),
+        ] {
+            let mut dot = DecimalDot::new();
+            dot.add_product(&a.parse()?, &Decimal::ONE)?;
+            dot.add_product(&b.parse()?, &Decimal::ONE)?;
+            streams.push(dot);
+        }
+        for dot in streams {
+            for mode in modes {
+                for p in [1, 16, 34, 38, 39, 70, 71] {
+                    for mut cx in [
+                        Context::UNLIMITED,
+                        Context::new(p)?,
+                        Context::new(p)?.with_exponents(-7, 7)?.with_clamp(true),
+                    ] {
+                        cx.rounding = mode;
+                        cx.raise(Status::DIVISION_BY_ZERO);
+                        let mut reference = cx;
+                        let expected = dot.total().round(&mut reference);
+                        let actual = dot.finish_round(&mut cx);
+                        assert!(
+                            actual.total_cmp(&expected).is_eq(),
+                            "{actual:?} vs {expected:?}"
+                        );
+                        assert_eq!(cx.status(), reference.status());
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

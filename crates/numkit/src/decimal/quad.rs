@@ -735,12 +735,17 @@ impl Context {
     /// Round the product of two inline coefficients in two limbs.
     #[inline]
     fn product_pair(&mut self, neg: bool, a: u128, b: u128, exp: i64) -> Option<Decimal> {
-        use double::{CUT, DIGITS, TEN};
         let m = limbs::mul::<2>(limbs::unpair(a), limbs::unpair(b));
         if is_zero(&m.1) {
             return None;
         }
-        // A four-limb product with a nonzero high half has at least 39 digits.
+        self.seal_pair(neg, m, exp)
+    }
+
+    /// Round a coefficient of at least 39 digits to at most 38 digits.
+    #[inline]
+    fn seal_pair(&mut self, neg: bool, m: limbs::Pair<2>, exp: i64) -> Option<Decimal> {
+        use double::{CUT, DIGITS, TEN};
         let len = digits(m, TEN);
         let places = len - self.p;
         let adjusted = exp + len as i64 - 1;
@@ -775,6 +780,26 @@ impl Context {
             }
         }
         Some(Decimal::raw(neg, Small(limbs::pair(q)), exp))
+    }
+
+    /// Round the exact difference of the inline dot banks before converting
+    /// to decimal limbs. Six binary limbs hold at most 116 decimal digits.
+    pub(crate) fn finish_dot_limbs(&mut self, neg: bool, words: [u64; 6], exp: i64) -> Decimal {
+        let [a, b, c, d, e, f] = words;
+        if c | d | e | f == 0 {
+            return self.finish(Decimal::raw(neg, Small(limbs::pair([a, b])), exp), false);
+        }
+        if self.short() {
+            let z = if self.p <= PAIR && e | f == 0 {
+                self.seal_pair(neg, ([a, b], [c, d]), exp)
+            } else {
+                self.seal(neg, ([a, b, c, d], [e, f, 0, 0]), exp, false)
+            };
+            if let Some(z) = z {
+                return z;
+            }
+        }
+        self.finish(Decimal::raw(neg, crate::coeff::leaf(&words), exp), false)
     }
 
     /// Divide nonzero numbers with the scaling of the general path.
