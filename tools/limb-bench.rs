@@ -121,6 +121,10 @@ fn main() {
         (1216, 1216),
         (4096, 4096),
         (10_000, 3072),
+        // All three lengths have 54 words, with 1, 9 and 17 digits
+        // in the leading word at 1008, 1016 and 1024 digits respectively.
+        (1008, 34),
+        (1016, 34),
     ] {
         fused(digits, p, &mut seed);
     }
@@ -184,7 +188,7 @@ fn fused(digits: usize, p: usize, seed: &mut u64) {
         ("fma_tiny", Decimal::new(-1, 10_000)),
         ("fma_cancel", product.clone().with_sign(true)),
     ];
-    if (digits, p) == (1024, 34) {
+    if p == 34 && digits >= 1008 {
         // Cancel a known prefix, including depths beyond the retry budget.
         for (name, width) in [
             ("fma_cancel_20", 20),
