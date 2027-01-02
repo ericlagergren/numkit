@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 #[cfg(has_allocator_api)]
 use super::Allocator;
 use super::{SHIFTS, Scratch, TEN, Vec, split, update, update_in};
-use crate::coeff::radix;
+use crate::coeff::radix::{self, ntt::MiddleSpectra};
 
 /// Read digits from the top of a magnitude, highest word first. The first
 /// word takes `first` digits (0..=19), every other one 19.
@@ -153,6 +153,14 @@ fn certified_columns(
     Some(())
 }
 
+/// Per-call transform data for a split of the quotient.
+struct MiddlePlan<'a> {
+    /// Existing multiplication roots, empty when streamed.
+    roots: &'a [u64],
+    /// Share the divisor prefix when both children have the same width.
+    spectra: MiddleSpectra<'a>,
+}
+
 /// Compute an exact high quotient before multiplying just its middle
 /// band by the divisor. At entry, the omitted rows cost at most base*B
 /// in the last place of u. A split adds one omitted fraction per high
@@ -162,7 +170,7 @@ fn split_columns(
     d: &[u64],
     q: &mut [u64],
     base: usize,
-    roots: &[u64],
+    plan: MiddlePlan<'_>,
     work: &mut [u64],
     half: Option<&mut Ordering>,
 ) -> Option<()> {
@@ -172,10 +180,38 @@ fn split_columns(
     }
     let h = k.div_ceil(2);
     let m = k - h;
+    // The two half-size middle products use exactly the same divisor
+    // prefix for even k. Keep its spectra alive across the parent product
+    // only if a larger ancestor supplied enough spare workspace.
+    let roots = plan.roots;
+    let cache = if h == m && m >= COLUMN_SPLIT {
+        let need = 3 * radix::ntt::middle_len(m);
+        if work.len() >= split_space(k, roots) + need {
+            need
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    let (work, cache) = work.split_at_mut(work.len() - cache);
     let (low, high) = q.split_at_mut(m);
-    split_columns(&u[..h + 2], &d[..h + 1], high, base, roots, work, None)?;
+    let spectra = if cache.is_empty() {
+        MiddleSpectra::Transient
+    } else {
+        MiddleSpectra::Save(cache)
+    };
+    split_columns(
+        &u[..h + 2],
+        &d[..h + 1],
+        high,
+        base,
+        MiddlePlan { roots, spectra },
+        work,
+        None,
+    )?;
     let (rest, subwork) = work.split_at_mut(m + 2);
-    radix::ntt::middle(rest, high, d, roots, subwork);
+    radix::ntt::middle(rest, high, d, roots, subwork, plan.spectra);
     // The high quotient is certified, so the exact shifted remainder
     // is below B*floor(D). The omitted rows cost less than (base+h)B
     // low units. Both the exact and computed values fit this window.
@@ -184,7 +220,20 @@ fn split_columns(
         (*word, borrow) = radix::sub(x, *word, borrow);
     }
     rest.reverse();
-    split_columns(rest, &d[..m + 1], low, base + h, roots, subwork, half)
+    let spectra = if cache.is_empty() {
+        MiddleSpectra::Transient
+    } else {
+        MiddleSpectra::Reuse(cache)
+    };
+    split_columns(
+        rest,
+        &d[..m + 1],
+        low,
+        base + h,
+        MiddlePlan { roots, spectra },
+        subwork,
+        half,
+    )
 }
 
 /// Resolve a close midpoint one word further down, without another division.
@@ -294,7 +343,18 @@ fn column_split_accepts_a_high_midpoint() {
     radix::ntt::prepare(&mut roots);
     let mut work = alloc::vec![0; 3 * (h + 2) + 2 * k];
     assert_eq!(
-        split_columns(&u, &d, &mut q, 0, &roots, &mut work, Some(&mut half)),
+        split_columns(
+            &u,
+            &d,
+            &mut q,
+            0,
+            MiddlePlan {
+                roots: &roots,
+                spectra: MiddleSpectra::Transient
+            },
+            &mut work,
+            Some(&mut half)
+        ),
         Some(()),
     );
     assert_eq!(q, want);
@@ -381,7 +441,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         // if any digit or the midpoint needs the general divider.
         out.resize(k, 0);
         let mut side = Ordering::Equal;
-        let side = split_columns(u, d, out, 0, roots, work, Some(&mut side)).and_then(|()| {
+        let side = split_columns(
+            u,
+            d,
+            out,
+            0,
+            MiddlePlan {
+                roots,
+                spectra: MiddleSpectra::Transient,
+            },
+            work,
+            Some(&mut side),
+        )
+        .and_then(|()| {
             if side != Ordering::Equal {
                 return Some(side);
             }
