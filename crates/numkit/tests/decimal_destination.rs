@@ -258,6 +258,73 @@ fn transform_products_with_reused_destinations() {
 }
 
 #[test]
+fn long_fma_matches_exact_sum_rounded_once() -> Result<(), Box<dyn std::error::Error>> {
+    let wide = Context::DECIMAL128;
+    let narrow = wide.with_exponents(-49, 49)?;
+    let x: Decimal = "12345678901234567890123456789012345678901234567890".parse()?;
+    let y = Decimal::from(7);
+    let one = Decimal::ONE;
+    let thousand: Decimal = "9876543210".repeat(102).parse()?;
+    let other: Decimal = "9876543201".repeat(102).parse()?;
+    let shifted: Decimal = "-98765432109876543210987654321098765432109876543210e40".parse()?;
+    let large_addend: Decimal =
+        "98765432109876543210987654321098765432109876543210e1990".parse()?;
+    let nearly_cancel: Decimal = "-12345678901234567890123456789012345678901234567889".parse()?;
+    let midpoint: Decimal = "12345678901234567890123456789012344999999999999999".parse()?;
+    let carry: Decimal = "99999999999999999999999999999999996999999999999999".parse()?;
+    let tiny: Decimal = "12345678901234567890123456789012345678901234567890e-100".parse()?;
+    let cases = [
+        (wide, &x, &y, &Decimal::from(3)),
+        (wide, &x, &y, &shifted),
+        // The aligned heads sum to 39 digits, beyond the range of i128.
+        (wide, &thousand, &other, &large_addend),
+        // Cancellation exposes the low digits of the product.
+        (wide, &x, &one, &-&x),
+        (wide, &x, &one, &nearly_cancel),
+        // Exact midpoint and a carry from 34 nines into the next decade.
+        (wide, &midpoint, &one, &one),
+        (wide, &carry, &one, &one),
+        // The carry overflows a narrower context. Tiny results take a wider cut.
+        (narrow, &carry, &one, &one),
+        (narrow, &tiny, &one, &"1e-151".parse()?),
+    ];
+    let mut scratch = Scratch::new();
+    let mut out = thousand.clone();
+    for (context, x, y, z) in cases {
+        for mode in [
+            Rounding::HalfEven,
+            Rounding::HalfUp,
+            Rounding::HalfDown,
+            Rounding::HalfCeiling,
+            Rounding::HalfFloor,
+            Rounding::Ceiling,
+            Rounding::Floor,
+            Rounding::ZeroFiveUp,
+            Rounding::Down,
+            Rounding::Up,
+        ] {
+            let exact = Context::UNLIMITED.with_rounding(mode).fma(x, y, z);
+            let mut reference = context.with_rounding(mode);
+            reference.raise(Status::DIVISION_BY_ZERO);
+            let mut returning = reference;
+            let mut destination = reference;
+            let expected = reference.round(&exact);
+
+            assert_eq!(returning.fma(x, y, z).total_cmp(&expected), Ordering::Equal);
+            assert_eq!(
+                destination
+                    .fma_into_with_scratch(&mut out, x, y, z, &mut scratch)
+                    .total_cmp(&expected),
+                Ordering::Equal
+            );
+            assert_eq!(returning.status(), reference.status());
+            assert_eq!(destination.status(), reference.status());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_remainder_matches_exact_division() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::default();
