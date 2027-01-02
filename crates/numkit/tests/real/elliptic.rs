@@ -385,7 +385,7 @@ fn incomplete_signed_zero_and_true_underflow() -> Result {
 }
 
 #[test]
-fn incomplete_tiny_corrections_and_scalar_refusal() -> Result {
+fn incomplete_tiny_corrections() -> Result {
     let x = D::new(1, 3000);
     let phi = ball(x.clone(), D::ZERO)?;
     let half = ball(D::new(5, 1), D::ZERO)?;
@@ -400,9 +400,13 @@ fn incomplete_tiny_corrections_and_scalar_refusal() -> Result {
     assert_eq!(defined(n.elliptic_pi_inc_at(&phi, &neg, 17)?)?, above);
     let almost: D = format!("0.{}e-400", "9".repeat(300)).parse()?;
     let hard = ball(almost, D::ZERO)?;
+    // F(φ, 1) = φ + φ³/6 + … lies strictly below 10⁻⁴⁰⁰.
+    let mut cx = Context::new(34)?;
+    let ceiling = D::new(1, 400);
+    let expected = Bounds::new(cx.next_minus(&ceiling), ceiling)?;
     assert_eq!(
-        hard.elliptic_f_at(&ball(D::ONE, D::ZERO)?, 34),
-        Err(RealError::Limit)
+        defined(hard.elliptic_f_at(&ball(D::ONE, D::ZERO)?, 34)?)?,
+        expected
     );
     Ok(())
 }
