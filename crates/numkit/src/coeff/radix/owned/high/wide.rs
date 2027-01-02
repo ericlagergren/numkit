@@ -18,7 +18,9 @@ use crate::{
 const LEAF: usize = 96;
 /// Leave the exact algorithms selected outside the measured band.
 const MIN_PRODUCT: usize = 160;
+/// Smallest input width for the recursive square.
 const MIN_SQUARE: usize = 128;
+/// Upper end of the sampled balanced widths, before padding.
 const MAX_WIDTH: usize = 768;
 /// An error below nB in the retained units should consume less than
 /// one percent of even the smallest guard interval.
@@ -114,7 +116,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 }
 
 /// Decimal digits of a nonzero, normalized coefficient.
-fn digits(words: &[u64]) -> usize {
+const fn digits(words: &[u64]) -> usize {
     19 * (words.len() - 1) + 1 + words[words.len() - 1].ilog10() as usize
 }
 
@@ -142,13 +144,13 @@ fn certify(lower: &[u64], precision: usize, error: usize) -> Option<(usize, bool
 }
 
 /// A square has one cross child and can use a smaller exact top block.
-fn top_width(n: usize, square: bool) -> usize {
+const fn top_width(n: usize, square: bool) -> usize {
     let percent = if square { 60 } else { 67 };
     n * percent / 100
 }
 
 /// The exact top and the single reusable cross buffer have disjoint lives.
-fn workspace(n: usize, is_square: bool) -> usize {
+const fn workspace(n: usize, is_square: bool) -> usize {
     if n <= LEAF {
         return 0;
     }
@@ -159,7 +161,8 @@ fn workspace(n: usize, is_square: bool) -> usize {
     } else {
         space(top)
     };
-    exact.max(2 * low + workspace(low, false))
+    let cross = 2 * low + workspace(low, false);
+    if exact > cross { exact } else { cross }
 }
 
 /// Write a lower approximation in out[c..], where c = n-2. Its value
@@ -209,12 +212,14 @@ fn write<const SQUARE: bool>(out: &mut [u64], a: &[u64], b: &[u64], work: &mut [
     }
 }
 
+/// Recurse on the low words of a and the highest words of b.
 fn wing(out: &mut [u64], a: &[u64], b: &[u64], k: usize, cross: &mut [u64], work: &mut [u64]) {
     let low = a.len() - k;
     write::<false>(cross, &a[..low], &b[k..], work);
     add_wing(out, a, b, k, &cross[low - 2..]);
 }
 
+/// Add one cross product and the single pair just outside the child.
 fn add_wing(out: &mut [u64], a: &[u64], b: &[u64], k: usize, cross: &[u64]) {
     let low = a.len() - k;
     let (hi, lo) = split(mul(a[low - 1], b[k - 1]));
@@ -233,6 +238,7 @@ mod tests {
     };
     use crate::{BigUint, coeff::radix::BASE};
 
+    /// Convert a limb slice for comparison with the integer oracle.
     fn integer(words: &[u64]) -> BigUint {
         words
             .iter()
