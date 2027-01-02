@@ -1,16 +1,13 @@
-//! A single range check per block lets the compiler vectorize the row loop.
-//! For example, `mul_block` bounds all products from the two largest bit
-//! widths. Those widths can come from different rows, so a failed check
-//! triggers a retry in smaller groups. Returning `None` before writing any
-//! results lets the scalar method locate the first actual error.
-//!
-//! The checks and tail padding cost time on small batches. For Fixed64
-//! `mul_to` at 1,024 rows, scalar and batch took 4.13 and 3.27 ns/row.
-//! At seven rows they took 9.06 and 11.08 ns/row. These are medians of
-//! three runs of `cargo bench --locked --bench batch` at e93fc21 with
-//! Rust 1.101.0 on one pinned x86-64 AMD EPYC 9V74 virtual CPU.
+//! Fixed-size blocks let the compiler vectorize the row loop. A rejected
+//! block leaves the destination untouched so a smaller group or the scalar
+//! method can locate the first actual error. Fixed64 products instead use
+//! the overflow flag to choose the intermediate width for each row.
 
-use crate::{ConversionError, Fixed32, Fixed64, Fixed128, Rounding};
+use super::BatchError;
+use crate::{
+    ConversionError, Fixed32, Fixed64, Fixed128, Rounding,
+    limbs::{Divisor, divide_power},
+};
 
 /// A power of ten in a word, or zero outside `0..=18` places. This leaves
 /// room to add a divisor to a 63-bit product.
@@ -60,7 +57,7 @@ impl Offset {
         })
     }
 
-    /// Round a magnitude below 2^63. The caller passes a constant divisor
+    /// Round a magnitude at most 2^63. The caller passes a constant divisor
     /// so that the division becomes a multiplication.
     #[inline(always)]
     const fn divide(self, m: u64, d: u64, negative: bool) -> u64 {
@@ -72,24 +69,122 @@ impl Offset {
         let q = n / d;
         q - (self.even && q * d == n) as u64 * (q & 1)
     }
+
+    /// The magnitude of MIN casts back to MIN for a divisor of one.
+    #[inline(always)]
+    const fn signed(self, p: i64, d: u64) -> i64 {
+        let q = self.divide(p.unsigned_abs(), d, p < 0) as i64;
+        if p < 0 { q.wrapping_neg() } else { q }
+    }
+
+    /// The divisor and its reciprocal are known at compile time. The
+    /// product, aligned addend and offset together fit in 128 bits.
+    #[inline(always)]
+    const fn wide<const OUT: i16>(
+        self,
+        p: i128,
+        divisor: &Divisor<1>,
+    ) -> Result<Fixed64<OUT>, ConversionError> {
+        let [d] = divisor.power;
+        let offset = if p < 0 { self.negative } else { self.positive };
+        let n = p.unsigned_abs() + offset as u128;
+        let hi = (n >> 64) as u64;
+        if hi >= d {
+            return Err(ConversionError::Range);
+        }
+        let ([q], [rem]) = divide_power(([n as u64], [hi]), divisor);
+        // The remainder is shifted by the normalization of the divisor.
+        // Only zero matters when undoing an odd half-even tie.
+        let q = (q - (self.even && rem == 0) as u64 * (q & 1)) as i128;
+        Fixed64::narrow(if p < 0 { -q } else { q })
+    }
 }
 
-/// Kernels that change the scale.
-macro_rules! scales {
-    ($t:ident, $n:ty, $u:ty) => {
+/// A power with a precomputed reciprocal, limited to the same cuts as
+/// the word path so the offset always fits alongside a signed magnitude.
+const fn product_divisor(cut: i32) -> Option<Divisor<1>> {
+    if cut >= 0 && cut <= 18 {
+        Divisor::power(cut as u32)
+    } else {
+        None
+    }
+}
+
+impl<const S: i16> Fixed64<S> {
+    /// A signed word multiply checks the width while computing the product.
+    /// Only a row that overflows needs the full 128-bit intermediate.
+    pub(super) fn mul_rows<const B: i16, const OUT: i16>(
+        a: &[Self],
+        b: &[Fixed64<B>],
+        out: &mut [Fixed64<OUT>],
+        mode: Rounding,
+    ) -> Result<(), BatchError> {
+        let divisor = const { product_divisor(S as i32 + B as i32 - OUT as i32) };
+        if let Some(divisor) = divisor
+            && let Some(offset) = Offset::new(divisor.power[0], mode)
+        {
+            rows!(out; a => x, b => y; match x.raw().checked_mul(y.raw()) {
+                Some(p) => Ok(Fixed64::from_raw(offset.signed(p, divisor.power[0]))),
+                None => offset.wide(i128::from(x.raw()) * i128::from(y.raw()), &divisor),
+            })
+        } else {
+            rows!(out; a => x, b => y; x.checked_mul_to(y, mode))
+        }
+    }
+
+    /// Fuse a × b + c with one rounding per row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a length mismatch or the first scalar error. See [crate::batch].
+    pub fn batch_mul_add(
+        a: &[Self],
+        b: &[Self],
+        c: &[Self],
+        out: &mut [Self],
+        mode: Rounding,
+    ) -> Result<(), BatchError> {
+        let divisor = const { product_divisor(S as i32) };
+        if let Some(divisor) = divisor
+            && let Some(offset) = Offset::new(divisor.power[0], mode)
+        {
+            let [d] = divisor.power;
+            rows!(out; a => x, b => y, c => z; {
+                // |x*y| <= 2^126 and |z*d| <= 2^63 * 10^18 < 2^123.
+                let sum = i128::from(x.raw()) * i128::from(y.raw())
+                    + i128::from(z.raw()) * i128::from(d);
+                match i64::try_from(sum) {
+                    Ok(p) => Ok(Self::from_raw(offset.signed(p, d))),
+                    Err(_) => offset.wide(sum, &divisor),
+                }
+            })
+        } else {
+            rows!(out; a => x, b => y, c => z; x.checked_mul_add(y, z, mode))
+        }
+    }
+
+    /// Dropping places cannot overflow, so write each result directly.
+    pub(super) fn rescale_rows<const OUT: i16>(
+        a: &[Self],
+        out: &mut [Fixed64<OUT>],
+        mode: Rounding,
+    ) -> Result<(), BatchError> {
+        let d = const { power(S as i32 - OUT as i32) };
+        if let Some(offset) = Offset::new(d, mode) {
+            rows!(out; a => x; Ok(Fixed64::from_raw(offset.signed(x.raw(), d))))
+        } else if OUT > S {
+            blocks!(out; a => x; Self::rescale_block(x, mode); x.checked_rescale(mode))
+        } else {
+            rows!(out; a => x; x.checked_rescale(mode))
+        }
+    }
+}
+
+/// Products that benefit from checking the whole block.
+macro_rules! products {
+    ($t:ident, $n:ty) => {
         #[expect(clippy::indexing_slicing, reason = "every array and loop has N rows")]
         impl<const S: i16> $t<S> {
-            /// Bits that hold every magnitude in the block.
-            #[inline(always)]
-            const fn magnitude_bits<const N: usize>(a: &[Self; N]) -> u32 {
-                let (mut all, mut i) = (0, 0);
-                while i < N {
-                    all |= a[i].raw().unsigned_abs();
-                    i += 1;
-                }
-                <$u>::BITS - all.leading_zeros()
-            }
-
             /// Multiply if every product stays below 2^63 before rounding.
             pub(super) const fn mul_block<const B: i16, const OUT: i16, const N: usize>(
                 a: &[Self; N],
@@ -119,6 +214,28 @@ macro_rules! scales {
                 }
                 if lost { None } else { Some(out) }
             }
+        }
+    };
+}
+
+products!(Fixed32, i32);
+products!(Fixed128, i128);
+
+/// Kernels that change the scale.
+macro_rules! scales {
+    ($t:ident, $n:ty, $u:ty) => {
+        #[expect(clippy::indexing_slicing, reason = "every array and loop has N rows")]
+        impl<const S: i16> $t<S> {
+            /// Bits that hold every magnitude in the block.
+            #[inline(always)]
+            const fn magnitude_bits<const N: usize>(a: &[Self; N]) -> u32 {
+                let (mut all, mut i) = (0, 0);
+                while i < N {
+                    all |= a[i].raw().unsigned_abs();
+                    i += 1;
+                }
+                <$u>::BITS - all.leading_zeros()
+            }
 
             /// Round to fewer places, or append zeros that cannot overflow.
             pub(super) const fn rescale_block<const OUT: i16, const N: usize>(
@@ -127,11 +244,10 @@ macro_rules! scales {
             ) -> Option<[$t<OUT>; N]> {
                 let d = const { power(S as i32 - OUT as i32) };
                 let factor = const { power(OUT as i32 - S as i32) };
-                let bits = Self::magnitude_bits(a);
                 let mut out = [$t::<OUT>::ZERO; N];
                 let mut i = 0;
                 if let Some(offset) = Offset::new(d, mode)
-                    && bits <= 63
+                    && (<$n>::BITS <= 64 || Self::magnitude_bits(a) <= 63)
                 {
                     while i < N {
                         let x = a[i].raw();
@@ -141,7 +257,9 @@ macro_rules! scales {
                         out[i] = $t::from_raw(if x < 0 { q.wrapping_neg() } else { q });
                         i += 1;
                     }
-                } else if factor != 0 && bits + u64::BITS - factor.leading_zeros() < <$n>::BITS {
+                } else if factor != 0
+                    && Self::magnitude_bits(a) + u64::BITS - factor.leading_zeros() < <$n>::BITS
+                {
                     while i < N {
                         out[i] = $t::from_raw(a[i].raw() * factor as $n);
                         i += 1;

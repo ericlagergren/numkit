@@ -244,7 +244,7 @@ fn failed_row() {
     }
 }
 
-/// Products on both sides of 2^63, where the fast path must stop.
+/// Products on both sides of the signed word boundary.
 #[test]
 fn product_limit() {
     fn check<const S: i16, const OUT: i16>(a: i64, b: i64) {
@@ -265,6 +265,61 @@ fn product_limit() {
             check::<18, 0>(a, b);
             check::<19, 0>(a, b);
         }
+    }
+}
+
+/// Multiplication by 0.25 makes every fourth coefficient a tie. Cover
+/// both quotient parities and signs with products wider than one word.
+#[test]
+fn wide_products_round_once_and_stop_at_overflow() {
+    type F = Fixed64<2>;
+    let mut a = [F::ZERO; 72];
+    let mut b = [F::from_raw(25); 72];
+    for (i, x) in a.iter_mut().enumerate() {
+        *x = F::from_raw(if i % 2 == 0 {
+            i64::MIN + (i / 2) as i64
+        } else {
+            i64::MAX - (i / 2) as i64
+        });
+    }
+    b[0] = F::from_raw(100); // Exactly MIN after rounding.
+    b[1] = F::from_raw(100); // Exactly MAX.
+    b[31] = F::from_raw(1); // The narrow path between wide products.
+    a[65] = F::MIN;
+    b[65] = F::from_raw(-100);
+    for mode in MODES {
+        let mut out = [F::from_raw(-9); 72];
+        assert_eq!(
+            F::batch_mul(&a, &b, &mut out, mode),
+            Err(BatchError::Row {
+                index: 65,
+                error: ConversionError::Range,
+            })
+        );
+        for i in 0..65 {
+            assert_eq!(Ok(out[i]), a[i].checked_mul(b[i], mode), "{mode:?} at {i}");
+        }
+        assert_eq!(out[65..], [F::from_raw(-9); 7]);
+    }
+}
+
+/// The product may overflow before cancellation. Ties depend on the sign
+/// and parity of the sum, including when the addend changes the sign.
+#[test]
+fn fused_wide_cancellation_and_rounding() {
+    type F = Fixed64<2>;
+    let a = [i64::MAX, i64::MIN, 1, -1, i64::MAX, i64::MIN, 1].map(F::from_raw);
+    let b = [200, -100, 50, 50, 50, 200, 1].map(F::from_raw);
+    let c = [i64::MIN, -1, -1, 1, -5, i64::MAX, 0].map(F::from_raw);
+    for mode in MODES {
+        let mut out = [F::from_raw(-17); 7];
+        let result = F::batch_mul_add(&a, &b, &c, &mut out, mode);
+        let (expected, error) =
+            scalar((0..a.len()).map(|i| a[i].checked_mul_add(b[i], c[i], mode)));
+        assert_eq!(expected.len(), 5);
+        assert_eq!(result.err(), error);
+        assert_eq!(out[..5], expected);
+        assert_eq!(out[5..], [F::from_raw(-17); 2]);
     }
 }
 
@@ -322,7 +377,7 @@ fn sum_tail_commits_only_rows_before_the_first_overflow() {
     macro_rules! check {
         ($fixed:ty) => {{
             type T = $fixed;
-            for head in [0, 8, 64, 72] {
+            for head in [0, 8, 32, 40, 64, 72] {
                 for tail in 0..8 {
                     let n = head + tail;
                     let b = vec![T::from_raw(1); n];

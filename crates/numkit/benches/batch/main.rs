@@ -8,7 +8,7 @@ mod measure;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("operation,rows,median_ns_per_row");
     // Compare short slices and partial blocks with their full-block neighbors.
-    for n in [1, 7, 8, 64, 65, 71, 72, 1024, 65537] {
+    for n in [1, 7, 8, 31, 32, 33, 64, 65, 71, 72, 1024, 65537] {
         let mut a: Vec<_> = (0..n)
             .map(|i| Fixed64::<3>::from_raw(i as i64 - 345))
             .collect();
@@ -42,8 +42,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         })?;
         assert_eq!(out, expected);
-        // Contrast an occasional wide product with a column that always
-        // needs the scalar path. Both results fit after rounding.
+        measure::run("scalar_mul_add", n, || {
+            for ((x, y), slot) in black_box(&b).iter().zip(black_box(&b)).zip(&mut expected) {
+                *slot = x.checked_mul_add(*y, *x, mode)?;
+            }
+            black_box(&expected);
+            Ok(())
+        })?;
+        measure::run("batch_mul_add", n, || {
+            Fixed64::batch_mul_add(black_box(&b), black_box(&b), black_box(&b), &mut out, mode)?;
+            black_box(&out);
+            Ok(())
+        })?;
+        assert_eq!(out, expected);
+        // Contrast an occasional wide product with a column of wide
+        // products. Both results fit after rounding.
         if n >= 64 {
             for (label, stride) in [("batch_mul_to_wide_row", 64), ("batch_mul_to_all_wide", 1)] {
                 for x in a.iter_mut().step_by(stride) {

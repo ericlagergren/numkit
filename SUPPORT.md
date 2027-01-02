@@ -3173,9 +3173,12 @@ and `batch_mul_add`. Pass the mode last when rounding. `Fixed*` and
 `Fixed32`, `Fixed64` and `Fixed128` offer `batch_sum`, checking only
 the final total. BID and DPD arithmetic methods use the `_round` suffix.
 
-For `Fixed32`, `Fixed64` and `Fixed128`, multiplication and rescaling retry
-rejected 64-row blocks in groups of eight. A wide intermediate in one
-group leaves the other groups eligible for the fast path.
+For `Fixed64` products that drop up to 18 decimal places, a row that
+overflows a signed word uses a 128-bit intermediate. Neighboring rows
+keep their own fast path. Fused multiply-add rounds only after adding
+the aligned third operand. Other scales and rounding with `ZeroFiveUp`
+use the scalar methods. Run `cargo bench -p numkit --bench batch` to
+compare short slices, ordinary products and columns with wide products.
 
 ### Batch parsing
 

@@ -139,11 +139,14 @@ macro_rules! blocks {
         }
         let mut dst = $out;
         $(let mut $input = $input;)+
-        blocks!(@pass 64, len; dst; $($input => $x),+; $block; $op);
+        blocks!(@large $($tail)?; len; dst; $($input => $x),+; $block; $op);
         blocks!(@pass 8, len; dst; $($input => $x),+; $block; $op);
         blocks!(@tail $($tail)?; len; dst; $($input => $x),+; $block; $op);
         Ok(())
     }};
+    // Sums need fewer live inputs per block to avoid spilling results.
+    (@large scalar; $($args:tt)*) => { blocks!(@pass 32, $($args)*); };
+    (@large; $($args:tt)*) => { blocks!(@pass 64, $($args)*); };
     // Addition and subtraction need only a checked word operation per row.
     (@tail scalar; $len:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
         let start = $len - $dst.len();
@@ -193,7 +196,7 @@ macro_rules! blocks {
         $(let mut $input = $x.as_slice();)+
         blocks!(@pass 8, end; dst; $($input => $x),+; $block; $op);
     }};
-    (@retry 8, $start:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
+    (@retry $size:tt, $start:ident; $dst:ident; $($input:ident => $x:ident),+; $block:expr; $op:expr) => {{
         $(let $input = $x;)+
         rows!(@from $start; $dst; $($input => $x),+; $op);
     }};
@@ -267,6 +270,7 @@ macro_rules! arithmetic {
             }
 
             arithmetic!(@kernels $kind, $t);
+            arithmetic!(@fused $t);
         }
     };
     (@sum Fixed32, $block:ident, $kernel:ident, $out:ident, $a:ident, $b:ident) => {
@@ -285,9 +289,9 @@ macro_rules! arithmetic {
         ///
         /// Returns a length mismatch or the first scalar error. See [crate::batch].
         pub fn batch_mul(a: &[Self], b: &[Self], out: &mut [Self], mode: Rounding) -> Result<(), BatchError> {
-            blocks!(out; a => x, b => y; Self::mul_block(x, y, mode); x.checked_mul(y, mode))
+            Self::batch_mul_to(a, b, out, mode)
         }
-        arithmetic!(@quotient checked_div);
+        fixed_ops!(batch_div, checked_div, "Divide corresponding rows."; b => y);
     };
     (@kernels fixed, Fixed32) => { arithmetic!(@product Fixed32); };
     (@kernels fixed, Fixed64) => { arithmetic!(@product Fixed64); };
@@ -300,10 +304,11 @@ macro_rules! arithmetic {
     };
     (@rounded $mul:ident, $div:ident) => {
         fixed_ops!(batch_mul, $mul, "Multiply corresponding rows."; b => y);
-        arithmetic!(@quotient $div);
-    };
-    (@quotient $div:ident) => {
         fixed_ops!(batch_div, $div, "Divide corresponding rows."; b => y);
+    };
+    // Fixed64 shares the wide product rounding code in blocks.
+    (@fused Fixed64) => {};
+    (@fused $t:ident) => {
         fixed_ops!(batch_mul_add, checked_mul_add, "Fuse a × b + c with one rounding per row."; b => y, c => z);
     };
 }
@@ -318,10 +323,10 @@ macro_rules! mixed {
         blocks!($out; $a => x, $b => y; Self::mul_block(x, y, $mode); x.checked_mul_to(y, $mode))
     };
     (@rescale Fixed64, $out:ident, $a:ident, $mode:ident) => {
-        blocks!($out; $a => x; Self::rescale_block(x, $mode); x.checked_rescale($mode))
+        Self::rescale_rows($a, $out, $mode)
     };
     (@product Fixed64, $out:ident, $a:ident, $b:ident, $mode:ident) => {
-        blocks!($out; $a => x, $b => y; Self::mul_block(x, y, $mode); x.checked_mul_to(y, $mode))
+        Self::mul_rows($a, $b, $out, $mode)
     };
     (@rescale Fixed128, $out:ident, $a:ident, $mode:ident) => {
         blocks!($out; $a => x; Self::rescale_block(x, $mode); x.checked_rescale($mode))
