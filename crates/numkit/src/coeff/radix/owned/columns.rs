@@ -418,6 +418,35 @@ fn short_divisors_preflight_before_reserving_the_quotient() {
     assert_eq!(out.len(), 2048);
 }
 
+#[test]
+fn exact_column_candidates_in_both_split_children() {
+    let k = 1024;
+    let p = 19 * k;
+    let mut d = alloc::vec![0; k + 1];
+    d[0] = 177;
+    d[k / 2] = 19;
+    d[k] = 1;
+    let high = [5_366_853_718_426_671_600, 8_623_245_382_761_453_619, 3713];
+    let mut low = alloc::vec![5_366_853_718_426_671_603; 600];
+    low[0] -= 3;
+    low[599] = 3713;
+    let digits = |x: &[u64]| (19 * (x.len() - 1) + 1 + x[x.len() - 1].ilog10() as usize) as i64;
+    let mut scratch = Scratch::new();
+    let mut got = Vec::new();
+    for q in [&high[..], &low] {
+        let mut a = alloc::vec![0; d.len() + q.len()];
+        radix::school(&mut a, &d, q);
+        a.truncate(radix::len(&a));
+        let shift = p as i64 + 1 + digits(&d) - digits(&a);
+        assert!(matches!(
+            scratch.column_quotient(&mut got, &a, &d, p, shift, |_, _| false),
+            Some(ColumnQuotient::Exact { places: 0 })
+        ));
+        assert_eq!(got, q);
+        got.clear();
+    }
+}
+
 impl Coeff {
     /// Certify a one-word integer ratio by multiplying back. This also
     /// works below the general divider's wide-context integer probe.
@@ -449,8 +478,12 @@ impl Coeff {
         // including the final carry. All other cases use ordinary division.
         let mut carry = 0;
         for (&word, &want) in b.iter().zip(a) {
-            let (hi, lo) = split(u128::from(word) * t + u128::from(carry));
-            if want != lo {
+            // For a matching word, wt + incoming = want + outgoing*B.
+            // Splitting wt + (B-1-want) gives (outgoing, B-1-incoming).
+            // This removes the carry dependency from the next split.
+            let z = u128::from(word) * t + u128::from(radix::BASE - 1 - want);
+            let (hi, lo) = split(z);
+            if carry != radix::BASE - 1 - lo {
                 return None;
             }
             carry = hi;
@@ -634,8 +667,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         skip: usize,
         places: i64,
     ) -> Option<i64> {
-        // An exact value wider than the precision at the preferred exponent
-        // must still pass through the ordinary divider to report rounding.
+        // Use the general divider at a coarser exponent to preserve
+        // preferred trailing zeros and the Rounded status.
         let places = usize::try_from(places).ok()?;
         if out.last().is_none_or(|&word| word == 0) {
             return None;
