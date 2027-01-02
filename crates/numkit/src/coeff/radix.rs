@@ -18,6 +18,7 @@ mod inverse {
 mod ntt;
 mod owned;
 pub use owned::Scratch;
+pub(crate) mod prefix;
 mod square;
 /// Bind Karatsuba and Toom to the local schoolbook kernel and digit operations.
 mod recursive {

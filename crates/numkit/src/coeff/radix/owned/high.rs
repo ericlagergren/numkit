@@ -30,6 +30,12 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         destination: impl FnOnce() -> allocated!(D, Vec, u64),
     ) -> Option<(allocated!(D, Coeff), i64, bool)> {
         let longer = a.len().max(b.len());
+        if precision == 34
+            && longer >= 4
+            && let Some((q, drop, sticky)) = crate::coeff::prefix::product_guard(a, b)
+        {
+            return Some((Coeff::Small(q), drop, sticky));
+        }
         let shorter = a.len().min(b.len());
         let h = precision.div_ceil(19);
         if longer < 12 || longer < h || longer + shorter < h + 8 {
