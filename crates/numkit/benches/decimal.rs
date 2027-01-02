@@ -60,33 +60,6 @@ fn widths() {
     }
 }
 
-/// Large exact products with short and recursive cyclic repair.
-fn transform_products() {
-    for n in [863, 1086, 1285] {
-        let a = Decimal::from_decimal_limbs(false, &vec![9_871_263_514_054_239_518; n], 0).unwrap();
-        let b = Decimal::from_decimal_limbs(false, &vec![7_209_848_164_850_235_761; n], 0).unwrap();
-        let mut exact = Context::UNLIMITED;
-        let mut out = Decimal::ZERO;
-        let mut scratch = numkit::Scratch::new();
-        bench(&format!("{n} limbs mul_into"), || {
-            black_box(exact.mul_into(&mut out, black_box(&a), black_box(&b)));
-        });
-        bench(&format!("{n} limbs mul_into reused"), || {
-            black_box(exact.mul_into_with_scratch(
-                &mut out,
-                black_box(&a),
-                black_box(&b),
-                &mut scratch,
-            ));
-        });
-        let mut ctx = Context::new(38 * n).unwrap();
-        let two = Decimal::from(2);
-        bench(&format!("{n} limbs pow 2"), || {
-            ctx.pow(black_box(&a), black_box(&two))
-        });
-    }
-}
-
 /// Functions at the precision of a word kernel and of the general one.
 fn functions() {
     for p in [16, 34, 100] {
@@ -426,4 +399,31 @@ fn main() {
     widths();
     functions();
     postgres();
+}
+
+/// Large exact products with short and recursive cyclic repair.
+fn transform_products() {
+    for n in [863, 1086, 1285] {
+        let a = Decimal::from_decimal_limbs(false, &vec![9_871_263_514_054_239_518; n], 0).unwrap();
+        let b = Decimal::from_decimal_limbs(false, &vec![7_209_848_164_850_235_761; n], 0).unwrap();
+        let mut exact = Context::UNLIMITED;
+        let mut out = Decimal::ZERO;
+        let mut scratch = numkit::Scratch::new();
+        bench(&format!("{n} limbs mul_into"), || {
+            black_box(exact.mul_into(&mut out, black_box(&a), black_box(&b)));
+        });
+        bench(&format!("{n} limbs mul_into reused"), || {
+            black_box(exact.mul_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                &mut scratch,
+            ));
+        });
+        let mut ctx = Context::new(38 * n).unwrap();
+        let two = Decimal::from(2);
+        bench(&format!("{n} limbs pow 2"), || {
+            ctx.pow(black_box(&a), black_box(&two))
+        });
+    }
 }
