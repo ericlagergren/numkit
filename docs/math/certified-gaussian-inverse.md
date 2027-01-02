@@ -13,7 +13,7 @@ the caller's precision, exponent range, clamp setting and rounding mode.
 NaNs propagate, with signaling NaNs quieted and invalid operation
 raised. An argument outside the domain gives a quiet NaN with invalid
 operation. Endpoints raise division by zero. The exact center values
-undergo context rounding and clamping. These cases precede all limits.
+undergo context rounding and clamping. These cases precede refinement.
 
 ## Exact reduction
 
@@ -72,22 +72,19 @@ must also exclude the rounded value itself. This last check distinguishes
 a certified inexact result from an enclosure that rounds uniformly but
 could contain an exactly representable root.
 
-## Explicit budgets
+## Workspace and refinement
 
-The maximum seed width is `Context::MAX_PRECISION / 2 - 48`. The
-`_with_limit` variants take the smaller of that width and the caller's
-budget. A nontrivial result needs a finite destination precision p within
-that seed limit. For a seed of d digits the forward grid needs 2(d+48)
-places. Start at p+16 or the seed limit, whichever is smaller, and
-double as needed up to the limit. A pass
-allows floor(log₂ d) + 16 Newton steps and two forward checks. Integer
-products can take three times the grid width plus guards.
+Start at p+16 seed digits for a destination of p digits. Double the
+seed width after each inconclusive trial. Each seed of d digits needs
+a forward grid of 2(d+48) places, which must fit a context and its
+working coefficients. A trial allows floor(log₂ d) + 16 Newton steps
+and two forward checks. An inconclusive seed or failed probe triggers
+a fresh trial at a larger width.
 
-An unresolved bracket, precision or flag decision at the limit gives
-a quiet NaN with only `INSUFFICIENT_STORAGE` added. The methods make
-no guarantee of success for every allowable input. In particular,
-close rounding boundaries can require more seed digits and a failed
-Newton estimate may leave the required bracket unproved.
+If the workspace is exhausted before the bracket decides the result
+and its flags, return a quiet NaN and add only `INSUFFICIENT_STORAGE`.
+Close rounding boundaries can require many seed digits, and convergence
+at a given width depends on the guarded estimate.
 
 ## Independent checks
 
@@ -98,7 +95,7 @@ and statuses in all ten modes, excluding the rounded value from the
 final interval. [The integration tests](../../crates/numkit/tests/certified_gaussian_inverse.rs)
 also exercise exact complements of length 10,000, extreme exponent
 bounds beyond the default MPFR range, clamped zeros, poles, traps and
-a 512-digit reflected pair.
+a 512-digit reflected pair. The [high-precision witnesses](certified-erf.md#independent-checks) include all three inverses at 513 digits.
 
 ```sh
 python3 -B tools/certified_gaussian_inverse.py | cmp - crates/numkit/tests/certified_gaussian_inverse.txt

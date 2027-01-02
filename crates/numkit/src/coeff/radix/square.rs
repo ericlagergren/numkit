@@ -7,6 +7,12 @@ use super::{
 
 /// Tiny rows avoid the cost of normalizing each diagonal.
 const ROW: usize = 14;
+
+/// Borrowed copies of one magnitude share the same slice, including its length.
+pub(super) fn same_operands(a: &[u64], b: &[u64]) -> bool {
+    a.len() >= ROW && core::ptr::eq(a, b)
+}
+
 /// Squares have a cheaper leaf than general products.
 const KAR: usize = 128;
 /// First square width using five evaluations instead of three.
@@ -20,7 +26,7 @@ const TRANSFORM: usize = if cfg!(target_arch = "aarch64") {
 };
 
 /// Square transforms, including the existing short high-window repair.
-const fn use_transform(n: usize) -> bool {
+pub(super) const fn use_transform(n: usize) -> bool {
     n >= TRANSFORM && n <= ntt::LIMIT
 }
 
