@@ -632,7 +632,7 @@ impl Context {
         self.accumulate_in(out, y, false);
     }
 
-    /// Form the full product before adding an optional third operand.
+    /// Multiply, keeping the full product if a third operand will be added.
     pub(super) fn product_in<
         #[cfg(has_allocator_api)] D: DecimalAllocator,
         #[cfg(has_allocator_api)] A: Allocator + Clone,
@@ -677,6 +677,13 @@ impl Context {
             }
         {
             return out.set_inline(result);
+        } else if z.is_none()
+            && !self.exact
+            && let Some((q, drop, sticky)) =
+                scratch.high_product(x.limbs, y.limbs, self.p, || out.result_words())
+        {
+            out.coeff = q;
+            return self.finish_in(out, neg, exp + drop, sticky);
         } else if z.is_none() && self.p < 38 {
             let (q, drop, sticky) = scratch.short_product(x.limbs, y.limbs, self.p + 1);
             out.coeff = Small(q);
