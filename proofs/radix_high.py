@@ -62,3 +62,11 @@ prove("wide guard and error fit u128 and preserve quotient",
       [1 <= c, c <= 767, 1 <= limit, limit <= B, 0 <= guard,
        guard < limit*B, guard+c*B <= limit*B, 0 <= error, error < c*B],
       z.And(guard+error < limit*B, guard+c*B < 2**128))
+
+# Inputs just below multiples of the largest possible cutoff leave
+# the same remainder xy at every smaller cutoff of at least B^2.
+# Omitting just the units pair moves the lower bound below that multiple.
+x, y, unit = z.Reals("deficit_x deficit_y cut_unit")
+prove("wide low pair forces a straddle",
+      [0 < x, 0 < y, x+y < B, B*B <= unit],
+      z.And(0 < x*y, x*y < unit, x*y < (B-x)*(B-y)))
