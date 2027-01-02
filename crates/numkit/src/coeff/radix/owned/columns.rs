@@ -693,7 +693,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         }
         self.temp.clear();
         self.temp.resize(size, 0);
-        let planned = self.plan(b.len(), out.len());
+        let planned = self.plan(b.len(), out.len(), false);
         radix::write_planned(
             &mut self.temp,
             b,
