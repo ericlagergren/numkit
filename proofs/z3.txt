@@ -79,6 +79,13 @@ canonical unit twiddle 4611685941117976577
 Lucas certificate and 27 transform orders 4611685941117976577
 Montgomery cancellation 4611685941117976577
 Montgomery headroom and one reduction
+lazy Montgomery range for pointwise
+lazy Montgomery range for twiddle and final scale
+forward butterfly and inverse unit stage headroom
+forward unit sum range and congruence
+forward unit difference range and congruence
+inverse butterfly bounds after one reduction
+one correction returns a canonical residue
 DIF even and odd decomposition
 DIT conjugate-index butterfly
 geometric sum doubling

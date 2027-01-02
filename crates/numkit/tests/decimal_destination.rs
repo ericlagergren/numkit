@@ -258,6 +258,51 @@ fn transform_products_with_reused_destinations() {
 }
 
 #[test]
+fn promoted_squares_with_reused_destinations() {
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    // Keep a large root table warm for smaller transforms, including the
+    // cyclic repair range and its boundary for the retained prefix.
+    for n in [
+        2048, 13, 14, 127, 128, 383, 384, 511, 512, 959, 960, 1024, 1025, 1280, 1281, 1284, 1285,
+    ] {
+        let mut limbs = vec![9_999_999_999_999_999_999; n];
+        for (i, word) in limbs.iter_mut().enumerate().step_by(5) {
+            *word -= i as u64 + 1;
+        }
+        let x = Decimal::from_decimal_limbs(true, &limbs, -7).unwrap();
+        let expected = Decimal::from_parts(false, x.coefficient().pow(2), -14).unwrap();
+        let mut exact = Context::UNLIMITED;
+        assert_eq!(
+            exact.mul(&x, &x).total_cmp(&expected),
+            Ordering::Equal,
+            "{n}"
+        );
+        assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        let other = x.clone();
+        for y in [&x, &other] {
+            exact.mul_into_with_scratch(&mut out, &x, y, &mut scratch);
+            assert_eq!(out.total_cmp(&expected), Ordering::Equal, "{n}");
+            assert_eq!(exact.status(), Status::EMPTY, "{n}");
+        }
+        for p in [16, 73] {
+            let mut rounded = Context::new(p).unwrap().with_rounding(Rounding::Ceiling);
+            let mut reference = rounded;
+            let want = reference.round(&expected);
+            rounded.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "{n}, p={p}");
+            assert_eq!(rounded.status(), reference.status(), "{n}, p={p}");
+        }
+        let residual = Decimal::from_parts(false, 1u8.into(), -14).unwrap();
+        let correction = exact.sub(&residual, &expected);
+        let mut fused = Context::new(16).unwrap();
+        fused.fma_into_with_scratch(&mut out, &x, &x, &correction, &mut scratch);
+        assert_eq!(out.total_cmp(&residual), Ordering::Equal, "{n}");
+        assert_eq!(fused.status(), Status::EMPTY, "{n}");
+    }
+}
+
+#[test]
 fn exact_remainder_matches_exact_division() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::default();

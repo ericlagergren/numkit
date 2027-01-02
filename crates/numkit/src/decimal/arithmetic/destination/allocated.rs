@@ -169,7 +169,7 @@ impl Context {
     /// conservative exponent range even a p-digit result fits, no result
     /// is subnormal and even a clamped context leaves the exponent alone.
     #[inline]
-    fn finish_inline(&mut self, neg: bool, n: u128, exp: i64) -> Decimal {
+    fn finish_inline<const PRODUCT: bool>(&mut self, neg: bool, n: u128, exp: i64) -> Decimal {
         use crate::bounded::compact::POW10;
         let value = Decimal::raw(neg, Small(n), exp);
         let upper = self.emax - self.p as i64 + 1;
@@ -180,31 +180,50 @@ impl Context {
             if n < limit {
                 return value;
             }
-            // An inline sum commonly needs to discard just its carry digit.
             // Leave an extra exponent position for a rounding carry.
             if exp <= upper - 2 && !self.exact {
-                return self.finish_inline_carry(value, n, limit);
+                return self.round_inline::<PRODUCT>(value, n, limit, upper);
             }
         }
         self.finish(value, false)
     }
 
-    /// Round a single excess digit, with room in the exponent for a carry.
-    /// Defer wider cuts to the general finishing path.
+    /// Round a single excess digit or a bounded reciprocal cut of a product.
     #[inline(never)]
-    fn finish_inline_carry(&mut self, value: Decimal, n: u128, limit: u128) -> Decimal {
+    fn round_inline<const PRODUCT: bool>(
+        &mut self,
+        value: Decimal,
+        n: u128,
+        limit: u128,
+        upper: i64,
+    ) -> Decimal {
         let q = n / 10;
-        if q >= limit {
+        let (q, inexact, cut) = if q < limit {
+            // After division by ten, incrementing q cannot overflow u128.
+            let r = n % 10;
+            let q = crate::midpoint::round_parts(q, r, 10, value.neg, self.rounding).unwrap_or(q);
+            (q, r != 0, 1)
+        } else if PRODUCT && self.p <= 34 {
+            let cut = crate::bounded::compact::compact_digits(n) - self.p;
+            // The reciprocal needs a cut and quotient of at most 34 digits.
+            // Keep the result exponent below the ceiling even after a carry.
+            if cut > 34 || value.exp + cut as i64 >= upper {
+                return self.finish(value, false);
+            }
+            let (q, inexact) = crate::interchange::round_compact(value.neg, n, cut, self.rounding);
+            (q, inexact, cut as i64)
+        } else {
             return self.finish(value, false);
-        }
-        let r = n % 10;
+        };
         self.flags |= Status::ROUNDED;
-        if r != 0 {
+        if inexact {
             self.flags |= Status::INEXACT;
         }
-        // After division by ten, incrementing q cannot overflow u128.
-        let q = crate::midpoint::round_parts(q, r, 10, value.neg, self.rounding).unwrap_or(q);
-        let (q, shift) = if q == limit { (limit / 10, 2) } else { (q, 1) };
+        let (q, shift) = if q == limit {
+            (limit / 10, cut + 1)
+        } else {
+            (q, cut)
+        };
         Decimal::raw(value.neg, Small(q), value.exp + shift)
     }
 
@@ -270,7 +289,7 @@ impl Context {
         } else {
             (x.neg ^ (a < b), a.abs_diff(b))
         };
-        Some(self.finish_inline(neg, n, x.exp.min(y.exp)))
+        Some(self.finish_inline::<false>(neg, n, x.exp.min(y.exp)))
     }
 
     /// Multiply once, before adding an optional third operand.
@@ -293,7 +312,7 @@ impl Context {
         let neg = x.neg ^ y.neg;
         let exp = x.exp + y.exp;
         match z {
-            None => Some(self.finish_inline(neg, n, exp)),
+            None => Some(self.finish_inline::<true>(neg, n, exp)),
             Some(z) => self.short_sum(&Decimal::raw(neg, Small(n), exp), z, false),
         }
     }
@@ -475,9 +494,9 @@ impl Context {
         self.finish_in(out, neg, exp.min(ye), false);
     }
 
-    /// Split off up to one word of fractional digits when the higher
-    /// exponent fills the precision. Cancellation can bring the fraction
-    /// back into range, so commit no flags until the width is known.
+    /// Split off fractional digits when the higher exponent fills the
+    /// precision. Cancellation can bring the fraction back into range,
+    /// so commit no flags until the width is known.
     fn sum_at_precision<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &mut allocated!(D, Decimal),
@@ -485,7 +504,10 @@ impl Context {
         b: DecimalRef<'_>,
     ) -> Option<()> {
         let places = usize::try_from(a.exp - b.exp).ok()?;
-        let divisor = *crate::limbs::TEN.get(places)?;
+        let divisor = crate::limbs::TEN.get(places).copied();
+        if divisor.is_none() && self.p <= 38 {
+            return None;
+        }
         if self.exact || a.zero() || a.exp < self.etiny() || a.exp + self.p as i64 > self.emax {
             return None;
         }
@@ -494,7 +516,7 @@ impl Context {
         if width != self.p || b.digits() > self.p as i64 {
             // A three-word alignment can still round to an inline result.
             let n = a.small?;
-            if !(39..=57).contains(&(width + places)) || b.limbs.len() > 3 {
+            if divisor.is_none() || !(39..=57).contains(&(width + places)) || b.limbs.len() > 3 {
                 return None;
             }
             let (q, reverse, drop, sticky) =
@@ -504,15 +526,17 @@ impl Context {
             return Some(());
         }
         // The larger exponent guarantees that a retains its sign.
-        let (mut q, r) = if let (Some(x), Some(y)) = (a.small, b.small) {
+        let (mut q, r, divisor) = if let (Some(x), Some(y)) = (a.small, b.small)
+            && let Some(divisor) = divisor
+        {
             let d = u128::from(divisor);
             let (n, r) = (y / d, y % d);
             if !sub {
-                (Small(x.checked_add(n)?), r as u64)
+                (Small(x.checked_add(n)?), r as u64, divisor)
             } else if r == 0 {
-                (Small(x - n), 0)
+                (Small(x - n), 0, divisor)
             } else {
-                (Small(x - n - 1), (d - r) as u64)
+                (Small(x - n - 1), (d - r) as u64, divisor)
             }
         } else if sub {
             Coeff::shifted_sum::<true>(a.limbs, b.limbs, places, &mut out.result_words())
