@@ -490,9 +490,19 @@ impl<T: Arithmetic + Convert> Interval<T> {
     ) -> Result<Self, ConversionError> {
         let mut lo = op(&self.lo, &b.lo, Floor)?;
         let mut hi = op(&self.lo, &b.lo, Ceiling)?;
-        // A pair of points needs just one evaluation per direction.
-        // Keep distinct quanta and signed zeros for their rounding flags.
-        if self.lo.total_cmp(&self.hi).is_eq() && b.lo.total_cmp(&b.hi).is_eq() {
+        // A point repeats both corners on its opposite edge. Distinct
+        // quanta and signed zeros can affect results and rounding flags.
+        let is_point = |x: &Self| {
+            // DotNetDecimal's Classify comparison equates same-scale zeros.
+            x.lo.total_cmp(&x.hi).is_eq() && x.lo.is_sign_negative() == x.hi.is_sign_negative()
+        };
+        let a_point = is_point(self);
+        let b_point = is_point(b);
+        if a_point || b_point {
+            if a_point != b_point {
+                lo = min(lo, op(&self.hi, &b.hi, Floor)?);
+                hi = max(hi, op(&self.hi, &b.hi, Ceiling)?);
+            }
             return Self::new(lo, hi);
         }
         for (x, y) in [(&self.lo, &b.hi), (&self.hi, &b.lo), (&self.hi, &b.hi)] {
@@ -1095,5 +1105,35 @@ impl Interval<Decimal> {
             directed(cx, Floor, |c| c.exp10_bound(&self.lo))?,
             directed(cx, Ceiling, |c| c.exp10_bound(&self.hi))?,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Bid32, Interval, Rounding};
+
+    #[test]
+    fn corner_evaluation_counts() {
+        let point = Interval::singleton(Bid32::ONE).unwrap();
+        let range = Interval::new(Bid32::ZERO, Bid32::ONE).unwrap();
+        let quanta = Interval::new(Bid32::ONE, Bid32::parse_exact("1.0").unwrap()).unwrap();
+        let zeros = Interval::new(-Bid32::ZERO, Bid32::ZERO).unwrap();
+        for (a, b, per_direction) in [
+            (point, point, 1),
+            (point, range, 2),
+            (range, point, 2),
+            (range, range, 4),
+            (quanta, range, 4),
+            (range, zeros, 4),
+        ] {
+            let mut calls = [0; 2];
+            let _ = a
+                .corners(&b, |x, _, rounding| {
+                    calls[usize::from(rounding == Rounding::Ceiling)] += 1;
+                    Ok(*x)
+                })
+                .unwrap();
+            assert_eq!(calls, [per_direction; 2], "{a} and {b}");
+        }
     }
 }
