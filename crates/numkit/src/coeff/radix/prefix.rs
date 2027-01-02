@@ -164,7 +164,7 @@ mod tests {
         let product = (integer(a) * integer(b)).to_str_radix(10);
         let (head, tail) = product.split_at(35);
         (
-            head.parse().expect("35 digits fit a u128"),
+            head.bytes().fold(0, |n, d| n * 10 + u128::from(d - b'0')),
             tail.len() as i64,
             tail.bytes().any(|x| x != b'0'),
         )
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn certified_guards_match_exact_products_for_all_leading_width_pairs() {
         let mut seed = 0x9b3e_1b8c_de89_18a2u64;
-        let mut words = |len, width: usize| {
+        let mut words = |len: usize, width: usize| {
             let mut next = || {
                 seed ^= seed << 13;
                 seed ^= seed >> 7;
