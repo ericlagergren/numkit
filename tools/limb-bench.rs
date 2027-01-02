@@ -51,7 +51,7 @@ fn main() {
             let mut ctx = Context::new(p).unwrap();
             let (_, t) = timed(32, || {
                 for (x, y) in &pairs {
-                    black_box(ctx.div(black_box(x), black_box(y)));
+                    let _ = black_box(ctx.div(black_box(x), black_box(y)));
                 }
             });
             let hash = pairs.iter().fold(0u64, |sum, (x, y)| {
