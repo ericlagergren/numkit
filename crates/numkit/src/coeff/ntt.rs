@@ -41,13 +41,27 @@ pub(super) const fn sub<const M: u64>(x: u64, y: u64) -> u64 {
     let (z, c) = x.overflowing_sub(y);
     if c { z.wrapping_add(M) } else { z }
 }
-/// Montgomery product. (M-2)*M = -1 mod 2^64 for these moduli.
-/// t + m*M < M^2 + 2^64 M < 2^128.
+/// Canonical Montgomery product for inputs with x*y < 4*M^2.
 #[inline(always)]
 pub(super) const fn mont<const M: u64>(x: u64, y: u64) -> u64 {
+    red::<M>(mont_lazy::<M>(x, y))
+}
+
+/// Montgomery product below 2*M. Write W = 2^64 and t = x*y.
+/// For t < 4*M^2 < W*M, adding the correction gives a multiple of W
+/// below 2*W*M. The sum fits in u128 since M < W/4.
+#[inline(always)]
+const fn mont_lazy<const M: u64>(x: u64, y: u64) -> u64 {
     let t = x as u128 * y as u128;
+    // (M-2)*M = -1 modulo W for these primes.
     let m = (t as u64).wrapping_mul(M - 2);
-    red::<M>(((t + m as u128 * M as u128) >> 64) as u64)
+    ((t + m as u128 * M as u128) >> 64) as u64
+}
+
+/// Reduce once modulo 2*M.
+#[inline(always)]
+const fn red_twice<const M: u64>(x: u64) -> u64 {
+    if x >= 2 * M { x - 2 * M } else { x }
 }
 
 /// Table[h..2h] stores the Montgomery-scaled powers of the order-2h root.
@@ -71,8 +85,7 @@ pub(super) const fn table<const M: u64, const G: u64>(w: &mut [u64]) {
     }
 }
 
-/// At h = 1 the only twiddle is Montgomery one. Both directions
-/// reduce to the same independent sums and differences.
+/// The entire transform of a two-element array with canonical residues.
 const fn pairs<const M: u64>(a: &mut [u64]) {
     let (rows, rest) = a.as_chunks_mut::<2>();
     debug_assert!(rest.is_empty());
@@ -84,15 +97,41 @@ const fn pairs<const M: u64>(a: &mut [u64]) {
     }
 }
 
+/// Unit-twiddle stage for longer transforms. The inputs are below 2*M.
+/// The inverse starts with outputs below 4*M. The forward transform
+/// finishes by reducing the outputs to below 2*M.
+const fn lazy_pairs<const M: u64, const BACK: bool>(a: &mut [u64]) {
+    let (rows, rest) = a.as_chunks_mut::<2>();
+    debug_assert!(rest.is_empty());
+    let mut i = 0;
+    while i < rows.len() {
+        let [x, y] = rows[i];
+        let (sum, diff) = (x + y, x + 2 * M - y);
+        rows[i] = if BACK {
+            [sum, diff]
+        } else {
+            [red_twice::<M>(sum), red_twice::<M>(diff)]
+        };
+        i += 1;
+    }
+}
+
 /// DIF forward and DIT backward share roots. The latter computes the
 /// positive-exponent transform, so the final read negates the index.
+/// From length four, both take residues below 2*M. Forward stages keep
+/// that bound, and inverse stages return residues below 4*M. Length two
+/// takes and returns canonical residues in both directions.
 pub(super) const fn transform<const M: u64, const BACK: bool>(a: &mut [u64], w: &[u64]) {
     let n = a.len();
     if n < 2 {
         return;
     }
-    if BACK {
+    if n == 2 {
         pairs::<M>(a);
+        return;
+    }
+    if BACK {
+        lazy_pairs::<M, true>(a);
     }
     let mut h = if BACK { 2 } else { n / 2 };
     while h > 1 && h < n {
@@ -103,15 +142,18 @@ pub(super) const fn transform<const M: u64, const BACK: bool>(a: &mut [u64], w: 
             let (lo, hi) = row.split_at_mut(h);
             let mut i = 0;
             while i < h {
-                let x = lo[i];
-                let y = if BACK {
-                    mont::<M>(hi[i], roots[i])
+                let (x, y) = (lo[i], hi[i]);
+                if BACK {
+                    // Only the untwiddled input needs reduction. The
+                    // product of y and the canonical root is below 4*M^2.
+                    let x = red_twice::<M>(x);
+                    let v = mont_lazy::<M>(y, roots[i]);
+                    lo[i] = x + v;
+                    hi[i] = x + 2 * M - v;
                 } else {
-                    hi[i]
-                };
-                lo[i] = red::<M>(x + y);
-                let d = sub::<M>(x, y);
-                hi[i] = if BACK { d } else { mont::<M>(d, roots[i]) };
+                    lo[i] = red_twice::<M>(x + y);
+                    hi[i] = mont_lazy::<M>(x + 2 * M - y, roots[i]);
+                }
                 i += 1;
             }
             j += 2 * h;
@@ -123,7 +165,7 @@ pub(super) const fn transform<const M: u64, const BACK: bool>(a: &mut [u64], w: 
         }
     }
     if !BACK {
-        pairs::<M>(a);
+        lazy_pairs::<M, false>(a);
     }
 }
 
@@ -148,4 +190,53 @@ fn unit_twiddle() {
     check::<P>();
     check::<Q>();
     check::<R>();
+}
+
+/// Compare with direct evaluation, starting from representatives on both
+/// sides of the canonical boundary.
+#[test]
+fn redundant_transforms() {
+    fn check<const M: u64, const G: u64>() {
+        let edges = [0, 1, M - 1, M, M + 1, 2 * M - 2, 2 * M - 1];
+        for n in [4usize, 8, 16, 64] {
+            let mut w = vec![0; n];
+            table::<M, G>(&mut w);
+            for offset in 0..edges.len() {
+                let input: Vec<_> = (0..n).map(|i| edges[(i + offset) % edges.len()]).collect();
+                let mut work = input.clone();
+                transform::<M, false>(&mut work, &w);
+                for (i, &got) in work.iter().enumerate() {
+                    let k = i.reverse_bits() >> (usize::BITS - n.ilog2());
+                    let root = pow(G, (M - 1) / n as u64 * k as u64, M) as u128;
+                    let expected = input
+                        .iter()
+                        .rev()
+                        .fold(0u128, |a, &b| (a * root + u128::from(b)) % u128::from(M));
+                    assert!(got < 2 * M);
+                    assert_eq!(u128::from(got % M), expected, "M={M}, n={n}, k={k}");
+                }
+                transform::<M, true>(&mut work, &w);
+                for (i, &got) in work.iter().enumerate() {
+                    let j = i.wrapping_neg() & (n - 1);
+                    let expected = u128::from(input[j]) * n as u128 % u128::from(M);
+                    assert!(got < 4 * M);
+                    assert_eq!(u128::from(got % M), expected, "M={M}, n={n}, i={i}");
+                }
+            }
+        }
+        // The extreme products represent pointwise multiplication and
+        // final scaling of a redundant inverse residue, respectively.
+        for (x, y) in [(2 * M - 1, 2 * M - 1), (4 * M - 1, M - 1)] {
+            assert!(mont_lazy::<M>(x, y) < 2 * M);
+            let got = mont::<M>(x, y);
+            assert!(got < M);
+            assert_eq!(
+                u128::from(scaled(got, M)),
+                u128::from(x) * u128::from(y) % u128::from(M)
+            );
+        }
+    }
+    check::<P, 3>();
+    check::<Q, 19>();
+    check::<R, 3>();
 }

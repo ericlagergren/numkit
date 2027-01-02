@@ -2,6 +2,7 @@
 //! while the result stays promoted, subject to the usual packing policy.
 
 mod columns;
+mod high;
 
 use alloc::vec::Vec;
 
@@ -599,13 +600,18 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 
     /// Reuse a plan only for a product already eligible for the transform.
-    fn plan(&mut self, m: usize, n: usize) -> bool {
+    fn plan(&mut self, m: usize, n: usize, square: bool) -> bool {
         let m = if m == n {
             super::ntt::prefix(m)
         } else {
             m.min(n)
         };
-        if !self.retain || !super::use_transform(m) {
+        let use_transform = if square {
+            super::square::use_transform(m)
+        } else {
+            super::use_transform(m)
+        };
+        if !self.retain || !use_transform {
             return false;
         }
         let length = super::transform_len(m);
@@ -621,6 +627,20 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         true
     }
 
+    /// Compute a product using only the temporary allocator.
+    fn temp_product(&mut self, a: &[u64], b: &[u64]) {
+        self.temp.clear();
+        self.temp.resize(a.len() + b.len(), 0);
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
+        super::write_planned(
+            &mut self.temp,
+            a,
+            b,
+            &mut self.scratch,
+            if planned { &self.roots } else { &[] },
+        );
+    }
+
     /// Keep a product that will round inline in scratch, including one
     /// explicit guard digit. Discard only digits below that guard.
     pub(crate) fn short_product(
@@ -630,16 +650,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         keep: usize,
     ) -> (u128, usize, bool) {
         debug_assert!((1..=38).contains(&keep));
-        self.temp.clear();
-        self.temp.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
-        super::write_planned(
-            &mut self.temp,
-            a,
-            b,
-            &mut self.scratch,
-            if planned { &self.roots } else { &[] },
-        );
+        self.temp_product(a, b);
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.
@@ -663,7 +674,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     ) {
         words.clear();
         words.resize(a.len() + b.len(), 0);
-        let planned = self.plan(a.len(), b.len());
+        let planned = self.plan(a.len(), b.len(), super::square::same_operands(a, b));
         super::write_planned(
             words,
             a,
@@ -937,17 +948,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, LimbScratch) 
 #[test]
 fn plan_retention() {
     let mut s = Scratch::new();
-    assert!(!s.plan(32, 32));
+    assert!(!s.plan(32, 32, false));
     assert!(s.roots.is_empty());
-    assert!(s.plan(16384, 16384));
+    assert!(s.plan(16384, 16384, false));
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let ptr = s.roots.as_ptr();
-    assert!(!s.plan(20485, 20485));
-    assert!(s.plan(1024, 3072));
+    assert!(!s.plan(20485, 20485, false));
+    assert!(!s.plan(20485, 20485, true));
+    assert!(s.plan(1024, 3072, false));
+    assert!(s.plan(1024, 1024, true));
     assert_eq!(s.roots.as_ptr(), ptr);
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let mut once = Scratch::new().transient();
-    assert!(!once.plan(1024, 3072));
+    assert!(!once.plan(1024, 3072, false));
     assert!(once.roots.is_empty());
 }
 
