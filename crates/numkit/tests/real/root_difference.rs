@@ -5,7 +5,7 @@ use core::{cmp::Ordering, fmt::Debug};
 use numkit::{
     Bid32, ConversionError, Decimal, FloatContext, Rational, Rounding, Status,
     binary::{Context, Float},
-    real::{Accuracy, Bounds, Real, RealEndpoint, RealError},
+    real::{Bounds, Real, RealEndpoint, RealError},
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -42,7 +42,7 @@ fn all_tight_relative_widths() -> Test {
         let point = difference::<T>(Real::from(x.clone()), false);
         for bits in [32, 54, 113, 233, 256, 333, 512, 3322, 13607] {
             let tolerance = Float::unit(bits as i64)?;
-            let goal = Accuracy::relative(cast(&tolerance)?);
+            let goal = super::Goal::relative(cast(&tolerance)?);
             let tolerance = tolerance.to_rational()?;
             let mut p = precision(16);
             let cap = precision(bits + 32);

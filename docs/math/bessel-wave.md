@@ -103,8 +103,9 @@ The [tests](../../crates/numkit/tests/bessel_large.rs) use
 [Arb](../../tools/bessel_large.py) at 1,400 digits for J₀(70000)
 in all modes at 48 digits, sign reflections and both sides of the
 transitions at orders 256 and 64. Neighboring 80-place inputs around
-zeros check cancellation. Closer inputs at 550 and 400 places exhaust
-the wider J refinements and the Y work limit.
+zeros check cancellation. A 550-place input near a zero of J₂₅₆
+exercises wider refinement. A 400-place input near a zero of Y₆₄
+still exhausts the Y work budget.
 
 For 2^262143 and 3 · 2^262141, the [phase generator](../../tools/bessel_phase.py)
 uses gmpy2 2.3.2 and GNU MPFR 4.2.2 to bound J₀, J₁, Y₀ and Y₁ between
@@ -114,5 +115,5 @@ It checks both 320-bit directed results as exact rational numbers.
 ```sh
 python3 -B tools/bessel_large.py | diff -u crates/numkit/tests/bessel_large.txt -
 python3 -B tools/bessel_phase.py | diff -u crates/numkit/tests/bessel_phase.txt -
-cargo test --locked -p numkit --features alloc --test bessel_large
+cargo test --locked -p numkit --features special --test bessel_large
 ```

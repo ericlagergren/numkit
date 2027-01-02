@@ -163,7 +163,7 @@ fn excluded_origin_and_output_limits() -> Result {
     let exactly_zero = one.ln_at(4096)?.hull();
     assert_eq!(exactly_zero.re, Bounds::singleton(D::ZERO)?);
     assert_eq!(exactly_zero.im, Bounds::singleton(D::ZERO)?);
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(one.ln_at(p), Err(RealError::Limit));
     }
     Ok(())

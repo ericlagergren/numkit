@@ -30,6 +30,14 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+// Keep cost assertions in the library test build. Production evaluators
+// store the current precision without accumulating diagnostic counters.
+#[cfg(all(test, feature = "real", feature = "solve"))]
+extern crate self as numkit;
+#[cfg(all(test, feature = "real", feature = "solve"))]
+#[path = "../tests/real/instrumented.rs"]
+mod instrumented;
+
 #[macro_use]
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod allocator;

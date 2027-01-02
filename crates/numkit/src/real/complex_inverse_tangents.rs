@@ -30,8 +30,8 @@ pub trait ComplexBoxInverseTangents: Sized {
     ///
     /// Returns [`RealError::Domain`] if either point ±1 belongs to the
     /// original box, [`RealError::Unresolved`] if rounding alone admits
-    /// a singularity, and [`RealError::Limit`] for precision outside 1 through
-    /// 4096 digits. Logarithm and arithmetic failures propagate.
+    /// a singularity, and [`RealError::Limit`] for unsupported precision.
+    /// Logarithm and arithmetic failures propagate.
     fn atanh_at(&self, precision: usize) -> Result<Self, RealError>;
 
     /// Enclose the inverse tangent. On both imaginary rays beyond ±i,
@@ -46,15 +46,13 @@ pub trait ComplexBoxInverseTangents: Sized {
 
 impl<T: RealEndpoint> ComplexBoxInverseTangents for Complex<Ball<T>> {
     fn atanh_at(&self, precision: usize) -> Result<Self, RealError> {
-        if !(1..=4096).contains(&precision) {
-            return Err(RealError::Limit);
-        }
+        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         // Test the exact centers and radii before rounding either shift.
         if self.im.contains(&T::ZERO) && (self.re.contains(&T::ONE) || self.re.contains(&-T::ONE)) {
             return Err(RealError::Domain);
         }
-        let digits = (precision + 24).min(4096);
-        let mut work = T::Context::new(digits).map_err(|_| RealError::Limit)?;
+        let mut work = super::complex::guarded_context::<T::Context>(precision, 24)?;
+        let digits = work.precision();
         let one = Ball::new(T::ONE, T::ZERO)?;
         let plus = Self::new(one.add_with(&self.re, &mut work)?, self.im.clone());
         let minus = Self::new(one.sub_with(&self.re, &mut work)?, -self.im.clone());
@@ -66,7 +64,6 @@ impl<T: RealEndpoint> ComplexBoxInverseTangents for Complex<Ball<T>> {
         let a = plus.ln_at(digits)?.hull();
         let b = minus.ln_lower_at(digits)?.hull();
         let two = Bounds::singleton(T::from(2))?;
-        let mut out = T::Context::new(precision).map_err(|_| RealError::Limit)?;
         let mut half = |x: Bounds<T>, y: Bounds<T>| -> Result<_, RealError> {
             let diff = x.sub_with(&y, &mut work)?;
             let value = diff.div_with(&two, &mut work)?;

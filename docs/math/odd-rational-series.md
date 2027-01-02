@@ -54,8 +54,9 @@ Other inputs and unaddressable tree sizes retain the original evaluator.
 
 Regenerate the directed MPFR fixtures with
 `python3 -B tools/certified_series_vectors.py odd`. Run the checks with
-`cargo test --release --locked --features alloc --test certified_series`.
-For native timings run `bash tools/bench-series.sh BASE HEAD`.
+`cargo test --release --locked --features apd --test certified_series`.
+For native timings, see the [feature selection for each revision](log-bit-burst.md#native-comparison)
+before running `bash tools/bench-series.sh BASE HEAD`.
 It times the complete operation once per process and compares outputs
 when both finish. Set `PRECISIONS` (space-separated) and `TIMEOUT`
 (seconds per evaluation) to adjust the run. A timeout gives no timing.

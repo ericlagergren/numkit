@@ -90,5 +90,5 @@ from the repository root.
 
 ```sh
 python3 -B tools/jacobi_ranges.py | diff -u crates/numkit/tests/real/jacobi_ranges.txt -
-cargo test --locked --features alloc --lib --test real jacobi::
+cargo test --locked --features real,solve --lib --test real jacobi::
 ```

@@ -2,7 +2,7 @@
 
 Use a mutable `Context` with the [finite decimal functions](../../crates/numkit/src/pairs/decimal/functions.rs)
 when the precision, exponent range or final rounding mode must be explicit.
-The `alloc` feature is required.
+The `apd` feature is required.
 
 See [inverse tangents](complex-inverse-tangents.md) for the real and
 imaginary cuts of `atanh_with` and `atan_with`.
@@ -179,5 +179,5 @@ the MPC result. Each complex number uses real then imaginary order.
 
 ```sh
 python3 tools/complex_decimal_mpc.py | diff -u crates/numkit/tests/complex_decimal_mpc.txt -
-cargo test --locked --features alloc --test complex_decimal_mpc
+cargo test --locked --features apd --test complex_decimal_mpc
 ```

@@ -10,33 +10,35 @@ from certified_normal import bound, real
 from transcendental import DOWN, UP, endpoint, finish, modes, set_decimal
 
 
-def forward(op, y, direction):
+def forward(op, y, direction, precision=120):
+    bits = max(1024, 4 * precision + 64)
+    places = precision + 40
     if op == "normal_inv":
-        return bound("cdf", y, direction)
-    with real() as a:
+        return bound("cdf", y, direction, bits=bits, places=places)
+    with real(bits) as a:
         other = DOWN if direction == UP else UP
         set_decimal(a, y, other if op == "erfc_inv" else direction)
-        return endpoint(op.removesuffix("_inv"), a, direction)
+        return endpoint(op.removesuffix("_inv"), a, direction, bits=bits, places=places)
 
 
-def compare(op, y, x):
-    if forward(op, y, UP) < x:
+def compare(op, y, x, precision):
+    if forward(op, y, UP, precision) < x:
         return 1 if op == "erfc_inv" else -1
-    if forward(op, y, DOWN) > x:
+    if forward(op, y, DOWN, precision) > x:
         return -1 if op == "erfc_inv" else 1
     return 0
 
 
-def inverse(op, x):
+def inverse(op, x, precision=120):
     lo, hi = d.Decimal(-2000), d.Decimal(2000)
-    if compare(op, lo, x) != -1 or compare(op, hi, x) != 1:
+    if compare(op, lo, x, precision) != -1 or compare(op, hi, x, precision) != 1:
         raise ArithmeticError((op, x))
-    with d.localcontext(prec=120):
-        for _ in range(800):
+    with d.localcontext(prec=precision):
+        for _ in range(max(800, 4 * precision + 16)):
             mid = (lo + hi) / 2
             if not lo < mid < hi:
                 break
-            order = compare(op, mid, x)
+            order = compare(op, mid, x, precision)
             if order == 0:
                 break
             if order < 0:
@@ -47,7 +49,7 @@ def inverse(op, x):
 
 
 def cases(p, emin, emax, op, inputs):
-    ctx = d.Context(prec=p, Emin=emin, Emax=emax, clamp=1, traps=[])
+    ctx = d.Context(prec=p, Emin=emin, Emax=emax, traps=[], clamp=1)
     for value in inputs:
         x = d.Decimal(value)
         lo, hi = inverse(op, x)

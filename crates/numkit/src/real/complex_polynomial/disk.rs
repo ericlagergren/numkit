@@ -76,8 +76,7 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for precision outside 1 through 4096
-    /// digits and [`RealError::Domain`] for nonfinite coordinates or a
+    /// Returns [`RealError::Limit`] for unsupported precision and [`RealError::Domain`] for nonfinite coordinates or a
     /// nonpositive or nonfinite radius. Propagates arithmetic limits.
     pub fn count_roots_in_disk_at(
         &self,

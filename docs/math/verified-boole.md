@@ -88,5 +88,5 @@ were
 Reproduce from the workspace root.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test verified_integral boole -- --nocapture
+cargo test --locked -p numkit --features solve --test verified_integral boole -- --nocapture
 ```

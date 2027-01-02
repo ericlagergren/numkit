@@ -1,8 +1,9 @@
 # Cartesian complex enclosures
 
-With `alloc`, build a [`Complex<Ball<T>>`](../crates/numkit/src/ball/complex.rs)
-from independent real and imaginary balls. Choose `Decimal` with
-`numkit::Context` or `binary::Float` with `numkit::binary::Context`.
+Build a [`Complex<Ball<T>>`](../crates/numkit/src/ball/complex.rs)
+from independent real and imaginary balls. Enable `apd` for `Decimal`
+with `numkit::Context`, `apb` for `binary::Float` with
+`numkit::binary::Context`, or `real` for the enclosure functions.
 The precision for arithmetic and the `numkit::real` box functions counts
 significant digits in the selected radix, so 53 means 53 bits for binary.
 Each component contains every
@@ -67,7 +68,7 @@ the arctangent argument in [0, 1] even when the slope itself would
 overflow. Intersect the outward result with 0 ≤ atan(u) ≤ u before
 restoring the quadrant. The [inverse series](../crates/numkit/src/real/series/inverse.rs)
 and [π bounds](../crates/numkit/src/real/series.rs) include truncation error.
-Use 1 through 4096 significant digits. The extra 16 working digits
+The context sets the output precision. The extra 16 working digits
 reduce excess width. Final outward rounding can extend beyond ±π.
 Arithmetic and series limits propagate.
 
@@ -83,7 +84,7 @@ large for the decimal exponent range. Regenerate with the
 
 ```sh
 python3 -B tools/real/argument.py > crates/numkit/tests/real/argument.txt
-cargo test --locked --features alloc --test real argument::
+cargo test --locked --features real,solve --test real argument::
 ```
 
 ## Natural logarithm
@@ -91,7 +92,7 @@ cargo test --locked --features alloc --test real argument::
 Import [`numkit::real::ComplexBoxLog`](../crates/numkit/src/real/complex_log.rs).
 The calls `ln_at(p)` and `ln_lower_at(p)` use the branch conventions
 of `arg_at(p)` and `arg_lower_at(p)`. Both reject any input containing
-the origin and accept 1 through 4096 output digits.
+the origin and use the requested precision in the endpoint radix.
 
 The result is `LogRange::Single` or `LogRange::Split`. Each rectangle
 is a `Complex<Interval<T>>`. Keeping directed endpoints preserves
@@ -145,24 +146,22 @@ a real part near 5 × 10⁻⁵⁰¹, contact from both sides and inputs scaled b
 
 ```sh
 python3 -B tools/real/complex_log.py > crates/numkit/tests/real/complex_log.txt
-cargo test --locked --features alloc --test real complex_log::
+cargo test --locked --features real,solve --test real complex_log::
 ```
 
 ## Complex powers
 
 Import [`numkit::real::ComplexBoxPower`](../crates/numkit/src/real/complex_power.rs)
 for `z.pow_at(&w, p)` and `z.pow_lower_at(&w, p)`. Each input is an
-independent Cartesian box. Use 1 through 4096 significant digits for
-the endpoints of the returned rectangles.
+independent Cartesian box. Each returned rectangle uses the requested endpoint precision.
 
 For nonzero z, compute exp(w ln z) with the corresponding
 [logarithm convention](#natural-logarithm). Convert each logarithm
 rectangle to balls with outward radii, multiply by w and apply the
 [complex exponential](#entire-functions). The intermediate precision
-uses up to 16 additional digits, capped at 4096. The logarithm and
-exponential retain their own arithmetic limits, including at most
-32 halvings for circular argument reduction. A large exponent or a
-wide box can exhaust these limits.
+uses 16 additional digits. The logarithm and
+exponential retain their own arithmetic limits. A wide box or large
+argument can give full circular ranges when reduction is inconclusive.
 
 `PowerRange::Single` contains one rectangle. In `PowerRange::Split`,
 `lower` and `upper` refer to the **input logarithm branches** near −π
@@ -205,7 +204,7 @@ and python-flint 0.9.0.
 
 ```sh
 python3 -B tools/real/complex_power.py > crates/numkit/tests/real/complex_power.txt
-cargo test --locked --features alloc --test real complex_power::
+cargo test --locked --features real,solve --test real complex_power::
 ```
 
 ## Geometry
@@ -262,8 +261,7 @@ comparisons on the original balls decide the side. Contact from below
 includes both signs, even when the upper edge alone is on the cut.
 Returning one box can fill gaps between the two limiting images.
 
-Request 1 through 4,096 digits. Intermediate intervals use up to
-24 additional digits with a maximum of 4,096. Squared distances,
+Intermediate intervals use 24 digits beyond the requested precision. Squared distances,
 their sums, the logarithm argument and every intermediate bound
 must fit the arithmetic range. The existing inverse angle and
 logarithm certification limits apply. Correlation loss and rounding
@@ -281,7 +279,7 @@ Other cases include one-sided contact, signed zeros, an uncertain
 box covering both branch points and precision retries near ±1.
 
 ```sh
-cargo test --locked --features alloc --test real complex_inverse_sines::
+cargo test --locked --features real,solve --test real complex_inverse_sines::
 ```
 
 ## Square roots and the branch cut
@@ -346,7 +344,7 @@ of ±9 × 10¹⁷. Regenerate with the
 
 ```sh
 python3 -B tools/complex_box_sqrt.py > crates/numkit/tests/complex_box_sqrt.txt
-cargo test --locked --features alloc --test complex_box_sqrt
+cargo test --locked --features apd --test complex_box_sqrt
 ```
 
 ## Inverse tangents
@@ -380,9 +378,8 @@ other limit. Taking both logarithm hulls and subtracting outward
 covers every point. It can fill the gap between branches and lose
 correlation between the two logarithms.
 
-Request 1 through 4,096 significant digits. The computation uses up to
-24 extra digits, limited by the logarithm's 4,096-digit interface,
-then forms both result balls outward at the requested precision.
+The computation uses 24 extra digits, then forms both result balls
+outward at the requested precision.
 Cancellation can reduce relative accuracy. Retry with the original
 box at higher precision. Arithmetic and logarithm limits propagate.
 
@@ -396,7 +393,7 @@ of both z and its image. This supplies 59 exact inputs for both
 functions, checked at one, 16 and 60 digits.
 
 ```sh
-cargo test --locked --features alloc --test real complex_inverse_tangents::
+cargo test --locked --features real,solve --test real complex_inverse_tangents::
 ```
 
 ## Arithmetic and limits
@@ -452,10 +449,8 @@ once and returns the hyperbolic sine first. Each individual call
 computes only the required output.
 
 Both functions are entire. Either sign of zero represents the same
-point. The precision range is 1 through 4,096 digits and the existing
-32-halving and arithmetic limits apply. A wide imaginary interval
-can use the full circular range even when an isolated endpoint
-would exhaust the reduction budget.
+point. A wide imaginary interval can use the full circular range
+when reduction at the working precision is inconclusive.
 
 The [tests](../crates/numkit/tests/real/complex_hyperbolic.rs) use independent
 [Acb exponential boxes](../crates/numkit/tests/real/complex_functions.txt) at z
@@ -466,7 +461,7 @@ Other checks include conjugation, parity, signed zeros, large real
 arguments and a full turn of imaginary arguments.
 
 ```sh
-cargo test --locked --features alloc --test real complex_hyperbolic::
+cargo test --locked --features real,solve --test real complex_hyperbolic::
 ```
 
 ## Entire functions
@@ -494,11 +489,14 @@ account for interior extrema, including the minimum of cosh at zero.
 An outward interval product therefore contains the corresponding component
 for every input. Recentring rounds the radius up from both endpoint distances.
 
-Request 1 through 4096 significant digits per output center and radius.
-The internal 24 guard digits reduce widening during repeated doubling.
+Request a precision supported by the endpoint context for each output center and radius.
+Precision is in decimal digits for `Decimal` and binary bits for `Float`.
+The internal 24 guard places reduce widening during repeated doubling.
+If the working precision exceeds the context's capacity, the operation
+returns `RealError::Limit`.
 Neither output width nor correct rounding of an exact point is promised.
-A circular or hyperbolic argument can exhaust the 32 halvings needed to
-reach magnitude at most 1/2. Wide circular inputs can use [−1, 1] directly.
+The series halves a reduced argument to magnitude at most 1/2.
+Inconclusive circular reduction can use [−1, 1] directly.
 Invalid precision, exhausted reduction, failed certification and arithmetic
 limits return `RealError`. Retry from the original measurement to refine
 a successful result.
@@ -551,7 +549,7 @@ python-flint 0.9.0.
 
 ```sh
 python3 -B tools/complex_boxes.py > crates/numkit/tests/complex_boxes.txt
-cargo test --locked --features alloc --test complex_boxes
+cargo test --locked --features apd,apr --test complex_boxes
 ```
 
 The [entire function tests](../crates/numkit/tests/real/complex_functions.rs)
@@ -563,7 +561,7 @@ using the same python-flint version.
 
 ```sh
 python3 -B tools/real/complex_functions.py > crates/numkit/tests/real/complex_functions.txt
-cargo test --locked --features alloc --test real complex_functions::
+cargo test --locked --features real,solve --test real complex_functions::
 ```
 
 The [tangent tests](../crates/numkit/tests/real/complex_tangents.rs) compare
@@ -575,5 +573,20 @@ use 96 digits only. Regenerate the bounds with the
 
 ```sh
 python3 -B tools/real/complex_tangents.py > crates/numkit/tests/real/complex_tangents.txt
-cargo test --locked --features alloc --test real complex_tangents::
+cargo test --locked --features real,solve --test real complex_tangents::
+```
+
+## High-precision checks
+
+The [independent Acb witnesses](../tools/real/complex_precision.py) enclose
+complex exp, ln, atan, asin and power at 4,097 decimal digits. The
+[integration tests](../crates/numkit/tests/measured_complex_precision.rs)
+also cover a 4,097-bit binary exponential, exact logarithm coefficients,
+and a complete cover of the two roots of z² + 1. The timing test reports
+the median of five runs on the local architecture.
+
+```sh
+python3 -B tools/real/complex_precision.py | cmp - crates/numkit/tests/measured_complex_precision.txt
+cargo test --locked -p numkit --features real --test measured_complex_precision
+cargo test --locked -p numkit --features real --release --test measured_complex_precision -- --ignored --nocapture
 ```

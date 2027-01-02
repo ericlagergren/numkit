@@ -139,7 +139,16 @@ fn first_errors() {
                         Ok(())
                     },
                 );
-                let want = Bid64::const_batch_parse_round(&fields, &mut expected, mode);
+                let want = fields.iter().zip(&mut expected).enumerate().try_for_each(
+                    |(index, (text, out))| {
+                        *out =
+                            Bid64::const_parse_round(text, mode).map_err(|_| BatchError::Row {
+                                index,
+                                error: ConversionError::Invalid,
+                            })?;
+                        Ok(())
+                    },
+                );
                 assert_eq!(
                     want,
                     Err(BatchError::Row {

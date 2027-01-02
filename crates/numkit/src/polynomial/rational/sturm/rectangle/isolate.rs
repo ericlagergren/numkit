@@ -56,7 +56,7 @@ struct Search<'a> {
     /// Used for distinct counts when a multiplicity can exceed one.
     radical: Option<RationalPolynomial>,
     /// Upper bound on the number of parallel lines containing roots.
-    degree: u32,
+    degree: usize,
 }
 
 impl Search<'_> {
@@ -98,12 +98,15 @@ impl Search<'_> {
     ) -> Result<Option<(RootRectangle, RootRectangle)>, ConversionError> {
         let dx = &region.upper.re - &region.lower.re;
         let dy = &region.upper.im - &region.lower.im;
+        // Widen before forming the numerator or denominator. The
+        // degree fits usize, so both also fit their 128-bit types.
+        let d = self.degree as u128;
         for i in 0..=self.degree {
             if *attempts == limit {
                 break;
             }
             *attempts += 1;
-            let t = Rational::new(i128::from(2 * self.degree + i), u128::from(4 * self.degree))?;
+            let t = Rational::new((2 * d + i as u128) as i128, 4 * d)?;
             let mut a = region.upper.clone();
             let mut b = region.lower.clone();
             if dx >= dy {
@@ -141,8 +144,9 @@ impl RationalPolynomial {
     /// The global budget counts every attempted line, including rejected
     /// cuts through roots. The initial contour and each attempt need at
     /// most two exact rectangle counts. The search also uses one polynomial
-    /// gcd and at most one division to remove multiplicities. Limits apply
-    /// to inputs. Intermediate coefficients can need many more bits.
+    /// gcd and at most one division to remove multiplicities. Intermediate
+    /// coefficients can need many more bits than the inputs. Limit input
+    /// sizes separately when working with untrusted inputs.
     ///
     /// ```
     /// use numkit::{Complex, Rational as Q, RationalPolynomial as P};
@@ -158,10 +162,7 @@ impl RationalPolynomial {
     /// # Errors
     ///
     /// [`ConversionError::Invalid`] reports non-increasing corners on
-    /// either axis or a nonpositive width. [`ConversionError::Range`]
-    /// reports degree above 16, more than 128 attempts requested, or
-    /// more than 256 bits in a reduced numerator or denominator of a
-    /// coefficient, corner coordinate or width.
+    /// either axis or a nonpositive width.
     pub fn isolate_roots_in_rectangle(
         &self,
         lower: &Complex<Rational>,
@@ -170,15 +171,6 @@ impl RationalPolynomial {
         max_attempts: u32,
     ) -> Result<Option<RectangleIsolation>, ConversionError> {
         let degree = self.degree().unwrap_or(0);
-        if degree > 16 || max_attempts > 128 {
-            return Err(ConversionError::Range);
-        }
-        for x in [&lower.re, &lower.im, &upper.re, &upper.im, max_width]
-            .into_iter()
-            .chain(self.coefficients())
-        {
-            x.check_bits(256)?;
-        }
         if lower.re >= upper.re || lower.im >= upper.im || *max_width <= Rational::ZERO {
             return Err(ConversionError::Invalid);
         }
@@ -198,7 +190,7 @@ impl RationalPolynomial {
             } else {
                 Some(self.checked_div(&gcd)?)
             },
-            degree: degree as u32,
+            degree,
         };
         let Some(initial) = search.region(lower.clone(), upper.clone())? else {
             return Ok(None);

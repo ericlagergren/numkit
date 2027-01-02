@@ -17,7 +17,7 @@ pub use rational::{
 pub use rational::{RectangleIsolation, RectangleRootCount, RootRectangle};
 
 /// Test coefficients for zero when finding [`Polynomial::degree`].
-/// All [`Classify`] types support this, as does `Rational` with `alloc`.
+/// All [`Classify`] types support this, as does `Rational` with `poly`.
 pub trait PolynomialCoefficient {
     /// Whether this coefficient contributes no term to the polynomial.
     fn is_zero_coefficient(&self) -> bool;

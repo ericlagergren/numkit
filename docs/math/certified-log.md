@@ -1,6 +1,6 @@
 # Correct rounding of decimal logarithms
 
-With `alloc`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
+With `apd`, [`Context::ln_certified` and `Context::log10_certified`](../../crates/numkit/src/math/certified_log.rs)
 use the caller's rounding mode. The existing `ln` and `log10` keep their
 half-even rounding rule and use the same directed bounds.
 
@@ -34,7 +34,11 @@ Add two units of 1/S to the upper bound if any nonzero digit was discarded.
 Divide this truncated mantissa by 2^j for j in 0 through 3 to put the
 quotient y in [1, 2). Its logarithm is 2 atanh(z), where z = (y−1)/(y+1).
 The same series gives ln(2) at z = 1/3 and ln(5/4) at z = 1/9.
-In every case 0 ≤ z ≤ 1/3. Compute lower bounds in integer units of 1/S.
+In every case 0 ≤ z ≤ 1/3. Short rational arguments can use
+[binary splitting](odd-rational-series.md), and dense mantissas can use
+[multiplicative prefix reduction](log-bit-burst.md). Both enclose the same
+logarithm in integer units of 1/S. The sequential recurrence computes the
+lower bound as follows.
 
 1. Set P₀ = floor(Sz) by integer division and Q = floor(P₀²/S).
    Then 0 ≤ Sz² − Q < 2/3 + 1 < 2.
@@ -71,12 +75,13 @@ inexact answer already fits the upper exponent limit after rounding.
 Only the agreed flags reach the caller, where normal trap handling applies.
 
 Start at the destination precision plus 16. On disagreement double w and
-recompute from the original input. A transcendental value lies at no
-rounding boundary, so some w decides it. An exact context, or an
-allocator that refuses the space, gives a quiet NaN and raises only
+recompute from the original input. The irrational result has a positive
+distance from each rounding boundary. The implementation can refine within
+`Context::MAX_PRECISION` and available storage. An exact context or an
+unresolved decision at those limits gives a quiet NaN and raises only
 `INSUFFICIENT_STORAGE`. Cancellation near one can consume many working
-places. Each series uses O(w) integer products because Pᵢ contracts by at
-least a factor of nine. Working integers have O(w) digits, with extra
+places. The sequential recurrence uses O(w) integer products because Pᵢ
+contracts by at least a factor of nine. Working integers have O(w) digits, with extra
 space for exact products and the adjusted exponent. Actual memory consumption
 and runtime depend on the integers and arithmetic scratch space.
 
@@ -179,7 +184,7 @@ Regenerate the vectors from the repository root on GNU/Linux with
 
 ```sh
 python3 -B tools/certified_log.py > crates/numkit/tests/certified_log.txt
-cargo test --locked --features alloc --test certified_log
+cargo test --locked --features apd --test certified_log
 ```
 
 ## Natural logarithms of intervals and balls

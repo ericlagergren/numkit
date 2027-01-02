@@ -154,7 +154,7 @@ fn zero_polynomial_and_limits_before_shortcuts() -> Test {
         assert_eq!(integrate(&f, &a, &b, 0, 4096)?, unit);
         assert_eq!(integrate(&big, &a, &a, 0, 1)?, flat);
         let limit = Err(RealError::Limit);
-        for (n, p) in [(65, 1), (usize::MAX, 1), (0, 0), (1, 4097)] {
+        for (n, p) in [(65, 1), (usize::MAX, 1), (0, 0), (1, usize::MAX)] {
             assert_eq!(integrate(&big, &a, &a, n, p), limit);
         }
         let domain = Err(RealError::Domain);

@@ -1,6 +1,6 @@
 # Binary log-sum-exp
 
-With `alloc`, [`binary::Context::logaddexp`](../../crates/numkit/src/binary/float/math/logaddexp.rs)
+With `apb`, [`binary::Context::logaddexp`](../../crates/numkit/src/binary/float/math/logaddexp.rs)
 rounds ln(exp(x)+exp(y)). The `Float` method uses the default binary
 context. NaNs propagate first. A negative infinity is an identity,
 including the sign of a zero operand. Positive infinity dominates.
@@ -76,5 +76,5 @@ checks cover signed zeros, NaNs, infinities, sparse exponents and traps.
 
 ```sh
 python3 -B tools/binary_logaddexp.py | diff -u crates/numkit/tests/binary_logaddexp.txt -
-cargo test --locked --features alloc --test binary_logaddexp
+cargo test --locked --features apb --test binary_logaddexp
 ```

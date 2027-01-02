@@ -8,7 +8,7 @@ use crate::{
 type BoxValue<T> = Complex<Ball<T>>;
 
 /// Enclose the hyperbolic sine and cosine on an entire Cartesian box.
-/// Use 1 through 4096 significant digits. The methods inherit the
+/// Precision is in the endpoint's radix. The methods inherit the
 /// reduction and arithmetic limits of [`ComplexBoxFunctions`].
 ///
 /// ```

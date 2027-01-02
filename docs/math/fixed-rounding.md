@@ -60,5 +60,5 @@ zero, coefficient limits, repeated traps and
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context_round
-cargo test --locked -p numkit --features alloc --test workspace fixed_rounding_allocates_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_rounding_allocates_nothing
 ```

@@ -1,6 +1,6 @@
 # Real polylogarithms of positive integer order
 
-With `alloc`, [`Context::polylog(s,x)`](../../crates/numkit/src/math/polylog.rs)
+With `special`, [`Context::polylog(s,x)`](../../crates/numkit/src/math/polylog.rs)
 takes the order as a `u32` and a decimal argument. Its result is a
 `Decimal`. For |x| < 1, Liₛ(x) sums xᵏ/kˢ over positive integers k.
 
@@ -92,5 +92,5 @@ limits, traps and exhausted workspaces.
 
 ```sh
 python3 -B tools/polylog.py
-cargo test --locked -p numkit --features alloc --test polylog
+cargo test --locked -p numkit --features special --test polylog
 ```

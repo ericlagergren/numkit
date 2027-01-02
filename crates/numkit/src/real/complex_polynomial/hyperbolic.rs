@@ -12,8 +12,8 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for orders above 64 or precision
-    /// outside 1 through 4096 digits. Arithmetic and reduction limits
+    /// Returns [`RealError::Limit`] for orders above 64 or unsupported precision.
+    /// Arithmetic and reduction limits
     /// of [`Self::sin_cos_series_at`] applied to iP propagate.
     pub fn sinh_cosh_series_at(
         &self,
