@@ -494,9 +494,9 @@ impl Context {
         self.finish_in(out, neg, exp.min(ye), false);
     }
 
-    /// Split off up to one word of fractional digits when the higher
-    /// exponent fills the precision. Cancellation can bring the fraction
-    /// back into range, so commit no flags until the width is known.
+    /// Split off fractional digits when the higher exponent fills the
+    /// precision. Cancellation can bring the fraction back into range,
+    /// so commit no flags until the width is known.
     fn sum_at_precision<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &mut allocated!(D, Decimal),
@@ -504,7 +504,10 @@ impl Context {
         b: DecimalRef<'_>,
     ) -> Option<()> {
         let places = usize::try_from(a.exp - b.exp).ok()?;
-        let divisor = *crate::limbs::TEN.get(places)?;
+        let divisor = crate::limbs::TEN.get(places).copied();
+        if divisor.is_none() && self.p <= 38 {
+            return None;
+        }
         if self.exact || a.zero() || a.exp < self.etiny() || a.exp + self.p as i64 > self.emax {
             return None;
         }
@@ -513,7 +516,7 @@ impl Context {
         if width != self.p || b.digits() > self.p as i64 {
             // A three-word alignment can still round to an inline result.
             let n = a.small?;
-            if !(39..=57).contains(&(width + places)) || b.limbs.len() > 3 {
+            if divisor.is_none() || !(39..=57).contains(&(width + places)) || b.limbs.len() > 3 {
                 return None;
             }
             let (q, reverse, drop, sticky) =
@@ -523,15 +526,17 @@ impl Context {
             return Some(());
         }
         // The larger exponent guarantees that a retains its sign.
-        let (mut q, r) = if let (Some(x), Some(y)) = (a.small, b.small) {
+        let (mut q, r, divisor) = if let (Some(x), Some(y)) = (a.small, b.small)
+            && let Some(divisor) = divisor
+        {
             let d = u128::from(divisor);
             let (n, r) = (y / d, y % d);
             if !sub {
-                (Small(x.checked_add(n)?), r as u64)
+                (Small(x.checked_add(n)?), r as u64, divisor)
             } else if r == 0 {
-                (Small(x - n), 0)
+                (Small(x - n), 0, divisor)
             } else {
-                (Small(x - n - 1), (d - r) as u64)
+                (Small(x - n - 1), (d - r) as u64, divisor)
             }
         } else if sub {
             Coeff::shifted_sum::<true>(a.limbs, b.limbs, places, &mut out.result_words())
