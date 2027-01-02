@@ -399,6 +399,16 @@ enclosures. Decimal encoding, status flags, allocation, whether refinement
 finds agreement, and the correspondence with the Rust code require separate
 checks.
 
+## Rectangle isolation
+
+[rectangle_isolation.py](rectangle_isolation.py) checks that the
+[split schedule](../crates/numkit/src/polynomial/rational/sturm/rectangle/isolate.rs)
+uses distinct fractions in [1/2, 3/4] whose numerators and denominators fit
+128-bit arithmetic for every supported `usize` degree. Both children have
+positive side lengths after a cut, with the divided side shorter than the
+parent side. The model also checks `u32` budget accounting and exact sibling
+count subtraction assuming the cut is root-free and the counts are additive.
+
 ## Large radian reduction
 
 [TrigReduction](TrigReduction.lean) models [argument reduction](../crates/numkit/src/math/phase.rs)
