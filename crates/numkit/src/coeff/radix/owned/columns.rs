@@ -5,7 +5,8 @@ use core::cmp::Ordering;
 
 #[cfg(has_allocator_api)]
 use super::Allocator;
-use super::{super as radix, SHIFTS, Scratch, TEN, Vec, split, update, update_in};
+use super::{SHIFTS, Scratch, TEN, Vec, split, update, update_in};
+use crate::coeff::radix;
 
 /// Read digits from the top of a magnitude, highest word first. The first
 /// word takes `first` digits (0..=19), every other one 19.
@@ -57,9 +58,31 @@ fn aligned_word(a: &[u64], first: usize, index: usize) -> u64 {
     shift.join(shift.quotient(word(index)), prev, shift.quotient(prev))
 }
 
-/// Certify every quotient word and a strictly positive residual. Inputs are most
+const COLUMN_SPLIT: usize = 1024;
+
+/// Three CRT bands, two transform buffers and, if needed, one
+/// reusable table. The high child borrows the whole space. The low
+/// child skips its m+2 input words but needs at most two of the
+/// parent's three bands and a transform no larger than the parent’s.
+fn split_space(k: usize, roots: &[u64]) -> usize {
+    if k < COLUMN_SPLIT {
+        0
+    } else {
+        let n = radix::ntt::middle_len(k);
+        3 * (k / 2 + 2) + (2 + usize::from(roots.is_empty())) * n
+    }
+}
+
+/// Certify every quotient word and a strictly positive residual. Only
+/// the last block needs its side of the midpoint. Inputs are most
 /// significant first, while q is least significant first. B = 10^19.
-fn certified_columns(u: &[u64], d: &[u64], q: &mut [u64]) -> Option<Ordering> {
+fn certified_columns(
+    u: &[u64],
+    d: &[u64],
+    q: &mut [u64],
+    base: usize,
+    half: Option<&mut Ordering>,
+) -> Option<()> {
     use radix::B;
 
     use crate::limbs::{inverse_pair, three_by_two};
@@ -79,7 +102,7 @@ fn certified_columns(u: &[u64], d: &[u64], q: &mut [u64]) -> Option<Ordering> {
         .iter()
         .rposition(|&word| word != 0)
         .map_or(0, |i| i + 1)];
-    let mut error = 0;
+    let mut error = base as u128 * B;
     for j in 0..q.len() {
         // Bring down a word. r < p < B^2, hence r*B + u < p*B.
         let low = pair(r as u64, u[j + 2]);
@@ -108,23 +131,59 @@ fn certified_columns(u: &[u64], d: &[u64], q: &mut [u64]) -> Option<Ordering> {
         r = rem >> shift;
         // Each previous or current digit multiplies an omitted divisor
         // fraction below one. The omitted numerator fraction is below one.
-        // Thus r - (j+1)B < true residual < r + 1 <= p.
+        // Thus r - (base+j+1)B < true residual < r + 1 <= p.
         error += B;
         if r < error {
             return None;
         }
         q[index] = digit;
     }
+    if let Some(half) = half {
+        // The actual divisor is in [p,p+1). If these bounds overlap
+        // its midpoint, project one more column after the split completes.
+        *half = if r < p / 2 {
+            Ordering::Less
+        } else if r - error > p / 2 {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        };
+    }
+    Some(())
+}
 
-    // The actual divisor is in [p,p+1). If these bounds overlap
-    // its midpoint, project one more column without a new digit.
-    Some(if r < p / 2 {
-        Ordering::Less
-    } else if r - error > p / 2 {
-        Ordering::Greater
-    } else {
-        Ordering::Equal
-    })
+/// Compute an exact high quotient before multiplying just its middle
+/// band by the divisor. At entry, the omitted rows cost at most base*B
+/// in the last place of u. A split adds one omitted fraction per high
+/// quotient word.
+fn split_columns(
+    u: &[u64],
+    d: &[u64],
+    q: &mut [u64],
+    base: usize,
+    roots: &[u64],
+    work: &mut [u64],
+    half: Option<&mut Ordering>,
+) -> Option<()> {
+    let k = q.len();
+    if k < COLUMN_SPLIT {
+        return certified_columns(u, d, q, base, half);
+    }
+    let h = k.div_ceil(2);
+    let m = k - h;
+    let (low, high) = q.split_at_mut(m);
+    split_columns(&u[..h + 2], &d[..h + 1], high, base, roots, work, None)?;
+    let (rest, subwork) = work.split_at_mut(m + 2);
+    radix::ntt::middle(rest, high, d, roots, subwork);
+    // The high quotient is certified, so the exact shifted remainder
+    // is below B*floor(D). The omitted rows cost less than (base+h)B
+    // low units. Both the exact and computed values fit this window.
+    let mut borrow = false;
+    for (word, &x) in rest.iter_mut().zip(u[h..].iter().rev()) {
+        (*word, borrow) = radix::sub(x, *word, borrow);
+    }
+    rest.reverse();
+    split_columns(rest, &d[..m + 1], low, base + h, roots, subwork, half)
 }
 
 /// Resolve a close midpoint one word further down, without another division.
@@ -203,6 +262,44 @@ fn projected_column_midpoint_preserves_ties() {
     }
 }
 
+#[test]
+fn column_split_accepts_a_high_midpoint() {
+    use radix::{B, BASE};
+
+    let k = 1024;
+    let h = k / 2;
+    let divisor = [5_000_000_000_000_000_002, 3_456_789_012_345_678_640];
+    let p = u128::from(divisor[0]) * B + u128::from(divisor[1]);
+    let mut want = alloc::vec![(BASE - 1) / 3; k];
+    // The high block's residual is above half by about 125B, within
+    // its 512B error bound. The final residual is one third.
+    want[h - 1] = BASE / 2 + 250;
+    let mut u = alloc::vec![0; k + 2];
+    radix::school(&mut u, &want, &[divisor[1], divisor[0]]);
+    let (hi, lo) = split(p / 3);
+    assert!(!update::<false>(&mut u, &[lo, hi]));
+    u.reverse();
+    let mut d = alloc::vec![0; k + 1];
+    d[..2].copy_from_slice(&divisor);
+    let mut q = alloc::vec![0; k];
+    let mut half = Ordering::Equal;
+    assert_eq!(
+        certified_columns(&u[..h + 2], &d[..h + 1], &mut q[h..], 0, Some(&mut half)),
+        Some(()),
+    );
+    assert_eq!(half, Ordering::Equal);
+    assert_eq!(q[h..], want[h..]);
+    let mut roots = alloc::vec![0; 3 * k];
+    radix::ntt::prepare(&mut roots);
+    let mut work = alloc::vec![0; 3 * (h + 2) + 2 * k];
+    assert_eq!(
+        split_columns(&u, &d, &mut q, 0, &roots, &mut work, Some(&mut half)),
+        Some(()),
+    );
+    assert_eq!(q, want);
+    assert_eq!(half, Ordering::Less);
+}
+
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Try an inexact rounded quotient, returning the leading comparison
     /// and whether a rounding carry changed the adjusted exponent.
@@ -218,7 +315,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         // For longer quotients the block divider can reuse a reciprocal
         // across more blocks. Keep the column route for at most two
         // divisor widths, excluding the one- and two-word kernels.
-        if !(3..1024).contains(&k)
+        if !(3..=16384).contains(&k)
             || b.len() < k.div_ceil(2).max(3)
             || (k >= b.len()
                 && self.prepared.len() == 2 * b.len() + 2
@@ -260,13 +357,21 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         }
         let less = head_x < head_y;
         let mut local = [0; 48];
-        let size = 2 * k + 3;
+        // Reuse a multiplication plan if available. Otherwise generate
+        // one prime table at a time inside the temporary workspace.
+        let roots = if k >= COLUMN_SPLIT && self.roots.len() >= 3 * radix::ntt::middle_len(k) {
+            &self.roots[..]
+        } else {
+            &[]
+        };
+        let size = 2 * k + 3 + split_space(k, roots);
         let buf = if size <= local.len() {
             &mut local[..size]
         } else {
             self.scratch.words(size)
         };
-        let (u, d) = buf.split_at_mut(k + 2);
+        let (u, buf) = buf.split_at_mut(k + 2);
+        let (d, work) = buf.split_at_mut(k + 1);
         let top = p - 19 * (k - 1);
         let first = top - usize::from(!less);
         leading_window(a, first, u);
@@ -274,7 +379,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         // Write directly to the destination. Restore its empty invariant
         // if any digit or the midpoint needs the general divider.
         out.resize(k, 0);
-        let side = certified_columns(u, d, out).and_then(|side| {
+        let mut side = Ordering::Equal;
+        let side = split_columns(u, d, out, 0, roots, work, Some(&mut side)).and_then(|()| {
             if side != Ordering::Equal {
                 return Some(side);
             }
