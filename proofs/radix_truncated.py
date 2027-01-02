@@ -88,3 +88,49 @@ for parity, label in [(0, "below"), (1, "above")]:
     rem = value-base
     prove("strict FMA cell " + label + " midpoint", inside,
           z.And(rem > 0, rem < 10*unit, rem > 5*unit if parity else rem < 5*unit))
+
+# Split-word FMA refinement in decimal/arithmetic/destination/fma_retry.rs.
+# For a partial-word shift, s is a power of ten dividing B. Decompose
+# each piece by s. The low word after the shift is r*(B/s) + lq.
+h, lq, lr, step = z.Reals("h lq lr step")
+partial = [s >= 10, step >= 1, s*step == B, 0 <= r, r <= s-1,
+           0 <= lq, lq <= step-1, 0 <= lr, lr < s]
+shifted_low = r*step + lq
+prove("shift within a word preserves the floor", partial,
+      z.And(0 <= shifted_low, shifted_low < B,
+            (h*s+r)*B + lq*s+lr == (h*B+shifted_low)*s + lr))
+# When shifting a whole word plus a factor s, the trailing remainder
+# r*B + low must stay below the divisor s*B.
+prove("shift across a word discards only a fraction",
+      [s >= 1, 0 <= r, r <= s-1, 0 <= low, low < B],
+      z.And((h*s+r)*B + low == h*(s*B) + (r*B+low), 0 <= r*B+low, r*B+low < s*B))
+prove("shifted retry loses fewer than two product units",
+      [s >= 10, 0 <= r, r <= s-1, 0 <= ep, ep < 5], z.And(0 <= r+ep, r+ep < 2*s))
+
+# The Euclidean remainder is in [0,B). Both the low sum and the
+# negative low difference fit i128, even if two borrows are required.
+carry, residue = z.Reals("carry residue")
+prove("retry preserves magnitude across carries and borrows",
+      [0 <= h, h <= 2*B**2, -B-4 <= low, low <= 4*B-1,
+       0 <= residue, residue <= B-1, low == carry*B+residue, h+carry >= 0],
+      z.And(-2**127 <= low, low < 2**127, -3 < carry, carry < 4,
+            h+carry < 2**128, (h+carry)*B+residue == h*B+low))
+# P and Z are the full lower estimates on the 57-digit grid. Bound the
+# signed difference after reflecting it, using slack t+1 in both cases.
+retry = [0 <= p, 0 <= q, 0 < t, t <= 5, 0 <= ep, ep < t, 0 <= eq, eq < 1]
+prove("retry sum slack", retry, z.And(0 <= x+y-(p+q), x+y-(p+q) < t+1))
+prove("retry difference slack in either direction", retry,
+      z.And(0 < x-y-(p-q-1), x-y-(p-q-1) < t+1,
+            0 < y-x-(q-p-t), y-x-(q-p-t) < t+1))
+
+# Each branch obtains an exact quotient and offset in half-ulp units.
+# The strict-cell lemmas above then apply with the refined unit.
+piece = [0 <= low, low <= B-1, 0 <= q]
+prove("retry cell with a full head", piece + [1 <= unit, unit <= 10**4, 0 <= r, r <= 5*unit-1],
+      z.And((q*5*unit+r)*B+low == q*(5*unit*B)+(r*B+low),
+            0 <= r*B+low, r*B+low < 5*unit*B, 5*unit*B+6 < 2**128))
+prove("retry cell after appending low digits",
+      [s >= 10, step >= 1, s*step == B, 0 <= lr, lr < step,
+       0 <= lq, lq < s, 0 <= r, r <= 4, h*s+lq == 5*q+r],
+      z.And(h*B+lq*step+lr == q*(5*step)+(r*step+lr),
+            0 <= r*step+lr, r*step+lr < 5*step))

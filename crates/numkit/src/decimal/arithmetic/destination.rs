@@ -14,6 +14,7 @@ const fn is_binary(x: &impl Operand) -> bool {
 }
 
 mod allocated;
+mod fma_retry;
 
 use super::{Context, Decimal, Large, Operand, Rounding, Small};
 use crate::Scratch;

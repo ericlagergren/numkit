@@ -1095,6 +1095,7 @@ impl Context {
         y: DecimalRef<'_>,
         z: DecimalRef<'_>,
     ) -> Option<(bool, u128, i64)> {
+        use super::fma_retry::{MIN_HEAD, retry_guard};
         use crate::{
             DecimalUint,
             bounded::compact::{POW10, compact_digits},
@@ -1109,7 +1110,8 @@ impl Context {
             Prefix::new(y.limbs),
             Prefix::new(z.limbs),
         );
-        let mut product = ProductPrefix::new(&a, &b).high;
+        let prefix = ProductPrefix::new(&a, &b);
+        let mut product = prefix.high;
         let mut addend = u128::from(c.high) * u128::from(DecimalUint::RADIX) + u128::from(c.low);
         let px = x.exp + y.exp + (a.digits + b.digits) as i64 - 38;
         let pz = z.exp + c.digits as i64 - 38;
@@ -1144,33 +1146,51 @@ impl Context {
 
         // Use unsigned magnitudes. The sum plus slack fits u128, while
         // opposite signs require reversing the subtrahend's endpoints.
-        let neg = x.neg ^ y.neg;
-        let (neg, lo, hi) = if neg == z.neg {
-            (neg, product + addend, product + error + addend + 1)
+        let product_neg = x.neg ^ y.neg;
+        let (neg, lo, hi) = if product_neg == z.neg {
+            (product_neg, product + addend, product + error + addend + 1)
         } else if product > addend + 1 {
-            (neg, product - (addend + 1), product + error - addend)
+            (
+                product_neg,
+                product - (addend + 1),
+                product + error - addend,
+            )
         } else if addend > product + error {
             (z.neg, addend - (product + error), addend + 1 - product)
         } else {
+            // An uncertain sign leaves too few digits even after refinement.
             return None;
         };
 
-        let drop = compact_digits(lo).checked_sub(35)?;
-        let exp = px.max(pz) + drop as i64;
-        // A normal 35-digit guard loses one digit, even at Emin. Leave
-        // room for a carry into the next decade.
-        if !(self.emin..self.emax).contains(&(exp + 34)) {
+        if let Some(drop) = compact_digits(lo).checked_sub(35) {
+            let exp = px.max(pz) + drop as i64;
+            // A normal 35-digit guard loses one digit, even at Emin. Leave
+            // room for a carry into the next decade.
+            if !(self.emin..self.emax).contains(&(exp + 34)) {
+                return None;
+            }
+            let half_ulp = 5 * POW10.get(drop)?;
+            let cell = lo / half_ulp;
+            let offset = lo - cell * half_ulp;
+            if offset != 0 && offset + (hi - lo) < half_ulp {
+                // A strict half-ulp cell fixes the sign, decade and remainder
+                // class. Its left edge gives a guard of 0 or 5 with sticky set.
+                return Some((neg, cell * 5, exp));
+            }
+        }
+        // A third word cannot supply 35 digits below this magnitude.
+        if hi <= MIN_HEAD {
             return None;
         }
-        let half_ulp = 5 * POW10.get(drop)?;
-        let cell = lo / half_ulp;
-        let offset = lo - cell * half_ulp;
-        if offset == 0 || offset + (hi - lo) >= half_ulp {
-            return None;
-        }
-        // A strict half-ulp cell fixes the sign, decade and remainder
-        // class. Its left edge gives a guard of 0 or 5 with sticky set.
-        Some((neg, cell * 5, exp))
+        retry_guard(
+            [&a, &b, &c],
+            prefix,
+            px,
+            pz,
+            product_neg,
+            z.neg,
+            self.emin..self.emax,
+        )
     }
 
     /// For a terminating ratio the reduced denominator contains only twos

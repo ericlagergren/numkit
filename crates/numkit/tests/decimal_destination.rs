@@ -393,7 +393,7 @@ fn long_fma_matches_exact_sum_rounded_once() -> Result<(), Box<dyn std::error::E
     ];
     let mut scratch = Scratch::new();
     let mut out = thousand.clone();
-    for (context, x, y, z) in cases {
+    let mut check = |context: Context, x: &Decimal, y: &Decimal, z: &Decimal| {
         for mode in [
             Rounding::HalfEven,
             Rounding::HalfUp,
@@ -422,6 +422,79 @@ fn long_fma_matches_exact_sum_rounded_once() -> Result<(), Box<dyn std::error::E
             );
             assert_eq!(returning.status(), reference.status());
             assert_eq!(destination.status(), reference.status());
+        }
+    };
+    for (context, x, y, z) in cases {
+        check(context, x, y, z);
+    }
+
+    let mut exact = Context::UNLIMITED;
+    for width in [1008, 1016, 1024] {
+        let operand = |pattern: &str| {
+            pattern
+                .chars()
+                .cycle()
+                .take(width)
+                .collect::<String>()
+                .parse::<Decimal>()
+        };
+        let x = operand("9876543210")?;
+        let y = operand("8765432109")?;
+        let product = exact.mul(&x, &y);
+        for depth in [4, 12, 20, 22, 24] {
+            let exponent = product.adjusted() - depth - 35;
+            let residual: Decimal =
+                format!("123456789012345678901234567890123456e{exponent}").parse()?;
+            for residual in [residual.clone(), -residual] {
+                let z = exact.sub(&residual, &product);
+                check(wide, &x, &y, &z);
+                check(wide, &-&x, &y, &-&z);
+            }
+        }
+        // The addend's coefficient carries extra zeros at a different exponent.
+        let z = Decimal::from_parts(true, product.coefficient() * BigUint::from(1000u16), -3)?;
+        check(wide, &x, &y, &z);
+        check(wide, &-&x, &y, &-&z);
+
+        // Cancellation across a decade also shifts the aligned prefixes.
+        for (factor, addend) in [
+            (
+                "100000000000123456789",
+                format!("-{}", "9".repeat(2 * width - 2)),
+            ),
+            (
+                "999999999999123456789",
+                format!("-1{}", "0".repeat(2 * width)),
+            ),
+        ] {
+            let factor: Decimal =
+                format!("{factor}{}", "7".repeat(width - factor.len())).parse()?;
+            let addend: Decimal = addend.parse()?;
+            check(wide, &factor, &factor, &addend);
+            check(wide, &-&factor, &factor, &-&addend);
+        }
+
+        // A carry past Emax and a tie in the subnormal range.
+        for (adjusted, digits) in [
+            (49, "99999999999999999999999999999999995"),
+            (-50, "1234567890123456789012345678901235"),
+        ] {
+            let exponent = adjusted - (product.adjusted() - 12);
+            let x = Decimal::from_parts(false, x.coefficient(), exponent)?;
+            let product = exact.mul(&x, &y);
+            let midpoint: Decimal =
+                format!("{digits}e{}", adjusted + 1 - digits.len() as i64).parse()?;
+            for offset in [-1_i8, 0, 1] {
+                let tail = Decimal::from_parts(
+                    offset < 0,
+                    BigUint::from(offset.unsigned_abs()),
+                    exponent - 3,
+                )?;
+                let residual = exact.add(&midpoint, &tail);
+                let z = exact.sub(&residual, &product);
+                check(narrow, &x, &y, &z);
+                check(narrow, &-&x, &y, &-&z);
+            }
         }
     }
     Ok(())

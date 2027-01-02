@@ -369,6 +369,14 @@ product dominates with opposite signs
 addend dominates with opposite signs
 strict FMA cell below midpoint
 strict FMA cell above midpoint
+shift within a word preserves the floor
+shift across a word discards only a fraction
+shifted retry loses fewer than two product units
+retry preserves magnitude across carries and borrows
+retry sum slack
+retry difference slack in either direction
+retry cell with a full head
+retry cell after appending low digits
 [rectangle_isolation.py]
 rectangle candidate fraction fits widened types
 rectangle candidate fractions are distinct
