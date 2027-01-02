@@ -384,7 +384,7 @@ impl Context {
 
     /// Exact quotient of finite numbers that needs no scaled dividend.
     #[inline]
-    fn simple_quotient(x: &Decimal, y: &Decimal) -> Option<Decimal> {
+    pub(crate) fn simple_quotient(x: &Decimal, y: &Decimal) -> Option<Decimal> {
         let neg = x.neg ^ y.neg;
         let exp = x.exp - y.exp;
         if x.is_zero() {

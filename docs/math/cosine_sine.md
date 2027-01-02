@@ -4,7 +4,7 @@ The [real-to-real transforms](../../crates/numkit/src/fft/cosine_sine.rs)
 use real BID or DPD samples in place. `FftDirection::Forward` selects
 type II and `FftDirection::Inverse` selects the normalized type-III
 inverse. This matches SciPy's `dct`, `dst`, `idct` and `idst` with
-`type=2` and `norm="backward"`.
+`type=2` and `norm="backward"`. The allocating methods require `alloc`.
 
 | Basis | Core with scratch | Allocating | Complex elements required |
 | --- | --- | --- | --- |
@@ -89,5 +89,5 @@ lengths, the central frequency in an even transform and both endpoints.
 ```sh
 python3 -B tools/cosine_sine.py > crates/numkit/tests/cosine_sine.txt
 cargo test --locked -p numkit --no-default-features --test cosine_sine
-cargo test --locked -p numkit --features alloc --test cosine_sine
+cargo test --locked -p numkit --features apd --test cosine_sine
 ```

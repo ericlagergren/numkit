@@ -1,6 +1,6 @@
 # Integer Dirichlet L-values for quartic characters
 
-With `alloc`, [`Context::dirichlet_l_quartic_integer(s, chi)`](../../crates/numkit/src/math/dirichlet/integer/quartic.rs)
+With `special`, [`Context::dirichlet_l_quartic_integer(s, chi)`](../../crates/numkit/src/math/dirichlet/integer/quartic.rs)
 takes an `i32` order and an `&[Complex<i8>]` table. List χ(0), …, χ(q−1).
 The table may describe any primitive or imprimitive character whose
 order divides four. For example χ = [0, 1, i, −i, −1] modulo five
@@ -59,5 +59,5 @@ exact zeros, signed underflow and sticky flags. Run from the repository root.
 
 ```sh
 python3 -B tools/dirichlet_l_quartic.py | diff -u crates/numkit/tests/dirichlet_l_quartic.txt -
-cargo test --locked -p numkit --features alloc --test dirichlet_l_quartic --test dirichlet_l_integer
+cargo test --locked -p numkit --features special --test dirichlet_l_quartic --test dirichlet_l_integer
 ```

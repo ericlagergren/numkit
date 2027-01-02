@@ -1,6 +1,6 @@
 # Integer-order Hankel functions
 
-With `alloc`, [`Context::hankel_1` and `Context::hankel_2`](../../crates/numkit/src/math/hankel.rs)
+With `special`, [`Context::hankel_1` and `Context::hankel_2`](../../crates/numkit/src/math/hankel.rs)
 take a signed `i32` order n and a real decimal operand x. Each returns
 `Complex<Decimal>`. On the positive real axis the definitions are
 
@@ -83,6 +83,6 @@ expansion.
 
 ```sh
 python3 -B tools/hankel.py
-cargo test --locked -p numkit --features alloc --test hankel
-cargo test --locked -p numkit --features alloc --lib hankel
+cargo test --locked -p numkit --features special --test hankel
+cargo test --locked -p numkit --features special --lib hankel
 ```

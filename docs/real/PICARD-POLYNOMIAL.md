@@ -118,7 +118,7 @@ the nonlinear equation y′ = y², and an independent factorial series
 check on tiny errors amplified by exp(1024) and exp(1025).
 
 ```sh
-cargo test --locked -p numkit --features alloc --test real -- picard_polynomial:: picard::
+cargo test --locked -p numkit --features real,solve --test real -- picard_polynomial:: picard::
 ```
 
 ## Certified coordinate thresholds
@@ -170,4 +170,4 @@ contradictions, failed trajectory proofs and callback or arithmetic
 errors propagate separately from the three successful outcomes.
 
 Run the [threshold tests](../../crates/numkit/tests/real/picard_threshold.rs) with
-`cargo test --locked -p numkit --features alloc --test real picard_threshold::`.
+`cargo test --locked -p numkit --features real,solve --test real picard_threshold::`.

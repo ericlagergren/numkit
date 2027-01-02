@@ -62,5 +62,5 @@ options, including two different orderings of a 30-point grid.
 ```sh
 python3 -B tools/fftn.py > crates/numkit/tests/fftn.txt
 cargo test --locked -p numkit --no-default-features --test fftn
-cargo test --locked -p numkit --features alloc --test fftn
+cargo test --locked -p numkit --features apd --test fftn
 ```

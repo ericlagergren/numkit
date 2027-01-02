@@ -75,7 +75,7 @@ and run the tests with
 
 ```sh
 python3 tools/lognormal_pdf.py | diff -u crates/numkit/tests/real/lognormal_pdf.txt -
-cargo test --locked --features alloc --test real lognormal_pdf::
+cargo test --locked --features real,solve --test real lognormal_pdf::
 ```
 
 ## Standard normal limits
@@ -97,7 +97,7 @@ including σ = 10⁻¹⁰⁰. They compare the normal boundary with consecutive
 bounds from integration by parts, and exercise support contacts,
 cancellation, extreme scales and invalid parameters.
 
-Run `cargo test --locked --features alloc --test real lognormal::`.
+Run `cargo test --locked --features real,solve --test real lognormal::`.
 
 ## Inverse CDF and inverse survival
 
@@ -135,4 +135,4 @@ not be adjacent.
 The [inverse tests](../../crates/numkit/tests/real/lognormal_inverse.rs) use nine scalar
 references including σ = 10⁹⁰, the symmetry product exp(2μ), measured
 complements near one, the normal limit, underflow and overflow.
-Run `cargo test --locked --features alloc --test real lognormal_inverse::`.
+Run `cargo test --locked --features real,solve --test real lognormal_inverse::`.

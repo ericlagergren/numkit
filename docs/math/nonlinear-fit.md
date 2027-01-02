@@ -1,6 +1,6 @@
 # Nonlinear least squares with Levenberg–Marquardt
 
-With `alloc`, [`fitting::Options::levenberg_marquardt`](../../crates/numkit/src/fitting.rs)
+With `solve`, [`fitting::Options::levenberg_marquardt`](../../crates/numkit/src/fitting.rs)
 fits n parameters to m residuals. The callback receives a fresh
 nearest-even context and the current parameter vector. It returns
 the m residuals r and m rows of the Jacobian J. Row i lists the
@@ -96,5 +96,5 @@ rounded costs, nonfinite trials and dimensions past the former caps.
 
 ```sh
 python3 -B tools/nonlinear_fit.py
-cargo test --locked -p numkit --features alloc --test nonlinear_fit -- --nocapture
+cargo test --locked -p numkit --features solve --test nonlinear_fit -- --nocapture
 ```

@@ -1,7 +1,7 @@
 # Poisson regression with exposure
 
 Use [`fitting::poisson`](../../crates/numkit/src/fitting/poisson.rs) with
-`alloc` for event counts observed over known positive exposures. For
+`solve` for event counts observed over known positive exposures. For
 example, a service that recorded no incidents in one hour and eight in
 each of two 1.5-hour windows had 16 incidents over four hours. A model
 with a single unpenalized intercept estimates a rate of four per hour.
@@ -58,7 +58,7 @@ a computed zero. Neither fits nor predictions are certified.
 
 The [tests](../../crates/numkit/tests/poisson.rs) include a 750-digit
 reference for a fixed model, exact and nearly perfect fits, changes in
-exposure and an example where the initial trial exceeds the score limit.
+exposure, a 70-column fit and 8,760 hourly observations.
 
 ## Stopping and limits
 
@@ -72,9 +72,9 @@ optimum.
 
 The shared [fitting engine](../../crates/numkit/src/fitting/glm.rs)
 uses the same [shape, arithmetic and L-BFGS limits](logistic.md#stopping-and-limits)
-as logistic regression. Those limits also apply to the exposure. The
-score bound of 32,768 applies before adding the offset. A model range
-error during a trial allows the search to backtrack. The report always
+as logistic regression. The arithmetic must also accommodate the exposure
+and the offset. A model range error during a trial allows the search to
+backtrack. The report always
 uses the last accepted point and recomputes its diagnostics in one extra
 evaluation. The deviance, penalty and combined objective are rounded
 separately. Preparation stores one offset and count for each active row

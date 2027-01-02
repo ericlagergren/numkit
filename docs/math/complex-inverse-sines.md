@@ -54,5 +54,5 @@ small as 10⁻¹²⁰ and large arguments.
 
 ```sh
 node tools/complex_decimal_sines.mjs | diff -u crates/numkit/tests/complex_decimal_sines.txt -
-cargo test --locked --features alloc --test complex_decimal_sines
+cargo test --locked --features apd --test complex_decimal_sines
 ```

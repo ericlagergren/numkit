@@ -12,7 +12,7 @@ balance `100 × exp(1/20)` and the exact radical tie
 Produce the records and check them:
 
 ```sh
-NUMKIT_WITNESS=1 cargo run --locked --features alloc --example witness > witness.txt
+NUMKIT_WITNESS=1 cargo run --locked --features real --example witness > witness.txt
 python3 tools/witness_check.py \
   --expect '100*exp(1/20)' 2 half-even 10513 \
   --expect 'sqrt(2)*sqrt(2)*249/400' 2 half-even 124 \

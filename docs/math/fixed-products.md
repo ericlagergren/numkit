@@ -106,5 +106,5 @@ runs with `alloc` enabled.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context_products --test fixed_context_remainder --test runtime_status
-cargo test --locked -p numkit --features alloc --test workspace fixed_products_allocate_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_products_allocate_nothing
 ```
