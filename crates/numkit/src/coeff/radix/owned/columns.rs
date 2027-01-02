@@ -128,16 +128,48 @@ fn certified_columns(
         if j != 0 {
             // Each previous residual is at least j*B. Therefore the
             // next column, at most j*(B-1)^2, cannot underflow.
-            let mut sum = 0u128;
-            let mut carry = 0;
-            for (&a, &b) in q[index + 1..].iter().zip(tail) {
-                let (next, over) = sum.overflowing_add(u128::from(a) * u128::from(b));
-                sum = next;
-                carry += u64::from(over);
+            #[cfg(target_arch = "x86_64")]
+            {
+                let a = &q[index + 1..];
+                let b = tail;
+                // Three radix products fit in u128 since 3(B−1)² < 2¹²⁸.
+                // Each partial sum is at most the whole column, so
+                // subtracting batches directly cannot underflow either.
+                let (a, b) = if b.len() >= 64 {
+                    let len = a.len().min(b.len());
+                    let (xs, xr) = a[..len].as_chunks::<3>();
+                    let (ys, yr) = b[..len].as_chunks::<3>();
+                    for (x, y) in xs.iter().zip(ys) {
+                        let batch = u128::from(x[0]) * u128::from(y[0])
+                            + u128::from(x[1]) * u128::from(y[1])
+                            + u128::from(x[2]) * u128::from(y[2]);
+                        let (next, borrow) = lo.overflowing_sub(batch);
+                        lo = next;
+                        hi -= u64::from(borrow);
+                    }
+                    (xr, yr)
+                } else {
+                    (a, b)
+                };
+                for (&x, &y) in a.iter().zip(b) {
+                    let (next, borrow) = lo.overflowing_sub(u128::from(x) * u128::from(y));
+                    lo = next;
+                    hi -= u64::from(borrow);
+                }
             }
-            let (next, borrow) = lo.overflowing_sub(sum);
-            lo = next;
-            hi -= carry + u64::from(borrow);
+            #[cfg(not(target_arch = "x86_64"))]
+            {
+                let mut sum = 0u128;
+                let mut carry = 0;
+                for (&a, &b) in q[index + 1..].iter().zip(tail) {
+                    let (next, over) = sum.overflowing_add(u128::from(a) * u128::from(b));
+                    sum = next;
+                    carry += u64::from(over);
+                }
+                let (next, borrow) = lo.overflowing_sub(sum);
+                lo = next;
+                hi -= carry + u64::from(borrow);
+            }
         }
         // 1 <= shift <= 5. The quotient is below B, so the normalized
         // dividend fits three binary words with the top two below the divisor.
