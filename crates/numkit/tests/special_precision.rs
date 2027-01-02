@@ -1,7 +1,7 @@
 //! Independent Arb and Acb enclosures beyond the former precision and order cutoffs.
 #![cfg(feature = "special")]
 
-use numkit::{Context, Decimal, Rounding, Status};
+use numkit::{Context, Decimal, Rounding};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -63,6 +63,8 @@ fn independent_enclosures() -> Test {
 #[ignore = "run optimized on native hosts"]
 fn native_benchmark() -> Test {
     use std::{hint::black_box, time::Instant};
+
+    use numkit::Status;
 
     for (case, p) in [
         ("K", 34),
