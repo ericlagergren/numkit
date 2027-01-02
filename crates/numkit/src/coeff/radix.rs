@@ -314,18 +314,39 @@ impl<#[cfg(has_allocator_api)] A: Allocator> allocated!(A, Coeff) {
 }
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
-    /// Combine a with b shifted right by 1..=19 digits. Both fit the
-    /// precision and a fills it, so a is longer or equal in words.
-    /// Return the integer part of the magnitude and its fractional numerator.
+    /// Combine a with b shifted right by at least one digit. Both are
+    /// canonical magnitudes that fit the precision, and a fills it.
+    /// Return the integer part and a numerator/divisor pair preserving
+    /// exactness and the comparison of the fraction with one half.
     pub(crate) fn shifted_sum<const SUB: bool>(
         a: &[u64],
         b: &[u64],
         places: usize,
         words: &mut allocated!(A, Vec, u64),
-    ) -> (Self, u64) {
+    ) -> (Self, u64, u64) {
+        // Retain 1..=19 places in the boundary word even for a multiple of
+        // 19. The omitted words then affect only exact and halfway cases.
+        let (b, places, tail) = if places <= 19 {
+            (b, places, &[][..])
+        } else {
+            let whole = (places - 1) / 19;
+            if whole >= b.len() {
+                // The entire coefficient is below one tenth of a unit.
+                // Its last word distinguishes zero from any nonzero tail.
+                (&[0][..], 1, &b[b.len() - 1..])
+            } else {
+                let (low, high) = b.split_at(whole);
+                (high, places - 19 * whole, low)
+            }
+        };
         let shift = SHIFTS[places];
         let mut q = shift.quotient(b[0]);
-        let r = b[0] - q * shift.divisor;
+        let mut r = b[0] - q * shift.divisor;
+        if !tail.is_empty() && (r == 0 || r == shift.divisor / 2) && tail.iter().any(|&v| v != 0) {
+            // A nonzero tail at zero or halfway moves the fraction up.
+            // Mark it before applying any subtractive borrow.
+            r += 1;
+        }
         // Subtracting a nonzero fraction borrows one unit from the integer.
         let mut carry = SUB && r != 0;
         let fraction = if carry { shift.divisor - r } else { r };
@@ -347,7 +368,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Coeff) {
             debug_assert!(!SUB);
             words.push(1);
         }
-        (Coeff::pack_reusing(words), fraction)
+        (Coeff::pack_reusing(words), fraction, shift.divisor)
     }
 }
 /// Shift by whole words, then multiply by a residual power below BASE.
@@ -570,14 +591,21 @@ fn write_planned<#[cfg(has_allocator_api)] A: Allocator + Clone>(
 ) {
     let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let n = a.len();
-    if n < KAR {
+    if square::same_operands(a, b) {
+        if roots.is_empty() {
+            square::write(out, a, scratch.words(square::workspace(n)));
+        } else {
+            let m = ntt::prefix(n);
+            ntt::balanced::<true>(out, a, b, roots, scratch.words(4 * m + transform_len(m)));
+        }
+    } else if n < KAR {
         school(out, a, b);
     } else if n == b.len() {
         if roots.is_empty() {
             product(out, a, b, scratch.words(space(n)));
         } else {
             let m = ntt::prefix(n);
-            ntt::balanced(
+            ntt::balanced::<false>(
                 out,
                 a,
                 b,

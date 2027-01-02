@@ -316,8 +316,8 @@ consumes exactly two words, including retries at higher working precision.
 An error consumes none. Repeating an unchanged call at the same
 stream position repeats the error.
 
-Use positive precision. Normal draws require precision within the
-Gaussian inverse seed limit. Exponential draws refine directed
+Use positive precision. Normal draws require enough workspace for the
+Gaussian inverse seed and its directed forward checks. Exponential draws refine directed
 logarithm bounds until both quotient bounds round to the same
 nearest-even value. A unit rate uses the certified logarithm directly.
 Gamma and beta draws accept positive finite shapes and the precision
@@ -1380,8 +1380,9 @@ With `numkit-finance` and its `apd` feature, the
 [rates](docs/math/rates.md), [cash flow](docs/math/cash-flows.md),
 [dated cash flow](docs/math/dated-flows.md) and bond calculations size
 their work from the inputs and context. Solver iteration counts still
-control when a search stops. The Gaussian `*_certified_with_limit`
-methods let callers restrict working precision explicitly. Some
+control when a search stops. The certified Gaussian functions
+refine until the result and flags are decided or the working storage
+is exhausted. Some
 [special functions](docs/math/trig-integrals.md) still impose fixed
 argument or precision limits. Check the operation's
 [numerical guarantees](docs/math/guarantees.md) before relying on a

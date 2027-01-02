@@ -104,6 +104,38 @@ x,y,t,m=z.Reals("x y t m")
 prove("Montgomery headroom and one reduction",
       [2<=m,m<2**62,digit(x,m),digit(y,m),digit(t,W)],
       z.And(x*y+t*m<W*W,x*y+t*m<2*m*W))
+# Range checks for the redundant transform shared by both radices.
+# The precomputed root and the final scale factor are canonical.
+for name, xb, yb in (
+    ("pointwise", 2, 2), ("twiddle and final scale", 4, 1),
+):
+    prove(f"lazy Montgomery range for {name}",
+          [2<=m,4*m<W,0<=x,x<xb*m,0<=y,y<yb*m,0<=t,t<W],
+          z.And(x*y<4*m*m,x*y<W*m,x*y+t*m<2*m*W,2*m*W<W*W))
+
+def red_twice(a, m):
+    return z.If(a>=2*m, a-2*m, a)
+
+p=[2<=m,4*m<W,0<=x,x<2*m,0<=y,y<2*m]
+d=x+2*m-y
+prove("forward butterfly and inverse unit stage headroom",p,
+      z.And(0<=x+y,x+y<4*m,0<=d,d<4*m,4*m<W), "QF_LRA")
+for name, raw, expected in (("sum",x+y,x+y),("difference",d,x-y)):
+    v=red_twice(raw,m)
+    prove(f"forward unit {name} range and congruence",p,
+          z.And(0<=v,v<2*m,z.Or(v==expected,v==expected+2*m,v==expected-2*m)),
+          "QF_LRA")
+v=z.Real("twiddled")
+u=red_twice(x,m)
+prove("inverse butterfly bounds after one reduction",
+      [2<=m,4*m<W,0<=x,x<4*m,0<=v,v<2*m],
+      z.And(0<=u,u<2*m,z.Or(u==x,u==x-2*m),
+            0<=u+v,u+v<4*m,0<=u+2*m-v,u+2*m-v<4*m), "QF_LRA")
+x=z.Real("lazy_montgomery_output")
+canonical=z.If(x>=m,x-m,x)
+prove("one correction returns a canonical residue",
+      [2<=m,0<=x,x<2*m],
+      z.And(0<=canonical,canonical<m,z.Or(canonical==x,canonical==x-m)), "QF_LRA")
 # The identities are integer polynomial identities, so reduction modulo each
 # prime preserves them. They are induction steps for radix-2 transforms.
 x,y,w,z0,z1=z.Reals("x y w z0 z1")

@@ -18,7 +18,7 @@ Successive calls can accumulate rounding error.
 The `*_certified` methods have their own exact-context and special-value
 rules. General decimal refinement uses the context's precision capacity
 and available storage. Some kernels have additional limits, including
-[Gaussian inverse seed width](certified-gaussian-inverse.md#explicit-budgets)
+[Gaussian inverse seed width](certified-gaussian-inverse.md#workspace-and-refinement)
 and the domains and recurrence budgets in the special-function guides.
 An unresolved certificate signals `INSUFFICIENT_STORAGE`.
 
