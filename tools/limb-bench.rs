@@ -67,9 +67,12 @@ fn main() {
         };
         let y: Decimal = digits.parse().unwrap();
         let mut c = Context::new(20 * n).unwrap();
-        let ((q, r), t) = timed((250000 / (n * m)).clamp(1, 256), || {
-            c.div_rem(black_box(&x), black_box(&y))
-        });
+        let count = if op == "radix_power" {
+            1024
+        } else {
+            (250000 / (n * m)).clamp(1, 256)
+        };
+        let ((q, r), t) = timed(count, || c.div_rem(black_box(&x), black_box(&y)));
         println!(
             "{op},{n},{m},{t:.3},{:x}-{:x}-{:?}",
             fingerprint(&q),
@@ -166,6 +169,9 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
                 );
             }
         }
+        // These paths often take well under one microsecond. Time
+        // enough calls to amortize the clock read even at large widths.
+        let count = (2_000_000 / n).clamp(512, 8192);
         for (name, a) in [
             ("div_exact", exact.mul(&y, &Decimal::from(13))),
             ("div_above", exact.add(&y, &Decimal::ONE)),
