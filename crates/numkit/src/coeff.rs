@@ -28,6 +28,7 @@ mod radix;
 pub use radix::Scratch;
 #[cfg(all(feature = "apd", any(feature = "solve", test)))]
 pub(crate) use radix::{column_split, scale_words};
+pub(crate) use radix::prefix;
 #[cfg(feature = "apd")]
 pub(crate) mod uint;
 pub(crate) mod wide;
