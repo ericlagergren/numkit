@@ -501,6 +501,22 @@ fn main() {
         accumulator += black_box(&Decimal::ONE);
         black_box(&accumulator);
     });
+    for (p, text) in [
+        (34, "8".repeat(34)),
+        (38, "8".repeat(39)),
+        (34, "8".repeat(1024)),
+        (34, format!("{}{}", "8".repeat(34), "0".repeat(9966))),
+        (1024, "8".repeat(10_000)),
+    ] {
+        let x = text.parse::<Decimal>().unwrap();
+        let label = format!("{} digits round p{p}", text.len());
+        let mut ctx = Context::new(p).unwrap();
+        let mut out = Decimal::ZERO;
+        bench(&label, || ctx.round(black_box(&x)));
+        bench(&format!("{label} into"), || {
+            black_box(ctx.round_into(&mut out, black_box(&x)));
+        });
+    }
     let numerator = "9876543210".repeat(102).parse::<Decimal>().unwrap();
     let divisor = "1234567890".repeat(51).parse::<Decimal>().unwrap();
     let mut large_ctx = Context::new(1200).unwrap();

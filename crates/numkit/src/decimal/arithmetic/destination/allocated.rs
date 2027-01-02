@@ -608,7 +608,7 @@ impl Context {
         self.finish_finite(out, sticky);
     }
 
-    /// Copy only the result buffer before rounding.
+    /// Round a borrowed coefficient into the destination's storage.
     pub(super) fn round_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
         &mut self,
         out: &mut allocated!(D, Decimal),
@@ -620,8 +620,53 @@ impl Context {
         if x.kind == Kind::Infinite {
             return out.special(Kind::Infinite, x.neg);
         }
+        if x.small.is_none() && !self.exact && self.round_prefix_in(out, &x) {
+            return;
+        }
         out.set_magnitude(x);
         self.finish_in(out, x.neg, x.exp, false);
+    }
+
+    /// Round a promoted coefficient after retaining a guarded prefix.
+    // Keep this work out of the common inline-coefficient path.
+    #[inline(never)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the retained head is nonempty and a partial word has fewer than 19 digits"
+    )]
+    fn round_prefix_in<#[cfg(has_allocator_api)] D: DecimalAllocator>(
+        &mut self,
+        out: &mut allocated!(D, Decimal),
+        x: &DecimalRef<'_>,
+    ) -> bool {
+        let digits = x.digits();
+        // Keep an explicit guard digit for the larger of the precision
+        // and Etiny cuts. Raising the exponent by the skipped digits
+        // preserves the adjusted exponent and leaves one final rounding.
+        let keep = (x.exp + digits - self.etiny()).clamp(0, self.p as i64) + 1;
+        if keep <= 38
+            && digits > 38
+            && let Some(prefix) = x.leading_digits(digits, true)
+        {
+            let cut = (digits - 38) as usize;
+            let (tail, head) = x.limbs.split_at(cut / 19);
+            let sticky = !head[0].is_multiple_of(crate::limbs::TEN[cut % 19])
+                || tail.iter().any(|&word| word != 0);
+            out.coeff = Small(prefix);
+            self.finish_in(out, x.neg, x.exp + cut as i64, sticky);
+            return true;
+        }
+        let whole = (digits - keep).max(0) as usize / 19;
+        if whole == 0 {
+            return false;
+        }
+        let (tail, head) = x.limbs.split_at(whole);
+        let sticky = tail.iter().any(|&word| word != 0);
+        let mut words = out.result_words();
+        words.extend_from_slice(head);
+        out.coeff = Coeff::pack_reusing(&mut words);
+        self.finish_in(out, x.neg, x.exp + 19 * whole as i64, sticky);
+        true
     }
 
     /// Add a borrowed operand to the exact value already in the result

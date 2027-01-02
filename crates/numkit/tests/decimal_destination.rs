@@ -5,6 +5,19 @@ use core::cmp::Ordering;
 
 use numkit::{BigUint, Context, Decimal, Rounding, Scratch, Status};
 
+const ROUNDING_MODES: [Rounding; 10] = [
+    Rounding::HalfEven,
+    Rounding::HalfUp,
+    Rounding::HalfDown,
+    Rounding::HalfCeiling,
+    Rounding::HalfFloor,
+    Rounding::Ceiling,
+    Rounding::Floor,
+    Rounding::ZeroFiveUp,
+    Rounding::Down,
+    Rounding::Up,
+];
+
 fn check(
     out: &mut Decimal,
     scratch: &mut Scratch,
@@ -80,18 +93,7 @@ fn reuse_with_changing_widths_and_rounding() {
         }
         format!("{s}E{e}").parse::<Decimal>().unwrap()
     };
-    for mode in [
-        Rounding::HalfEven,
-        Rounding::HalfUp,
-        Rounding::HalfDown,
-        Rounding::HalfCeiling,
-        Rounding::HalfFloor,
-        Rounding::Ceiling,
-        Rounding::Floor,
-        Rounding::ZeroFiveUp,
-        Rounding::Down,
-        Rounding::Up,
-    ] {
+    for mode in ROUNDING_MODES {
         for p in [1, 16, 34, 38, 39, 40, 57, 100, 317] {
             for gap in [-22, -19, -5, -1, 0, 1, 5, 19, 20, 65] {
                 let mut ctx = Context::new(p).unwrap().with_rounding(mode);
@@ -106,6 +108,106 @@ fn reuse_with_changing_widths_and_rounding() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn rounded_prefix_matches_full_coefficient() {
+    use numkit::MAX_EXPONENT;
+
+    let mut out = Decimal::ZERO;
+    for p in [3, 16, 37, 38, 39, 57, 58, 90] {
+        let ctx = Context::new(p)
+            .unwrap()
+            .with_exponents(-20, 20)
+            .unwrap()
+            .with_clamp(true);
+        for (digit, drop, guard, low) in [
+            ("2", 1, "5", ""),
+            ("5", 18, "5", ""),
+            ("5", 19, "0", ""),
+            ("2", 20, "5", "1"),
+            ("9", 39, "4", "1"),
+            ("5", 57, "0", ""),
+            ("9", 77, "5", ""),
+        ] {
+            let digits = format!(
+                "{}{guard}{}{low}",
+                digit.repeat(p),
+                "0".repeat(drop - 1 - low.len())
+            );
+            for adjusted in [-MAX_EXPONENT, -22, -21, -20, 20, 21, MAX_EXPONENT] {
+                let exp = (adjusted - (p + drop) as i64 + 1).max(-MAX_EXPONENT);
+                for sign in ["", "-"] {
+                    let x = format!("{sign}{digits}e{exp}").parse::<Decimal>().unwrap();
+                    for mode in ROUNDING_MODES {
+                        let mut cx = ctx.with_rounding(mode);
+                        let mut full = cx;
+                        let expected = full.finish_coefficient(
+                            x.is_sign_negative(),
+                            x.clone().into_coefficient(),
+                            exp,
+                            false,
+                        );
+                        cx.round_into(&mut out, &x);
+                        assert!(
+                            out.total_cmp(&expected).is_eq(),
+                            "{x}, p={p}, {mode:?}: {out} != {expected}"
+                        );
+                        assert_eq!(cx.status(), full.status(), "{x}, p={p}, {mode:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn round_prefix_ties_and_zero_tails() {
+    let head = "2".repeat(34);
+    let rounded = Status::ROUNDED;
+    let inexact = rounded | Status::INEXACT;
+    let mut cx = Context::new(34).unwrap();
+    let mut out = Decimal::ZERO;
+    for (tail, increment, flags) in [
+        ("0".repeat(93), false, rounded),
+        (format!("5{}", "0".repeat(92)), false, inexact),
+        // The lone nonzero is in the partially discarded decimal word.
+        (
+            format!("5{}1{}", "0".repeat(15), "0".repeat(76)),
+            true,
+            inexact,
+        ),
+        (format!("5{}1", "0".repeat(91)), true, inexact),
+    ] {
+        let x = format!("{head}{tail}e-93").parse::<Decimal>().unwrap();
+        let expected = Decimal::from(head.parse::<u128>().unwrap() + u128::from(increment));
+        cx.round_into(&mut out, &x);
+        assert!(out.total_cmp(&expected).is_eq(), "{x}: {out} != {expected}");
+        assert_eq!(cx.clear_status(), flags);
+
+        let mut exact = Context::UNLIMITED;
+        exact.round_into(&mut out, &x);
+        assert!(out.total_cmp(&x).is_eq());
+        assert!(exact.status().is_empty());
+    }
+}
+
+#[test]
+fn round_prefix_at_etiny_avoids_a_second_rounding() {
+    let mut cx = Context::new(70).unwrap().with_exponents(-20, 20).unwrap();
+    let mut out = Decimal::ZERO;
+    for (low, expected) in [(0, "1.2e-88"), (1, "1.3e-88")] {
+        let x = format!("125{}{low}e-214", "0".repeat(123))
+            .parse::<Decimal>()
+            .unwrap();
+        let expected = expected.parse::<Decimal>().unwrap();
+        cx.round_into(&mut out, &x);
+        assert!(out.total_cmp(&expected).is_eq(), "{x}: {out} != {expected}");
+        assert_eq!(
+            cx.clear_status(),
+            Status::ROUNDED | Status::INEXACT | Status::SUBNORMAL | Status::UNDERFLOW
+        );
     }
 }
 
