@@ -26,6 +26,7 @@ mod ntt;
 #[cfg_attr(has_allocator_api, clippy::msrv = "1.100.0")]
 mod radix;
 pub use radix::Scratch;
+pub(crate) use radix::prefix;
 #[cfg(feature = "apd")]
 pub(crate) mod uint;
 pub(crate) mod wide;
