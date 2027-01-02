@@ -283,6 +283,47 @@ fn functions() {
     }
 }
 
+/// Time one panel and adaptive subdivision with cheap integrands.
+#[cfg(feature = "solve")]
+fn kronrod_panels() {
+    let limit = Decimal::new(314_159, 6);
+    for p in [16, 34, 64] {
+        let tolerance = Decimal::new(1, (p / 2) as i32);
+        for (shape, splits) in [
+            ("constant", 0),
+            ("odd", 0),
+            ("positive kink", 8),
+            ("signed kink", 8),
+        ] {
+            bench(&format!("Kronrod p{p} {shape}"), || {
+                Decimal::gauss_kronrod(
+                    -Decimal::ONE,
+                    Decimal::ONE,
+                    black_box(p),
+                    &tolerance,
+                    splits,
+                    255,
+                    |cx, x| {
+                        Ok(match shape {
+                            "constant" => Decimal::ONE,
+                            "odd" => x.clone(),
+                            _ => {
+                                let distance = cx.sub(x, &limit).abs();
+                                if shape == "positive kink" {
+                                    distance
+                                } else {
+                                    cx.sub(&distance, &limit)
+                                }
+                            }
+                        })
+                    },
+                )
+                .unwrap()
+            });
+        }
+    }
+}
+
 /// Short square roots across the one-word and two-word kernels.
 fn square_roots() {
     let digits = "9876543210123456789098765432101234567890";
@@ -375,6 +416,11 @@ fn main() {
     }
     if std::env::args().any(|arg| arg == "--square-roots") {
         square_roots();
+        return;
+    }
+    #[cfg(feature = "solve")]
+    if std::env::args().any(|arg| arg == "--kronrod-panels") {
+        kronrod_panels();
         return;
     }
     let zero = [Decimal::new(0, 100_000)];

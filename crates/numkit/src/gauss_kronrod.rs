@@ -445,7 +445,7 @@ impl Rule {
     ) -> Result<Panel, ConversionError> {
         let mut gauss = DecimalDot::new();
         let mut kronrod = DecimalDot::new();
-        let mut absolute = DecimalDot::new();
+        let mut absolute = None;
         for (x, node) in grid.points.iter().zip(&self.nodes) {
             let mut cx = self.base;
             let y = f(&mut cx, x)?;
@@ -455,17 +455,24 @@ impl Rule {
             if !node.gauss.is_zero() {
                 gauss.add_product(&node.gauss, &y)?;
             }
+            // Kronrod weights are positive. The signed and absolute sums
+            // agree until the first negative sample, including signed zero.
+            if y.is_sign_negative() && absolute.is_none() {
+                absolute = Some(kronrod.clone());
+            }
             kronrod.add_product(&node.kronrod, &y)?;
-            absolute.add_product(&node.kronrod, &y.abs())?;
+            if let Some(sum) = &mut absolute {
+                sum.add_product(&node.kronrod, &y.with_sign(false))?;
+            }
         }
         let mut cx = self.work;
         let k = kronrod.finish_round(&mut cx);
         let g = gauss.finish_round(&mut cx);
-        let size = absolute.finish_round(&mut cx);
+        let size = absolute.map(|sum| sum.finish_round(&mut cx));
         let area = cx.mul(&grid.half, &k);
         let difference = cx.sub(&k, &g);
         let error = cx.mul(&grid.half, &difference).abs();
-        let norm = cx.mul(&grid.half, &size);
+        let norm = cx.mul(&grid.half, size.as_ref().unwrap_or(&k));
         check(&cx)?;
         Ok(Panel {
             lo: grid.lo,
@@ -652,7 +659,7 @@ impl Decimal {
 #[cfg(test)]
 mod tests {
     use super::{GUARD, HALF_NODES, NODE_COUNT, Rule, nodes, precision_schedule, table_nodes};
-    use crate::{Context, ConversionError, Decimal};
+    use crate::{Context, ConversionError, Decimal, DecimalDot};
 
     #[test]
     fn schedule_and_coordinate_overflow_boundaries() -> Result<(), ConversionError> {
@@ -701,6 +708,68 @@ mod tests {
                 .get(HALF_NODES - 1)
                 .is_some_and(|center| center.offset.is_zero())
         );
+        Ok(())
+    }
+
+    /// Compare lazy magnitudes with a separate absolute dot for every panel.
+    #[test]
+    fn panel_magnitude_after_sign_change() -> Result<(), ConversionError> {
+        let base = Context::new(34).map_err(|_| ConversionError::Range)?;
+        let work = Context::new(34 + GUARD).map_err(|_| ConversionError::Range)?;
+        let rule = Rule {
+            base,
+            work,
+            nodes: table_nodes()?,
+        };
+        let a = -Decimal::ONE;
+        let b = Decimal::ONE;
+        for scenario in 0..5 {
+            let samples = (0..NODE_COUNT).map(|i| match (scenario, i) {
+                (1, j) if j + 1 == NODE_COUNT => -Decimal::ONE,
+                (2, 7) => -Decimal::new(0, 1000),
+                (2, _) => Decimal::ZERO,
+                (3, 7) => Decimal::ZERO,
+                (3, j) if j < 7 => -Decimal::ONE,
+                (4, 1) => Decimal::new(-13, -1010),
+                (4, 11) => Decimal::new(2, 1080),
+                _ => Decimal::ONE,
+            });
+            let grid = rule
+                .grid(a.clone(), b.clone())?
+                .ok_or(ConversionError::Range)?;
+            let half = grid.half.clone();
+            let mut samples_for_callback = samples.clone();
+            let panel = rule.sample(grid, &mut |cx, _| {
+                assert_eq!(cx.precision(), 34);
+                assert!(cx.status().is_empty());
+                samples_for_callback.next().ok_or(ConversionError::Range)
+            })?;
+            assert!(samples_for_callback.next().is_none());
+
+            let [mut gauss, mut kronrod, mut absolute] = [const { DecimalDot::new() }; 3];
+            for (node, y) in rule.nodes.iter().zip(samples) {
+                if !node.gauss.is_zero() {
+                    gauss.add_product(&node.gauss, &y)?;
+                }
+                kronrod.add_product(&node.kronrod, &y)?;
+                absolute.add_product(&node.kronrod, &y.abs())?;
+            }
+            let mut cx = work;
+            let k = kronrod.finish_round(&mut cx);
+            let g = gauss.finish_round(&mut cx);
+            let size = absolute.finish_round(&mut cx);
+            let area = cx.mul(&half, &k);
+            let difference = cx.sub(&k, &g);
+            let error = cx.mul(&half, &difference).abs();
+            let norm = cx.mul(&half, &size);
+            for (actual, expected) in [
+                (&panel.area, area),
+                (&panel.norm, norm),
+                (&panel.error, error),
+            ] {
+                assert!(actual.total_cmp(&expected).is_eq(), "scenario {scenario}");
+            }
+        }
         Ok(())
     }
 }
