@@ -1,6 +1,6 @@
 # Certified Decimal powers
 
-With `alloc`, [`Context::pow_certified(x, y)`](../../crates/numkit/src/math/certified_exp/pow.rs)
+With `apd`, [`Context::pow_certified(x, y)`](../../crates/numkit/src/math/certified_exp/pow.rs)
 rounds x^y in all ten modes. Exact results and midpoints are recognized
 first. For all others the working places grow until the rounding is
 certain. If the allocator refuses the space, the result is a quiet NaN
@@ -132,5 +132,5 @@ exponents, signed zeros and cancellation beside one.
 
 ```sh
 python3 -B tools/certified_pow.py | cmp - crates/numkit/tests/certified_pow.txt
-cargo test --locked -p numkit --features alloc --test certified_pow
+cargo test --locked -p numkit --features apd --test certified_pow
 ```

@@ -1,6 +1,6 @@
 # Polar coordinates for complex decimals
 
-With `alloc`, the [conversion methods](../../crates/numkit/src/pairs/decimal/functions.rs)
+With `apd`, the [conversion methods](../../crates/numkit/src/pairs/decimal/functions.rs)
 use the caller's precision and exponent range.
 
 `to_polar_with(cx)` returns the nonnegative magnitude and principal
@@ -30,5 +30,5 @@ at 360 and 540 decimal places.
 
 ```sh
 node tools/complex_decimal_polar.mjs > crates/numkit/tests/complex_decimal_polar.txt
-cargo test --locked --features alloc --test complex_decimal_polar
+cargo test --locked --features apd --test complex_decimal_polar
 ```

@@ -60,4 +60,4 @@ for 29 signed arguments, including the finite endpoint at one. They
 also check mixed measurements, distances of 10⁻⁵⁰⁰⁰ from the pole,
 projection exhaustion, directed underflow and overflow of a discarded
 upper endpoint. Run from the repository root with
-`cargo test --locked --features alloc --test real polylog::`.
+`cargo test --locked --features real,solve --test real polylog::`.

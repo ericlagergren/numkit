@@ -73,5 +73,5 @@ From the repository root with python-flint 0.9 installed, run
 
 ```sh
 python3 tools/fresnel_ranges.py | diff -u crates/numkit/tests/real/fresnel_ranges.txt -
-cargo test --locked --features alloc --test real fresnel::
+cargo test --locked --features real,solve --test real fresnel::
 ```

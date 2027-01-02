@@ -110,5 +110,5 @@ spaced by 10⁻¹²⁰ and all 20 double roots of the squared Wilkinson
 polynomial. Run from the workspace root.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test rational_isolation --test sturm_counts
+cargo test --locked -p numkit --features poly --test rational_isolation --test sturm_counts
 ```

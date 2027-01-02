@@ -321,6 +321,11 @@ harness = false
 required-features = ["apd"]
 
 [[bench]]
+name = "trig_units"
+harness = false
+required-features = ["apd"]
+
+[[bench]]
 name = "fixed"
 harness = false
 

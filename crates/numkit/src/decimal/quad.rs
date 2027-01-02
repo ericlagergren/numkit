@@ -17,7 +17,9 @@ use core::cmp::Ordering;
 
 use crate::{
     Context, Decimal, Rounding, Status,
+    bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
+    decimal::arithmetic::assign,
     interchange::quad::{CUT, FAR, FIRST, TEN, increments},
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
 };
@@ -33,6 +35,8 @@ const LONGEST: usize = 70;
 /// must be in [`TEN`].
 const EXACT: usize = 2 * LONGEST + 2;
 const _: () = assert!(TEN.len() >= EXACT + 2);
+/// Longest coefficient of the arithmetic in two limbs.
+const PAIR: usize = 38;
 
 /// Store a magnitude inline if it fits.
 #[inline]
@@ -357,6 +361,140 @@ impl Context {
         z
     }
 
+    /// Divide two nonzero inline coefficients in two limbs and round once.
+    ///
+    /// Choosing the last place before dividing gives a quotient of exactly
+    /// the precision, so that the remainder alone decides the rounding. None
+    /// also stands for operands or a precision over [`PAIR`] digits. No flag
+    /// changes in that case.
+    #[inline]
+    pub(crate) fn quotient_pair(&mut self, x: &Decimal, y: &Decimal) -> Option<Decimal> {
+        use crate::interchange::double::{self, TEN};
+        const _: () = assert!(TEN.len() >= 2 * PAIR);
+        let (&Small(a), &Small(b)) = (&x.coeff, &y.coeff) else {
+            return None;
+        };
+        if a == 0 || b == 0 || self.exact || self.p > PAIR {
+            return None;
+        }
+        let neg = x.neg ^ y.neg;
+        let ideal = x.exp - y.exp;
+        if a == b {
+            return Some(self.finish(Decimal::raw(neg, Small(1), ideal), false));
+        }
+        // Short integers and common terminating fractions need no scaled
+        // dividend. Above decimal128 precision, try all simple quotients
+        // before paying for the more general trailing-zero removal.
+        let word = (a | b) >> 64 == 0;
+        if word && (a as u64).is_multiple_of(b as u64) {
+            let q = u128::from(a as u64 / b as u64);
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal), false));
+        }
+        if (self.p > double::DIGITS || word && b.is_power_of_two())
+            && let Some(q) = Self::simple_quotient(x, y)
+        {
+            return Some(self.finish(q, false));
+        }
+        let (da, db) = (compact_digits(a), compact_digits(b));
+        if da > PAIR || db > PAIR {
+            return None;
+        }
+        // A divisor of 10^db needs only a small exact multiplier. It is
+        // at most ten, so scaling a word cannot overflow u128. Remove
+        // only the zeros introduced by that scale.
+        if word
+            && b.is_multiple_of(5)
+            && let Some(&scale) = limbs::TEN.get(db)
+            && scale.is_multiple_of(b as u64)
+        {
+            let mut q = a * u128::from(scale / b as u64);
+            let mut places = db;
+            while places > 0 && q.is_multiple_of(10) {
+                q /= 10;
+                places -= 1;
+            }
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal - places as i64), false));
+        }
+        // Compare at a common length.
+        let less = if da >= db {
+            a < b * POW10[da - db]
+        } else {
+            a * POW10[db - da] < b
+        };
+        let (from, to) = (self.p + db + usize::from(less), da + 1);
+        let mut exp = ideal + to as i64 - from as i64;
+        let adjusted = exp + self.p as i64 - 1;
+        if adjusted < self.emin || adjusted >= self.emax || exp.max(ideal) >= self.etop() {
+            return None;
+        }
+        // The quotient is below 10^PAIR, so the dividend fits four limbs and
+        // its high half is below the divisor. A longer dividend scales the
+        // divisor instead, which then has at most as many digits.
+        let places = from.saturating_sub(to);
+        // For a one-word divisor on AArch64 the normalized word kernel
+        // wins at precisions 18 and 19. Two-word divisors still benefit
+        // from computing a single quotient word.
+        let single =
+            self.p <= 17 || (self.p <= 19 && (!cfg!(target_arch = "aarch64") || b >> 64 != 0));
+        let z = if single && from >= to {
+            // Up to 19 quotient digits fit one word. The scaled dividend
+            // then needs at most three limbs.
+            if b >> 64 == 0 {
+                let [lo, hi] = limbs::unpair(a * POW10[places]);
+                let (q, r) = limbs::divide_word(lo, hi, b as u64);
+                limbs::Quotient {
+                    quotient: [q, 0],
+                    rem: [r, 0],
+                    divisor: [b as u64, 0],
+                    shift: 0,
+                }
+            } else {
+                let step = places.min(19);
+                assign::short_quotient(a * POW10[places - step], b, limbs::TEN[step])
+            }
+        } else {
+            let (m, d) = if from >= to {
+                (mul_wide(limbs::unpair(a), &TEN[places]), b)
+            } else {
+                ((limbs::unpair(a), [0; 2]), b * POW10[to - from])
+            };
+            if d >> 64 == 0 {
+                limbs::divide_by_word(m, d as u64)
+            } else {
+                limbs::divide(m, limbs::unpair(d))
+            }
+        };
+        let lost = !is_zero(&z.rem);
+        if !lost && from >= to {
+            // Remove only the zeros added by scaling the dividend.
+            let (q, zeros) = if self.p <= double::DIGITS {
+                double::strip(z.quotient, places as i64)
+            } else {
+                limbs::strip_by_inverse(z.quotient, places as i64)
+            };
+            return Some(Decimal::raw(neg, Small(limbs::pair(q)), exp + zeros));
+        }
+        let mut q = limbs::pair(limbs::nearest(
+            neg,
+            z.quotient,
+            z.rem,
+            &z.divisor,
+            lost,
+            false,
+            self.rounding,
+        ));
+        // Rounding 99...9 up gives a power of ten.
+        if q == POW10[self.p] {
+            q = POW10[self.p - 1];
+            exp += 1;
+        }
+        self.flags |= Status::ROUNDED;
+        if lost {
+            self.flags |= Status::INEXACT;
+        }
+        Some(Decimal::raw(neg, Small(q), exp))
+    }
+
     /// Round the product of two inline coefficients in two limbs.
     #[inline]
     fn product_pair(&mut self, neg: bool, a: u128, b: u128, exp: i64) -> Option<Decimal> {
@@ -417,5 +555,38 @@ impl Context {
             exp += strip(&mut quotient, places) as i64;
         }
         self.seal(x.neg ^ y.neg, (quotient, [0; 4]), exp, sticky)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Decimal, Status};
+
+    #[test]
+    fn exact_quotients_stay_in_two_limbs() -> Result<(), crate::InvalidContext> {
+        // The denominator becomes a power of two only after cancellation.
+        for p in 35..=38 {
+            let mut ctx = Context::new(p)?;
+            let q = ctx
+                .quotient_pair(&Decimal::from(3), &Decimal::from(6))
+                .unwrap();
+            assert_eq!(q, Decimal::new(5, 1));
+            assert_eq!(q.exponent(), -1);
+            assert!(ctx.status().is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn equal_coefficients_still_clamp() -> Result<(), crate::InvalidContext> {
+        let mut ctx = Context::new(34)?.with_exponents(-33, 33)?.with_clamp(true);
+        let n = 10i128.pow(33) + 1;
+        let q = ctx
+            .quotient_pair(&Decimal::new(-n, -2), &Decimal::new(n, 0))
+            .unwrap();
+        assert_eq!(q, Decimal::from(-100));
+        assert_eq!(q.exponent(), 0);
+        assert_eq!(ctx.status(), Status::CLAMPED);
+        Ok(())
     }
 }

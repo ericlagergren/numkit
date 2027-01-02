@@ -1,6 +1,6 @@
 # Regularized incomplete gamma functions
 
-With `alloc`, [`Context::gamma_p(a, x)` and `Context::gamma_q(a, x)`](../../crates/numkit/src/math/incomplete_gamma.rs)
+With `special`, [`Context::gamma_p(a, x)` and `Context::gamma_q(a, x)`](../../crates/numkit/src/math/incomplete_gamma.rs)
 return the lower and upper regularized incomplete gamma functions.
 Their common density is `t^(a−1) exp(−t) / Γ(a)`. P integrates from
 zero to x and Q from x to infinity. Each method rounds separately
@@ -127,8 +127,8 @@ safeguard during iteration. The iteration produces a proposal. Widen
 it on a coarser grid and evaluate forward bounds at both endpoints.
 Accept a bracket only when the two inequalities follow by monotonicity.
 If necessary, increase working precision and repeat. For tiny lower
-probabilities at integral shape k, an exact leading term L satisfying
-L^k/k! = p can prove the direction from L directly. For a scaled
+probabilities at integral shape 1 ≤ k ≤ 64, an exact leading term L
+satisfying L^k/k! = p can prove the direction from L directly. For a scaled
 quantile, the candidate comes from the scaled rounding grid. Recover L
 by exact division before testing the leading term.
 
@@ -150,7 +150,7 @@ traps, work limits and clamped endpoints.
 
 ```sh
 python3 -B tools/incomplete_gamma.py | diff - crates/numkit/tests/incomplete_gamma.txt
-cargo test --locked --features alloc --test incomplete_gamma --test gamma
+cargo test --locked --features special --test incomplete_gamma --test gamma
 ```
 
 For the inverses, [python-flint 0.9.0](../../tools/inverse_gamma.py)
@@ -162,7 +162,7 @@ The cases cover both tails down to 10⁻¹⁰⁰⁰ and a shape of 10⁻³⁰.
 
 ```sh
 python3 -B tools/inverse_gamma.py | diff - crates/numkit/tests/inverse_gamma.txt
-cargo test --locked --features alloc --test inverse_gamma
+cargo test --locked --features special --test inverse_gamma
 ```
 
 ## Gamma and chi-square distributions

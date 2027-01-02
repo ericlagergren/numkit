@@ -345,6 +345,12 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[rectangle_isolation.py]
+rectangle candidate fraction fits widened types
+rectangle candidate fractions are distinct
+rectangle children have positive shrinking sides
+rectangle split budget increment fits u32
+rectangle sibling counts are preserved by subtraction
 [trig_burst.py]
 split application
 split associativity
@@ -367,3 +373,10 @@ sine reconstruction error
 cosine reconstruction error
 clip in the range of the functions
 later window shift capacity
+[trig_units.py]
+turn conversion keeps residue and destination digits
+turn conversion coefficient budget
+turn conversion offsets fit on 32-bit targets
+turn conversion offsets fit on 64-bit targets
+turn conversion guard preserves the side of a lattice point
+turn conversion scaling preserves a strict side

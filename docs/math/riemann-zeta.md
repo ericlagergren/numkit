@@ -25,8 +25,8 @@ context for reflection and unresolved rounding give a quiet NaN with
 
 ## Negative arguments
 
-For negative fractions and odd integers outside the Bernoulli workspace,
-put t = 1 − s and use
+For negative nonintegers and odd integers whose Bernoulli calculation
+cannot be completed, put t = 1 − s and use
 
 ```text
 ζ(s) = 2 sin(πs/2) Γ(t) ζ(t) / (2π)^t.

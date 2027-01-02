@@ -2,7 +2,8 @@
 
 Baseline and patch base `3d7992c9cd8dca8612a63bd6b120ddc30dd0446a`.
 Native Linux x86-64, AMD EPYC 9V74, Rust 1.101.0, default release code
-generation, default features disabled by the crate, plus `alloc`.
+generation and the baseline crate's `alloc` feature. Current builds
+enable the decimal kernels with `apd`.
 No native ARM64 run was available. The Linux AArch64 cross-check tests
 compilation only.
 
@@ -12,6 +13,9 @@ From the repository root with Python 3 and GNU/Linux libmpfr.so.6,
 run [the benchmark driver](../../tools/bench_certified_exp.py) on each
 native host. It builds the opt-in [unit-test harness](../../crates/numkit/src/math/certified_exp/bench.rs).
 The counting allocator and timing code are excluded from normal builds.
+The driver passes `--features alloc` for the historical benchmarks. For
+revisions with separate decimal support, change that argument to
+`--features apd` in the driver's `build()` before running these commands.
 
 ```sh
 git rev-parse HEAD

@@ -80,8 +80,8 @@ by less than a factor of two. The large shift Q is restored at the
 end. Clamp the final exponent only beyond twice the global exponent
 limit, where no stored significand can reverse overflow or underflow.
 
-Working precision starts at p+32 bits and doubles up to the binary
-`MAX_PRECISION`. Unresolved comparisons or exhausted storage return
+Working precision starts at p+32 bits and doubles up to
+`binary::Context::MAX_PRECISION`. Unresolved comparisons or exhausted storage return
 quiet NaN and signal `INSUFFICIENT_STORAGE`. There is no additional
 fixed cap on the degree. The comparison method can be expensive at
 high precision, taking O(p log n + log m) multiplications per pass.
@@ -109,6 +109,6 @@ Reproduce with python-flint 0.9.0 and gmpy2 2.3.2 (MPFR 4.2.2).
 
 ```sh
 python3 -B tools/binary_roots.py | diff -u crates/numkit/tests/binary_roots.txt -
-cargo test --locked --features alloc --test binary_roots
-cargo test --release --locked --features alloc --test binary_roots
+cargo test --locked --features apb --test binary_roots
+cargo test --release --locked --features apb --test binary_roots
 ```

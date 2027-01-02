@@ -1,6 +1,6 @@
 # Certified decimal inverse hyperbolic functions
 
-With `alloc`, the [inverse hyperbolic methods](../../crates/numkit/src/math/certified_log/asinh.rs)
+With `apd`, the [inverse hyperbolic methods](../../crates/numkit/src/math/certified_log/asinh.rs)
 on `Context` use directed [natural logarithms](certified-log.md) to
 round to the destination in all ten modes.
 
@@ -102,5 +102,5 @@ conditions, clamped zeros, long tails and retries near one.
 
 ```sh
 python3 -B tools/certified_inverse_hyperbolic.py | cmp - crates/numkit/tests/certified_inverse_hyperbolic.txt
-cargo test --locked -p numkit --features alloc --test certified_inverse_hyperbolic
+cargo test --locked -p numkit --features apd --test certified_inverse_hyperbolic
 ```

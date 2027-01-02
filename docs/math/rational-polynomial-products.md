@@ -5,8 +5,8 @@ from the workspace root. The second command checks the products and
 skips the timing loops.
 
 ```sh
-cargo bench --locked -p numkit --features alloc --bench rational_polynomial
-cargo bench --locked -p numkit --features alloc --bench rational_polynomial -- --check
+cargo bench --locked -p numkit --features poly --bench rational_polynomial
+cargo bench --locked -p numkit --features poly --bench rational_polynomial -- --check
 ```
 
 ## Methods

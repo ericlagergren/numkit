@@ -64,5 +64,5 @@ The independent consistency check compares the ranks of the two equations
 for the denominator with and without their right hand side.
 
 ```sh
-cargo test --locked --features alloc --test pade --test polynomial_series
+cargo test --locked --features poly --test pade --test polynomial_series
 ```

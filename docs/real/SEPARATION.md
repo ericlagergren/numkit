@@ -89,5 +89,5 @@ ordinary enclosure.
 nearby unequal expressions, canonical zero, invalid inputs and shared nodes.
 
 ```sh
-cargo test --locked --features alloc --test real -- separation::
+cargo test --locked --features real,solve --test real -- separation::
 ```
