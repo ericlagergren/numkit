@@ -126,5 +126,5 @@ repository root with python-flint 0.9 and mpmath 1.3 installed, run
 
 ```sh
 python3 tools/pfq.py | diff -u crates/numkit/tests/real/pfq.txt -
-cargo test --locked --features alloc --test real pfq::
+cargo test --locked --features real,solve --test real pfq::
 ```

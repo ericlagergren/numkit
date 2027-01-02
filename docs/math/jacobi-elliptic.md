@@ -1,6 +1,6 @@
 # Jacobi elliptic functions
 
-With `alloc`, the [three Context methods](../../crates/numkit/src/math/jacobi.rs)
+With `special`, the [three Context methods](../../crates/numkit/src/math/jacobi.rs)
 accept a real argument u and parameter m, the **squared modulus**. For the
 continuous increasing amplitude φ defined by the elliptic integral
 F(φ|m) = u with φ(0) = 0, the results are
@@ -114,5 +114,5 @@ and work limits.
 
 ```sh
 python3 -B tools/jacobi_elliptic.py
-cargo test --locked -p numkit --features alloc --test jacobi_elliptic
+cargo test --locked -p numkit --features special --test jacobi_elliptic
 ```

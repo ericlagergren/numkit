@@ -113,5 +113,5 @@ brackets with python-flint 0.9.0.
 
 ```sh
 python3 tools/elliptic_third.py > crates/numkit/tests/elliptic_third.txt
-cargo test --locked --features alloc --test elliptic_third
+cargo test --locked --features special --test elliptic_third
 ```

@@ -80,7 +80,7 @@ macro_rules! columns {
             /// of fractional digits or overflow reports the first failing row
             /// and leaves that row and the following rows untouched.
             #[expect(clippy::indexing_slicing, reason = "both arrays contain eight rows")]
-            pub const fn batch_to_fixed_exact<const S: i16>(
+            pub fn batch_to_fixed_exact<const S: i16>(
                 mut input: &[Self],
                 mut out: &mut [$fixed<S>],
             ) -> Result<(), BatchError> {
@@ -105,8 +105,8 @@ macro_rules! columns {
                         }
                         if mismatch == 0 {
                             *dst = result;
-                        } else if let Err(error) = Self::fixed_rows(index, block, dst) {
-                            return Err(error);
+                        } else {
+                            Self::fixed_rows(index, block, dst)?;
                         }
                         index += 8;
                         input = xs;

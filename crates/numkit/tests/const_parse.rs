@@ -111,9 +111,18 @@ fn runtime_matches_constant() {
                 for r in [Rounding::HalfEven,Rounding::Floor] {
                     assert_eq!(format!("{:?}",T::parse_round(s,r)),format!("{:?}",T::const_parse_round(s,r)),"{s}");
                 }
-                let (mut a,mut b)=([T::ZERO],[T::ZERO]);
-                assert_eq!(T::batch_parse_exact(&[s],&mut a),T::const_batch_parse_exact(&[s],&mut b),"{s}");
-                assert_eq!(a[0].to_string(),b[0].to_string());
+                let mut out = [T::ZERO];
+                let result = T::batch_parse_exact(&[s], &mut out);
+                match T::const_parse_exact(s) {
+                    Ok(x) => {
+                        assert_eq!(result, Ok(()), "{s}");
+                        assert_eq!(out[0].to_string(), x.to_string(), "{s}");
+                    }
+                    Err(error) => {
+                        assert_eq!(result, Err(numkit::batch::BatchError::Row { index: 0, error }), "{s}");
+                        assert_eq!(out[0], T::ZERO);
+                    }
+                }
             }
         })+};
     }

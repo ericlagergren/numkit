@@ -59,5 +59,5 @@ mixed scales, exponent extremes, long carry chains, signed zeros,
 empty and unbounded operands, underflow, overflow and exact budgets.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test interval_cancel --test interval_cancel_decimal
+cargo test --locked -p numkit --features apd --test interval_cancel --test interval_cancel_decimal
 ```

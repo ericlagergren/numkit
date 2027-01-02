@@ -53,4 +53,4 @@ The [tests](../../crates/numkit/tests/real/hurwitz.rs) use [independent Arb boun
 including orders 1 ± 10⁻⁸⁰ and two shifts bracketing a zero for s = 1/2.
 They also check the shift recurrence, π² identities, zero contacts,
 exponent boundaries and a scalar rounding refusal. Run them from the
-repository root with `cargo test --locked --features alloc --test real hurwitz::`.
+repository root with `cargo test --locked --features real,solve --test real hurwitz::`.

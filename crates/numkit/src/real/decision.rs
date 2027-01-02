@@ -196,7 +196,8 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Round once to a fixed scale, Numeric, BID or DPD destination.
-    /// A transcendental value on a rounding boundary may never settle.
+    /// Exact rounding boundaries can require unbounded refinement. Use
+    /// [Evaluator::try_round_to] to inspect the current proof state.
     ///
     /// # Errors
     /// Reports domain, arithmetic and representation errors.
@@ -205,7 +206,9 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Round to a finite context in the endpoint radix. Flags and traps
-    /// remain untouched. Exact boundary cases can require unbounded work.
+    /// remain untouched. Exact rounding boundaries can require unbounded
+    /// refinement. Use [Evaluator::try_round_with] to inspect the current
+    /// proof state.
     ///
     /// # Errors
     /// Rejects exact contexts, overflow and evaluation failures.
@@ -231,6 +234,7 @@ impl<T: RealEndpoint> Real<T> {
     }
 
     /// Compare exact points. Like [Self::sign], this may refine indefinitely.
+    /// For a single pass, use [Self::bounds_with] on the difference.
     ///
     /// # Errors
     /// Propagates domain, arithmetic and representation errors.

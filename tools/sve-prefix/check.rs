@@ -91,7 +91,16 @@ fn check_batch(fields: &[&str], first: Option<usize>, scan: Scan) {
                 let mut actual = vec![sentinel; fields.len()];
                 let mut expected = actual.clone();
                 let result = <$bid>::batch_parse_round(&transformed, &mut actual, mode);
-                let oracle = <$bid>::const_batch_parse_round(fields, &mut expected, mode);
+                let oracle = fields.iter().zip(&mut expected).enumerate().try_for_each(
+                    |(index, (text, out))| {
+                        *out =
+                            <$bid>::const_parse_round(text, mode).map_err(|_| BatchError::Row {
+                                index,
+                                error: ConversionError::Invalid,
+                            })?;
+                        Ok(())
+                    },
+                );
                 assert_eq!(oracle.as_ref().err(), expected_error.as_ref());
                 assert_eq!(result, oracle);
                 for (i, ((x, flags), (y, status))) in actual.into_iter().zip(expected).enumerate() {

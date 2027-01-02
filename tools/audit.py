@@ -44,10 +44,19 @@ def witnesses(log, root):
         for path in files:
             # A file under a target with its own main.rs is one of its modules.
             prefix = f"{name}/" if path.stem == name else f"{name}/{path.stem}::"
+            # Cost-sensitive Real modules run inside the library test build.
+            # Require a witness for every file under its actual module path.
+            if name == "real":
+                private = "lib/instrumented::"
+                prefix = private if path.stem == "instrumented" else (prefix, private + path.stem + "::")
             if not any(key.startswith(prefix) for key in passed | ignored):
                 raise ValueError(f"no tests ran from {path}")
-    # Optional SIMD timings run alone in release mode. They are
+    # Optional timings run alone in release mode. They are
     # neither correctness witnesses nor external reference suites.
+    ignored.discard("decimal_stream/bench_streaming_dot")
+    ignored.discard("certified_gaussian_bench/gaussian_refinement_bench")
+    ignored.discard("lib/reduction::big::batch::columns::tests::bench_decimal_dot_columns")
+    ignored.discard("lib/reduction::big::batch::tests::measure_inline_dot")
     ignored.discard("lib/simd::timings::batch_parse")
     ignored.discard("lib/interchange::products::paired")
     ignored.discard("lib/interchange::neon::products::paired")

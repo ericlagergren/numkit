@@ -69,5 +69,5 @@ From the repository root with python-flint 0.9, run
 
 ```sh
 python3 tools/symmetric_pdf.py | diff -u crates/numkit/tests/real/symmetric_pdf.txt -
-cargo test --locked --features alloc --test real -- symmetric_pdf:: normal:: cauchy::
+cargo test --locked --features real,solve --test real -- symmetric_pdf:: normal:: cauchy::
 ```

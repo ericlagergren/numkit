@@ -327,3 +327,223 @@ fn explicit_maximum_span_is_still_bounded() -> Result {
     assert_eq!(cx.status(), Status::INEXACT | Status::ROUNDED);
     Ok(())
 }
+
+fn assert_same_dot(dot: &DecimalDot, sparse: &DecimalDot) -> Result {
+    assert_eq!(dot.len(), sparse.len());
+    assert_eq!(dot.occupied_bins(), sparse.occupied_bins());
+    for mode in [
+        Rounding::HalfEven,
+        Rounding::HalfUp,
+        Rounding::HalfDown,
+        Rounding::HalfCeiling,
+        Rounding::HalfFloor,
+        Rounding::Down,
+        Rounding::Up,
+        Rounding::Floor,
+        Rounding::Ceiling,
+        Rounding::ZeroFiveUp,
+    ] {
+        for cx in [Context::UNLIMITED, Context::DECIMAL32, Context::new(34)?] {
+            let mut cx = cx.with_rounding(mode);
+            let mut oracle = cx;
+            let actual = dot.finish_round(&mut cx);
+            let expected = sparse.finish_round(&mut oracle);
+            assert!(
+                actual.total_cmp(&expected).is_eq(),
+                "{mode:?}: {actual} vs {expected}"
+            );
+            assert_eq!(cx.clear_status(), oracle.clear_status());
+            for scale in [i64::MIN, -3, 0, 5, 39] {
+                let actual = dot.finish_to(scale, &mut cx);
+                let expected = sparse.finish_to(scale, &mut oracle);
+                assert!(
+                    actual.total_cmp(&expected).is_eq(),
+                    "{mode:?} at scale {scale}: {actual} vs {expected}"
+                );
+                assert_eq!(cx.clear_status(), oracle.clear_status());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_dot_matches_sparse_at_each_prefix() -> Result {
+    const EMPTY: DecimalDot = DecimalDot::new();
+    const SPARSE: core::result::Result<DecimalDot, numkit::ConversionError> =
+        DecimalDot::with_limits(usize::MAX, usize::MAX);
+    let mut dot = EMPTY;
+    let mut sparse = SPARSE?;
+    let max = Decimal::from_parts(false, u128::MAX.into(), -11)?;
+    let one = Decimal::ONE;
+    let coarse = Decimal::new(27, -6);
+    let positive = Decimal::from_parts(false, u128::MAX.into(), 8)?;
+    let finer = Decimal::new(1, 3);
+    let fine = Decimal::new(1, 13);
+    let negative_zero = Decimal::new(0, 40).with_sign(true);
+    let positive_zero = Decimal::new(0, -44);
+    let large = Decimal::from_parts(false, numkit::BigUint::from(u128::MAX) + 1u8, 2)?;
+
+    assert_same_dot(&dot, &sparse)?;
+    for (x, y) in [
+        (&negative_zero, &large),
+        (&max, &positive),
+        (&max, &coarse),
+        (&max, &max),
+        (&positive_zero, &one),
+        (&max, &-&max),
+        (&max, &-&coarse),
+        (&max, &-&positive),
+        (&fine, &one),
+        (&finer, &one),
+        (&finer, &-Decimal::ONE),
+    ] {
+        dot.add_product(x, y)?;
+        sparse.add_product(x, y)?;
+        assert_same_dot(&dot, &sparse)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_dot_migration_matches_sparse() -> Result {
+    let one = Decimal::ONE;
+    let promoted = Decimal::from_parts(true, numkit::BigUint::from(u128::MAX) + 1u8, 0)?;
+    for (before, outlier) in [
+        (Decimal::new(11, 1), Decimal::new(-11, 21)),
+        (Decimal::new(11, -511), Decimal::new(-11, -512)),
+        (Decimal::new(11, 512), Decimal::new(-11, 513)),
+        (Decimal::new(11, 1), promoted),
+    ] {
+        let mut dot = DecimalDot::new();
+        let mut sparse = DecimalDot::with_limits(usize::MAX, usize::MAX)?;
+        for x in [&before, &outlier, &-&before, &-&outlier, &one] {
+            dot.add_product(x, &one)?;
+            sparse.add_product(x, &one)?;
+            assert_same_dot(&dot, &sparse)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_merge_preserves_limits_and_source() -> Result {
+    let one = Decimal::ONE;
+    let max = Decimal::from_parts(false, u128::MAX.into(), 0)?;
+    let mut source = DecimalDot::new();
+    let mut sparse_source = DecimalDot::with_limits(100, 1)?;
+    for dot in [&mut source, &mut sparse_source] {
+        dot.add_product(&max, &max)?;
+        dot.add_product(&-&max, &max)?;
+    }
+    assert_eq!((source.len(), source.occupied_bins()), (2, 0));
+
+    // The occupied bin disappeared, but its 78 input digits still count.
+    let mut receiver = DecimalDot::with_limits(77, 1)?;
+    receiver.add_product(&one, &one)?;
+    let before = receiver.clone();
+    for source in [&source, &sparse_source] {
+        assert_eq!(receiver.merge(source), Err(Range));
+        assert_same_dot(&receiver, &before)?;
+    }
+
+    let negative_zero = Decimal::new(0, 25).with_sign(true);
+    let mut zero = DecimalDot::new();
+    zero.add_product(&negative_zero, &one)?;
+    let mut only_zero = DecimalDot::with_limits(1, 1)?;
+    only_zero.merge(&zero)?;
+    assert_same_dot(&zero, &only_zero)?;
+    let mut too_narrow = DecimalDot::with_limits(25, 1)?;
+    too_narrow.add_product(&one, &one)?;
+    assert_eq!(too_narrow.merge(&zero), Err(Range));
+    assert_eq!(too_narrow.len(), 1);
+
+    let mut far = DecimalDot::new();
+    far.add_product(&Decimal::new(-11, -512), &one)?;
+    let mut receiver = DecimalDot::with_limits(600, 1)?;
+    receiver.add_product(&one, &one)?;
+    let before = receiver.clone();
+    assert_eq!(receiver.merge(&far), Err(Range));
+    // The merge must fit before cancellation. This would end with one bin.
+    let mut both_bins = far.clone();
+    both_bins.add_product(&-Decimal::ONE, &one)?;
+    assert_eq!(receiver.merge(&both_bins), Err(Range));
+    assert_same_dot(&receiver, &before)?;
+    let mut opposite = DecimalDot::new();
+    opposite.add_product(&-Decimal::ONE, &one)?;
+    receiver.merge(&opposite)?;
+    receiver.merge(&far)?;
+    receiver.merge(&source)?;
+    receiver.merge(&zero)?;
+    assert_eq!((receiver.len(), receiver.occupied_bins()), (6, 1));
+
+    let mut inline_receiver = DecimalDot::new();
+    let mut oracle = DecimalDot::with_limits(usize::MAX, usize::MAX)?;
+    for dot in [&mut inline_receiver, &mut oracle] {
+        dot.add_product(&one, &one)?;
+        dot.merge(&zero)?;
+        dot.merge(&source)?;
+        dot.merge(&receiver)?;
+        dot.add_product(&one, &one)?;
+    }
+    assert_same_dot(&inline_receiver, &oracle)?;
+    assert_same_dot(&source, &sparse_source)?;
+    assert_eq!(
+        (
+            far.len(),
+            far.occupied_bins(),
+            zero.len(),
+            zero.occupied_bins()
+        ),
+        (1, 1, 1, 0)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "streaming dot benchmark, run with --release"]
+fn bench_streaming_dot() -> Result {
+    use std::{hint::black_box, time::Instant};
+
+    const PAIRS: usize = 1024;
+    const REPEATS: usize = 1000;
+    let coefficient = 10i128.pow(33);
+    let pairs: Vec<_> = (0..PAIRS)
+        .map(|i| {
+            let i = i as i128;
+            let a = if i % 3 == 0 {
+                -coefficient - i
+            } else {
+                coefficient + i
+            };
+            (Decimal::new(a, 9), Decimal::new(coefficient + i * 11, 9))
+        })
+        .collect();
+    let mut cx = Context::new(34)?;
+    let mut elapsed = [0.0; 2];
+    for (path, time) in elapsed.iter_mut().enumerate() {
+        let start = Instant::now();
+        for _ in 0..REPEATS {
+            let mut dot = if path == 0 {
+                DecimalDot::new()
+            } else {
+                DecimalDot::with_limits(usize::MAX, usize::MAX)?
+            };
+            for (a, b) in black_box(&pairs) {
+                dot.add_product(a, b)?;
+            }
+            let _ = black_box(dot.finish_round(&mut cx));
+        }
+        *time = start.elapsed().as_secs_f64();
+    }
+    let ns_per_pair = |time| time * 1e9 / (PAIRS * REPEATS) as f64;
+    eprintln!(
+        "{} pairs per dot, {} repeats, {} bytes per DecimalDot: inline {:.2} ns/pair, sparse {:.2} ns/pair",
+        PAIRS,
+        REPEATS,
+        size_of::<DecimalDot>(),
+        ns_per_pair(elapsed[0]),
+        ns_per_pair(elapsed[1]),
+    );
+    Ok(())
+}

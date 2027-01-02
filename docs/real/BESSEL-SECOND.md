@@ -92,7 +92,7 @@ from the repository root with python-flint 0.9 installed.
 
 ```sh
 python3 tools/bessel_second_ranges.py | diff -u crates/numkit/tests/real/bessel_second_ranges.txt -
-cargo test --locked --features alloc --test real bessel_second::
+cargo test --locked --features real,solve --test real bessel_second::
 ```
 
 ## Cartesian Hankel enclosures
@@ -141,5 +141,5 @@ independent continuation through complex K. Reproduce the
 
 ```sh
 python3 -B tools/hankel_ranges.py | diff -u crates/numkit/tests/real/hankel_ranges.txt -
-cargo test --locked --features alloc --test real bessel_second::
+cargo test --locked --features real,solve --test real bessel_second::
 ```

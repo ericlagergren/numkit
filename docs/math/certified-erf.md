@@ -1,7 +1,7 @@
 # Certified Decimal error functions
 
 The [Gaussian methods](../../crates/numkit/src/math/certified_exp/gaussian.rs)
-require `alloc`. For a finite-precision context they use its rounding mode,
+require `apd`. For a finite-precision context they use its rounding mode,
 precision, exponent range and clamp setting. A successful result certifies
 both the representation and the conditions.
 
@@ -13,13 +13,12 @@ both the representation and the conditions.
 Exact special values undergo the usual context rounding and clamping.
 Signaling NaNs raise invalid operation. The ordinary decimal methods use these same kernels.
 
-## Budget and rounding
+## Refinement and rounding
 
-`erf_certified_with_limit` and `erfc_certified_with_limit` accept a
-maximum number of working decimal places. The default is `Context::MAX_PRECISION`. NaNs, infinities and signed zeros bypass the budget.
-Other inputs require a finite destination precision p within budget.
-Start at w = min(p+24, budget) and double w up to the budget. A result
-at a caller-selected ceiling can still be unresolved.
+NaNs, infinities and signed zeros are handled before refinement.
+Other inputs require a finite destination precision p. Start with
+p+24 working decimal places and double the precision after each
+inconclusive attempt while the context and workspace can hold the grid.
 
 Round both endpoints of the final enclosure in private copies of the
 destination context. Require identical representations, including the
@@ -70,8 +69,8 @@ For the other central arguments, multiply and divide with integer
 floors and ceilings. Once the upper
 bound on tₙ is at most one unit on the grid and 4z ≤ 2n+3 is proved,
 the omitted sum from n onward lies between zero and twice that upper
-bound. Stop after at most 6w+16 terms. If the tail test has not passed,
-retry with a larger grid or signal exhaustion.
+bound. Once the ratios are at most one half, the upper term
+decreases even after a ceiling until it reaches one grid unit.
 
 ### Direct complementary tail
 
@@ -90,9 +89,9 @@ Every ratio is positive. At depth d, start with 0 ≤ R_d ≤ d/(2u).
 Working backwards, divide by the upper denominator for the lower bound
 and by the lower denominator for the upper bound. Both divisions share
 the exact scaled numerator k·10^(2w)/2 at level k. The
-[existing depth estimate](../../crates/numkit/src/math/gaussian.rs)
-is capped at 8w+8. Every such depth yields an enclosure. The estimate
-affects efficiency only. The direct expression preserves the tail even
+[depth estimate](../../crates/numkit/src/math/gaussian.rs) accumulates
+the reciprocal of the relative width to choose the depth from w and
+the square. Every positive depth yields an enclosure. The direct expression preserves the tail even
 when rounding erf would give exactly one.
 
 In either regime recover the requested value using odd symmetry of
@@ -119,8 +118,9 @@ is constructed.
 Each working grid uses O(w) series terms or continued fraction levels.
 Exact integer intermediates can use three times the working width plus
 guards. A long input can require scanning its discarded digits on every
-retry. The ceiling limits the grid and recurrence lengths, without a
-fixed bound on input length or elapsed time.
+retry. Each grid needs a valid working context and a coefficient
+workspace. Cases arbitrarily close to a rounding boundary can require
+arbitrarily many working places and there is no elapsed-time bound.
 
 ## Independent checks
 
@@ -133,5 +133,16 @@ inexact flags and extreme exponential ranges.
 
 ```sh
 python3 -B tools/certified_erf.py | cmp - crates/numkit/tests/certified_erf.txt
-cargo test --locked -p numkit --features alloc --test certified_erf
+python3 -B tools/certified_gaussian_precision.py | cmp - crates/numkit/tests/certified_gaussian_precision.txt
+cargo test --locked -p numkit --features apd --test certified_erf
+```
+
+The high-precision witnesses cover the five forward functions at 4097
+digits, the three inverses at 513 digits, and adjacent inverse targets
+that require refinement past 512 seed digits at a three-digit destination.
+The reproducible timing test reports the median nanoseconds per call of
+five runs per case. Run it in release mode on each native architecture.
+
+```sh
+cargo test --locked -p numkit --features apd --release --test certified_gaussian_bench -- --ignored --nocapture
 ```

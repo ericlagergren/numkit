@@ -12,7 +12,7 @@ use std::{
 use numkit::{
     ConversionError, Decimal, FloatContext, Rational,
     binary::Float,
-    real::{Accuracy, Bounds, Progress, Real, RealEndpoint},
+    real::{Accuracy, Bounds, Real, RealEndpoint},
 };
 
 type Result<T> = std::result::Result<T, ConversionError>;
@@ -56,7 +56,7 @@ fn exp_bounds() -> Result<(Rational, Rational)> {
 #[derive(Debug, PartialEq)]
 struct Report<T> {
     bounds: Bounds<T>,
-    progress: Progress,
+    passes: usize,
     satisfied: bool,
 }
 
@@ -66,18 +66,25 @@ struct Schedule {
     cap: usize,
 }
 
-fn evaluate<T: RealEndpoint>(expr: &Real<T>, goal: &Accuracy<T>, schedule: Schedule) -> Report<T> {
+fn evaluate<T: RealEndpoint>(expr: &Real<T>, goal: &T, schedule: Schedule) -> Report<T> {
     let mut evaluator = expr.evaluator();
     let mut precision = schedule.initial;
+    let mut passes = 0;
     loop {
+        passes += 1;
         let mut cx = T::Context::new(precision).unwrap();
         evaluator.refine_with(&cx).unwrap();
         if let Some(bounds) = evaluator.bounds() {
-            let satisfied = goal.satisfied(bounds, &mut cx).unwrap();
+            // These benchmark expressions are positive. Check the requested
+            // relative error externally with a downward-rounded allowance.
+            let lo = bounds.as_bounds().0;
+            let mut down = cx.with_rounding(numkit::Rounding::Floor);
+            let satisfied =
+                lo > &T::ZERO && bounds.width_with(&mut cx).unwrap() <= down.mul(lo, goal);
             if satisfied || precision == schedule.cap {
                 return Report {
                     bounds: bounds.clone(),
-                    progress: evaluator.progress(),
+                    passes,
                     satisfied,
                 };
             }
@@ -100,7 +107,6 @@ fn check<T: RealEndpoint>(
     if case == Case::Exp {
         let (lower, upper) = exp_bounds()?;
         assert!(lo <= lower && upper <= hi);
-        assert!(report.progress.reductions > 0 && report.progress.series_terms > 0);
     } else {
         // y(y+2) is strictly increasing on the nonnegative axis.
         let polynomial = |y: &Rational| y * (y + Rational::from_integer(2));
@@ -151,7 +157,7 @@ fn measure<T>(run: impl FnOnce() -> T) -> (T, Cost) {
 struct Probe<T: RealEndpoint> {
     case: Case,
     expr: Real<T>,
-    goal: Accuracy<T>,
+    goal: T,
     schedule: Schedule,
     reference: Report<T>,
     achieved: Option<usize>,
@@ -170,7 +176,7 @@ impl<T: RealEndpoint + Debug> Probe<T> {
     ) -> Result<Self> {
         let ((expr, goal, schedule), setup) = measure(|| {
             let expr = expression(case);
-            let goal = Accuracy::relative(tolerance.clone());
+            let goal = tolerance.clone();
             let schedule = Schedule {
                 initial: precision(16),
                 cap: precision(bits + if tight { 32 } else { 112 }),
@@ -216,7 +222,6 @@ impl<T: RealEndpoint + Debug> Probe<T> {
         let case = self.case;
         let cap = self.schedule.cap;
         let r = &self.reference;
-        let work = r.progress;
         let stop = if r.satisfied {
             "Satisfied"
         } else {
@@ -226,13 +231,8 @@ impl<T: RealEndpoint + Debug> Probe<T> {
             .achieved
             .map_or_else(|| "-".to_owned(), |n| n.to_string());
         println!(
-            "{radix},{bits},{case:?},{cap},{trial},{stop},{width},{},{},{},{},{},{},{allocations},{peak},{ns:.1},{},{},{},{},{},{}",
-            work.precision,
-            work.passes,
-            work.nodes_evaluated,
-            work.cache_hits,
-            work.series_terms,
-            work.reductions,
+            "{radix},{bits},{case:?},{cap},{trial},{stop},{width},{},{allocations},{peak},{ns:.1},{},{},{},{},{},{}",
+            r.passes,
             self.setup.calls,
             self.setup.peak,
             self.setup.elapsed.as_nanos(),
@@ -290,18 +290,18 @@ fn shared_evaluate(expr: &Real<Float>, adaptive: bool) -> Report<Float> {
             eval.refine_with(&numkit::binary::Context::new(16 << attempt).unwrap())
                 .unwrap();
         }
-        let mut cx = numkit::binary::Context::new(eval.progress().precision).unwrap();
+        let mut cx = numkit::binary::Context::new(16 << attempt).unwrap();
         if let Some(bounds) = eval.bounds()
             && goal.satisfied(bounds, &mut cx).unwrap()
         {
             return Report {
                 bounds: bounds.clone(),
-                progress: eval.progress(),
+                passes: attempt + 1,
                 satisfied: true,
             };
         }
     }
-    panic!("shared graph missed its target: {:?}", eval.progress());
+    panic!("shared graph missed its target");
 }
 
 fn shared_probe() -> Result<()> {
@@ -310,7 +310,7 @@ fn shared_probe() -> Result<()> {
     let third = Rational::new(1, 3)?;
     let lower = &third + &lower + lower;
     let upper = &third + &upper + upper;
-    println!("policy,trial,precision,passes,nodes,cache_hits,terms,reductions,peak_bytes,ns");
+    println!("policy,trial,passes,peak_bytes,ns");
     for trial in 0..6 {
         for adaptive in [trial % 2 == 1, trial % 2 == 0] {
             let mut total = Duration::ZERO;
@@ -334,17 +334,10 @@ fn shared_probe() -> Result<()> {
                 }
             }
             let label = if adaptive { "adaptive" } else { "uniform" };
-            let progress = reference.progress;
             let ns = total.as_nanos() as f64 / samples as f64;
             println!(
-                "{label},{trial},{},{},{},{},{},{},{},{ns:.1}",
-                progress.precision,
-                progress.passes,
-                progress.nodes_evaluated,
-                progress.cache_hits,
-                progress.series_terms,
-                progress.reductions,
-                first.peak,
+                "{label},{trial},{},{},{ns:.1}",
+                reference.passes, first.peak,
             );
         }
     }
@@ -356,7 +349,7 @@ fn main() -> Result<()> {
         return shared_probe();
     }
     println!(
-        "radix,bits,case,cap,trial,stop,achieved_bits,precision,passes,nodes,cache_hits,terms,reductions,allocations,peak_bytes,ns,setup_allocations,setup_peak_bytes,setup_ns,first_allocations,first_peak_bytes,first_ns"
+        "radix,bits,case,cap,trial,stop,achieved_bits,passes,allocations,peak_bytes,ns,setup_allocations,setup_peak_bytes,setup_ns,first_allocations,first_peak_bytes,first_ns"
     );
     // Include ceil(d * log2(10)) for d = 16, 34, 70, 100, 1000, 4096.
     for bits in [32, 54, 113, 233, 256, 333, 512, 3322, 13607] {

@@ -145,15 +145,8 @@ const fn accumulator() -> DecimalDot {
 }
 
 /// Round an inner product only at the end.
-fn dot<'a>(
-    cx: &mut Context,
-    pairs: impl Iterator<Item = (&'a Decimal, &'a Decimal)>,
-) -> Result<Decimal, ConversionError> {
-    let mut sum = accumulator();
-    for (x, y) in pairs {
-        sum.add_product(x, y)?;
-    }
-    finite(sum.finish_round(cx))
+fn dot(cx: &mut Context, x: &[Decimal], y: &[Decimal]) -> Result<Decimal, ConversionError> {
+    finite(DecimalDot::round_slices(x, y, cx)?)
 }
 
 /// Rotate the two entries with one rounding per output component.
@@ -245,7 +238,7 @@ impl Model {
         }
         let mut sum = accumulator();
         for (row, r) in self.rows.iter().zip(&self.residual) {
-            let change = dot(cx, row.iter().zip(&step))?;
+            let change = dot(cx, row, &step)?;
             let neg = -&change;
             sum.add_product(&neg, r)?;
             sum.add_product(&neg, r)?;
@@ -412,7 +405,7 @@ impl Options {
                 lambda = finite(cx.mul(&lambda, &four))?;
             }
         };
-        let sum_squares = dot(&mut cx, current.residual.iter().zip(&current.residual))?;
+        let sum_squares = dot(&mut cx, &current.residual, &current.residual)?;
         Ok(Report {
             point: vec_to_array(current.point)?,
             residual: vec_to_array(current.residual)?,

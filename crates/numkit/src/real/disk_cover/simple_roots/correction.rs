@@ -53,8 +53,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Limit`] for more than 64 centers, more than
-    /// eight sweeps or halvings, or precision outside 1 through 4096
-    /// digits. Nonfinite coordinates give [`RealError::Domain`].
+    /// eight sweeps or halvings, or unsupported precision. Nonfinite coordinates give [`RealError::Domain`].
     /// Arithmetic errors in the sweeps or cover tests propagate.
     pub fn correct_simple_roots_at(
         &self,

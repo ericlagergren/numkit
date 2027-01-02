@@ -139,5 +139,5 @@ The generator uses python-flint 0.9.0.
 
 ```sh
 python3 -B tools/binary_atan_pi.py | diff -u crates/numkit/tests/binary_atan_pi.txt -
-cargo test --locked -p numkit --features alloc --test binary_atan_pi --test math_constants
+cargo test --locked -p numkit --features apb --test binary_atan_pi --test math_constants
 ```

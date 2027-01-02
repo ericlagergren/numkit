@@ -1,9 +1,11 @@
 # Cash flows on irregular dates
 
-With `alloc`, [`Context::xnpv` and `Decimal::xirr`](../../crates/finance/src/cash_flow/dated.rs)
-extend [`npv` and `irr`](cash-flows.md) to dated payments. Pass pairs of a
-date and an amount and a [day count](day-counts.md). There is no default
-convention. The rate r > −1 is an effective annual rate, and
+Enable the `apd` feature of `numkit-finance` for
+[`xnpv` and `xirr`](../../crates/finance/src/cash_flow/dated.rs), the dated
+forms of [`npv` and `irr`](cash-flows.md). Import `ContextFinance` for
+`cx.xnpv(...)` and `DecimalFinance` for `Decimal::xirr(...)`.
+Pass date and amount pairs and an explicit [day count](day-counts.md).
+The rate r > −1 is an effective annual rate, and
 
     NPV = c₀ + c₁ / (1 + r)^t₁ + … + cₙ / (1 + r)^tₙ,
 
@@ -12,10 +14,28 @@ The first entry sets the valuation date. The others can be in any order.
 A payment before the first date has a negative time and grows to it.
 Spreadsheet functions that use actual/365 correspond to `Actual365Fixed`.
 
-Special values, rate alignment and flags follow `npv`. If tᵢ = i for each entry starting at zero,
-both methods compute the same exact quotient. For skipped years, insert
-zero payments in the periodic schedule before calling `npv`. A zero rate, or payments all at time zero,
-give the undiscounted sum.
+Supply finite payments and a nonempty schedule whose dates are valid
+under the day-count convention. Invalid inputs signal `INVALID_OPERATION`
+and NaNs propagate. The exact growth factor 1 + r needs enough storage
+to align the rate with one. If tᵢ = i for each entry starting at zero,
+both `xnpv` and `npv` compute the same quotient. For skipped years, insert
+zero payments in the periodic schedule before calling `npv`. A zero rate,
+or payments all at time zero, give the undiscounted sum.
+
+```rust
+use numkit::{Context, Decimal};
+use numkit_finance::{CivilDate, ContextFinance, DayCount};
+
+let flows = [
+    (CivilDate::new(2024, 1, 15)?, Decimal::from(-100)),
+    (CivilDate::new(2024, 7, 15)?, Decimal::from(55)),
+    (CivilDate::new(2025, 1, 15)?, Decimal::from(55)),
+];
+let mut cx = Context::new(8)?;
+let pv = cx.xnpv(&Decimal::new(8, 2), &flows, DayCount::Thirty360);
+assert_eq!(pv.to_string(), "3.8497006");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Which sums are rational
 
@@ -52,13 +72,14 @@ outside the enclosure. Rounding is monotone, so the enclosed sum rounds to the
 same result. The last condition proves that it is inexact.
 
 Otherwise double the working precision, starting at the destination
-precision plus 20 digits, up to `Context::MAX_PRECISION` and allocator
+precision plus 20 digits, capped by `Context::MAX_PRECISION` and allocator
 capacity. An irrational sum is never exact or a midpoint, so refinement
-decides once precision suffices. If the initial exact test exceeded its soft
-digit budget, retry it with a growing budget alongside refinement so exact
-values and midpoints still resolve. Exhausting `Context::MAX_PRECISION` or
-memory returns a quiet NaN with `INSUFFICIENT_STORAGE`. **Every other result
-is correctly rounded, once, in any rounding mode.**
+decides once precision suffices. The initial exact test in a rounded
+context gets at least 100,000 working digits, scaled by the destination
+precision and the width of q. If it exhausts that budget, retry it with
+a growing budget so exact values and midpoints still resolve. Unresolved
+resource exhaustion returns a quiet NaN with `INSUFFICIENT_STORAGE`.
+A successful result is correctly rounded once in the caller's rounding mode.
 
 ## Finding a return
 
@@ -88,8 +109,9 @@ mode at 1, 7, 34 and 70 digits with
 [mpmath references](../../crates/finance/tests/dated_flows.txt) computed at 400
 digits. They cover rates near −1, leap days, unsorted schedules, spans of
 9998 years and brackets around two returns. Whole-year schedules must match
-`npv` and `irr`, including flags. Other cases check perfect powers, midpoints
-and irrational terms that cancel.
+`npv` and `irr`, including flags. Other cases check perfect powers,
+midpoints, irrational terms that cancel, refinement beyond 10,000 digits
+and exact powers beyond 100,000 digits.
 
 ```sh
 python3 -B tools/dated_flows.py flows | diff - crates/finance/tests/dated_flows.txt

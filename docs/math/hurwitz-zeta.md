@@ -1,6 +1,6 @@
 # Real Hurwitz zeta
 
-With `alloc`, [`Context::hurwitz_zeta(s,a)`](../../crates/numkit/src/math/hurwitz.rs)
+With `special`, [`Context::hurwitz_zeta(s,a)`](../../crates/numkit/src/math/hurwitz.rs)
 takes the order s and shift a as decimal operands and returns a
 `Decimal`. For s > 1 it computes the sum of (a+k)⁻ˢ over integers k ≥ 0.
 For 0 < s < 1 it uses the real analytic continuation. For example,
@@ -97,6 +97,9 @@ has no machine-verified rounding proof.
 
 Start 24 digits above the request and double as needed.
 The initial sum and Bernoulli correction budget grow with precision.
+The working precision is bounded by the smaller of
+`Context::MAX_PRECISION` and `u32::MAX / 2`. Bernoulli indices must
+also fit in `u32`.
 
 The [generator](../../tools/hurwitz_zeta.py) uses python-flint 0.9.0
 at 360 decimal digits to produce [Arb bounds](../../crates/numkit/tests/hurwitz_zeta.txt).
@@ -107,5 +110,5 @@ a 96-digit π² identity and shifts at the exponent limits.
 
 ```sh
 python3 -B tools/hurwitz_zeta.py
-cargo test --locked -p numkit --features alloc --test hurwitz_zeta
+cargo test --locked -p numkit --features special --test hurwitz_zeta
 ```

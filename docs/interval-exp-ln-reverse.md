@@ -65,5 +65,5 @@ strict comparisons, signed zero, open domains, near-one inputs, clipped
 extremes, exact-context limits, high-precision enclosures and caller flags.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test extended_reverse_exp_ln
+cargo test --locked -p numkit --features apd --test extended_reverse_exp_ln
 ```

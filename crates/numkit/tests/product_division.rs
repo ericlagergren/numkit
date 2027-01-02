@@ -252,3 +252,111 @@ fn full_width_final_rounding() -> Test {
     }
     Ok(())
 }
+
+#[cfg(feature = "apd")]
+#[test]
+fn exact_product_quotient_quantum() -> Test {
+    let x: Decimal = "1.234567890123456789012345678901234567".parse()?;
+    let y: Decimal = "50.00".parse()?;
+    let mut cx = Context::DECIMAL128;
+    assert_eq!(cx.mul_div(&x, &y, &x).to_string(), "50.00");
+    assert_eq!(cx.clear_status(), Status::EMPTY);
+    let mut three = Context::new(3)?;
+    assert_eq!(three.mul_div(&x, &y, &x).to_string(), "50.0");
+    assert_eq!(three.clear_status(), Status::ROUNDED);
+
+    // Even the unstripped prefix is coarser than the preferred exponent.
+    let n: Decimal = "1000000000000000000000000000000000000".parse()?;
+    assert_eq!(
+        cx.mul_div(&n, &n, &Decimal::from(2)).to_string(),
+        "5.000000000000000000000000000000000E+71"
+    );
+    assert_eq!(cx.clear_status(), Status::ROUNDED);
+    Ok(())
+}
+
+#[cfg(feature = "apd")]
+#[test]
+fn product_quotient_prefix_rounding() -> Test {
+    let number = |pattern: &str, len: usize, adjusted: i64| {
+        let digits: String = pattern.chars().cycle().take(len).collect();
+        format!("{digits}E{}", adjusted - len as i64 + 1).parse::<Decimal>()
+    };
+    let long = number("1234567890", 1024, 0)?;
+    let factor = number("2718281828", 1024, 0)?;
+    let divisor = number("8765432109", 1000, 0)?;
+    let max = Decimal::from(u128::MAX);
+    let near_one: Decimal = format!("1.{}", "0".repeat(200)).parse()?;
+    let midpoint: Decimal = format!("1.245{}", "0".repeat(197)).parse()?;
+    for (a, b, d) in [
+        // Exact heads, a truncated inline head, and a coarser certificate.
+        (
+            number("3141592653", 34, 3)?,
+            number("2718281828", 34, 0)?,
+            Decimal::from(7),
+        ),
+        (
+            max.clone(),
+            number("2718281828", 37, -1)?,
+            number("9999", 38, 0)?,
+        ),
+        (max.clone(), number("2718281828", 37, -1)?, max),
+        (long.clone(), number("9876543210", 1024, 0)?, long.clone()),
+        // Near the normal, smallest subnormal, and overflow boundaries.
+        (
+            number("3141592653", 1000, -2)?,
+            factor.clone(),
+            divisor.clone(),
+        ),
+        (
+            number("3141592653", 1000, -35)?,
+            factor.clone(),
+            divisor.clone(),
+        ),
+        (number("3141592653", 1000, 7)?, factor, divisor),
+        // The same leading digits can hide a tie or a later nonzero digit.
+        (
+            format!("1.244{}", "9".repeat(197)).parse()?,
+            near_one.clone(),
+            near_one.clone(),
+        ),
+        (midpoint.clone(), near_one.clone(), near_one.clone()),
+        (
+            format!("1.245{}1", "0".repeat(196)).parse()?,
+            near_one.clone(),
+            near_one.clone(),
+        ),
+        // A denominator tail on either side of one can resolve the tie.
+        (
+            midpoint.clone(),
+            near_one.clone(),
+            format!("1.{}1", "0".repeat(199)).parse()?,
+        ),
+        (
+            midpoint,
+            near_one,
+            format!("0.{}", "9".repeat(200)).parse()?,
+        ),
+    ] {
+        for a in [a.clone(), -a] {
+            let product = &a * &b;
+            for p in [1, 3, 16, 34, 35] {
+                for mode in MODES {
+                    let mut cx = Context::new(p)?
+                        .with_exponents(-2, 3)?
+                        .with_clamp(true)
+                        .with_rounding(mode);
+                    let want = cx.div(&product, &d);
+                    let flags = cx.clear_status();
+                    let got = cx.mul_div(&a, &b, &d);
+                    assert!(
+                        got.total_cmp(&want).is_eq(),
+                        "p={p} {mode:?}: {got} != {want}"
+                    );
+                    assert_eq!(cx.clear_status(), flags, "p={p} {mode:?}, quotient {want}");
+                }
+            }
+        }
+    }
+    Ok(())
+}

@@ -1,6 +1,6 @@
 # Real polygamma for positive arguments
 
-With `alloc`, [`Context::polygamma(n, x)`](../../crates/numkit/src/math/gamma/polygamma.rs)
+With `special`, [`Context::polygamma(n, x)`](../../crates/numkit/src/math/gamma/polygamma.rs)
 computes the derivative of order n of the digamma function.
 `Context::trigamma(x)` is the order-one case. For example, ψ′(1) = π²/6.
 Order zero delegates to [digamma](digamma.md) with its own domain and limits.
@@ -14,9 +14,11 @@ For positive orders the result is positive for odd n and negative for even n.
 | Positive infinity | Signed zero |
 | Negative x, including negative infinity | Quiet NaN with invalid operation |
 
-NaNs follow the context's propagation rules. Excessive order, unlimited
-precision, precision above the limit and unresolved evaluations at positive
-finite inputs give a quiet NaN with `INSUFFICIENT_STORAGE`.
+NaNs follow the context's propagation rules. The working precision limit
+is the smaller of `Context::MAX_PRECISION` and `u32::MAX / 3`.
+The destination limit is 64 digits below that. For positive finite inputs,
+excessive order, unlimited precision, out-of-range precision and unresolved
+evaluations give a quiet NaN with `INSUFFICIENT_STORAGE`.
 
 ## Summation and tail
 
