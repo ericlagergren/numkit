@@ -65,6 +65,27 @@ impl DecimalRef<'_> {
         }
     }
 
+    /// Bound the fraction below exp in units of 10^-19. The word
+    /// containing the first discarded digit gives a half-open interval.
+    #[expect(clippy::indexing_slicing, reason = "the width is in 1..=19")]
+    fn tail_interval(self, exp: i64) -> (u64, u64) {
+        use crate::limbs::TEN;
+
+        let place = exp - 1 - self.exp;
+        if place < 0 {
+            return (0, 1);
+        }
+        let word = usize::try_from(place / 19)
+            .ok()
+            .and_then(|i| self.limbs.get(i))
+            .copied()
+            .unwrap_or(0);
+        let width = (place % 19 + 1) as usize;
+        let unit = TEN[19 - width];
+        let low = word % TEN[width] * unit;
+        (low, low + unit)
+    }
+
     /// Supply a finite operand to the fixed-width binary kernels.
     fn inline(self) -> Option<Decimal> {
         Some(Decimal::raw(self.neg, Small(self.small?), self.exp))
@@ -162,10 +183,42 @@ fn certified_sum_prefix(
     // of half. Any larger cut at Etiny uses a subset of these boundaries.
     let half = POW10[cut] / 2;
     let r = h % half;
-    if r == 0 || (!opposite && r == half - 1) {
-        return None;
-    }
-    Some((x.neg ^ (opposite && a < b), h, top - WIDTH))
+    let exp = top - WIDTH;
+    let reverse = opposite && a < b;
+    let h = if r == 0 || (!opposite && r == half - 1) {
+        // The first discarded digit is among the first 39 digits of
+        // either coefficient when present. Read only its word and pick
+        // an integer strictly inside the proven rounding interval.
+        let (x, y) = if reverse { (y, x) } else { (x, y) };
+        let (u, end_u) = x.tail_interval(exp);
+        let (v, end_v) = y.tail_interval(exp);
+        const BASE: u64 = crate::limbs::TEN[19];
+        if opposite {
+            if u >= end_v {
+                h + 1
+            } else if v >= end_u && h > POW10[p] {
+                // Keep a guard digit even if the decade changes.
+                h - 1
+            } else {
+                return None;
+            }
+        } else if r == 0 {
+            if u == 0 && v == 0 {
+                return None;
+            }
+            h + 1
+        } else if end_u <= BASE - end_v {
+            // The tails sum to strictly less than one.
+            h
+        } else if u > BASE - v {
+            h + 2
+        } else {
+            return None;
+        }
+    } else {
+        h
+    };
+    Some((x.neg ^ reverse, h, exp))
 }
 
 impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {

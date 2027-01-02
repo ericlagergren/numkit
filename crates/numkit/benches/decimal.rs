@@ -237,6 +237,16 @@ fn main() {
             .collect();
         addition(&format!("1024 digits mixed add p{p}"), p, pairs);
     }
+    // The two 38-digit heads sum to one below halfway at p37.
+    // The next digits add to ten. A later digit resolves the near tie,
+    // while the exact tie requires the full sum.
+    let head = "2".repeat(37);
+    let tail = "0".repeat(984);
+    for (name, digit) in [("near tie", 1), ("exact tie", 0)] {
+        let x = format!("{head}45{digit}{tail}").parse().unwrap();
+        let y = format!("{head}05{digit}{tail}0e-1").parse().unwrap();
+        addition(&format!("1024 digits {name} p37"), 37, vec![(x, y)]);
+    }
     let mut xs = vec![Decimal::ONE; 1000];
     xs[0] = "8".repeat(4096).parse().unwrap();
     bench("4096 digit sum + 999 ones", || {

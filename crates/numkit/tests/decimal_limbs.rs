@@ -696,6 +696,72 @@ fn long_sum_prefix_at_rounding_boundaries() {
 }
 
 #[test]
+fn long_sum_prefix_refines_within_three_words() {
+    let one = BigUint::from(1u8);
+    let decade = ten(37);
+    let midpoint = &decade * 3u8 + 5u8;
+    let before_midpoint = &midpoint - 1u8;
+    let half = 5 * 10u64.pow(18);
+    let b_head = ten(19);
+
+    // The smaller operand is 18 digits below the larger one. The larger
+    // operand has one or 18 digits left in the boundary word. The smaller
+    // operand has 19. Tails are expressed in units of 10^-19.
+    for (subtract, p, head, places, a_tail, b_tail) in [
+        (false, 37, &midpoint, 39, 0, half),
+        (false, 37, &midpoint, 56, 0, 10),
+        (false, 37, &midpoint, 56, 0, 1),
+        // A carry can leave the sum on either side of the midpoint or at it.
+        (false, 37, &before_midpoint, 56, half - 1, half - 1),
+        (false, 37, &before_midpoint, 56, half + 10, half),
+        (false, 37, &before_midpoint, 56, half - 1, half + 1),
+        (false, 37, &before_midpoint, 56, half - 1, half + 2),
+        (false, 37, &before_midpoint, 56, half, half),
+        (false, 37, &before_midpoint, 56, half, half + 1),
+        // The difference can depend on the last visible or first unseen digit.
+        (true, 37, &midpoint, 56, half, half - 10),
+        (true, 37, &midpoint, 56, half, half + 10),
+        (true, 37, &midpoint, 56, half, half + 1),
+        // Borrowing across this decade leaves a guard at p=36 only.
+        (true, 36, &decade, 56, 1, 10),
+        (true, 37, &decade, 56, 1, 10),
+        (true, 37, &decade, 56, 10, 10),
+    ] {
+        let a_head = if subtract {
+            head + &b_head
+        } else {
+            head - &b_head
+        };
+        let a = a_head * ten(places) + ten(places - 19) * a_tail;
+        let b = &b_head * ten(57) + ten(38) * b_tail;
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), -places).unwrap();
+            let y = Decimal::from_parts(neg, b.clone(), -57).unwrap();
+            for mode in MODES {
+                let exact = sum(
+                    &(neg, b.clone(), -57),
+                    &(neg ^ subtract, a.clone(), -places),
+                    mode,
+                );
+                let (want, flags) = rounded(exact, &one, p, mode);
+                let mut c = Context::new(p).unwrap().with_rounding(mode);
+                let got = if subtract {
+                    c.sub(&y, &x)
+                } else {
+                    c.add(&y, &x)
+                };
+                assert_eq!(
+                    got.total_cmp(&want),
+                    Ordering::Equal,
+                    "{x} {y} {subtract} {p} {mode:?}"
+                );
+                assert_eq!(c.status(), flags, "{x} {y} {subtract} {p} {mode:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn long_sum_prefix_at_exponent_limits() {
     let nines = ten(38) - 3u8;
     let twice_rounds_differently = ten(31) * 1_234_951u32 + 7u8;
