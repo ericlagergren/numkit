@@ -54,9 +54,61 @@ fn widths() {
     bench("34 × 34 digits mul", || {
         c.mul(black_box(&a), black_box(&a))
     });
+    for (a, b, p) in [
+        ("1234567", "7654321", Some(16)),
+        ("1234567890123456", "9876543210987654", None),
+        ("1234567890123456", "9876543210987654", Some(16)),
+        ("1234567890123456789", "9876543210987654321", Some(16)),
+    ] {
+        let precision = p.map_or_else(|| String::from("exact"), |p| format!("p{p}"));
+        let name = format!("{} × {} digits mul {precision}", a.len(), b.len());
+        let x = a.parse::<Decimal>().unwrap();
+        let y = b.parse::<Decimal>().unwrap();
+        let mut ctx = p.map_or(Context::UNLIMITED, |p| Context::new(p).unwrap());
+        bench(&name, || ctx.mul(black_box(&x), black_box(&y)));
+    }
     for zeros in [0, 3, 30] {
         let x = Decimal::from(7 * 10u128.pow(zeros));
         bench(&format!("reduce {zeros} zeros"), || c.reduce(black_box(&x)));
+    }
+}
+
+/// Long products with short, operand-sized and recursive-prefix outputs.
+fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    for (n, m, p) in [
+        (1024, 16, 16),
+        (1024, 16, 1024),
+        (1024, 1024, 16),
+        (760, 760, 760),
+        (1216, 1216, 1216),
+        (10_000, 10_000, 34),
+        (10_000, 10_000, 3072),
+    ] {
+        let a = operand(n, Some(0));
+        let b = operand(m, Some(0));
+        let mut ctx = Context::new(p).unwrap();
+        let label = format!("{n} × {m} p{p}");
+        bench(&format!("{label} mul"), || {
+            ctx.mul(black_box(&a), black_box(&b))
+        });
+        bench(&format!("{label} mul reused"), || {
+            black_box(ctx.mul_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                &mut scratch,
+            ));
+        });
+    }
+    let nines: Decimal = "9".repeat(10_000).parse().unwrap();
+    let other = nines.clone();
+    for p in [34, 3072] {
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("10000 × 10000 nines p{p}"), || {
+            ctx.mul(black_box(&nines), black_box(&other))
+        });
     }
 }
 
@@ -179,6 +231,19 @@ fn main() {
                 black_box(&rhs),
                 &mut scratch,
             ));
+        });
+    }
+    let lhs = "9876543210".repeat(100).parse::<Decimal>().unwrap();
+    let digits = "1234567890".repeat(100);
+    for gap in [19, 20, 500] {
+        let rhs = format!("{digits}E-{gap}").parse::<Decimal>().unwrap();
+        let mut ctx = Context::new(1000).unwrap();
+        bench(&format!("1000 digits add gap {gap}"), || {
+            ctx.add(black_box(&lhs), black_box(&rhs))
+        });
+        let mut out = Decimal::ZERO;
+        bench(&format!("1000 digits add gap {gap} into"), || {
+            black_box(ctx.add_into(&mut out, black_box(&lhs), black_box(&rhs)));
         });
     }
     // Both coefficients fill the precision. Vary signs and scales so
@@ -304,6 +369,25 @@ fn main() {
             ctx.div(black_box(&a), black_box(&b))
         });
     }
+    // Include two cuts beyond the decimal128 table and a 39-place cut that
+    // needs the wider kernel even with a 37-digit result.
+    for (a, b, p) in [
+        (35, 35, 35),
+        (36, 36, 36),
+        (37, 37, 37),
+        (38, 38, 38),
+        (35, 36, 34),
+        (35, 37, 34),
+        (38, 16, 38),
+        (38, 38, 37),
+    ] {
+        let x = "7".repeat(a).parse::<Decimal>().unwrap();
+        let y = "8".repeat(b).parse::<Decimal>().unwrap();
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("{a} × {b} digits mul p{p}"), || {
+            ctx.mul(black_box(&x), black_box(&y))
+        });
+    }
 
     macro_rules! ieee {
         ($t:ty) => {
@@ -395,6 +479,7 @@ fn main() {
             .checked_mul(black_box(a), Rounding::HalfEven)
             .unwrap()
     });
+    rounded_products(operand);
     widths();
     functions();
     postgres();
