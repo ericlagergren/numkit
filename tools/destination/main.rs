@@ -1,10 +1,11 @@
 //! Standalone Rust driver. See README.md for build instructions.
-use numkit::{Context, Decimal};
 use std::{
     ffi::{CStr, CString, c_char},
     hint::black_box,
     time::Instant,
 };
+
+use numkit::{Context, Decimal};
 
 const N: usize = 256;
 const OPS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "fma", "round"];
@@ -22,33 +23,7 @@ unsafe extern "C" {
 
 // The counting binary is separate so allocator instrumentation cannot affect timings.
 #[cfg(count)]
-mod counting {
-    use std::{
-        alloc::{GlobalAlloc, Layout, System},
-        sync::atomic::{AtomicUsize, Ordering::Relaxed},
-    };
-    struct Count;
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    #[global_allocator]
-    static GLOBAL: Count = Count;
-    // SAFETY: every request, pointer and layout is forwarded unchanged to System.
-    unsafe impl GlobalAlloc for Count {
-        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            CALLS.fetch_add(1, Relaxed);
-            unsafe { System.alloc(l) }
-        }
-        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            unsafe { System.dealloc(p, l) }
-        }
-        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
-            CALLS.fetch_add(1, Relaxed);
-            unsafe { System.realloc(p, l, n) }
-        }
-    }
-    pub fn take() -> usize {
-        CALLS.swap(0, Relaxed)
-    }
-}
+mod counting;
 
 fn assign(op: i32, x: &mut Decimal, y: &Decimal) {
     match op {

@@ -273,7 +273,7 @@ fn interruption_preserves_nodes_and_large_angles_return_promptly() -> Test {
     e.step()?;
     let mut whole = x.evaluator();
     whole.step()?;
-    assert_eq!(e.progress(), whole.progress());
+    assert_eq!(e.try_sign(), whole.try_sign());
     assert_eq!(e.bounds(), whole.bounds());
     assert_eq!(e.try_round_with(&Context::new(3)?)?, Some(D::new(614, 2)));
     let x = X::try_from(D::new(1, -100_000_000))?.sin();

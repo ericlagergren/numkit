@@ -8,13 +8,17 @@ pub fn run(
     mut f: impl FnMut() -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     f()?;
+    // Amortize the clock read over short slices as well as long ones.
+    let repeats = 1024usize.div_ceil(n);
     let mut samples = [0.0; 9];
     for sample in &mut samples {
         let mut count = 0usize;
         let start = Instant::now();
         loop {
-            f()?;
-            count += n;
+            for _ in 0..repeats {
+                f()?;
+            }
+            count += n * repeats;
             let elapsed = start.elapsed();
             if elapsed.as_millis() >= 10 {
                 *sample = elapsed.as_secs_f64() * 1e9 / count as f64;

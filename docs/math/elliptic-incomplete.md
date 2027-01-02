@@ -1,6 +1,6 @@
 # Incomplete Legendre elliptic integrals
 
-With `alloc`, the [three Context methods](../../crates/numkit/src/math/legendre.rs)
+With `special`, the [three Context methods](../../crates/numkit/src/math/legendre.rs)
 accept decimal operands and return a `Decimal`. Each integrates from
 0 to amplitude φ in radians. The parameter m is the squared modulus,
 and n is the characteristic of the third kind.
@@ -82,5 +82,5 @@ identities, tiny corrections, traps and work limits.
 
 ```sh
 python3 -B tools/elliptic_incomplete.py
-cargo test --locked -p numkit --features alloc --test elliptic_incomplete
+cargo test --locked -p numkit --features special --test elliptic_incomplete
 ```

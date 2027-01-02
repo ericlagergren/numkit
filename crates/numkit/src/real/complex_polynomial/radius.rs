@@ -30,8 +30,7 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for precision outside 1 through 4096
-    /// digits and [`RealError::Domain`] for a nonfinite center.
+    /// Returns [`RealError::Limit`] for unsupported precision and [`RealError::Domain`] for a nonfinite center.
     /// Arithmetic errors propagate if translation or component bounds
     /// fail, or neither radius bound fits the working range.
     pub fn root_radius_at(
@@ -55,8 +54,8 @@ impl ComplexBallPolynomial {
 
         // Translation preserves the leading coefficient. Obtain its
         // lower bound from the original box before translating.
-        let digits = (precision + 24).min(4096);
-        let mut work = context(digits, 0)?;
+        let mut work = super::guarded_context::<Context>(precision, 24)?;
+        let digits = work.precision();
         let x = near(&leading.re, &mut work)?;
         let y = near(&leading.im, &mut work)?;
         let lower = if x > y { x } else { y };

@@ -110,7 +110,7 @@ fn short_displacement_empty_polynomial_and_limits() -> Test {
     assert_eq!(unit, point(1, -2)?);
     let g = P::new(&[point(1, 1)?, point(-1, 0)?])?;
     assert_eq!(g.integral_exp_between(&a, &a, 0, 1)?, point(0, 0)?);
-    for (n, p) in [(65, 1), (usize::MAX, 1), (0, 0), (1, 4097)] {
+    for (n, p) in [(65, 1), (usize::MAX, 1), (0, 0), (1, usize::MAX)] {
         let invalid = g.integral_exp_between(&a, &a, n, p);
         assert_eq!(invalid, Err(RealError::Limit));
     }

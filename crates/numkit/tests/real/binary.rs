@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 use numkit::{
     BigUint, ConversionError, Decimal, Fixed64, MAX_EXPONENT, QuadraticSurd, Rational, Rounding,
     binary::{Context, Float},
-    real::{Accuracy, BinaryReal, Bounds, ComputableReal, Real, RealEndpoint, RealError},
+    real::{BinaryReal, Bounds, ComputableReal, Real, RealEndpoint, RealError},
 };
 
 use super::Probe;
@@ -97,7 +97,7 @@ fn shared_expression_and_binary_decisions() -> Test {
 #[test]
 fn adaptive_limits_and_domains() -> Test {
     let pi = BinaryReal::pi();
-    let goal = Accuracy::relative(power(-100)?);
+    let goal = super::Goal::relative(power(-100)?);
     let bounds = pi.at_accuracy(goal, 160)?;
     let (l, h) = bounds.as_bounds();
     assert!(h - l <= l * &power(-100)?);
@@ -140,8 +140,8 @@ fn elementary_and_probability_enclosures() -> Test {
         ]
     }
     for (binary, decimal) in functions::<Float>().into_iter().zip(functions::<Decimal>()) {
-        let b = binary.at_accuracy(Accuracy::relative(power(-65)?), 256)?;
-        let d = decimal.at_accuracy(Accuracy::relative(Decimal::new(1, 25)), 96)?;
+        let b = binary.at_accuracy(super::Goal::relative(power(-65)?), 256)?;
+        let d = decimal.at_accuracy(super::Goal::relative(Decimal::new(1, 25)), 96)?;
         let (l, h) = b.as_bounds();
         let (a, z) = d.as_bounds();
         assert!(l.to_rational()? <= z.to_rational()? && h.to_rational()? >= a.to_rational()?);

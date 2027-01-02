@@ -122,5 +122,5 @@ and pairs on either side of grid points and midpoints near one.
 ```sh
 python3 -B tools/binary_exp10.py | diff -u crates/numkit/tests/binary_exp10.txt -
 python3 tools/binary_shifted_exps.py | diff -u crates/numkit/tests/binary_shifted_exps.txt -
-cargo test --locked -p numkit --features alloc --test binary_shifted_exps --test binary_shifted_logs
+cargo test --locked -p numkit --features apb --test binary_shifted_exps --test binary_shifted_logs
 ```

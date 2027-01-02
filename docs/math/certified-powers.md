@@ -1,6 +1,6 @@
 # Correct rounding of powers of two and ten
 
-With `alloc`, [`Context::exp2_certified` and `Context::exp10_certified`](../../crates/numkit/src/math/certified_exp/powers.rs)
+With `apd`, [`Context::exp2_certified` and `Context::exp10_certified`](../../crates/numkit/src/math/certified_exp/powers.rs)
 round in the destination mode. Inputs other than NaNs, infinities and
 zeros require a finite precision p. An exact context, or an allocator that
 refuses the space, returns a quiet NaN and adds only

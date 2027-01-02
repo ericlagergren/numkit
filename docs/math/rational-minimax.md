@@ -1,6 +1,6 @@
 # Checking a polynomial minimax claim
 
-With `alloc`, [`RationalPolynomial::certify_minimax`](../../crates/numkit/src/polynomial/rational/minimax.rs)
+With `poly`, [`RationalPolynomial::certify_minimax`](../../crates/numkit/src/polynomial/rational/minimax.rs)
 checks a polynomial q **and** an asserted maximum absolute error E.
 The target f, candidate q, E and the closed interval endpoints are
 rational data. The competing polynomials may have **real** coefficients.
@@ -101,5 +101,5 @@ interior crossings, Chebyshev alternation through degree 18, large
 rational inputs and two contacts that separate after 4,097 splits.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test rational_minimax
+cargo test --locked -p numkit --features poly --test rational_minimax
 ```

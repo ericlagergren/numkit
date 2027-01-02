@@ -1,10 +1,10 @@
 # Reverse integer powers on decimal intervals
 
-With `alloc`, the [reverse power methods](../crates/numkit/src/math/roots/reverse.rs)
+With `apd`, the [reverse power methods](../crates/numkit/src/math/roots/reverse.rs)
 on `ExtendedInterval<Decimal>` recover the real bases x for which xⁿ
 belongs to a target interval C. Use an optional domain X to restrict x
 before forming the hull. These methods cover the `pownRev` and
-`pownRevBin` constraints of IEEE 1788 with a bounded degree.
+`pownRevBin` constraints of IEEE 1788 for every `i32` exponent, including `i32::MIN`.
 
 | Call | Result |
 | --- | --- |
@@ -43,11 +43,11 @@ larger target magnitude gives the smaller inverse magnitude.
 Adjusted exponents bound the product without forming it. A factor with
 adjusted exponent a has magnitude in [10ᵃ, 10ᵃ⁺¹). The sums of those
 exponents fit in a signed 128-bit integer. If these bounds overlap,
-a comparison can require exact coefficient multiplication. Its budget
-is k times the digits of x, plus the digits of t for reciprocal powers.
-A required budget over 100,000 digits gives `ConversionError::Range`
-and `INSUFFICIENT_STORAGE`. Nonempty operands require |n| ≤ 1,024,
-including when n is the minimum signed integer.
+a comparison can require exact coefficient multiplication. The digit
+bound is k times the digits of x, plus the digits of t for reciprocal
+powers. If this bound exceeds `Context::MAX_PRECISION`, the comparison
+returns `ConversionError::Range` and raises `INSUFFICIENT_STORAGE`.
+Even a representable product can require substantial memory.
 
 Only retained edges are rounded. The [scalar root operations](math/roots.md)
 round each root or reciprocal root directly, reversing directions for
@@ -64,7 +64,7 @@ The [tests](../crates/numkit/tests/extended_reverse_pown.rs) include
 seventh-root case.
 
 ```sh
-cargo test --locked --features alloc --test extended_reverse_pown --test decimal_roots
+cargo test --locked --features apd --test extended_reverse_pown --test decimal_roots
 ```
 
 A separate comparison used 358 [ITF1788 vectors](https://github.com/JuliaIntervals/ITF1788.jl/blob/ecb6f58fdf0a3106931691f67463f6f75ebdad6a/src/itl/libieeep1788_rev.itl)

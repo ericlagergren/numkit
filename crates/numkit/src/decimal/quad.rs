@@ -19,6 +19,7 @@ use crate::{
     Context, Decimal, Rounding, Status,
     bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
+    decimal::arithmetic::assign,
     interchange::quad::{CUT, FAR, FIRST, TEN, increments},
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
 };
@@ -373,8 +374,7 @@ impl Context {
         let (&Small(a), &Small(b)) = (&x.coeff, &y.coeff) else {
             return None;
         };
-        let (da, db) = (compact_digits(a), compact_digits(b));
-        if a == 0 || b == 0 || self.exact || self.p > PAIR || da > PAIR || db > PAIR {
+        if a == 0 || b == 0 || self.exact || self.p > PAIR {
             return None;
         }
         let neg = x.neg ^ y.neg;
@@ -382,15 +382,38 @@ impl Context {
         if a == b {
             return Some(self.finish(Decimal::raw(neg, Small(1), ideal), false));
         }
-        // Short integer quotients and binary fractions need no scaled
+        // Short integers and common terminating fractions need no scaled
         // dividend. Above decimal128 precision, try all simple quotients
         // before paying for the more general trailing-zero removal.
         let word = (a | b) >> 64 == 0;
-        if (self.p > double::DIGITS
-            || word && (b.is_power_of_two() || (a as u64).is_multiple_of(b as u64)))
+        if word && (a as u64).is_multiple_of(b as u64) {
+            let q = u128::from(a as u64 / b as u64);
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal), false));
+        }
+        if (self.p > double::DIGITS || word && b.is_power_of_two())
             && let Some(q) = Self::simple_quotient(x, y)
         {
             return Some(self.finish(q, false));
+        }
+        let (da, db) = (compact_digits(a), compact_digits(b));
+        if da > PAIR || db > PAIR {
+            return None;
+        }
+        // A divisor of 10^db needs only a small exact multiplier. It is
+        // at most ten, so scaling a word cannot overflow u128. Remove
+        // only the zeros introduced by that scale.
+        if word
+            && b.is_multiple_of(5)
+            && let Some(&scale) = limbs::TEN.get(db)
+            && scale.is_multiple_of(b as u64)
+        {
+            let mut q = a * u128::from(scale / b as u64);
+            let mut places = db;
+            while places > 0 && q.is_multiple_of(10) {
+                q /= 10;
+                places -= 1;
+            }
+            return Some(self.finish(Decimal::raw(neg, Small(q), ideal - places as i64), false));
         }
         // Compare at a common length.
         let less = if da >= db {
@@ -408,15 +431,38 @@ impl Context {
         // its high half is below the divisor. A longer dividend scales the
         // divisor instead, which then has at most as many digits.
         let places = from.saturating_sub(to);
-        let (m, d) = if from >= to {
-            (mul_wide(limbs::unpair(a), &TEN[places]), b)
+        // For a one-word divisor on AArch64 the normalized word kernel
+        // wins at precisions 18 and 19. Two-word divisors still benefit
+        // from computing a single quotient word.
+        let single =
+            self.p <= 17 || (self.p <= 19 && (!cfg!(target_arch = "aarch64") || b >> 64 != 0));
+        let z = if single && from >= to {
+            // Up to 19 quotient digits fit one word. The scaled dividend
+            // then needs at most three limbs.
+            if b >> 64 == 0 {
+                let [lo, hi] = limbs::unpair(a * POW10[places]);
+                let (q, r) = limbs::divide_word(lo, hi, b as u64);
+                limbs::Quotient {
+                    quotient: [q, 0],
+                    rem: [r, 0],
+                    divisor: [b as u64, 0],
+                    shift: 0,
+                }
+            } else {
+                let step = places.min(19);
+                assign::short_quotient(a * POW10[places - step], b, limbs::TEN[step])
+            }
         } else {
-            ((limbs::unpair(a), [0; 2]), b * POW10[to - from])
-        };
-        let z = if d >> 64 == 0 {
-            limbs::divide_by_word(m, d as u64)
-        } else {
-            limbs::divide(m, limbs::unpair(d))
+            let (m, d) = if from >= to {
+                (mul_wide(limbs::unpair(a), &TEN[places]), b)
+            } else {
+                ((limbs::unpair(a), [0; 2]), b * POW10[to - from])
+            };
+            if d >> 64 == 0 {
+                limbs::divide_by_word(m, d as u64)
+            } else {
+                limbs::divide(m, limbs::unpair(d))
+            }
         };
         let lost = !is_zero(&z.rem);
         if !lost && from >= to {

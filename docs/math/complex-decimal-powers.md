@@ -1,6 +1,6 @@
 # Principal powers of complex decimals
 
-With `alloc`, [`powf_with` and `powc_with`](../../crates/numkit/src/pairs/decimal/functions/principal.rs)
+With `apd`, [`powf_with` and `powc_with`](../../crates/numkit/src/pairs/decimal/functions/principal.rs)
 accept a real or complex decimal exponent and a mutable `Context`.
 A zero imaginary exponent, including −0, selects the real path. An
 integral exponent that fits `i32` uses [`powi_with`](complex-decimal.md#integer-powers).
@@ -41,13 +41,15 @@ the digits needed for phase reduction and cancellation.
   adding the absolute difference of the base's adjusted exponents when
   both coordinates are nonzero.
 
-There is no limit on d. A call with an enormous exponent takes the time
-and memory of as many working digits, and returns `Range` with
-`INSUFFICIENT_STORAGE` if the allocator refuses them. Use finite precision for
-nontrivial transcendentals. Overflow or full-range working underflow returns
-`Range`. The final component products use the caller's mode and exponent range.
-Both working and final flags accumulate. Very close cancellations can still
-lose accuracy and directed results do not enclose the exact power.
+For a finite context, the requested precision plus all guard digits must
+fit below `Context::MAX_PRECISION`. The extra 2d digits must also fit
+platform and allocator capacity. A failed check returns `Range` with
+`INSUFFICIENT_STORAGE`. Nontrivial transcendentals require finite
+precision. Overflow or full-range working underflow returns `Range`.
+The final component products use the caller's mode and exponent range.
+Both working and final flags accumulate. Close cancellation can affect
+the result. Directed rounding alone cannot certify an enclosure of the
+exact power.
 
 ## Reproduction
 
@@ -61,5 +63,5 @@ is a consistency check, without a proof of correct rounding.
 
 ```sh
 node tools/complex_decimal_powers.mjs > crates/numkit/tests/complex_decimal_powers.txt
-cargo test --locked --features alloc --test complex_decimal_powers
+cargo test --locked --features apd --test complex_decimal_powers
 ```

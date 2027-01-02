@@ -115,5 +115,5 @@ endpoint models exercises both t = 6 cutoffs and checks that residual
 tail uncertainty survives.
 
 ```sh
-cargo test --locked --features alloc --test real arcsine::
+cargo test --locked --features real,solve --test real arcsine::
 ```

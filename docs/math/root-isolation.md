@@ -125,8 +125,8 @@ regions for the hybrid certify complete counts.
 
 ## Reproduction
 
-Run `cargo test --locked --features alloc --test isolation --example wilkinson`
+Run `cargo test --locked --features poly --test isolation --example wilkinson`
 to compare the rank of every bracket with independent exact Sturm counts.
-Run `cargo bench --locked --features alloc --bench isolation` for the
+Run `cargo bench --locked --features poly --bench isolation` for the
 [benchmark](../../crates/numkit/benches/isolation.rs). The [native driver](../../tools/kernels/README.md#application-workloads)
 uses the same source on both revisions with a shorter budget.
