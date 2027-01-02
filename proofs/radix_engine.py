@@ -219,3 +219,52 @@ prove("final column permits a full radix borrow",
       z.And(0<=carry,carry<=B))
 prove("full borrow skips one limb",[0<=x,x<B,carry==B],
       x+B*extra-carry==x+B*(extra-1))
+
+# Short products. Split the omitted triangle i+j < f into the complete
+# low rectangle and two families of rows, one from each leading prefix.
+n,m,f,i,j=z.Ints("n m cut i j")
+k=n+m-f
+left=z.If(k/2>n,n,z.If(k/2<k-m,k-m,k/2))
+a=n-left
+b=f-a
+shape=[n>0,m>0,f>0,5<=k,k<=68]
+prove("short product split fits both operands",shape,z.And(
+    0<=a,a<=n,0<=b,b<=m,n-a+m-b==k,k*(B-1)<B*B,B*B<2**128))
+prove("omitted terms have one owner",shape+[0<=i,i<n,0<=j,j<m,i+j<f],
+      z.PbEq([(z.And(i<a,j<b),1),(i>=a,1),(j>=b,1)],1))
+
+# All quantities here are in units of B^f. The low rectangle contributes
+# (low_x / B^a)(low_y / B^b). A leading digit d at offset i adds d
+# times the opposite factor's low f-i digits divided by B^(f-i).
+x,y,d,frac,partial,bound,guard=z.Reals("x y digit fraction omitted bound guard")
+prove("low rectangle starts below one unit",
+      [0<=x,x<1,0<=y,y<1],z.And(0<=x*y,x*y<1))
+prove("each omitted row increases the bound by its leading digit",
+      [0<=d,d<B,0<=frac,frac<1,0<=partial,partial<bound+1],
+      z.And(0<=partial+d*frac,partial+d*frac<bound+d+1))
+# The integer guard and integer bound leave at least one whole unit.
+prove("split bound protects guards and sticky",
+      [0<=guard,0<=partial,partial<bound+1,guard+bound<=B*B-1],
+      z.And(guard+partial<B*B,(guard+partial>0)==z.Or(guard>0,partial>0)))
+
+# For a prefix product the increase is strictly below the endpoint
+# increment even when just one of the two factors was shortened.
+A,D,M=z.Reals("prefix_a prefix_b grid")
+for da,db in [(0,1),(1,0),(1,1)]:
+    delta=da*D+db*A+da*db
+    error=(A+x)*(D+y)-A*D
+    prove(f"prefix endpoint and sticky {da} {db}",
+          [A>=1,D>=1,0<=x,x<1,x<=da,0<=y,y<1,y<=db,
+           guard>=0,guard+delta<=M],
+          z.And(guard+error<M,(guard+error>0)==z.Or(guard>0,x>0,y>0)))
+# Scan the sum of the prefix residue and the increment. At each word
+# a carry of at most two is sufficient. A carry out of one is admissible
+# only when all normalized low words were zero.
+u,v,w,c=z.Ints("prefix_u prefix_v prefix_w incoming")
+total=u+v+w+c
+prove("prefix guard addition fits",
+      [0<=u,u<B,0<=v,v<B,0<=w,w<B,0<=c,c<=2],
+      z.And(total<2**128,0<=total/B,total/B<=2))
+prove("prefix guard equality is safe",
+      [M>0,0<=guard,guard<M,c>=0],
+      (c*M+guard<=M)==z.Or(c==0,z.And(c==1,guard==0)))
