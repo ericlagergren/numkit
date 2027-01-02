@@ -2,6 +2,7 @@
 //! while the result stays promoted, subject to the usual packing policy.
 
 mod columns;
+mod fma;
 mod high;
 
 use alloc::vec::Vec;

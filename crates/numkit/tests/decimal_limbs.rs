@@ -1608,6 +1608,186 @@ fn leading_products_at_exponent_limits() {
 }
 
 #[test]
+fn leading_fma_rounds_signed_integer_intermediates() {
+    let one = BigUint::from(1u8);
+    let mut out = Decimal::ZERO;
+    let mut scratch = numkit::Scratch::new();
+    #[cfg(has_allocator_api)]
+    let mut custom = Decimal::zero_in(&std::alloc::System);
+    #[cfg(has_allocator_api)]
+    let mut work = numkit::Scratch::new_in(&std::alloc::System);
+    for p in [2usize, 34, 35, 37, 38, 39, 512, 1216, 1217] {
+        let n = if p > 1216 {
+            140
+        } else {
+            p.div_ceil(19).max(12) + 8
+        };
+        let a = "1704956487362032519".repeat(n).parse::<BigUint>().unwrap();
+        let b = "8162499310062817407".repeat(n).parse::<BigUint>().unwrap();
+        let y = (false, b, 9);
+        let v = Decimal::from_parts(y.0, y.1.clone(), y.2).unwrap();
+        for neg in [false, true] {
+            let x = (neg, a.clone(), -16);
+            let u = Decimal::from_parts(x.0, x.1.clone(), x.2).unwrap();
+            let exact = product(&x, &y);
+            let places = exact.1.to_string().len() as i64 - p as i64 - 2;
+            let prefix = &exact.1 / ten(places);
+            let exp = exact.2 + places;
+            for z in [
+                (neg, prefix.clone(), exp),
+                (neg, &prefix * ten(41) + 1u8, exp - 41),
+                (!neg, &prefix * ten(41), exp - 41),
+                (!neg, &prefix * ten(41) + 1u8, exp - 41),
+                (!neg, &prefix * 2u8, exp),
+                (!neg, exact.1.clone(), exact.2),
+                (!neg, &exact.1 + 1u8, exact.2),
+                (!neg, BigUint::ZERO, exact.2 - 30),
+            ] {
+                let w = Decimal::from_parts(z.0, z.1.clone(), z.2).unwrap();
+                for mode in MODES {
+                    let (want, flags) = rounded(sum(&exact, &z, mode), &one, p, mode);
+                    let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                    cx.fma_into_with_scratch(&mut out, &u, &v, &w, &mut scratch);
+                    assert_eq!(out.total_cmp(&want), Ordering::Equal, "p={p} {mode:?}");
+                    assert_eq!(cx.status(), flags, "p={p} {mode:?}");
+                    #[cfg(has_allocator_api)]
+                    {
+                        cx.clear_status();
+                        cx.fma_into_with_scratch(&mut custom, &u, &v, &w, &mut work);
+                        assert_eq!(custom.total_cmp(&want), Ordering::Equal);
+                        assert_eq!(cx.status(), flags);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wide_fma_compares_more_than_the_matching_end_words() {
+    // At p=1217 the product uses the recursive prefix branch. The
+    // leading digits and low word can match while the middle differs.
+    let x = (false, ten(2800) / 7u8, -9);
+    let y = (false, ten(2800) / 3u8, 12);
+    let u = Decimal::from_parts(false, x.1.clone(), x.2).unwrap();
+    let v = Decimal::from_parts(false, y.1.clone(), y.2).unwrap();
+    let exact = product(&x, &y);
+    let middle = ten(5000) + ten(19);
+    let one = BigUint::from(1u8);
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    for coefficient in [
+        exact.1.clone(),
+        &exact.1 - &middle,
+        &exact.1 + &middle,
+        &exact.1 + 1u8,
+        &exact.1 - ten(5596),
+    ] {
+        let z = (true, coefficient, exact.2);
+        let w = Decimal::from_parts(z.0, z.1.clone(), z.2).unwrap();
+        for mode in MODES {
+            let (want, flags) = rounded(sum(&exact, &z, mode), &one, 1217, mode);
+            let mut cx = Context::new(1217).unwrap().with_rounding(mode);
+            cx.fma_into_with_scratch(&mut out, &u, &v, &w, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "{mode:?}");
+            assert_eq!(cx.status(), flags, "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn leading_fma_midpoints_at_exponent_limits() {
+    let mut scratch = numkit::Scratch::new();
+    let mut out = Decimal::ZERO;
+    let y = (false, ten(290), 0);
+    let v = Decimal::from(y.1.clone());
+    for (head, exp) in [
+        (995u16, -573),
+        (995, -572),
+        (100, -612),
+        (95, -612),
+        (5, -612),
+    ] {
+        for neg in [false, true] {
+            let x = (neg, ten(300) * head, exp);
+            let u = Decimal::from_parts(neg, x.1.clone(), exp).unwrap();
+            let exact = product(&x, &y);
+            // A distant addend breaks a tie or crosses the normal boundary.
+            // A larger opposing addend can pull the product out of overflow.
+            for (sign, coefficient, shift) in [
+                (neg, 1u8, -200),
+                (!neg, 0, -200),
+                (!neg, 1, -200),
+                (!neg, 5, 590),
+            ] {
+                let z = (sign, BigUint::from(coefficient), exp + shift);
+                let w = Decimal::from_parts(z.0, z.1.clone(), z.2).unwrap();
+                for mode in MODES {
+                    let mut reference = Context::new(2)
+                        .unwrap()
+                        .with_exponents(-20, 20)
+                        .unwrap()
+                        .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
+                        .with_clamp(true)
+                        .with_rounding(mode);
+                    let mut cx = reference;
+                    let (sign, coeff, exponent) = sum(&exact, &z, mode);
+                    let value = Decimal::from_parts(sign, coeff, exponent).unwrap();
+                    let want = reference.round(&value);
+                    cx.fma_into_with_scratch(&mut out, &u, &v, &w, &mut scratch);
+                    assert_eq!(
+                        out.total_cmp(&want),
+                        Ordering::Equal,
+                        "{head}E{exp} {mode:?}"
+                    );
+                    assert_eq!(cx.status(), reference.status());
+                    assert_eq!(cx.check(), reference.check());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(has_allocator_api)]
+#[test]
+fn leading_fma_retries_when_staging_storage_is_unavailable() {
+    use std::{
+        alloc::{AllocError, Allocator, Layout},
+        ptr::NonNull,
+    };
+
+    struct Reject;
+
+    // SAFETY: This allocator never returns a block, so it has no valid
+    // nonempty allocations to track or deallocate.
+    #[allow(unsafe_code, reason = "test allocator always rejects allocation")]
+    unsafe impl Allocator for Reject {
+        fn allocate(&self, _: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            Err(AllocError)
+        }
+
+        unsafe fn deallocate(&self, _: NonNull<u8>, _: Layout) {}
+    }
+
+    // A certified attempt at this precision needs staging storage, but
+    // schoolbook fallback multiplication can write directly to out.
+    let a = ten(300) + 77u8;
+    let b = ten(290) + 3u8;
+    let x = Decimal::from(a.clone());
+    let y = Decimal::from(b.clone());
+    let mut scratch = numkit::Scratch::new_in(&Reject);
+    let mut out = Decimal::from(ten(620));
+    for mode in MODES {
+        let mut reference = Context::new(38).unwrap().with_rounding(mode);
+        let mut cx = reference;
+        let expected = reference.round(&Decimal::from(&a * &b + 1u8));
+        cx.fma_into_with_scratch(&mut out, &x, &y, &Decimal::ONE, &mut scratch);
+        assert_eq!(out.total_cmp(&expected), Ordering::Equal);
+        assert_eq!(cx.status(), reference.status());
+    }
+}
+
+#[test]
 fn long_exact_and_fused_products_keep_the_low_words() {
     let a = ten(480) + 29u8;
     let b = ten(320) - 53u8;
