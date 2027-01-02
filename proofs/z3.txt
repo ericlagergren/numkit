@@ -230,6 +230,16 @@ fused column fits the same accumulator
 complemented subtraction recurrence
 final column permits a full radix borrow
 full borrow skips one limb
+short product split fits both operands
+omitted terms have one owner
+low rectangle starts below one unit
+each omitted row increases the bound by its leading digit
+split bound protects guards and sticky
+prefix endpoint and sticky 0 1
+prefix endpoint and sticky 1 0
+prefix endpoint and sticky 1 1
+prefix guard addition fits
+prefix guard equality is safe
 [radix_high.py]
 flat omitted diagonal induction
 flat carry budget fits two guard words
