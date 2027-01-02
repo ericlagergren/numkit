@@ -53,6 +53,11 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if min_cut < cutoff + GUARD {
             return None;
         }
+        // A product just above a decimal boundary can be known to
+        // straddle it before we spend any time on the approximation.
+        if straddles(a, b, min_cut + 1) {
+            return None;
+        }
         let padded = if pad {
             width * if square { 1 } else { 2 }
         } else {
@@ -113,6 +118,25 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         }
         Some((Coeff::pack_reusing(&mut words), drop as i64, sticky))
     }
+}
+
+/// Detect operands congruent to -x and -y modulo 10^places, with
+/// 0 < x,y < B and x+y < B. Their product has remainder xy at every
+/// possible cut (at least 38 digits and at most places). The low-low
+/// term (B-x)(B-y) > xy is omitted entirely, so the lower bound must
+/// cross that cut. Check the first full word of nines before scanning.
+fn straddles(a: &[u64], b: &[u64], places: usize) -> bool {
+    let base = B as u64;
+    if a[1] != base - 1 || b[1] != base - 1 || a[0] <= base - b[0] {
+        return false;
+    }
+    let full = places / 19;
+    let part = places % 19;
+    let near = |x: &[u64]| {
+        x[2..full].iter().all(|&w| w == base - 1)
+            && (part == 0 || (x[full] + 1).is_multiple_of(TEN[part]))
+    };
+    places <= 19 * a.len() && near(a) && near(b)
 }
 
 /// Decimal digits of a nonzero, normalized coefficient.
@@ -291,6 +315,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn boundary_retries_skip_the_workspace() {
+        let mut a = vec![BASE - 1; 216];
+        a[215] = 99_999_999_999;
+        let mut b = a.clone();
+        b[0] -= 412;
+        let mut scratch = Scratch::new();
+        for rhs in [&a, &b] {
+            assert!(super::straddles(&a, rhs, 4095));
+            assert!(scratch.high_product(&a, rhs, 4096, Vec::new).is_none());
+            assert!(scratch.scratch.0.is_empty());
+        }
+        assert!(super::straddles(&a, &b, 4085));
+        assert!(!super::straddles(&a, &b, 4105));
+        b[215] -= 1;
+        assert!(!super::straddles(&a, &b, 4095));
+        b[0] = 1;
+        assert!(!super::straddles(&a, &b, 4085));
     }
 
     #[test]
