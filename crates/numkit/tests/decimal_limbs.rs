@@ -791,6 +791,8 @@ fn leading_squares_round_like_exact_integers() {
         (ten(10_000) - 1u8, 16),
         (wide.clone(), 37),
         (wide.clone(), 38),
+        (wide.clone(), 209),
+        (wide.clone(), 210),
         (wide, 1216),
     ];
     for (a, p) in cases {

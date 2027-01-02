@@ -15,6 +15,9 @@ mod wide;
 
 /// Above this output width, a recursive prefix product better bounds the work.
 const DIAGONAL_LIMIT: usize = 64;
+/// At smaller widths the extra doubling and center checks cost more
+/// than the handful of duplicate products they avoid.
+const SQUARE_MIN: usize = 12;
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Return the exact leading coefficient, the number of omitted decimal
@@ -72,7 +75,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if shorter <= 3 && longer < 2 * (h + 4) {
             return None;
         }
-        if core::ptr::eq(a, b) {
+        if h >= SQUARE_MIN && core::ptr::eq(a, b) {
             diagonal_product(a, b, precision, h, first, destination, |carry, a, _, k| {
                 square::column(carry, a, k)
             })
