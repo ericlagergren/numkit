@@ -259,24 +259,6 @@ Barrett high word bound
 Barrett residual below 3D
 two corrections give the Euclidean remainder
 Barrett block quotient fits
-[radix_prefix.py]
-normalized product decomposition
-omitted column upper bound
-zero error characterizes an exact prefix
-refinement column fits u128
-refinement error decomposition
-cross terms of the tails
-next column leaves fewer than five units
-first guard cannot carry
-refined guard remains strictly inside cell
-refined guard crosses exactly one edge
-product head loses fewer than four units
-one or more decimal shifts of product and addend
-same sign enclosure fits u128
-product dominates with opposite signs
-addend dominates with opposite signs
-strict FMA cell below midpoint
-strict FMA cell above midpoint
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1
@@ -326,6 +308,24 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[radix_truncated.py]
+normalized product decomposition
+omitted column upper bound
+zero error characterizes an exact prefix
+refinement column fits u128
+refinement error decomposition
+cross terms of the tails
+next column leaves fewer than five units
+first guard cannot carry
+refined guard remains strictly inside cell
+refined guard crosses exactly one edge
+product head loses fewer than four units
+one or more decimal shifts of product and addend
+same sign enclosure fits u128
+product dominates with opposite signs
+addend dominates with opposite signs
+strict FMA cell below midpoint
+strict FMA cell above midpoint
 [rectangle_isolation.py]
 rectangle candidate fraction fits widened types
 rectangle candidate fractions are distinct
