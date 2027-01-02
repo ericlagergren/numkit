@@ -623,11 +623,12 @@ impl Context {
             return self.finish_in(out, neg, exp - shift, true);
         }
         let probe_termination = self.exact || shift > bound;
-        let minimum_places = if probe_termination {
-            minimum_termination_scale(a[0], b[0])
-        } else {
-            None
-        };
+        let minimum_places =
+            if probe_termination && let (Some(&low_a), Some(&low_b)) = (a.first(), b.first()) {
+                minimum_termination_scale(low_a, low_b)
+            } else {
+                None
+            };
         // An integer quotient in a wide context needs no scale expansion.
         // A negative shift already discards digits in a rounded context.
         // A certified scale covers the integer probe or rules out an integer.
