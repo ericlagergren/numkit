@@ -5,7 +5,8 @@ use core::cmp::Ordering;
 
 #[cfg(has_allocator_api)]
 use super::Allocator;
-use super::{super as radix, SHIFTS, Scratch, TEN, Vec, split, update, update_in};
+use super::{SHIFTS, Scratch, TEN, Vec, split, update, update_in};
+use crate::coeff::radix;
 
 /// Read digits from the top of a magnitude, highest word first. The first
 /// word takes `first` digits (0..=19), every other one 19.
