@@ -92,7 +92,7 @@ pub(super) fn spectra(a: &[u64], roots: &[u64], dst: &mut [u64]) {
 }
 
 /// Reuse only the main spectrum. Cyclic repair still uses the original limbs.
-fn block<const M: u64>(
+fn block<const M: u64, const SQUARE: bool>(
     out: &mut [u64],
     a: &[u64],
     b: &[u64],
@@ -101,8 +101,8 @@ fn block<const M: u64>(
     roots: &[u64],
     saved: &[u64],
 ) {
-    if saved.is_empty() {
-        windows::<M, false>(out, a, b, x, y, roots);
+    if SQUARE || saved.is_empty() {
+        windows::<M, SQUARE>(out, a, b, x, y, roots);
         return;
     }
     spectrum::<M>(b, x, roots);
@@ -122,6 +122,18 @@ pub(super) fn planned(
     saved: &[u64],
     s: &mut [u64],
 ) {
+    planned_impl::<false>(z, a, b, roots, saved, s);
+}
+
+/// Share the root tables with both the square and product schedules.
+fn planned_impl<const SQUARE: bool>(
+    z: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    roots: &[u64],
+    saved: &[u64],
+    s: &mut [u64],
+) {
     let n = super::transform_len(a.len());
     let stride = roots.len() / 3;
     let (p, rest) = roots.split_at(stride);
@@ -129,11 +141,11 @@ pub(super) fn planned(
     let (second, s) = s.split_at_mut(z.len());
     let (third, s) = s.split_at_mut(z.len());
     let (x, s) = s.split_at_mut(n);
-    let y = &mut s[..n];
+    let y = &mut s[..if SQUARE { 0 } else { n }];
     let t = saved.len() / 3;
-    block::<P>(z, a, b, x, y, p, &saved[..t]);
-    block::<Q>(second, a, b, x, y, q, &saved[t..2 * t]);
-    block::<R>(third, a, b, x, y, r, &saved[2 * t..]);
+    block::<P, SQUARE>(z, a, b, x, y, p, &saved[..t]);
+    block::<Q, SQUARE>(second, a, b, x, y, q, &saved[t..2 * t]);
+    block::<R, SQUARE>(third, a, b, x, y, r, &saved[2 * t..]);
     reconstruct(z, second, third);
 }
 
@@ -154,9 +166,15 @@ pub(super) const fn prefix(n: usize) -> usize {
 /// rows. The a1*b term already includes the high-high product. Each
 /// nonnegative partial sum fits the full output. The scratch for the low
 /// product exceeds the largest row buffer n+4 for m >= 1280.
-pub(super) fn balanced(z: &mut [u64], a: &[u64], b: &[u64], roots: &[u64], s: &mut [u64]) {
+pub(super) fn balanced<const SQUARE: bool>(
+    z: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    roots: &[u64],
+    s: &mut [u64],
+) {
     let m = prefix(a.len());
-    planned(&mut z[..2 * m], &a[..m], &b[..m], roots, &[], s);
+    planned_impl::<SQUARE>(&mut z[..2 * m], &a[..m], &b[..m], roots, &[], s);
     if m == a.len() {
         return;
     }
