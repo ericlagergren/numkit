@@ -376,6 +376,30 @@ fn main() {
             exact.div(black_box(&one), black_box(&divisor))
         });
     }
+    for (name, re, im, p) in [
+        ("short", "123.4567", "-98.7654", 16),
+        ("axis", "0", "-123.4567", 16),
+        (
+            "34 digits",
+            "1234567890123456789012345678901234",
+            "-9876543210987654321098765432109876e-2",
+            34,
+        ),
+        ("distant", "123456.78", "9.87654e-300", 34),
+    ] {
+        let z = numkit::Complex::new(re.parse::<Decimal>().unwrap(), im.parse().unwrap());
+        let mut ctx = Context::new(p).unwrap();
+        bench(&format!("complex abs {name} p{p}"), || {
+            black_box(&z).abs_with(&mut ctx).unwrap()
+        });
+    }
+    let re = "1234567890".repeat(102).parse::<Decimal>().unwrap();
+    let im = "9876543210".repeat(102).parse().unwrap();
+    let z = numkit::Complex::new(re, im);
+    let mut ctx = Context::new(34).unwrap();
+    bench("complex abs 1020 digits p34", || {
+        black_box(&z).abs_with(&mut ctx).unwrap()
+    });
     bench("Decimal parse", || {
         black_box("-123456789.12500").parse::<Decimal>().unwrap()
     });
