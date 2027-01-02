@@ -759,7 +759,8 @@ mod custom {
         let y = Decimal::from_decimal_limbs_in(true, &b, -2, &inputs).unwrap();
         let mut out = Decimal::zero_in(&storage);
         let mut scratch = Scratch::new_in(&temp);
-        Context::UNLIMITED.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        let mut unlimited = Context::UNLIMITED;
+        unlimited.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
         let mut context = Context::new(4086).unwrap();
         let mut reference = context;
         let expected = reference.round(&out);
@@ -784,7 +785,7 @@ mod custom {
         assert!(temp.calls.get() > calls.1);
         assert!(out.total_cmp(&expected).is_eq());
         assert_eq!(context.clear_status(), reference.status());
-        let square = Context::UNLIMITED.mul(&x, &x);
+        let square = unlimited.mul(&x, &x);
         reference.clear_status();
         let square = reference.round(&square);
         let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
