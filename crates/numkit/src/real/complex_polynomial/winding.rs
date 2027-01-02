@@ -50,8 +50,8 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Returns [`RealError::Domain`] for zero width or height and
-    /// [`RealError::Limit`] for more than 1,024 splits or precision
-    /// outside 1 through 4,096 digits. Arithmetic limits propagate
+    /// [`RealError::Limit`] for more than 1,024 splits or unsupported
+    /// precision. Arithmetic limits propagate
     /// except in the optional variation test, which falls back to
     /// bisection if its intermediate bounds are unrepresentable.
     pub fn count_roots_in_rectangle_at(

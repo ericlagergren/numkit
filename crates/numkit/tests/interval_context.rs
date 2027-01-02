@@ -94,6 +94,70 @@ fn limits_and_signed_zero() -> Test {
 }
 
 #[test]
+fn corner_conditions() -> Test {
+    let a = Interval::new(Decimal::ONE, Decimal::from(3))?;
+    let b = Interval::new(Decimal::from(3), Decimal::from(4))?;
+    let mut cx = Context::new(2)?
+        .with_rounding(Rounding::HalfDown)
+        .with_traps(Status::INEXACT);
+    cx.raise(Status::OVERFLOW);
+    // Both bounds are exact, but the corner at 1/3 raises flags.
+    assert_eq!(
+        a.div_with(&b, &mut cx)?.into_bounds(),
+        (Decimal::new(25, 2), Decimal::ONE)
+    );
+    assert_eq!(
+        cx.status(),
+        Status::OVERFLOW | Status::INEXACT | Status::ROUNDED
+    );
+    assert_eq!(cx.rounding, Rounding::HalfDown);
+    assert_eq!(cx.traps, Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn point_corners_keep_distinct_representations() -> Test {
+    let one = Interval::singleton(Decimal::ONE)?;
+    let zeros = Interval::new(Decimal::ZERO, "-0.00".parse()?)?;
+    let quanta = Interval::new(Decimal::ONE, "1.000".parse()?)?;
+    for (a, b) in [(&one, &zeros), (&zeros, &one)] {
+        let mut cx = Context::new(2)?;
+        let (lo, hi) = a.mul_with(b, &mut cx)?.into_bounds();
+        assert!(lo.total_cmp(zeros.as_bounds().1).is_eq());
+        assert!(hi.total_cmp(zeros.as_bounds().0).is_eq());
+        assert!(cx.status().is_empty());
+    }
+    for (a, b) in [(&one, &quanta), (&quanta, &one)] {
+        let mut cx = Context::new(2)?;
+        let (lo, hi) = a.mul_with(b, &mut cx)?.into_bounds();
+        assert!(lo.total_cmp(&Decimal::ONE).is_eq());
+        assert!(hi.total_cmp(&Decimal::ONE).is_eq());
+        assert_eq!(cx.status(), Status::ROUNDED);
+    }
+    Ok(())
+}
+
+#[test]
+fn point_corners_propagate_overflow() -> Test {
+    let point = Interval::singleton(Decimal::from(2))?;
+    let range = Interval::new(Decimal::new(1, 3), Decimal::from(900))?;
+    for (a, b) in [(&point, &range), (&range, &point)] {
+        let mut cx = Context::new(3)?.with_exponents(-2, 2)?;
+        cx.raise(Status::CLAMPED);
+        assert_eq!(a.mul_with(b, &mut cx), Err(ConversionError::Range));
+        assert_eq!(
+            cx.status(),
+            Status::CLAMPED
+                | Status::SUBNORMAL
+                | Status::OVERFLOW
+                | Status::INEXACT
+                | Status::ROUNDED
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn rational_containment() -> Test {
     let check = |bounds: Interval<Decimal>, exact: Rational| -> Test {
         let (lo, hi) = bounds.as_bounds();

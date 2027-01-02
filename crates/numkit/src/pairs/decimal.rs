@@ -273,8 +273,8 @@ impl Complex<Decimal> {
         })
     }
 
-    /// Magnitude using [`Context::sqrt_round`] with the caller's rounding
-    /// mode. The exact sum of squares need not fit the caller's exponent range.
+    /// Magnitude rounded once in the caller's rounding mode. The exact
+    /// sum of squares need not fit the caller's exponent range.
     ///
     /// # Errors
     ///
@@ -284,6 +284,26 @@ impl Complex<Decimal> {
     /// [`Context::UNLIMITED`] returns [`ConversionError::Invalid`].
     pub fn abs_with(&self, cx: &mut Context) -> Result<Decimal, ConversionError> {
         self.require_finite()?;
+        let real_zero = self.re.is_zero();
+        let imaginary_zero = self.im.is_zero();
+        // Hypot rounds axis values directly. A one-word exponent gap
+        // adds at most two words of alignment to the squares. For inline
+        // operands and a short context, even a large gap is bounded.
+        if !cx.is_exact()
+            && (real_zero
+                || imaginary_zero
+                || self.re.exp.abs_diff(self.im.exp) <= 19
+                || cx.p <= 38 && matches!((&self.re.coeff, &self.im.coeff), (Small(_), Small(_))))
+        {
+            // Hypot keeps its first operand's quantum when both are zero.
+            let (a, b) = if real_zero && imaginary_zero && self.im.exp < self.re.exp {
+                (&self.im, &self.re)
+            } else {
+                (&self.re, &self.im)
+            };
+            return directed(cx, cx.rounding, |c| c.hypot(a, b));
+        }
+        // Preserve the bounded gap and fallible alignment for wide sums.
         let norm = products(cx, &self.re, &self.re, &self.im, &self.im)?;
         norm.sqrt(cx)
     }

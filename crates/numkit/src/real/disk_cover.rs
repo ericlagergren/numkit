@@ -62,9 +62,8 @@ impl ComplexBallPolynomial {
     ///
     /// # Errors
     ///
-    /// Returns [`RealError::Limit`] for more than 64 disks or precision
-    /// outside 1 through 4096 digits, and [`RealError::Domain`] for
-    /// nonfinite coordinates or nonpositive or nonfinite radii.
+    /// Returns [`RealError::Limit`] for more than 64 disks or unsupported precision, and
+    /// [`RealError::Domain`] for nonfinite coordinates or nonpositive or nonfinite radii.
     /// Arithmetic limits, including unrepresentable squares, propagate.
     pub fn certify_root_cover_at(
         &self,

@@ -105,6 +105,70 @@ fn decimal_alignment_reports_a_refused_initial_allocation() {
 }
 
 #[test]
+fn decimal_sum_reports_refused_result_storage() {
+    let max = Decimal::from(u128::MAX);
+    let mut ctx = Context::new(39).unwrap();
+    let mut out = Decimal::ONE;
+    ctx.traps = Status::INSUFFICIENT_STORAGE;
+    ctx.raise(Status::CLAMPED);
+    REFUSE_NEXT.set(true);
+    ctx.add_into(&mut out, &max, &Decimal::ONE);
+    assert!(!REFUSE_NEXT.replace(false));
+    assert!(out.total_cmp(&Decimal::NAN).is_eq());
+    assert_eq!(ctx.check(), Err(Status::INSUFFICIENT_STORAGE));
+    assert_eq!(ctx.status(), Status::INSUFFICIENT_STORAGE | Status::CLAMPED);
+}
+
+#[test]
+fn decimal_sum_carry_reserves_only_four_words() {
+    let nines = [9_999_999_999_999_999_999; 3];
+    let x = Decimal::from_decimal_limbs(false, &nines, 0).unwrap();
+    let expected = Decimal::from_decimal_limbs(false, &[0, 0, 0, 1], 0).unwrap();
+    let mut out = x.clone();
+    let mut ctx = Context::new(60).unwrap();
+    LARGEST.set(0);
+    let bytes = 4 * size_of::<u64>();
+    LIMIT.set(bytes);
+    ctx.add_into(&mut out, &x, &Decimal::ONE);
+    LIMIT.set(usize::MAX);
+    assert_eq!(LARGEST.get(), bytes);
+    assert!(out.total_cmp(&expected).is_eq());
+    assert!(ctx.status().is_empty());
+}
+
+#[test]
+fn decimal_round_allocates_only_for_the_retained_prefix() {
+    let x = Decimal::from_decimal_limbs(false, &[987_654_321; 512], 0).unwrap();
+    let mut out = Decimal::ZERO;
+    for p in [16, 37, 90, 37] {
+        let mut cx = Context::new(p).unwrap();
+        LARGEST.set(0);
+        cx.round_into(&mut out, &x);
+        assert!(LARGEST.get() <= if p == 90 { 6 * size_of::<u64>() } else { 0 });
+        assert_eq!(out.precision(), p);
+        assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+
+        if p == 90 {
+            let address = out.coefficient_limbs().as_slice().as_ptr();
+            LARGEST.set(0);
+            cx.round_into(&mut out, &x);
+            assert_eq!(LARGEST.get(), 0);
+            assert_eq!(out.coefficient_limbs().as_slice().as_ptr(), address);
+        }
+    }
+
+    // Etiny limits the result to an inline coefficient at a wide precision.
+    let x = Decimal::from_decimal_limbs(false, &[123_456_789; 512], -9806).unwrap();
+    let mut cx = Context::new(70).unwrap().with_exponents(-20, 20).unwrap();
+    LARGEST.set(0);
+    cx.round_into(&mut out, &x);
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(out.precision(), 1);
+    assert_eq!(out.exponent(), -89);
+    assert!(!out.is_zero());
+}
+
+#[test]
 fn decimal_ball_hull_reports_a_refused_alignment() -> Result<(), numkit::ConversionError> {
     use numkit::{Ball, ConversionError};
 
@@ -211,6 +275,53 @@ fn repeated_products_reuse_scratch() {
     }
     assert_eq!(LARGEST.get(), 0);
     assert_eq!(out, expected);
+    assert!(ctx.status().is_empty());
+}
+
+#[test]
+fn decimal_boundary_sum_and_difference_reuse_separate_destinations() {
+    let max = Decimal::from(u128::MAX);
+    let promoted = "340282366920938463463374607431768211456"
+        .parse::<Decimal>()
+        .unwrap();
+    for p in [39, 60, 71, 80] {
+        let mut ctx = Context::new(p).unwrap();
+        let mut sum = Decimal::ZERO;
+        let mut difference = Decimal::ZERO;
+        ctx.add_into(&mut sum, &max, &Decimal::ONE);
+        LARGEST.set(0);
+        for _ in 0..8 {
+            ctx.sub_into(&mut difference, &sum, &Decimal::ONE);
+            ctx.add_into(&mut sum, std::hint::black_box(&difference), &Decimal::ONE);
+        }
+        assert_eq!(LARGEST.get(), 0, "precision {p}");
+        assert!(sum.total_cmp(&promoted).is_eq());
+        assert!(difference.total_cmp(&max).is_eq());
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn decimal_boundary_product_and_quotient_reuse_warmed_storage() {
+    let mut ctx = Context::new(60).unwrap();
+    let mut scratch = numkit::Scratch::new();
+    let mut x = Decimal::from(u128::MAX);
+    let two = Decimal::from(2);
+    let mut product = Decimal::ZERO;
+
+    // Warm both the promoted product and the division workspace.
+    ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+    ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+    LARGEST.set(0);
+    for _ in 0..8 {
+        ctx.mul_into_with_scratch(&mut product, &x, &two, &mut scratch);
+        ctx.div_into_with_scratch(&mut x, &product, &two, &mut scratch);
+        std::hint::black_box(&x);
+    }
+    assert_eq!(LARGEST.get(), 0);
+    assert_eq!(product.mantissa(), None);
+    assert_eq!(x.mantissa(), Some(u128::MAX));
+    assert_eq!(x.exponent(), 0);
     assert!(ctx.status().is_empty());
 }
 
@@ -670,6 +781,58 @@ mod custom {
     }
 
     #[test]
+    fn wide_product_reuses_allocators_and_can_decline_scratch_growth() {
+        let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
+        let mut a = [123_456_789_816_527_394; 216];
+        let mut b = [712_581_926_351_087_241; 216];
+        a[215] = 3;
+        b[215] = 4;
+        let x = Decimal::from_decimal_limbs_in(false, &a, 0, &inputs).unwrap();
+        let y = Decimal::from_decimal_limbs_in(true, &b, -2, &inputs).unwrap();
+        let mut out = Decimal::zero_in(&storage);
+        let mut scratch = Scratch::new_in(&temp);
+        let mut unlimited = Context::UNLIMITED;
+        unlimited.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        let mut context = Context::new(4086).unwrap();
+        let mut reference = context;
+        let expected = reference.round(&out);
+
+        // The padded high kernel needs more scratch than this exact
+        // product's workspace. An allocator that refuses the growth
+        // must still allow the exact path to reuse the existing buffer.
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        temp.refuse.set(true);
+        super::LARGEST.set(0);
+        context.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        temp.refuse.set(false);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(context.clear_status(), reference.status());
+
+        context.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert!(temp.calls.get() > calls.1);
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(context.clear_status(), reference.status());
+        let square = unlimited.mul(&x, &x);
+        reference.clear_status();
+        let square = reference.round(&square);
+        let calls = (inputs.calls.get(), temp.calls.get(), storage.calls.get());
+        super::LARGEST.set(0);
+        context.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(
+            calls,
+            (inputs.calls.get(), temp.calls.get(), storage.calls.get())
+        );
+        assert!(out.total_cmp(&square).is_eq());
+        assert_eq!(context.status(), reference.status());
+    }
+
+    #[test]
     fn rounded_arithmetic_uses_only_the_selected_allocators() {
         let (inputs, storage, temp) = (Count::default(), Count::default(), Count::default());
         let x = Decimal::from_decimal_limbs_in(false, &[123; 512], 0, &inputs).unwrap();
@@ -732,6 +895,39 @@ mod custom {
         assert_eq!(super::LARGEST.get(), 0);
         assert_eq!(q, a);
         assert_eq!(r, numkit::DecimalUint::new(0));
+    }
+
+    #[test]
+    fn rounded_prefix_uses_only_destination_storage() {
+        let source = Count::default();
+        let result = Count::default();
+        let x = Decimal::from_decimal_limbs_in(false, &[987_654_321; 512], 0, &source).unwrap();
+        let mut out = Decimal::zero_in(&result);
+        let source_calls = source.calls.get();
+
+        let mut narrow = Context::new(37).unwrap();
+        super::LARGEST.set(0);
+        narrow.round_into(&mut out, &x);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(result.calls.get(), 0);
+        assert_eq!(narrow.round(&x), out);
+
+        let mut wide = Context::new(90).unwrap();
+        wide.round_into(&mut out, &x);
+        let calls = result.calls.get();
+        let address = out.coefficient_limbs().as_slice().as_ptr();
+        assert_eq!(result.live.get(), 1);
+        super::LARGEST.set(0);
+        wide.round_into(&mut out, &x);
+        assert_eq!(super::LARGEST.get(), 0);
+        assert_eq!(result.calls.get(), calls);
+        assert_eq!(out.coefficient_limbs().as_slice().as_ptr(), address);
+
+        narrow.round_into(&mut out, &x);
+        assert_eq!(source.calls.get(), source_calls);
+        assert_eq!(result.calls.get(), calls);
+        assert_eq!(result.live.get(), 0);
+        assert!(std::ptr::eq(*out.allocator(), &result));
     }
 
     #[test]

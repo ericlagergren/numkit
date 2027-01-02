@@ -162,7 +162,7 @@ fn logarithm_and_power_rectangles_have_exact_dyadic_witnesses() -> Test {
     let grid = [-D::ONE, D::ZERO, half, D::ONE, D::from(2)];
     let mut sets = Vec::new();
     for (i, lo) in grid.iter().enumerate() {
-        for hi in &grid[i..] {
+        for hi in grid.iter().skip(i) {
             let bounds = Bounds::new(lo.clone(), hi.clone())?;
             sets.push((RealSet::from(bounds.clone()), bounds));
         }

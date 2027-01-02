@@ -200,7 +200,9 @@ impl Context {
         y: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+        // A wide product can write directly into a promoted destination.
+        if (self.p <= 38 || !matches!(out.coeff, Large(_)))
+            && let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_product(&a, &b, None)
         {
             out.set_inline(result);
@@ -256,7 +258,7 @@ impl Context {
         let mut y_buf = [0; 5];
         let z_owned;
         let mut z_buf = [0; 5];
-        self.product_in(
+        self.fma_in(
             out,
             if is_binary(x) {
                 x_owned = x.as_decimal();
@@ -270,12 +272,12 @@ impl Context {
             } else {
                 y.decimal_ref(&mut y_buf)
             },
-            Some(if is_binary(z) {
+            if is_binary(z) {
                 z_owned = z.as_decimal();
                 z_owned.decimal_ref(&mut z_buf)
             } else {
                 z.decimal_ref(&mut z_buf)
-            }),
+            },
             scratch,
         );
         out

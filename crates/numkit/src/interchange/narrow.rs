@@ -13,7 +13,7 @@ pub(crate) const fn split_group(m: u128) -> (u128, u64) {
 /// Drop k places, 1 <= k <= 34, and round once. The quotient must be
 /// below 10^34. Also report whether any nonzero digit was lost.
 #[inline]
-pub(super) const fn rounded(neg: bool, m: u128, k: usize, r: Rounding) -> (u128, bool) {
+pub(crate) const fn rounded(neg: bool, m: u128, k: usize, r: Rounding) -> (u128, bool) {
     // The quotient must be in range for split.
     if k <= 18 && m < power(k + 16).divisor {
         let (q, rem) = split(m, k);

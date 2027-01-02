@@ -1,6 +1,6 @@
 # Integer-order Bessel functions
 
-With `alloc`, [`Context::bessel_j(n, x)` and `Context::bessel_i(n, x)`](../../crates/numkit/src/math/bessel.rs)
+With `special`, [`Context::bessel_j(n, x)` and `Context::bessel_i(n, x)`](../../crates/numkit/src/math/bessel.rs)
 compute the ordinary and modified Bessel functions of the first kind.
 Both take a signed 32-bit integer order followed by a real decimal operand.
 For example, at x = 1 and n = 0 the ten-digit values are 0.7651976866 and
@@ -89,23 +89,23 @@ to select the close arguments and Arb to verify the sign changes.
 
 ```sh
 python3 -B tools/bessel_large.py | diff -u crates/numkit/tests/bessel_large.txt -
-cargo test --locked -p numkit --features alloc --test bessel --test bessel_second --test bessel_large
+cargo test --locked -p numkit --features special --test bessel --test bessel_second --test bessel_large
 ```
 
 ## Large orders in the power series
 
-For 0 < |x| ≤ 928 the order bound follows from the index budget.
-The largest denominator in the term recurrence is 2784(2784+m).
-Requiring that product to fit `u32` gives
+For 0 < |x| ≤ 928 the implementation retains the order limit from the
+original recurrence. Its argument-sized index budget was 2784, and
+requiring 2784(2784+m) to fit `u32` gave
 
 ```text
 m ≤ floor((2³²−1)/2784) − 2784 = 1,539,948.
 ```
 
-Take the unsigned magnitude before testing the order, including for
-the most negative `i32`. This bound applies to the power series only.
-The large-argument recurrence still stops at 256, and the indexed
-search uses its own order table.
+The current scalar recurrence uses a wider index and a `u128` divisor
+product. Take the unsigned magnitude before testing the retained order
+limit, including for the most negative `i32`. The large-argument
+recurrence stops at 256, and the indexed search uses its own order table.
 
 Let a be the adjusted exponent of |x| and u = |x| · 10^(−a), with
 1 ≤ u < 10. Keep am outside the computation. Above order 256 evaluate
@@ -155,7 +155,7 @@ Regenerate with [python-flint 0.9.0](../../tools/bessel_orders.py).
 
 ```sh
 python3 -B tools/bessel_orders.py | diff -u crates/numkit/tests/bessel_orders.txt -
-cargo test --locked -p numkit --features alloc --test bessel_large large_order
+cargo test --locked -p numkit --features special --test bessel_large large_order
 ```
 
 ## Strictly positive zeros
@@ -257,6 +257,6 @@ check each at 34 digits and selected signed orders in all ten modes.
 
 ```sh
 python3 -B tools/bessel_j_zeros.py | diff -u crates/numkit/tests/bessel_j_zeros.txt -
-cargo test --locked -p numkit --features alloc --test bessel_j_zeros
-cargo test --locked -p numkit --features alloc --lib full_sign_grid
+cargo test --locked -p numkit --features special --test bessel_j_zeros
+cargo test --locked -p numkit --features special --lib full_sign_grid
 ```

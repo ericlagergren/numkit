@@ -25,7 +25,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Propagates [`Self::recip_series_at`] errors including invalid order
-    /// (above 64) and precision (outside 1 through 4096). Returns
+    /// (above 64) and unsupported precision. Returns
     /// [`RealError::Unresolved`] if the disk test cannot exclude zero.
     /// Unrepresentable intermediate bounds propagate.
     pub fn truncated_recip_on(
@@ -51,7 +51,7 @@ impl ComplexBallPolynomial {
     /// # Errors
     ///
     /// Propagates [`Self::ln_series_at`] errors including invalid order
-    /// (above 64) and precision (outside 1 through 4096). Returns
+    /// (above 64) and unsupported precision. Returns
     /// [`RealError::Unresolved`] for an inconclusive disk test.
     /// Unrepresentable intermediate bounds propagate.
     pub fn truncated_ln_on(
@@ -110,7 +110,7 @@ fn remainder(
     if p.degree_bound() == 0 || is_zero(domain) {
         return Ok(Decimal::ZERO);
     }
-    let cx = &mut Context::new(precision + 24).map_err(|_| RealError::Limit)?;
+    let cx = &mut super::guarded_context::<Context>(precision, 24)?;
     let log = matches!(function, Function::Logarithm);
     let constant = p.coefficients.last().ok_or(RealError::Domain)?;
     let mut gap = if log {

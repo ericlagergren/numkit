@@ -100,7 +100,7 @@ fn paired_ranges_and_conjugation() -> Test {
 #[test]
 fn limits_and_full_turn() -> Test {
     let z = point("0", "0")?;
-    for p in [0, 4097, usize::MAX] {
+    for p in [0, usize::MAX] {
         assert_eq!(z.exp_at(p), Err(RealError::Limit));
         assert_eq!(z.sin_cos_at(p), Err(RealError::Limit));
     }

@@ -1,3 +1,10 @@
+[absolute_width.py]
+absolute width certified by outward subtraction
+absolute width zero forces singleton
+absolute width accepted outward grid
+absolute width suspended pass preserves visible bounds
+absolute width publication preserves containment and narrows bounds
+absolute width certification survives resumption
 [atan_burst.py]
 atan burst nested prefix monotonicity
 atan burst scaled difference argument
@@ -72,6 +79,13 @@ canonical unit twiddle 4611685941117976577
 Lucas certificate and 27 transform orders 4611685941117976577
 Montgomery cancellation 4611685941117976577
 Montgomery headroom and one reduction
+lazy Montgomery range for pointwise
+lazy Montgomery range for twiddle and final scale
+forward butterfly and inverse unit stage headroom
+forward unit sum range and congruence
+forward unit difference range and congruence
+inverse butterfly bounds after one reduction
+one correction returns a canonical residue
 DIF even and odd decomposition
 DIT conjugate-index butterfly
 geometric sum doubling
@@ -103,6 +117,13 @@ erf tail fits one working unit
 erf term monotonicity in square
 erf split staged floor
 erf split floor and upper tail allowance
+[gaussian_refinement.py]
+Gaussian initial working width fits the context
+Gaussian doubling advances to capacity
+Gaussian inverse seed capacity is exactly the forward grid capacity
+Gaussian grid offsets and coefficient width fit the target word
+Gaussian half-ratio recurrence decreases the upper integer term
+Gaussian central stop encloses the remaining geometric tail
 [log_burst.py]
 log burst nested prefix monotonicity
 log burst quotient identity
@@ -118,6 +139,12 @@ log residual correction interval
 log residual quadratic error identity
 log near-one direct series exponent
 log near-one downward power step
+[measured_complex.py]
+measured complex guarded context preserves requested precision
+measured complex guarded context rejects a sum outside capacity
+measured complex tiny threshold square has a wide signed exponent
+measured complex cancellation guard follows the input scale
+measured complex tiny inverse tangent derivative bound
 [normal_scores.py]
 word complement equals arithmetic reflection
 reflected midpoints are complementary
@@ -203,6 +230,25 @@ fused column fits the same accumulator
 complemented subtraction recurrence
 final column permits a full radix borrow
 full borrow skips one limb
+short product split fits both operands
+omitted terms have one owner
+low rectangle starts below one unit
+each omitted row increases the bound by its leading digit
+split bound protects guards and sticky
+prefix endpoint and sticky 0 1
+prefix endpoint and sticky 1 0
+prefix endpoint and sticky 1 1
+prefix guard addition fits
+prefix guard equality is safe
+[radix_high.py]
+flat omitted diagonal induction
+flat carry budget fits two guard words
+flat guard equality excludes a carry
+wide split separates the low block
+wide wing covers the cutoff and higher columns
+wide omitted triangle induction
+wide guard and error fit u128 and preserve quotient
+wide low pair forces a straddle
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
@@ -233,6 +279,12 @@ CRT range
 CRT uniqueness after coprime lifts
 decimal CRT carry accounting
 CRT splits below B squared
+packed coefficient and carry headroom
+packed CRT lifts to both primes
+packed CRT unique representative
+packed decimal shifts and final output length
+packed suffix contains every wrapped pair
+packed high window is free of cyclic aliases
 prefix reciprocal size
 signed Newton residual identity
 signed Newton residual capacity
@@ -246,6 +298,10 @@ Barrett high word bound
 Barrett residual below 3D
 two corrections give the Euclidean remainder
 Barrett block quotient fits
+[radix_fma.py]
+direct fused prefix has the reported sticky bit
+fused magnitude stays strictly inside its cell
+fused witness preserves both sides of every grid boundary
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1
@@ -295,6 +351,30 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[radix_truncated.py]
+normalized product decomposition
+omitted column upper bound
+zero error characterizes an exact prefix
+refinement column fits u128
+refinement error decomposition
+cross terms of the tails
+next column leaves fewer than five units
+first guard cannot carry
+refined guard remains strictly inside cell
+refined guard crosses exactly one edge
+product head loses fewer than four units
+one or more decimal shifts of product and addend
+same sign enclosure fits u128
+product dominates with opposite signs
+addend dominates with opposite signs
+strict FMA cell below midpoint
+strict FMA cell above midpoint
+[rectangle_isolation.py]
+rectangle candidate fraction fits widened types
+rectangle candidate fractions are distinct
+rectangle children have positive shrinking sides
+rectangle split budget increment fits u32
+rectangle sibling counts are preserved by subtraction
 [trig_burst.py]
 split application
 split associativity
@@ -317,3 +397,10 @@ sine reconstruction error
 cosine reconstruction error
 clip in the range of the functions
 later window shift capacity
+[trig_units.py]
+turn conversion keeps residue and destination digits
+turn conversion coefficient budget
+turn conversion offsets fit on 32-bit targets
+turn conversion offsets fit on 64-bit targets
+turn conversion guard preserves the side of a lattice point
+turn conversion scaling preserves a strict side

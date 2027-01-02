@@ -239,7 +239,7 @@ fn bid32_words_flags_and_fixed_fallbacks() {
 }
 
 /// The public block implementation.
-const fn public(a: &[Cents], b: &[Cents], out: &mut [Cents]) -> Result<(), BatchError> {
+fn public(a: &[Cents], b: &[Cents], out: &mut [Cents]) -> Result<(), BatchError> {
     Cents::batch_mul(a, b, out, HalfEven)
 }
 

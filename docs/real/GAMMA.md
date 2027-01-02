@@ -106,7 +106,7 @@ near 1.12 × 10⁻²⁹ and P(63.5, 10⁻¹²⁰) near 6.32 × 10⁻⁷⁷⁰⁹
 
 ```sh
 node tools/measured_gamma_half.mjs > crates/numkit/tests/real/gamma_half.txt
-cargo test --locked --features alloc --test real -- gamma_half:: gamma:: poisson::
+cargo test --locked --features real,solve --test real -- gamma_half:: gamma:: poisson::
 ```
 
 ## Gamma probabilities with a fixed scale
@@ -144,7 +144,7 @@ They check the exponential law at shape one and agreement with chi-square
 at scale two on the common domain. Both laws use the same scaling and
 tail dispatch. Chi-square keeps its existing limits below.
 
-Run `cargo test --locked --features alloc --test real -- gamma_distribution:: chi_square::`.
+Run `cargo test --locked --features real,solve --test real -- gamma_distribution:: chi_square::`.
 
 ### Densities at integer shapes
 
@@ -179,7 +179,7 @@ references, all 64 even chi-square degrees, a shape-one endpoint and
 two cases where scaling recovers a representable far-tail density.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test real -- gamma_distribution:: poisson::
+cargo test --locked -p numkit --features real,solve --test real -- gamma_distribution:: poisson::
 ```
 
 ### Densities at half-integer shapes
@@ -241,7 +241,7 @@ by tiny scales. From the workspace root with python-flint 0.9, run
 
 ```sh
 python3 tools/half_density.py | diff -u crates/numkit/tests/real/half_density.txt -
-cargo test --locked -p numkit --features alloc --test real -- half_density:: gamma_distribution::
+cargo test --locked -p numkit --features real,solve --test real -- half_density:: gamma_distribution::
 ```
 
 ## Chi-square probabilities for measured arguments
@@ -275,7 +275,7 @@ They check contact at zero from both sides, subnormal halving, and
 the argument limit at ν = 1, 2, 127 and 128.
 
 ```sh
-cargo test --locked --features alloc --test real chi_square::
+cargo test --locked --features real,solve --test real chi_square::
 ```
 
 ## Poisson probabilities for measured rates
@@ -325,7 +325,7 @@ digits for every supported k at λ = 2. They also compare with the
 the [scalar test generator](../../tools/poisson_distribution.py).
 
 ```sh
-cargo test --locked --features alloc --test real poisson::
+cargo test --locked --features real,solve --test real poisson::
 ```
 
 ### Measured Poisson quantiles
@@ -362,7 +362,7 @@ The [tests](../../crates/numkit/tests/real/poisson_inverse.rs) use separate mass
 underflow and ambiguous comparisons.
 
 ```sh
-cargo test --locked --features alloc --test real poisson_inverse::
+cargo test --locked --features real,solve --test real poisson_inverse::
 ```
 
 ## Independent evidence
@@ -382,7 +382,7 @@ intervals and balls, extreme arguments and parameter limits.
 
 ```sh
 node tools/measured_gamma.mjs > crates/numkit/tests/real/gamma.txt
-cargo test --locked --features alloc --test real gamma::
+cargo test --locked --features real,solve --test real gamma::
 ```
 
 ## Inverse probabilities
@@ -499,7 +499,7 @@ Reproduce with python-flint 0.9 and run with
 
 ```sh
 python3 tools/gamma_half_quantiles.py | diff -u crates/numkit/tests/real/gamma_half_quantiles.txt -
-cargo test --locked --features alloc --test real gamma_half_quantiles::
+cargo test --locked --features real,solve --test real gamma_half_quantiles::
 ```
 
 ### Scaled Gamma and chi-square quantiles
@@ -531,4 +531,4 @@ integrals at scale 3.125 and check the exponential median at scales
 They cover even degrees of freedom, endpoint contact, the probability
 cutoff, underflow and overflow.
 
-Run `cargo test --locked --features alloc --test real -- gamma_quantiles:: gamma::`.
+Run `cargo test --locked --features real,solve --test real -- gamma_quantiles:: gamma::`.

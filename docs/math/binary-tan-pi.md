@@ -1,6 +1,6 @@
 # Binary sine, cosine and tangent in half-turns
 
-With `alloc`, [`binary::Context::tan_pi`](../../crates/numkit/src/binary/float/math/trig/tangent.rs)
+With `apb`, [`binary::Context::tan_pi`](../../crates/numkit/src/binary/float/math/trig/tangent.rs)
 computes tan(πx) in the caller's rounding mode. `Float::tan_pi` uses
 the default 53-bit context. As for [decimal half-turns](half-turn.md),
 infinities signal invalid operation and NaNs propagate, quieting
@@ -109,7 +109,7 @@ Exact cases also check parity of large integers, traps and signed zeros.
 
 ```sh
 python3 -B tools/binary_tan_pi.py | diff -u crates/numkit/tests/binary_tan_pi.txt -
-cargo test --locked -p numkit --features alloc --test binary_tan_pi --test binary_sinc
+cargo test --locked -p numkit --features apb --test binary_tan_pi --test binary_sinc
 ```
 
 The [sine and cosine generator](../../tools/binary_sin_cos_pi.py)
@@ -125,5 +125,5 @@ up to the smallest normal, signed zeros, exact axes and traps.
 
 ```sh
 python3 -B tools/binary_sin_cos_pi.py | diff -u crates/numkit/tests/binary_sin_cos_pi.txt -
-cargo test --locked -p numkit --features alloc --test binary_sin_cos_pi
+cargo test --locked -p numkit --features apb --test binary_sin_cos_pi
 ```

@@ -93,7 +93,7 @@ power with integer antiderivatives, both orientations, close and nearly
 opposite endpoints, signed remainders and the Arb exponential primitive.
 
 ```sh
-cargo test --locked --features alloc --test real -- taylor_integrals:: model_integral::
+cargo test --locked --features real,solve --test real -- taylor_integrals:: model_integral::
 ```
 
 ### Compare panel widths on a Gaussian integral
@@ -101,7 +101,7 @@ cargo test --locked --features alloc --test real -- taylor_integrals:: model_int
 Run the [example](../../crates/numkit/examples/taylor_gaussian/main.rs) from the repository root.
 
 ```sh
-cargo run --locked --features alloc --example taylor_gaussian
+cargo run --locked --features real --example taylor_gaussian
 ```
 
 The [calculation](../../crates/numkit/examples/taylor_gaussian/panels.rs) encloses the integral
@@ -131,7 +131,7 @@ k = 49 and k = 48 therefore bracket the integral from below and above.
 The test also checks that reversing the limits negates the local enclosure.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_gaussian_integral::
+cargo test --locked --features real,solve --test real taylor_gaussian_integral::
 ```
 
 ## Enclosure argument
@@ -184,7 +184,7 @@ bounds on ln(2), ln(3) and ln(5/4). They include nonlinear inputs,
 magnitudes 10⁻⁹⁰ and 10⁸⁰⁰, points close to 1 and singular endpoints.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_inverse_hyperbolic::
+cargo test --locked --features real,solve --test real taylor_inverse_hyperbolic::
 ```
 
 ### Common model contract
@@ -231,7 +231,7 @@ against Arb and check that arccosine at 1 − 10⁻⁸⁰ has positive lower
 bound and width below 10⁻¹¹⁵ at 80 significant digits.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_inverse_circular::
+cargo test --locked --features real,solve --test real taylor_inverse_circular::
 ```
 
 ### General operations
@@ -417,7 +417,7 @@ Arb values and check nonlinear inputs, one or two poles, both sides
 of π/2 at very short distances and the signed limits at large magnitude.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_tangents::
+cargo test --locked --features real,solve --test real taylor_tangents::
 ```
 
 ### General limits
@@ -467,7 +467,7 @@ rational alternating sums, including signs, tiny offsets, nonlinear
 inputs, centers of magnitude 10⁸⁰ and 10⁸⁰⁰ and a zero crossing.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_arctangent::
+cargo test --locked --features real,solve --test real taylor_arctangent::
 ```
 
 ### Other model tests
@@ -485,7 +485,7 @@ identity sin²(x) + cos²(x) = 1, integration, a rounded constant
 coefficient and failure above the reduction limit.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_trigonometric::
+cargo test --locked --features real,solve --test real taylor_trigonometric::
 ```
 
 The [hyperbolic tests](../../crates/numkit/tests/real/taylor_hyperbolic.rs) use the imaginary
@@ -496,7 +496,7 @@ on the derivative hull. A separate unit test shifts a singleton across
 zero to check the minimum of cosh between equal endpoint values.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_hyperbolic::
+cargo test --locked --features real,solve --test real taylor_hyperbolic::
 ```
 
 The [tests](../../crates/numkit/tests/real/taylor.rs) check the two ranges above, independent
@@ -518,7 +518,7 @@ Run from the repository root. Fixture regeneration uses python-flint
 
 ```sh
 python3 -B tools/real/taylor.py | diff - crates/numkit/tests/real/taylor.txt
-cargo test --locked --features alloc --test real -- taylor:: taylor_composition::
+cargo test --locked --features real,solve --test real -- taylor:: taylor_composition::
 ```
 
 ## Adaptive integration with a panel budget
@@ -565,5 +565,5 @@ exercise unequal uncertainty, reversal, rounded outer limits, invalid
 callbacks and retention of a tighter previous enclosure.
 
 ```sh
-cargo test --locked --features alloc --test real taylor_quadrature::
+cargo test --locked --features real,solve --test real taylor_quadrature::
 ```
