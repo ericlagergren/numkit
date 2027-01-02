@@ -752,10 +752,10 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                     self.prepared[..m].copy_from_slice(d);
                 }
                 super::inverse::windows(&mut self.temp, d, words, Some(&self.prepared[m..]), s);
+                sticky |= len(&self.temp[..m]) != 0;
             } else {
-                super::divide_many(&mut self.temp, d, words, self.scratch.words(space));
+                sticky |= super::divide_sticky(&mut self.temp, d, words, self.scratch.words(space));
             }
-            sticky = sticky || len(&self.temp[..d.len()]) != 0;
         }
         // The remainder of a / (d × 10^places) is the truncated
         // dividend's remainder × 10^places plus the discarded digits.
