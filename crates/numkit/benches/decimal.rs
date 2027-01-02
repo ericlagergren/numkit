@@ -7,8 +7,8 @@
 use std::{hint::black_box, time::Instant};
 
 use numkit::{
-    Bid64, Bid128, Bid256, Context, Decimal, DotNetDecimal, Fixed64, Fixed96, Fixed128, Fixed256,
-    Interval, Rounding,
+    Bid64, Bid128, Bid256, Context, Decimal, DecimalDot, DotNetDecimal, Fixed64, Fixed96, Fixed128,
+    Fixed256, Interval, Rounding,
 };
 
 fn bench<T>(name: &str, mut f: impl FnMut() -> T) {
@@ -306,6 +306,47 @@ fn square_roots() {
     }
 }
 
+/// Stream nearby exact products as in quadrature, solvers and model fitting.
+fn streamed_dots() {
+    let a = Decimal::new(1_234_567_890_123_456_789_012_345_678_901_234, 34);
+    let b = Decimal::new(9_876_543_210_987_654_321_098_765_432_109_876, 34);
+    let narrow = Decimal::new(220_920_591_574_480, 15);
+    let fine = Decimal::new(9_876_543_210_987_654_321_098_765_432_109_876, 53);
+    let sparse = Decimal::new(9_876_543_210_987_654_321_098_765_432_109_876, 1077);
+    for (n, p, left, right, name) in [
+        (2, 16, &narrow, &narrow, "short"),
+        (2, 34, &a, &b, "close"),
+        (8, 34, &a, &b, "close"),
+        (64, 34, &a, &b, "close"),
+        (8, 34, &a, &fine, "spread19"),
+        (8, 34, &a, &sparse, "sparse"),
+        (8, 70, &a, &fine, "spread19"),
+    ] {
+        let neg = -left;
+        let cx = Context::new(p).unwrap();
+        let run = || {
+            let mut dot = DecimalDot::new();
+            for i in 0..n {
+                let (x, y) = match i % 4 {
+                    0 => (left, left),
+                    1 => (left, right),
+                    2 => (&neg, left),
+                    _ => (right, left),
+                };
+                dot.add_product(black_box(x), black_box(y)).unwrap();
+            }
+            dot
+        };
+        let dot = run();
+        bench(&format!("finish dot {n} p{p} {name}"), || {
+            black_box(&dot).finish_round(&mut black_box(cx))
+        });
+        bench(&format!("stream dot {n} p{p} {name}"), || {
+            run().finish_round(&mut black_box(cx))
+        });
+    }
+}
+
 /// Binary messages of a small and of a full-width value.
 fn postgres() {
     use numkit::PostgresNumeric;
@@ -328,6 +369,10 @@ fn postgres() {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--streamed-dots") {
+        streamed_dots();
+        return;
+    }
     if std::env::args().any(|arg| arg == "--square-roots") {
         square_roots();
         return;

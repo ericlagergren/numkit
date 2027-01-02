@@ -3,7 +3,7 @@
 use core::cmp::Ordering;
 
 use super::{stream::DecimalDot, sum_zero};
-use crate::{Context, ConversionError, Decimal, Rounding, coeff, limbs};
+use crate::{Context, ConversionError, Decimal, Rounding, limbs};
 
 mod columns;
 #[cfg(test)]
@@ -19,8 +19,8 @@ impl DecimalDot {
         y: &[Decimal],
         cx: &mut Context,
     ) -> Result<Decimal, ConversionError> {
-        if let Some(sum) = inline_dot(x, y, cx.rounding) {
-            return Ok(cx.finish(sum, false));
+        if let Some((neg, magnitude, exp)) = inline_dot(x, y, cx.rounding) {
+            return Ok(cx.finish_dot_limbs(neg, magnitude, exp));
         }
         if let Some(sum) = columns::try_dot(x, y, cx.rounding) {
             return Ok(cx.finish(sum, false));
@@ -37,7 +37,7 @@ impl DecimalDot {
 /// Each bank stays below 2^64 × 2^256 × 10^19 < 2^384, including when
 /// a finer term rescales the preceding sum. Zeros contribute their sign
 /// and exponent, so the result also preserves the preferred quantum.
-fn inline_dot(x: &[Decimal], y: &[Decimal], mode: Rounding) -> Option<Decimal> {
+fn inline_dot(x: &[Decimal], y: &[Decimal], mode: Rounding) -> Option<limbs::Term<6>> {
     if x.len().min(y.len()) < 2 {
         return None;
     }
@@ -91,11 +91,11 @@ fn inline_dot(x: &[Decimal], y: &[Decimal], mode: Rounding) -> Option<Decimal> {
     }
     let [positive, negative] = sums;
     let (larger, smaller, neg) = match positive.iter().rev().cmp(negative.iter().rev()) {
-        Ordering::Equal => return Some(sum_zero(signs, low, mode)),
+        Ordering::Equal => return Some((sum_zero(signs, low, mode).neg, [0; 6], low)),
         Ordering::Greater => (positive, negative, false),
         Ordering::Less => (negative, positive, true),
     };
     let (difference, borrow) = limbs::sub(larger, smaller, false);
     debug_assert!(!borrow);
-    Some(Decimal::raw(neg, coeff::leaf(&difference), low))
+    Some((neg, difference, low))
 }
