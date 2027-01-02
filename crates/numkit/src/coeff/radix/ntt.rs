@@ -196,51 +196,100 @@ fn middle_edge(out: &mut [u64], a: &[u64], edge: &[u64]) {
     out[edge.len()] = carry as u64;
 }
 
+/// Carry the reversed divisor's transforms between matching middle bands.
+pub(super) enum MiddleSpectra<'a> {
+    /// Transform the divisor in the ordinary work buffer.
+    Transient,
+    /// Keep all three forward transforms in the parent’s free space.
+    Save(&'a mut [u64]),
+    /// Read the matching high child’s transforms.
+    Reuse(&'a [u64]),
+}
+
+impl MiddleSpectra<'_> {
+    /// Isolate the next prime without aliasing any mutable slices.
+    const fn split_at(self, n: usize) -> (Self, Self) {
+        match self {
+            Self::Transient => (Self::Transient, Self::Transient),
+            Self::Save(words) => {
+                let (left, right) = words.split_at_mut(n);
+                (Self::Save(left), Self::Save(right))
+            }
+            Self::Reuse(words) => {
+                let (left, right) = words.split_at(n);
+                (Self::Reuse(left), Self::Reuse(right))
+            }
+        }
+    }
+}
+
 /// Write the middle band, ignoring the carry into the first coefficient.
 /// The divisor words are most significant first. All three transforms
 /// consume the same scratch, one prime at a time.
-pub(super) fn middle(out: &mut [u64], a: &[u64], d: &[u64], roots: &[u64], work: &mut [u64]) {
+pub(super) fn middle(
+    out: &mut [u64],
+    a: &[u64],
+    d: &[u64],
+    roots: &[u64],
+    work: &mut [u64],
+    saved: MiddleSpectra<'_>,
+) {
     let k = d.len() - 1;
     let n = middle_len(k);
     let (second, work) = work.split_at_mut(out.len());
     let (third, work) = work.split_at_mut(out.len());
-    let (x, work) = work.split_at_mut(n);
-    let (y, tmp) = work.split_at_mut(n);
+    let (work, tmp) = work.split_at_mut(2 * n);
     let omitted = d.len().saturating_sub(n);
     let lo = a.len() - 1 - omitted;
     let b = &d[..d.len() - omitted];
-    fn one<const M: u64>(
-        out: &mut [u64],
-        lo: usize,
-        a: &[u64],
-        b: &[u64],
-        x: &mut [u64],
-        y: &mut [u64],
-        t: &[u64],
-    ) {
-        spectrum::<M>(a, x, t);
+    fn reversed<const M: u64>(b: &[u64], y: &mut [u64], t: &[u64]) {
         for (dst, &v) in y.iter_mut().zip(b.iter().rev()) {
             *dst = reduce_word::<M>(v);
         }
         y[b.len()..].fill(0);
         transform::<M, false>(y, t);
+    }
+    fn one<const M: u64>(
+        out: &mut [u64],
+        lo: usize,
+        a: &[u64],
+        b: &[u64],
+        work: &mut [u64],
+        t: &[u64],
+        saved: MiddleSpectra<'_>,
+    ) {
+        let (x, y) = work.split_at_mut(work.len() / 2);
+        spectrum::<M>(a, x, t);
+        let y = match saved {
+            MiddleSpectra::Transient => {
+                reversed::<M>(b, y, t);
+                y
+            }
+            MiddleSpectra::Save(y) => {
+                reversed::<M>(b, y, t);
+                y
+            }
+            MiddleSpectra::Reuse(y) => y,
+        };
         finish_window::<M, false>(out, lo, x, y, t);
     }
+    let (p, rest) = saved.split_at(n);
+    let (q, r) = rest.split_at(n);
     if roots.is_empty() {
         // Share one table between primes. No new long-lived plan is
         // needed for division, even with a retained Scratch.
         let t = &mut tmp[..n];
         table::<P, 3>(t);
-        one::<P>(out, lo, a, b, x, y, t);
+        one::<P>(out, lo, a, b, work, t, p);
         table::<Q, 19>(t);
-        one::<Q>(second, lo, a, b, x, y, t);
+        one::<Q>(second, lo, a, b, work, t, q);
         table::<R, 3>(t);
-        one::<R>(third, lo, a, b, x, y, t);
+        one::<R>(third, lo, a, b, work, t, r);
     } else {
         let stride = roots.len() / 3;
-        one::<P>(out, lo, a, b, x, y, roots);
-        one::<Q>(second, lo, a, b, x, y, &roots[stride..]);
-        one::<R>(third, lo, a, b, x, y, &roots[stride * 2..]);
+        one::<P>(out, lo, a, b, work, roots, p);
+        one::<Q>(second, lo, a, b, work, &roots[stride..], q);
+        one::<R>(third, lo, a, b, work, &roots[stride * 2..], r);
     }
     let _ = reconstruct_window(out, second, third);
     if omitted != 0 {
@@ -276,10 +325,24 @@ fn middle_repairs_small_overhangs() {
         assert_eq!(n, if extra <= 16 { 1024 } else { 2048 });
         let mut work = vec![u64::MAX; 2 * (width + n)];
         let mut got = vec![0; width];
-        middle(&mut got, &a, &d, &roots, &mut work);
+        middle(
+            &mut got,
+            &a,
+            &d,
+            &roots,
+            &mut work,
+            MiddleSpectra::Transient,
+        );
         work.resize(work.len() + n, 0);
         let mut streamed = vec![0; width];
-        middle(&mut streamed, &a, &d, &[], &mut work);
+        middle(
+            &mut streamed,
+            &a,
+            &d,
+            &[],
+            &mut work,
+            MiddleSpectra::Transient,
+        );
         assert_eq!(got, streamed);
 
         let mut sum = BigUint::ZERO;
@@ -289,6 +352,48 @@ fn middle_repairs_small_overhangs() {
             }
             assert_eq!(&sum % base, BigUint::from(digit), "k={k}, j={j}");
             sum /= base;
+        }
+    }
+}
+
+#[test]
+fn middle_reuses_the_reversed_divisor() {
+    use alloc::vec;
+
+    let mut state = 1_234_567_890u64;
+    let mut word = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % super::BASE
+    };
+    let mut roots = vec![0; 3 * 4096];
+    prepare(&mut roots);
+    for k in [1024usize, 1025, 1059, 2048, 2049] {
+        let h = k.div_ceil(2);
+        let n = middle_len(k);
+        let d: Vec<_> = (0..=k).map(|_| word()).collect();
+        let mut saved = vec![u64::MAX; 3 * n];
+        let mut expected = vec![0; k - h + 2];
+        let mut got = expected.clone();
+        let mut work = vec![0; 2 * (expected.len() + n)];
+        for save in [true, false] {
+            let a: Vec<_> = (0..h).map(|_| word()).collect();
+            middle(
+                &mut expected,
+                &a,
+                &d,
+                &roots,
+                &mut work,
+                MiddleSpectra::Transient,
+            );
+            let spectra = if save {
+                MiddleSpectra::Save(&mut saved)
+            } else {
+                MiddleSpectra::Reuse(&saved)
+            };
+            middle(&mut got, &a, &d, &roots, &mut work, spectra);
+            assert_eq!(got, expected, "k={k}, save={save}");
         }
     }
 }

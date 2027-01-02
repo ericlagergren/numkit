@@ -163,7 +163,9 @@ fn column_windows_at_transform_edges() {
     use numkit::Scratch;
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
-    for k in [1023usize, 1024, 1025, 1040, 1041, 2048, 2049, 1024] {
+    for k in [
+        1023usize, 1024, 1025, 1040, 1041, 2048, 2049, 4096, 4097, 1024,
+    ] {
         let p = 19 * k;
         let mut state = 0x13496f0b81u64;
         let mut number = || {
