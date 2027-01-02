@@ -259,6 +259,10 @@ Barrett high word bound
 Barrett residual below 3D
 two corrections give the Euclidean remainder
 Barrett block quotient fits
+[radix_fma.py]
+direct fused prefix has the reported sticky bit
+fused magnitude stays strictly inside its cell
+fused witness preserves both sides of every grid boundary
 [radix_square.py]
 Karatsuba square recomposition
 Toom square at 1
