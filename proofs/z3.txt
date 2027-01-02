@@ -240,6 +240,10 @@ prefix endpoint and sticky 1 0
 prefix endpoint and sticky 1 1
 prefix guard addition fits
 prefix guard equality is safe
+[radix_high.py]
+flat omitted diagonal induction
+flat carry budget fits two guard words
+flat guard equality excludes a carry
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
@@ -270,6 +274,12 @@ CRT range
 CRT uniqueness after coprime lifts
 decimal CRT carry accounting
 CRT splits below B squared
+packed coefficient and carry headroom
+packed CRT lifts to both primes
+packed CRT unique representative
+packed decimal shifts and final output length
+packed suffix contains every wrapped pair
+packed high window is free of cyclic aliases
 prefix reciprocal size
 signed Newton residual identity
 signed Newton residual capacity
@@ -332,6 +342,17 @@ rectangular carry bound
 in-place shifted remainder
 scratch split and retained suffix
 combined quotient and workspace word count
+[radix_truncated.py]
+normalized product decomposition
+omitted column upper bound
+zero error characterizes an exact prefix
+refinement column fits u128
+refinement error decomposition
+cross terms of the tails
+next column leaves fewer than five units
+first guard cannot carry
+refined guard remains strictly inside cell
+refined guard crosses exactly one edge
 [rectangle_isolation.py]
 rectangle candidate fraction fits widened types
 rectangle candidate fractions are distinct

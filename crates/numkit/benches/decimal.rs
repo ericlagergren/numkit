@@ -49,10 +49,32 @@ fn widths() {
     bench("compare 100000 places", || {
         black_box(&Decimal::ONE) < black_box(&y)
     });
+    let mut c = Context::DEFAULT;
+    let x = Decimal::new(123456, 3);
+    let y = Decimal::new(-654321, 5);
+    bench("short mixed exact add", || {
+        c.add(black_box(&x), black_box(&y))
+    });
     let mut c = Context::new(34).unwrap();
     let a = "7".repeat(34).parse::<Decimal>().unwrap();
     bench("34 × 34 digits mul", || {
         c.mul(black_box(&a), black_box(&a))
+    });
+    let n = 10i128.pow(33);
+    let b = Decimal::new(3 * n + 1, 34);
+    let addend = Decimal::new(2 * n + 3, 0);
+    bench("34 digits fma", || {
+        c.fma(black_box(&a), black_box(&b), black_box(&addend))
+    });
+    // Equal product exponents allow cancellation through the last digit.
+    let x = Decimal::new(n + 1, 0);
+    let y = Decimal::new(n - 1, 0);
+    let z = Decimal::new(n, 0);
+    bench("34 digits ab + cd", || {
+        c.mul_add_mul(black_box(&a), black_box(&x), black_box(&y), black_box(&z))
+    });
+    bench("34 digits ab - cd near zero", || {
+        c.mul_sub_mul(black_box(&x), black_box(&y), black_box(&z), black_box(&z))
     });
     for (a, b, p) in [
         ("1234567", "7654321", Some(16)),
@@ -78,6 +100,11 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
     let mut scratch = numkit::Scratch::new();
     let mut out = Decimal::ZERO;
     for (n, m, p) in [
+        (57, 57, 34),
+        (58, 58, 34),
+        (228, 228, 34),
+        (1024, 34, 34),
+        (1024, 1024, 34),
         (1024, 16, 16),
         (1024, 16, 1024),
         (1024, 1024, 16),
@@ -101,14 +128,31 @@ fn rounded_products(mut operand: impl FnMut(usize, Option<u64>) -> Decimal) {
                 &mut scratch,
             ));
         });
+        if n == m && p <= 1216 {
+            let label = format!("{n}-digit square p{p}");
+            bench(&label, || ctx.mul(black_box(&a), black_box(&a)));
+            bench(&format!("{label} reused"), || {
+                black_box(ctx.mul_into_with_scratch(
+                    &mut out,
+                    black_box(&a),
+                    black_box(&a),
+                    &mut scratch,
+                ));
+            });
+        }
     }
     let nines: Decimal = "9".repeat(10_000).parse().unwrap();
     let other = nines.clone();
-    for p in [34, 3072] {
+    for p in [16, 34, 3072] {
         let mut ctx = Context::new(p).unwrap();
         bench(&format!("10000 × 10000 nines p{p}"), || {
             ctx.mul(black_box(&nines), black_box(&other))
         });
+        if p <= 34 {
+            bench(&format!("10000 nines square p{p}"), || {
+                ctx.mul(black_box(&nines), black_box(&nines))
+            });
+        }
     }
 }
 
@@ -183,6 +227,7 @@ fn main() {
     bench("Decimal add", || c.add(black_box(&x), black_box(&y)));
     bench("Decimal mul", || c.mul(black_box(&x), black_box(&y)));
     bench("Decimal div", || c.div(black_box(&x), black_box(&y)));
+    transform_products();
     // Keep the result capacity warm in both runs. Only scratch reuse varies.
     let lhs = Decimal::from_decimal_limbs(false, &[123; 512], 0).unwrap();
     let rhs = Decimal::from_decimal_limbs(false, &[456; 512], 0).unwrap();
@@ -295,6 +340,22 @@ fn main() {
             .map(|_| (operand(34, Some(0)), operand(digits, Some(5))))
             .collect();
         addition(name, p, pairs);
+    }
+    for p in [34, 37] {
+        let pairs = (0..256)
+            .map(|_| (operand(1024, Some(0)), operand(1024, Some(3))))
+            .collect();
+        addition(&format!("1024 digits mixed add p{p}"), p, pairs);
+    }
+    // The two 38-digit heads sum to one below halfway at p37.
+    // The next digits add to ten. A later digit resolves the near tie,
+    // while the exact tie requires the full sum.
+    let head = "2".repeat(37);
+    let tail = "0".repeat(984);
+    for (name, digit) in [("near tie", 1), ("exact tie", 0)] {
+        let x = format!("{head}45{digit}{tail}").parse().unwrap();
+        let y = format!("{head}05{digit}{tail}0e-1").parse().unwrap();
+        addition(&format!("1024 digits {name} p37"), 37, vec![(x, y)]);
     }
     let mut xs = vec![Decimal::ONE; 1000];
     xs[0] = "8".repeat(4096).parse().unwrap();
@@ -483,4 +544,31 @@ fn main() {
     widths();
     functions();
     postgres();
+}
+
+/// Large exact products with short and recursive cyclic repair.
+fn transform_products() {
+    for n in [863, 1086, 1285] {
+        let a = Decimal::from_decimal_limbs(false, &vec![9_871_263_514_054_239_518; n], 0).unwrap();
+        let b = Decimal::from_decimal_limbs(false, &vec![7_209_848_164_850_235_761; n], 0).unwrap();
+        let mut exact = Context::UNLIMITED;
+        let mut out = Decimal::ZERO;
+        let mut scratch = numkit::Scratch::new();
+        bench(&format!("{n} limbs mul_into"), || {
+            black_box(exact.mul_into(&mut out, black_box(&a), black_box(&b)));
+        });
+        bench(&format!("{n} limbs mul_into reused"), || {
+            black_box(exact.mul_into_with_scratch(
+                &mut out,
+                black_box(&a),
+                black_box(&b),
+                &mut scratch,
+            ));
+        });
+        let mut ctx = Context::new(38 * n).unwrap();
+        let two = Decimal::from(2);
+        bench(&format!("{n} limbs pow 2"), || {
+            ctx.pow(black_box(&a), black_box(&two))
+        });
+    }
 }

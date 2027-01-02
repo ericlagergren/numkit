@@ -9,10 +9,13 @@ use alloc::vec::Vec;
 #[cfg(has_allocator_api)]
 use super::Allocator;
 use super::{Coeff, SHIFTS, Scratch, len};
-use crate::coeff::radix::{B, BASE, column_split, mul};
+use crate::coeff::radix::{B, BASE, column_split, mul, square};
 
 /// Above this output width, a recursive prefix product better bounds the work.
 const DIAGONAL_LIMIT: usize = 64;
+/// At smaller widths the extra doubling and center checks cost more
+/// than the handful of duplicate products they avoid.
+const SQUARE_MIN: usize = 12;
 
 impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     /// Return the exact leading coefficient, the number of omitted decimal
@@ -27,6 +30,12 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         destination: impl FnOnce() -> allocated!(D, Vec, u64),
     ) -> Option<(allocated!(D, Coeff), i64, bool)> {
         let longer = a.len().max(b.len());
+        if precision == 34
+            && longer >= 4
+            && let Some((q, drop, sticky)) = crate::coeff::prefix::product_guard(a, b)
+        {
+            return Some((Coeff::Small(q), drop, sticky));
+        }
         let shorter = a.len().min(b.len());
         let h = precision.div_ceil(19);
         if longer < 12 || longer < h || longer + shorter < h + 8 {
@@ -72,38 +81,66 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         if shorter <= 3 && longer < 2 * (h + 4) {
             return None;
         }
-        let (carry, low) = column(0, a, b, first);
-        let (carry, high) = column(carry, a, b, first + 1);
-
-        // If S is the sum of the computed columns, the missing part of
-        // XY/B^first is less than shorter * (B-1), by the geometric sum
-        // of the omitted column weights. With high < B-shorter, the
-        // missing part cannot carry past the two guard words of S.
-        if high >= BASE - shorter as u64 {
-            let guards = u128::from(high) * B + u128::from(low);
-            if guards >= B * B - split_carry_bound(a, b, first) {
-                return None;
-            }
+        if h >= SQUARE_MIN && core::ptr::eq(a, b) {
+            diagonal_product(a, b, precision, h, first, destination, |carry, a, _, k| {
+                square::column(carry, a, k)
+            })
+        } else {
+            diagonal_product(a, b, precision, h, first, destination, column)
         }
-        // With zero guards, a tail remains only if the lowest nonzero
-        // cross term belongs to an omitted column.
-        let sticky = low != 0 || high != 0 || first_nonzero(a) + first_nonzero(b) < first;
-        let start = first + 2;
-
-        if precision < 38 {
-            // At most four words including one possible leading zero.
-            // Reduce to p+1 digits before packing so the guard also fits inline.
-            let mut buf = [0; 4];
-            let words = &mut buf[..h + 2];
-            upper_columns(words, a, b, start, carry);
-            let (q, extra, tail) = inline_guard(words, precision + 1);
-            return Some((Coeff::Small(q), drop + extra as i64, sticky || tail));
-        }
-        let mut words = destination();
-        words.resize(h + 2, 0);
-        upper_columns(&mut words, a, b, start, carry);
-        Some((Coeff::pack_reusing(&mut words), drop, sticky))
     }
+}
+
+/// Certify the leading columns using either the product or the square kernel.
+#[inline]
+fn diagonal_product<#[cfg(has_allocator_api)] D: Allocator + Clone>(
+    a: &[u64],
+    b: &[u64],
+    precision: usize,
+    h: usize,
+    first: usize,
+    destination: impl FnOnce() -> allocated!(D, Vec, u64),
+    column: impl Fn(u128, &[u64], &[u64], usize) -> (u128, u64),
+) -> Option<(allocated!(D, Coeff), i64, bool)> {
+    let (carry, low) = column(0, a, b, first);
+    let (carry, high) = column(carry, a, b, first + 1);
+
+    // The missing part of XY/B^first is less than shorter * (B-1),
+    // by the geometric sum of the omitted column weights. Usually
+    // the high guard alone suffices to rule out an incoming carry.
+    let shorter = a.len().min(b.len());
+    if high >= BASE - shorter as u64 {
+        // The omitted column at first-r has at most h+r+3 terms.
+        // Bound the two endpoint terms by the leading input words times
+        // B-1, with missing words treated as zero. The other terms cost
+        // at most (B-1)^2 each. Summing with weights B^-r for r >= 1
+        // gives this strict bound. It fits below B^2 since h <= 64.
+        let bound =
+            (h as u128 + 2) * (B - 1) + u128::from(a[a.len() - 1]) + u128::from(b[b.len() - 1]) + 1;
+        let guard = u128::from(high) * B + u128::from(low);
+        if guard > B * B - bound && guard >= B * B - split_carry_bound(a, b, first) {
+            return None;
+        }
+    }
+
+    // With zero guards, a tail remains only if the lowest nonzero
+    // cross term belongs to an omitted column.
+    let sticky = low != 0 || high != 0 || first_nonzero(a) + first_nonzero(b) < first;
+    let start = first + 2;
+    let drop = 19 * start as i64;
+    if precision < 38 {
+        // At most four words including one possible leading zero.
+        // Reduce to p+1 digits before packing so the guard also fits inline.
+        let mut buf = [0; 4];
+        let words = &mut buf[..h + 2];
+        upper_columns(words, a, b, start, carry, column);
+        let (q, extra, tail) = inline_guard(words, precision + 1);
+        return Some((Coeff::Small(q), drop + extra as i64, sticky || tail));
+    }
+    let mut words = destination();
+    words.resize(h + 2, 0);
+    upper_columns(&mut words, a, b, start, carry, column);
+    Some((Coeff::pack_reusing(&mut words), drop, sticky))
 }
 
 /// Bound the integer carry from columns below `first`.
@@ -174,7 +211,14 @@ fn column(carry: u128, a: &[u64], b: &[u64], k: usize) -> (u128, u64) {
 }
 
 /// Write the columns above the guards, including their final carry.
-fn upper_columns(out: &mut [u64], a: &[u64], b: &[u64], start: usize, mut carry: u128) {
+fn upper_columns(
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    start: usize,
+    mut carry: u128,
+    column: impl Fn(u128, &[u64], &[u64], usize) -> (u128, u64),
+) {
     let (columns, top) = out.split_at_mut(out.len() - 1);
     for (k, word) in (start..).zip(columns) {
         (carry, *word) = column(carry, a, b, k);
@@ -215,6 +259,8 @@ fn inline_guard(words: &[u64], keep: usize) -> (u128, usize, bool) {
 #[cfg(test)]
 mod tests {
     //! Compare certificates to an independent integer product.
+
+    use core::cmp::Ordering;
 
     use super::{BASE, Scratch};
     use crate::BigUint;
@@ -287,6 +333,7 @@ mod tests {
         let mut scratch = Scratch::new();
         for (a, b, p) in [
             (&full[..], &full[..], 16),
+            (&full[..], &full[..], 1217),
             (&partial[..], &partial[..], 16),
             (&partial[..], &partial[..], 38),
             (&partial[..], &partial[..], 1216),
@@ -328,6 +375,95 @@ mod tests {
                 "p={p}"
             );
             assert!(!acquired);
+        }
+    }
+
+    #[test]
+    fn dense_nines_certify_at_the_guard_boundary() {
+        let mut a = [BASE - 1; 527];
+        a[526] = 999_999; // Exactly 10,000 decimal nines.
+        let b = a;
+        let exact = integer(&a).pow(2);
+        let mut scratch = Scratch::new();
+        for p in [16, 37, 38, 1216] {
+            for rhs in [&a, &b] {
+                let (prefix, drop, sticky) = scratch
+                    .high_product(&a, rhs, p, || {
+                        assert!(p >= 38, "inline certificates need no destination");
+                        Vec::new()
+                    })
+                    .expect("certified nines");
+                let divisor = BigUint::from(10u8).pow(drop as u32);
+                assert!(prefix.digits() > p);
+                assert_eq!(integer(prefix.words(&mut [0; 3])), &exact / &divisor);
+                assert!(sticky);
+                assert_ne!(&exact % &divisor, BigUint::ZERO);
+            }
+        }
+    }
+
+    #[test]
+    fn flat_guard_straddles_do_not_acquire_the_destination() {
+        const N: usize = 140;
+        let mut a = [0; N];
+        a[N - 1] = BASE / 2;
+        let b = [BASE - 1; N];
+        let rhs = integer(&b);
+        let boundary = BigUint::from(BASE).pow(2 * N as u32) / 2u8;
+        let mut scratch = Scratch::new();
+        for (low, side) in [(0, Ordering::Less), (1, Ordering::Greater)] {
+            a[0] = low;
+            assert_eq!((integer(&a) * &rhs).cmp(&boundary), side);
+            for p in [16, 38] {
+                let mut acquired = false;
+                assert!(
+                    scratch
+                        .high_product(&a, &b, p, || {
+                            acquired = true;
+                            Vec::new()
+                        })
+                        .is_none()
+                );
+                assert!(!acquired);
+            }
+        }
+    }
+
+    #[test]
+    fn guard_failures_do_not_acquire_the_destination() {
+        // All nines now certify at the open endpoint. Instead, straddle
+        // B^135 between the squares of consecutive 68-word prefixes.
+        let mut prefix = BigUint::from(BASE).pow(135).sqrt();
+        let mut a = [0; 140];
+        for word in &mut a[72..] {
+            *word = u64::try_from(&prefix % BASE).unwrap();
+            prefix /= BASE;
+        }
+        let mut scratch = Scratch::new();
+        let mut acquired = false;
+        assert!(
+            scratch
+                .high_product(&a, &a, 1217, || {
+                    acquired = true;
+                    Vec::new()
+                })
+                .is_none()
+        );
+        assert!(!acquired);
+    }
+
+    #[test]
+    fn zero_square_guards_preserve_exactness_and_distant_sticky_bits() {
+        let mut a = [0; 64];
+        a[63] = 4;
+        let mut scratch = Scratch::new();
+        for p in [16, 38, 760] {
+            a[0] = 0;
+            let exact = scratch.high_product(&a, &a, p, Vec::new);
+            assert_eq!(exact.map(|(_, _, sticky)| sticky), Some(false));
+            a[0] = 1;
+            let inexact = scratch.high_product(&a, &a, p, Vec::new);
+            assert_eq!(inexact.map(|(_, _, sticky)| sticky), Some(true));
         }
     }
 

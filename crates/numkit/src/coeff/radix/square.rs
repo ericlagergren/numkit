@@ -30,13 +30,19 @@ pub(super) const fn use_transform(n: usize) -> bool {
     n >= TRANSFORM && n <= ntt::LIMIT
 }
 
-/// Scratch words excluding the output. Above the transform limit, a
-/// recursive child can still need the full 12-word-per-input NTT bound.
+/// Scratch words excluding the output. Above the transform limit, allow
+/// for transforms in the recursive children after Toom's evaluations.
 pub(super) const fn workspace(n: usize) -> usize {
     if n > ntt::LIMIT {
+        // With e = ceil(n/3) + 1, the evaluations need 7e words and
+        // a child needs at most 14e, even with packed spectra.
         12 * n
     } else if use_transform(n) {
-        4 * n + 2 * transform_len(n)
+        if ntt::packed::preferred(n, n) {
+            ntt::packed::workspace::<true>(n, false)
+        } else {
+            4 * n + 2 * transform_len(n)
+        }
     } else if n >= TOOM {
         7 * n
     } else if n >= KAR {
@@ -50,7 +56,11 @@ pub(super) const fn workspace(n: usize) -> usize {
 pub(super) const fn write(z: &mut [u64], a: &[u64], s: &mut [u64]) {
     let n = a.len();
     if use_transform(n) {
-        ntt::apply::<true>(z, a, a, s, transform_len(n));
+        if ntt::packed::preferred(n, n) {
+            ntt::packed::apply::<true>(z, a, a, &[], s);
+        } else {
+            ntt::apply::<true>(z, a, a, s, transform_len(n));
+        }
     } else if n >= TOOM {
         toom(z, a, s);
     } else if n >= KAR {
@@ -99,40 +109,45 @@ const fn toom(z: &mut [u64], a: &[u64], s: &mut [u64]) {
     interpolate(z, h, odd, even, two, false);
 }
 
-/// Each column has one pair (i,j) and its mirror for i < j, plus
-/// an unpaired term for even k. Double the entire extended accumulator
-/// before adding that term and the carry, never a single u128 product.
+/// Write the full square one diagonal at a time, including the final carry.
 const fn triangle(z: &mut [u64], a: &[u64]) {
-    let n = a.len();
     let mut carry = 0u128;
     let mut k = 0;
-    while k < 2 * n - 1 {
-        let start = (k + 1).saturating_sub(n);
-        let count = k.div_ceil(2) - start;
-        let left = a.split_at(start).1.split_at(count).0;
-        let right = a.split_at(k / 2 + 1).1.split_at(count).0;
-        let mut low = 0u128;
-        let mut wraps = 0u64;
-        let mut i = 0;
-        while i < count {
-            let (v, c) = low.overflowing_add(mul(left[i], right[count - 1 - i]));
-            wraps += c as u64;
-            low = v;
-            i += 1;
-        }
-        wraps = (wraps << 1) | (low >> 127) as u64;
-        let center = if k & 1 == 0 {
-            mul(a[k / 2], a[k / 2])
-        } else {
-            0
-        };
-        // carry <= n*(B-1), so center+carry fits even for maximum digits.
-        let (v, c) = (low << 1).overflowing_add(center + carry);
-        (carry, z[k]) = column_split(wraps + c as u64, v);
+    while k < 2 * a.len() - 1 {
+        (carry, z[k]) = column(carry, a, k);
         k += 1;
     }
     debug_assert!(carry < super::B);
     z[k] = carry as u64;
+}
+
+/// Each column has one pair (i,j) and its mirror for i < j, plus
+/// an unpaired term for even k. Double the entire extended accumulator
+/// before adding that term and the carry, never a single u128 product.
+#[inline]
+pub(super) const fn column(carry: u128, a: &[u64], k: usize) -> (u128, u64) {
+    let start = (k + 1).saturating_sub(a.len());
+    let count = k.div_ceil(2) - start;
+    let left = a.split_at(start).1.split_at(count).0;
+    let right = a.split_at(k / 2 + 1).1.split_at(count).0;
+    let mut low = 0u128;
+    let mut wraps = 0u64;
+    let mut i = 0;
+    while i < count {
+        let (v, c) = low.overflowing_add(mul(left[i], right[count - 1 - i]));
+        wraps += c as u64;
+        low = v;
+        i += 1;
+    }
+    wraps = (wraps << 1) | (low >> 127) as u64;
+    let center = if k & 1 == 0 {
+        mul(a[k / 2], a[k / 2])
+    } else {
+        0
+    };
+    // carry <= n*(B-1), so center+carry fits even for maximum digits.
+    let (v, c) = (low << 1).overflowing_add(center + carry);
+    column_split(wraps + c as u64, v)
 }
 
 #[test]
@@ -235,11 +250,14 @@ fn transform_squares() {
             ntt::apply::<true>(&mut z, &a, &a, &mut tmp[1..=need], len);
             assert_eq!(z, expected, "length {n}");
             assert_eq!((tmp[0], tmp[need + 1]), (u64::MAX, u64::MAX));
-            if use_transform(n) {
-                assert_eq!(workspace(n), need);
-            }
             let value = |x: &[u64]| x.iter().rev().fold(BigUint::ZERO, |v, &d| v * BASE + d);
             assert_eq!(value(&z), value(&a).pow(2));
+            let need = workspace(n);
+            let mut work = vec![u64::MAX; need + 2];
+            z.fill(u64::MAX);
+            write(&mut z, &a, &mut work[1..1 + need]);
+            assert_eq!(z, expected, "dispatched square of length {n}");
+            assert_eq!((work[0], work[need + 1]), (u64::MAX, u64::MAX));
         }
     }
 }
@@ -270,6 +288,7 @@ fn recursive_squares() {
         511,
         577,
         832,
+        3 * 960 - 1,
     ] {
         let h = n.div_ceil(3);
         let mut a = vec![BASE - 1; n];

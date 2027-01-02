@@ -65,6 +65,27 @@ impl DecimalRef<'_> {
         }
     }
 
+    /// Bound the fraction below exp in units of 10^-19. The word
+    /// containing the first discarded digit gives a half-open interval.
+    #[expect(clippy::indexing_slicing, reason = "the width is in 1..=19")]
+    fn tail_interval(self, exp: i64) -> (u64, u64) {
+        use crate::limbs::TEN;
+
+        let place = exp - 1 - self.exp;
+        if place < 0 {
+            return (0, 1);
+        }
+        let word = usize::try_from(place / 19)
+            .ok()
+            .and_then(|i| self.limbs.get(i))
+            .copied()
+            .unwrap_or(0);
+        let width = (place % 19 + 1) as usize;
+        let unit = TEN[19 - width];
+        let low = word % TEN[width] * unit;
+        (low, low + unit)
+    }
+
     /// Supply a finite operand to the fixed-width binary kernels.
     fn inline(self) -> Option<Decimal> {
         Some(Decimal::raw(self.neg, Small(self.small?), self.exp))
@@ -115,6 +136,89 @@ fn leading_quotient(
     // The residual r + scale*alpha - q*beta is strictly positive if
     // r >= q, and strictly below b + beta if r + scale <= b.
     (r >= q && r + scale <= b).then_some(q)
+}
+
+/// Find a prefix with the same rounding inputs as the exact sum.
+/// At least one operand has more than three words, so the prefix
+/// exponent is strictly above the preferred exponent.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the aligned gap is below 38 and the positive cut is at most 38"
+)]
+fn certified_sum_prefix(
+    p: usize,
+    x: DecimalRef<'_>,
+    y: DecimalRef<'_>,
+) -> Option<(bool, u128, i64)> {
+    use crate::bounded::compact::{POW10, compact_digits};
+
+    if x.zero() || y.zero() {
+        return None;
+    }
+    const WIDTH: i64 = 38;
+    let (dx, dy) = (x.digits(), y.digits());
+    let (ex, ey) = (x.exp + dx, y.exp + dy);
+    let top = ex.max(ey);
+    let head = |z: DecimalRef<'_>, digits, gap| {
+        if gap >= WIDTH {
+            return Some(0);
+        }
+        let n = z.leading_digits(digits, true)?;
+        Some(if gap == 0 { n } else { n / POW10[gap as usize] })
+    };
+    let a = head(x, dx, top - ex)?;
+    let b = head(y, dy, top - ey)?;
+    let opposite = x.neg != y.neg;
+    // Both heads are below 10^38, so even their sum fits in u128.
+    let h = if opposite { a.abs_diff(b) } else { a + b };
+    let cut = compact_digits(h).checked_sub(p)?;
+    if cut == 0 {
+        return None;
+    }
+
+    // The unread fractions put the magnitude in [h, h+2) for addition
+    // and (h-1, h+1) for subtraction. Accept only if that entire interval
+    // lies strictly between consecutive multiples of half an ulp. This
+    // preserves the sign, decade, retained digits, inexactness and side
+    // of half. Any larger cut at Etiny uses a subset of these boundaries.
+    let half = POW10[cut] / 2;
+    let r = h % half;
+    let exp = top - WIDTH;
+    let reverse = opposite && a < b;
+    let h = if r == 0 || (!opposite && r == half - 1) {
+        // The first discarded digit is among the first 39 digits of
+        // either coefficient when present. Read only its word and pick
+        // an integer strictly inside the proven rounding interval.
+        let (x, y) = if reverse { (y, x) } else { (x, y) };
+        let (u, end_u) = x.tail_interval(exp);
+        let (v, end_v) = y.tail_interval(exp);
+        const BASE: u64 = crate::limbs::TEN[19];
+        if opposite {
+            if u >= end_v {
+                h + 1
+            } else if v >= end_u && h > POW10[p] {
+                // Keep a guard digit even if the decade changes.
+                h - 1
+            } else {
+                return None;
+            }
+        } else if r == 0 {
+            if u == 0 && v == 0 {
+                return None;
+            }
+            h + 1
+        } else if end_u <= BASE - end_v {
+            // The tails sum to strictly less than one.
+            h
+        } else if u > BASE - v {
+            h + 2
+        } else {
+            return None;
+        }
+    } else {
+        h
+    };
+    Some((x.neg ^ reverse, h, exp))
 }
 
 impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
@@ -227,6 +331,92 @@ impl Context {
         Decimal::raw(value.neg, Small(q), value.exp + shift)
     }
 
+    /// Round at the padded coarser exponent. The positive gap to the
+    /// preferred exponent leaves at least one digit to discard.
+    fn round_mixed_inline(
+        &mut self,
+        (a, b): (u128, u128),
+        mut exp: i64,
+        gap: u64,
+        pad: usize,
+        neg: bool,
+        sub: bool,
+    ) -> Option<Decimal> {
+        use crate::bounded::compact::POW10;
+
+        let limit = *POW10.get(self.p)?;
+        if self.exact || a == 0 || b >= limit {
+            return None;
+        }
+        // Allow one place of refinement or carry without entering the
+        // subnormal, clamped or overflow range.
+        if exp <= self.etiny() || exp + self.p as i64 > self.emax {
+            return None;
+        }
+        let a = a * POW10.get(pad)?;
+        let (d, n, r) = if gap > 38 {
+            // The fraction is below 0.1. Keep its exactness and its
+            // relation to 0.05 in case a borrow reveals one more digit.
+            const HALF_TENTH_AT_GAP_39: u128 = 5 * 10u128.pow(37);
+            let r = if b == 0 {
+                0
+            } else if gap > 39 || b < HALF_TENTH_AT_GAP_39 {
+                1
+            } else {
+                5 + u128::from(b > HALF_TENTH_AT_GAP_39)
+            };
+            (100, 0, r)
+        } else {
+            let d = *POW10.get(gap as usize)?;
+            if let (Ok(b), Ok(d)) = (u64::try_from(b), u64::try_from(d)) {
+                (u128::from(d), u128::from(b / d), u128::from(b % d))
+            } else {
+                (d, b / d, b % d)
+            }
+        };
+        // The finer operand is smaller than the padded coefficient, so
+        // the result keeps the coarser sign. Two p-digit terms fit u128.
+        let (mut q, r) = if !sub {
+            (a + n, r)
+        } else if r == 0 {
+            (a - n, 0)
+        } else {
+            (a - n - 1, d - r)
+        };
+        let min = limit / 10;
+        let (lost, half) = if q >= limit {
+            let digit = q % 10;
+            q /= 10;
+            exp += 1;
+            crate::midpoint::with_tail(digit != 0, digit.cmp(&5), r != 0)
+        } else if q < min {
+            exp -= 1;
+            if gap == 1 {
+                // All digits are available at the preferred exponent.
+                // Deep cancellation can still leave a subnormal.
+                return Some(self.finish_inline::<false>(neg, q * 10 + r, exp));
+            }
+            // The finer operand is below 10^(p-2) at the padded
+            // exponent, so one digit restores full precision.
+            let unit = d / 10;
+            q = q * 10 + r / unit;
+            let r = r % unit;
+            (r != 0, r.cmp(&(unit / 2)))
+        } else {
+            (r != 0, r.cmp(&(d / 2)))
+        };
+        self.flags |= Status::ROUNDED;
+        if lost {
+            self.flags |= Status::INEXACT;
+            q += u128::from(self.rounding.increment(neg, (q % 10) as u8, half));
+            if q == limit {
+                q = min;
+                exp += 1;
+            }
+        }
+        Some(Decimal::raw(neg, Small(q), exp))
+    }
+
     /// Add y, or -y when subtracting, with one rounding of the exact sum.
     #[inline]
     pub(in crate::decimal::arithmetic) fn short_sum(
@@ -240,16 +430,32 @@ impl Context {
         };
         let ys = y.neg ^ subtract;
         if x.exp != y.exp {
+            let x_coarser = x.exp > y.exp;
+            let (full, high, low, neg) = if x_coarser {
+                (x, a, b, x.neg)
+            } else {
+                (y, b, a, ys)
+            };
+            let gap = x.exp.abs_diff(y.exp);
+            let digits = full.precision();
+            // Keep exact alignment when it fits the requested width.
+            if let Some(pad) = self.p.checked_sub(digits)
+                && (pad as u64) < gap
+                && let Some(result) = self.round_mixed_inline(
+                    (high, low),
+                    full.exp - pad as i64,
+                    gap - pad as u64,
+                    pad,
+                    neg,
+                    x.neg != ys,
+                )
+            {
+                return Some(result);
+            }
             // Next to a full significand only a guard digit and a sticky bit
             // of the other operand matter, unless cancellation exposes more.
-            let full = if x.exp > y.exp { x } else { y };
-            if full.precision() == self.p {
-                let (high, low, neg) = if x.exp > y.exp {
-                    (a, b, x.neg)
-                } else {
-                    (b, a, ys)
-                };
-                let gap = usize::try_from(x.exp.abs_diff(y.exp)).ok()?;
+            if digits == self.p {
+                let gap = usize::try_from(gap).ok()?;
                 let scale = u128::from(*crate::limbs::TEN.get(gap - 1)?);
                 let (n, sticky) = (low / scale, low % scale != 0);
                 let high = high.checked_mul(10)?;
@@ -264,15 +470,18 @@ impl Context {
                 return Some(self.finish(Decimal::raw(neg, Small(sum), full.exp - 1), sticky));
             }
             // Align the operand with the higher exponent.
-            let high = if x.exp > y.exp { &mut a } else { &mut b };
-            let scaled = usize::try_from(x.exp.abs_diff(y.exp))
+            let scaled = usize::try_from(gap)
                 .ok()
                 .and_then(|gap| crate::limbs::TEN.get(gap))
                 .and_then(|&scale| high.checked_mul(scale.into()));
             let Some(n) = scaled else {
                 return self.sum_limbs(x, y, ys);
             };
-            *high = n;
+            if x_coarser {
+                a = n;
+            } else {
+                b = n;
+            }
         }
         let (neg, n) = if x.neg == ys {
             let Some(n) = a.checked_add(b) else {
@@ -590,7 +799,8 @@ impl Context {
         }
         let mut y = y;
         y.neg ^= subtract;
-        if x.exp == y.exp && x.limbs.len().max(y.limbs.len()) <= 3 {
+        let long = x.limbs.len().max(y.limbs.len()) > 3;
+        if x.exp == y.exp && !long {
             let opposite = x.neg != y.neg;
             let Some((q, reversed)) =
                 Coeff::sum_stack_words(x.limbs, y.limbs, opposite, || out.result_words())
@@ -607,12 +817,22 @@ impl Context {
             return self.finish_in(out, neg, x.exp, false);
         }
         if x.exp != y.exp {
-            let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
-            if self.sum_at_precision(out, a, b).is_some() {
-                return;
+            if long && self.p <= 37 && !self.exact {
+                // At this precision a long operand already rules out
+                // the fixed-width alignment kernels below.
+                if let Some((neg, n, exp)) = certified_sum_prefix(self.p, x, y) {
+                    out.coeff = Small(n);
+                    return self.finish_in(out, neg, exp, false);
+                }
+            } else {
+                let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
+                if self.sum_at_precision(out, a, b).is_some() {
+                    return;
+                }
             }
         }
-        if self.p <= 38
+        if !long
+            && self.p <= 38
             && x.exp != y.exp
             && x.digits().max(y.digits()) + x.exp.abs_diff(y.exp) as i64 >= 38
             && let (Some(a), Some(b)) = (x.inline(), y.inline())
@@ -787,6 +1007,12 @@ impl Context {
         let bound = 4 * dy;
         let mut words = out.result_words();
         let (a, b) = (x.limbs, y.limbs);
+        if self.p > 38
+            && let Some(q) = Coeff::exact_word_ratio(a, b)
+        {
+            out.coeff = Small(u128::from(q));
+            return self.finish_in(out, neg, exp, false);
+        }
         let adjusted = exp + (self.p as i64 + 1 - shift);
         if !self.exact
             && self.p > 38
