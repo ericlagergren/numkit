@@ -600,22 +600,26 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
 
     /// Reuse a plan only for a product already eligible for the transform.
     fn plan(&mut self, m: usize, n: usize) -> bool {
-        let m = if m == n {
-            super::ntt::prefix(m)
-        } else {
-            m.min(n)
-        };
-        if !self.retain || !super::use_transform(m) {
+        use super::ntt::{MAX_PLAN, packed, prefix, prepare};
+
+        let balanced = m == n;
+        let n = m.min(n);
+        if !self.retain || !super::use_transform(n) {
             return false;
         }
-        let length = super::transform_len(m);
-        if length > super::ntt::MAX_PLAN {
+        let native = if balanced { prefix(n) } else { n };
+        let length = if balanced && packed::preferred(n, native) {
+            packed::length(n)
+        } else {
+            super::transform_len(native)
+        };
+        if length > MAX_PLAN {
             return false;
         }
         if self.roots.len() < 3 * length {
             let mut roots = vec_in!(3 * length, self.temp.allocator().clone());
             roots.resize(3 * length, 0);
-            super::ntt::prepare(&mut roots);
+            prepare(&mut roots);
             self.roots = roots;
         }
         true
@@ -939,10 +943,21 @@ fn plan_retention() {
     let mut s = Scratch::new();
     assert!(!s.plan(32, 32));
     assert!(s.roots.is_empty());
+    // Reuse the same stride for a packed cyclic plan and a native plan.
+    let packed = 863;
+    let native = 576;
+    assert!(super::ntt::packed::preferred(packed, packed));
+    assert!(!super::ntt::packed::preferred(native, native));
+    assert!(s.plan(packed, packed));
+    assert_eq!(s.roots.len(), 3 * 2048);
+    let small = s.roots.as_ptr();
+    assert!(s.plan(native, native));
+    assert_eq!(s.roots.as_ptr(), small);
     assert!(s.plan(16384, 16384));
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);
     let ptr = s.roots.as_ptr();
-    assert!(!s.plan(20485, 20485));
+    assert!(s.plan(20485, 20485));
+    assert!(!s.plan(20700, 20700));
     assert!(s.plan(1024, 3072));
     assert_eq!(s.roots.as_ptr(), ptr);
     assert_eq!(s.roots.len(), 3 * super::ntt::MAX_PLAN);

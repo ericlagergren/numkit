@@ -212,7 +212,7 @@ fn unavailable_alignment_signals_storage_failure() -> Result<(), Box<dyn std::er
 fn transform_products_with_reused_destinations() {
     let mut out = Decimal::ZERO;
     let mut scratch = Scratch::new();
-    for n in [512, 1024, 1025, 1281, 1280, 513, 37] {
+    for n in [512, 833, 863, 1024, 1025, 1086, 1281, 1280, 576, 513, 37] {
         let x =
             Decimal::from_decimal_limbs(false, &vec![9_999_999_999_999_999_999; n], -7).unwrap();
         let y = Decimal::from_decimal_limbs(true, &vec![7_654_321_098_765_432_109; n], 4).unwrap();
