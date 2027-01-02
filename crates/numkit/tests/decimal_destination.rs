@@ -296,7 +296,8 @@ fn exact_division_needs_no_padding() {
 }
 
 /// A full inverse window starts at 2048 words with four quotient blocks.
-/// Change just the least significant word, then restore the previous key.
+/// Reuse a warm inverse at shorter precisions. Changing just the low
+/// word must miss, without evicting the original on a short division.
 #[test]
 fn repeated_inverse_windows() {
     let mut digits = vec![8_000_000_000_000_000_003; 2048];
@@ -306,10 +307,19 @@ fn repeated_inverse_windows() {
     #[cfg(not(has_allocator_api))]
     let mut scratch = Scratch::new();
     let x = Decimal::from_decimal_limbs(false, &digits, 7).unwrap();
-    for (i, digit) in [11, 11, 13, 11].into_iter().enumerate() {
+    let cases = [
+        (11, 4),
+        (11, 1),
+        (13, 1),
+        (11, 2),
+        (11, 4),
+        (13, 4),
+        (11, 4),
+    ];
+    for (i, (digit, windows)) in cases.into_iter().enumerate() {
         digits[0] = digit;
         let d = Decimal::from_decimal_limbs(i % 2 == 0, &digits, i as i64).unwrap();
-        let mut c = Context::new(2048 * 19 * 4 + 7)
+        let mut c = Context::new(2048 * 19 * windows + 7)
             .unwrap()
             .with_rounding(Rounding::Ceiling);
         let mut reference = c;

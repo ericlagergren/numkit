@@ -721,15 +721,19 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         } else {
             let m = d.len();
             let space = super::division_space(k, m);
+            // One full window can use a cached inverse. The higher
+            // threshold only pays for constructing a new one. Include
+            // every coefficient word, even low zeros, in the cache key.
+            let size = 2 * m + 2;
+            let hit = k >= m && self.prepared.len() == size && self.prepared[..m] == *d;
             if self.retain
                 && m <= (768 * 1024 / 8 - 2) / 2
-                && super::use_inverse(self.temp.len(), m)
+                && (hit || super::use_inverse(self.temp.len(), m))
             {
-                // The full coefficient (including low zero limbs) is the key.
-                // Sign, scale and precision only affect the caller's reduction.
-                let s = self.scratch.words(space - (m + 2));
-                let size = 2 * m + 2;
-                if self.prepared.len() != size || self.prepared[..m] != *d {
+                // On a hit, division_space can describe a smaller recursive
+                // workspace. The original inversion already reserved this size.
+                let s = self.scratch.words(super::inverse::space(m) - (m + 2));
+                if !hit {
                     self.prepared.clear();
                     if self.prepared.capacity() < size {
                         self.prepared = vec_in!(size, self.temp.allocator().clone());
