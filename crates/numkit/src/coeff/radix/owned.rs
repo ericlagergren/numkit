@@ -2,6 +2,7 @@
 //! while the result stays promoted, subject to the usual packing policy.
 
 mod columns;
+mod high;
 
 use alloc::vec::Vec;
 
@@ -621,15 +622,8 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
         true
     }
 
-    /// Keep a product that will round inline in scratch, including one
-    /// explicit guard digit. Discard only digits below that guard.
-    pub(crate) fn short_product(
-        &mut self,
-        a: &[u64],
-        b: &[u64],
-        keep: usize,
-    ) -> (u128, usize, bool) {
-        debug_assert!((1..=38).contains(&keep));
+    /// Compute a product using only the temporary allocator.
+    fn temp_product(&mut self, a: &[u64], b: &[u64]) {
         self.temp.clear();
         self.temp.resize(a.len() + b.len(), 0);
         let planned = self.plan(a.len(), b.len());
@@ -640,6 +634,18 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
             &mut self.scratch,
             if planned { &self.roots } else { &[] },
         );
+    }
+
+    /// Keep a product that will round inline in scratch, including one
+    /// explicit guard digit. Discard only digits below that guard.
+    pub(crate) fn short_product(
+        &mut self,
+        a: &[u64],
+        b: &[u64],
+        keep: usize,
+    ) -> (u128, usize, bool) {
+        debug_assert!((1..=38).contains(&keep));
+        self.temp_product(a, b);
         self.temp.truncate(len(&self.temp));
         let n = self.temp.len();
         // Both inputs are nonzero, so the leading limb has a logarithm.

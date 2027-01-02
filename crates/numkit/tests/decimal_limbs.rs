@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use numkit::{BigUint, Context, Decimal, Rounding, Status};
+use numkit::{BigUint, Context, Decimal, Rounding, Scratch, Status};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -720,4 +720,113 @@ fn inline_quotients_round_once() {
             }
         }
     }
+}
+
+#[test]
+fn leading_products_round_like_exact_integers() {
+    let one = BigUint::from(1u8);
+    let mut out = Decimal::ZERO;
+    let mut scratch = Scratch::new();
+    for p in [1, 16, 18, 19, 34, 37, 38, 39, 760, 1216, 1217, 1536] {
+        let scale = ten(if p > 1216 { 2800 } else { 280 });
+        let factor = &scale * 10u8;
+        let tie = (ten(p as i64) * 2u8 + 5u8) * &scale;
+        let dense = &factor - 1u8;
+        let complementary = if p > 1216 { 10_000 } else { 1200 };
+        for (a, b) in [
+            (&tie - 1u8, factor.clone()),
+            (tie.clone(), factor.clone()),
+            (&tie + 1u8, factor.clone()),
+            (dense.clone(), dense.clone()),
+            (&dense + 43u8, &tie + 79u8),
+            (&tie + 1u8, BigUint::from(7u8)),
+            (
+                BigUint::from(2u8).pow(complementary),
+                BigUint::from(5u8).pow(complementary),
+            ),
+        ] {
+            for neg in [false, true] {
+                let x = Decimal::from_parts(neg, a.clone(), -4).unwrap();
+                let y = Decimal::from_parts(false, b.clone(), 7).unwrap();
+                let exact = (neg, &a * &b, 3);
+                for mode in MODES {
+                    let (want, flags) = rounded(exact.clone(), &one, p, mode);
+                    let mut cx = Context::new(p).unwrap().with_rounding(mode);
+                    cx.raise(Status::DIVISION_BY_ZERO);
+                    let want_status = flags | Status::DIVISION_BY_ZERO;
+                    let result = cx.mul(&x, &y);
+                    assert_eq!(result.total_cmp(&want), Ordering::Equal, "p={p} {mode:?}");
+                    assert_eq!(cx.status(), want_status);
+
+                    cx.clear_status();
+                    cx.raise(Status::DIVISION_BY_ZERO);
+                    cx.mul_into_with_scratch(&mut out, &y, &x, &mut scratch);
+                    assert_eq!(out.total_cmp(&want), Ordering::Equal, "p={p} {mode:?}");
+                    assert_eq!(cx.status(), want_status);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn leading_products_at_exponent_limits() {
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    let scale = ten(300);
+    let b = ten(290);
+    let y = Decimal::from(b.clone());
+    // The first three magnitudes straddle or hit the midpoint between
+    // the largest subnormal and the smallest normal at precision two.
+    let midpoint = &scale * 95u8;
+    let cases = [
+        (&midpoint - 1u8, -612),
+        (midpoint.clone(), -612),
+        (&midpoint + 1u8, -612),
+        (midpoint.clone(), -617),
+        (&scale * 995u32, -572),
+        (midpoint, -570),
+    ];
+    for (a, exp) in cases {
+        for neg in [false, true] {
+            let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
+            let exact = Decimal::from_parts(neg, &a * &b, exp).unwrap();
+            for mode in MODES {
+                let mut reference = Context::new(2)
+                    .unwrap()
+                    .with_exponents(-20, 20)
+                    .unwrap()
+                    .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
+                    .with_clamp(true)
+                    .with_rounding(mode);
+                let mut cx = reference;
+                let want = reference.round(&exact);
+                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                assert_eq!(
+                    out.total_cmp(&want),
+                    Ordering::Equal,
+                    "{exp} {neg} {mode:?}"
+                );
+                assert_eq!(cx.status(), reference.status());
+                assert_eq!(cx.check(), reference.check());
+            }
+        }
+    }
+}
+
+#[test]
+fn long_exact_and_fused_products_keep_the_low_words() {
+    let a = ten(480) + 29u8;
+    let b = ten(320) - 53u8;
+    let product = &a * &b;
+    let x = Decimal::from(a);
+    let y = Decimal::from(b);
+    let exact = Decimal::from(product.clone());
+    let z = Decimal::from_parts(true, product - 1u8, 0).unwrap();
+    let mut unlimited = Context::UNLIMITED;
+    assert_eq!(unlimited.mul(&x, &y).total_cmp(&exact), Ordering::Equal);
+    assert_eq!(unlimited.status(), Status::EMPTY);
+    let mut cx = Context::new(16).unwrap();
+    assert_eq!(cx.fma(&x, &y, &z).total_cmp(&Decimal::ONE), Ordering::Equal);
+    assert_eq!(cx.status(), Status::EMPTY);
 }
