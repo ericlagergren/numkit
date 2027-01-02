@@ -54,6 +54,19 @@ fn widths() {
     bench("34 × 34 digits mul", || {
         c.mul(black_box(&a), black_box(&a))
     });
+    for (a, b, p) in [
+        ("1234567", "7654321", Some(16)),
+        ("1234567890123456", "9876543210987654", None),
+        ("1234567890123456", "9876543210987654", Some(16)),
+        ("1234567890123456789", "9876543210987654321", Some(16)),
+    ] {
+        let precision = p.map_or_else(|| String::from("exact"), |p| format!("p{p}"));
+        let name = format!("{} × {} digits mul {precision}", a.len(), b.len());
+        let x = a.parse::<Decimal>().unwrap();
+        let y = b.parse::<Decimal>().unwrap();
+        let mut ctx = p.map_or(Context::UNLIMITED, |p| Context::new(p).unwrap());
+        bench(&name, || ctx.mul(black_box(&x), black_box(&y)));
+    }
     for zeros in [0, 3, 30] {
         let x = Decimal::from(7 * 10u128.pow(zeros));
         bench(&format!("reduce {zeros} zeros"), || c.reduce(black_box(&x)));
