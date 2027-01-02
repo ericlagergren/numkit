@@ -92,7 +92,7 @@ pub(crate) mod quad {
     }
 }
 
-/// Tables of the 128-bit formats.
+/// Tables and arithmetic of the 128-bit formats.
 #[cfg(feature = "apd")]
 pub(crate) mod double {
     use super::{K128, Layout, Pair};
@@ -103,6 +103,28 @@ pub(crate) mod double {
     pub(crate) const CUT: &[Reciprocal<2>] = <K128 as Layout<2>>::CUT;
     /// Longest coefficient that [`strip`] accepts.
     pub(crate) const DIGITS: usize = <K128 as Layout<2>>::P;
+
+    /// Align and add two nonzero terms with unbiased exponents. Each term
+    /// has at most `2 * DIGITS` digits, or at most `DIGITS` for a single
+    /// addend. The result may represent a cropped tail for final rounding.
+    #[cfg_attr(not(debug_assertions), inline(always))]
+    pub(crate) const fn sum(
+        (neg, m, exp): (bool, Pair<2>, i64),
+        (y_neg, y_m, y_exp): (bool, Pair<2>, i64),
+        single_addend: bool,
+    ) -> (bool, Pair<2>, i64) {
+        let x = super::Exact { neg, m, exp };
+        let y = super::Exact {
+            neg: y_neg,
+            m: y_m,
+            exp: y_exp,
+        };
+        let y_digits = if single_addend { DIGITS } else { 2 * DIGITS };
+        let (neg, m, y) = super::aligned::<K128, 2>(x, y, y_digits as i64);
+        // Alignment keeps each term below 10^(2 * DIGITS + 1).
+        let (lo, hi, flip) = crate::limbs::accumulate(m, y.m, neg != y.neg);
+        (neg != flip, (lo, hi), y.exp)
+    }
 
     /// Remove at most the given number of trailing zeros from a nonzero
     /// coefficient and return their count.
@@ -237,7 +259,7 @@ pub(super) const fn product<T: Layout<N>, const N: usize>(
 struct Exact<const N: usize> {
     /// Sign, including on zeros.
     neg: bool,
-    /// Exponent above Etiny, which can be outside the format's range.
+    /// Exponent on the caller's scale, which can be outside the format's range.
     exp: i64,
     /// Magnitude.
     m: Pair<N>,
