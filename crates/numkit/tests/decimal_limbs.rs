@@ -467,7 +467,7 @@ fn decimal128_fused_rounding_matches_exact_integer_sum() {
 fn decimal128_fused_handles_huge_exponent_gaps() {
     let n = ten(33);
     let x = Decimal::from(n.clone());
-    let tiny = Decimal::from_parts(false, n, -numkit::MAX_EXPONENT).unwrap();
+    let tiny = Decimal::from_parts(false, n, -MAX_EXPONENT).unwrap();
     let predecessor = Decimal::from_parts(false, ten(34) - 1u8, 32).unwrap();
     let mut cx = Context::new(34).unwrap().with_rounding(Rounding::Floor);
     let fma = cx.fma(&x, &x, &tiny.clone().with_sign(true));
