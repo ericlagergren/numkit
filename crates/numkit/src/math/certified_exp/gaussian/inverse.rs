@@ -282,3 +282,30 @@ impl Context {
         self.limit()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::forward_width;
+
+    #[test]
+    /// Widths that cannot be represented stop before any allocation.
+    fn unrepresentable_forward_widths() {
+        assert_eq!(forward_width(16), Some(128));
+        assert_eq!(forward_width(usize::MAX), None);
+        assert_eq!(forward_width(usize::MAX - 48), None);
+    }
+
+    #[cfg(feature = "stats")]
+    #[test]
+    /// A bracket needs a seed digit and a probability inside (0, 1/2).
+    fn bracket_domain() {
+        use crate::{Context, Decimal};
+        let p = Decimal::new(3, 1);
+        assert!(Context::lower_normal_bracket(&p, 20).is_some());
+        assert!(Context::lower_normal_bracket(&p, 0).is_none());
+        assert!(Context::lower_normal_bracket(&p, usize::MAX).is_none());
+        for edge in [Decimal::ZERO, Decimal::new(5, 1)] {
+            assert!(Context::lower_normal_bracket(&edge, 20).is_none());
+        }
+    }
+}

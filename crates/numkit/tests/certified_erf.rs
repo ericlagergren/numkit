@@ -68,6 +68,26 @@ fn exact_inputs_and_storage_status() -> Test {
 }
 
 #[test]
+fn exhausted_workspace_is_reported() -> Test {
+    // No allocator can supply the working grid at this precision.
+    for f in [
+        ERF,
+        ERFC,
+        Context::normal_cdf_certified,
+        Context::normal_sf_certified,
+        Context::normal_pdf_certified,
+        Context::erf_inv_certified,
+        Context::erfc_inv_certified,
+        Context::normal_inv_certified,
+    ] {
+        let mut cx = Context::new(Context::MAX_PRECISION)?;
+        assert!(f(&mut cx, &Decimal::new(3, 1)).is_nan());
+        assert_eq!(cx.status(), Status::INSUFFICIENT_STORAGE);
+    }
+    Ok(())
+}
+
+#[test]
 fn rounded_interior_needs_refinement() -> Test {
     // The first pair of adjacent inputs in the MPFR boundary vectors.
     // Both erf values round to 0.125. At 40 places the enclosure
