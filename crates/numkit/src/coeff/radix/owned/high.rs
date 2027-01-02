@@ -80,6 +80,7 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
     }
 }
 
+/// Certify the leading columns using either the product or the square kernel.
 #[inline]
 fn diagonal_product<#[cfg(has_allocator_api)] D: Allocator + Clone>(
     a: &[u64],
@@ -252,10 +253,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::expect_used,
-        reason = "the tighter bound certifies dense nines"
-    )]
     fn dense_nines_certify_at_the_guard_boundary() {
         let mut a = [BASE - 1; 527];
         a[526] = 999_999; // Exactly 10,000 decimal nines.

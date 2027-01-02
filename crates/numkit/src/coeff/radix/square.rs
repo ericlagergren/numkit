@@ -93,6 +93,7 @@ const fn toom(z: &mut [u64], a: &[u64], s: &mut [u64]) {
     interpolate(z, h, odd, even, two, false);
 }
 
+/// Write the full square one diagonal at a time, including the final carry.
 const fn triangle(z: &mut [u64], a: &[u64]) {
     let mut carry = 0u128;
     let mut k = 0;
