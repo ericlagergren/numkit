@@ -492,6 +492,73 @@ fn decimal128_fused_handles_huge_exponent_gaps() {
     assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
 }
 
+#[test]
+fn long_pairs_round_like_exact_products() {
+    let base = ten(103);
+    let a = &base * 3u8 + &base / 78u8;
+    let b = &base * 5u8 + &base / 67u8;
+    let c = &base * 7u8 + &base / 56u8;
+    let d = &base * 2u8 + &base / 45u8;
+    let one = BigUint::from(1u8);
+    let padding = ten(100);
+    let tie = 25u8 * &padding;
+    let perturbation = ten(60);
+    let left_tie = 125u8 * padding;
+    let cases = [
+        (&a, &b, &c, &d, [0, 0, 0, 0]),
+        (&a, &b, &c, &d, [0, 0, -19, -38]),
+        (&a, &b, &c, &d, [0, 0, -19, -100]),
+        (&a, &b, &a, &(&b + ten(97)), [0, 0, 0, 0]),
+        (&a, &b, &a, &(&b - ten(85)), [0, 0, 0, 0]),
+        (&a, &b, &b, &a, [0, 0, 0, 0]),
+        (&left_tie, &one, &(&tie - &perturbation), &one, [0, 0, 0, 0]),
+        (&left_tie, &one, &tie, &one, [0, 0, 0, 0]),
+        (&left_tie, &one, &(&tie + &perturbation), &one, [0, 0, 0, 0]),
+    ];
+    for (i, (a, b, c, d, exps)) in cases.into_iter().enumerate() {
+        for adjusted in [-4, -2, 0, 2, 4] {
+            let power = |n: &BigUint| 1 - n.to_string().len() as i64;
+            for neg in [false, true] {
+                let exact = [
+                    (neg, a.clone(), power(a) + adjusted + exps[0]),
+                    (false, b.clone(), power(b) + exps[1]),
+                    (neg, c.clone(), power(a) + adjusted + exps[2]),
+                    (false, d.clone(), power(b) + exps[3]),
+                ];
+                let [x, y, z, w] = exact
+                    .each_ref()
+                    .map(|(neg, n, e)| Decimal::from_parts(*neg, n.clone(), *e).unwrap());
+                for p in [1, 16, 34, 35] {
+                    for mode in MODES {
+                        for subtract in [false, true] {
+                            let mut cx = Context::new(p)
+                                .unwrap()
+                                .with_exponents(-2, 2)
+                                .unwrap()
+                                .with_clamp(true)
+                                .with_rounding(mode);
+                            let lhs = product(&exact[0], &exact[1]);
+                            let mut rhs = product(&exact[2], &exact[3]);
+                            rhs.0 ^= subtract;
+                            let (sign, coeff, exp) = sum(&lhs, &rhs, mode);
+                            let value = Decimal::from_parts(sign, coeff, exp).unwrap();
+                            let want = cx.round(&value);
+                            let flags = cx.clear_status();
+                            let got = if subtract {
+                                cx.mul_sub_mul(&x, &y, &z, &w)
+                            } else {
+                                cx.mul_add_mul(&x, &y, &z, &w)
+                            };
+                            assert_eq!(got.total_cmp(&want), Ordering::Equal, "{i} {p} {mode:?}");
+                            assert_eq!(cx.status(), flags, "{i} {p} {mode:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Square root with at least p + 2 digits. A final digit of one stands for
 /// the rest of an irrational root, and an exact root has the preferred exponent.
 fn root(x: &Exact, p: usize) -> Exact {
