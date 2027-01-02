@@ -9,6 +9,9 @@ use crate::{MAX_EXPONENT, Small, Status};
 /// Fallible fixture construction.
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+/// Signature of a dot product timed by the benchmark.
+type DotKernel = fn(&[Decimal], &[Decimal], &mut Context) -> Result<Decimal, ConversionError>;
+
 /// Every rounding mode supported by a context.
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -251,16 +254,15 @@ fn measure_inline_dot() -> Test {
         let cx = Context::new(digits as usize)?;
         compare(&x, &y, cx);
         let repetitions = (131_072 / n).max(64);
-        let time =
-            |dot: fn(&[Decimal], &[Decimal], &mut Context) -> Result<Decimal, ConversionError>| {
-                let start = Instant::now();
-                for _ in 0..repetitions {
-                    let mut cx = cx;
-                    let _ = black_box(dot(black_box(&x), black_box(&y), &mut cx)?);
-                    black_box(cx.status());
-                }
-                Ok::<_, ConversionError>(start.elapsed().as_nanos() as f64 / repetitions as f64)
-            };
+        let time = |dot: DotKernel| {
+            let start = Instant::now();
+            for _ in 0..repetitions {
+                let mut cx = cx;
+                let _ = black_box(dot(black_box(&x), black_box(&y), &mut cx)?);
+                black_box(cx.status());
+            }
+            Ok::<_, ConversionError>(start.elapsed().as_nanos() as f64 / repetitions as f64)
+        };
         let (mut stream_times, mut slice_times) = ([0.0; 7], [0.0; 7]);
         for (i, (stream, slice)) in stream_times.iter_mut().zip(&mut slice_times).enumerate() {
             if i % 2 == 0 {
