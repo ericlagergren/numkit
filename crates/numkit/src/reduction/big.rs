@@ -16,6 +16,8 @@ use crate::{
 /// Exponents sharing one bin. Aligning inside a bin adds fewer places.
 const WIDTH: i64 = 1024;
 
+#[cfg(any(feature = "solve", test))]
+mod batch;
 pub(super) mod stream;
 
 /// Sum of the terms whose exponents fall in one interval.
@@ -361,9 +363,14 @@ impl Total {
 
     /// Restore the preferred sign and exponent after exact cancellation.
     fn zero(&self, mode: Rounding) -> Decimal {
-        let neg = self.signs == 2 || (self.signs == 3 && mode == Rounding::Floor);
-        Decimal::raw(neg, Small(0), self.e)
+        sum_zero(self.signs, self.e, mode)
     }
+}
+
+/// Zero with the common quantum and the sign implied by the input signs.
+fn sum_zero(signs: u8, e: i64, mode: Rounding) -> Decimal {
+    let neg = signs == 2 || (signs == 3 && mode == Rounding::Floor);
+    Decimal::raw(neg, Small(0), e)
 }
 
 /// Sum in order with the result of repeated exact addition.
