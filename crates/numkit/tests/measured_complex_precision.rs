@@ -1,8 +1,6 @@
 //! High-precision measured complex enclosures.
 #![cfg(feature = "real")]
 
-use std::{hint::black_box, time::Instant};
-
 use numkit::{
     Ball, Complex, Context, Decimal, Rounding,
     binary::{Context as BinaryContext, Float},
@@ -123,9 +121,12 @@ fn exact_complex_prefix_and_roots_above_the_former_limit() -> Test {
     Ok(())
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "run in release mode for comparative timings"]
 fn measured_complex_bench() -> Test {
+    use std::{hint::black_box, time::Instant};
+
     type Operation = fn(&BoxValue, usize) -> Result<BoxValue, RealError>;
     let cases: [(_, Operation); 3] = [
         ("exp", BoxValue::exp_at),
