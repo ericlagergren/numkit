@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use numkit::{BigUint, Context, Decimal, Rounding, Status};
+use numkit::{BigUint, Context, Decimal, MAX_EXPONENT, Rounding, Status};
 
 const MODES: [Rounding; 10] = [
     Rounding::HalfEven,
@@ -611,6 +611,130 @@ fn three_word_alignment() {
                     };
                     assert_eq!(z.total_cmp(&want), Ordering::Equal, "{x} {y} {mode:?} {p}");
                     assert_eq!(cx.clear_status(), flags, "{x} {y} {mode:?} {p}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn long_sum_prefix_at_rounding_boundaries() {
+    let one = BigUint::from(1u8);
+    let decade = ten(37);
+    let (left_scale, right_scale) = (ten(39), ten(40));
+    for p in [1, 34, 37] {
+        let half = ten(38 - p as i64) / 2u8;
+        for (subtract, boundary) in [
+            (false, &decade * 3u8),
+            (false, &decade * 3u8 + &half),
+            (false, &decade * 10u8),
+            (true, decade.clone()),
+            (true, &decade * 3u8 + &half),
+            (true, BigUint::from(2u8)),
+        ] {
+            // Place the two truncated heads beside an exact point or midpoint.
+            // Their tails can preserve a boundary or cross it in either direction.
+            for (offset, a_tail, b_tail) in [
+                (-2i32, 9u8, 9u8),
+                (-1, 4, 4),
+                (-1, 5, 5),
+                (-1, 6, 6),
+                (0, 0, 0),
+                (0, 2, 1),
+                (0, 1, 2),
+                (1, 1, 9),
+            ] {
+                let h = if offset < 0 {
+                    &boundary - offset.unsigned_abs()
+                } else {
+                    &boundary + offset as u32
+                };
+                let a = if subtract { &h + &decade } else { &h - &decade };
+                let a = a * &left_scale + &left_scale / 10u8 * a_tail;
+                let b = &decade * &right_scale + &right_scale / 10u8 * b_tail;
+                for neg in [false, true] {
+                    let x = Decimal::from_parts(neg, a.clone(), -39).unwrap();
+                    let y = Decimal::from_parts(neg, b.clone(), -40).unwrap();
+                    for swapped in [false, true] {
+                        let (lhs, rhs) = if swapped { (&y, &x) } else { (&x, &y) };
+                        let a = (neg ^ (subtract && swapped), a.clone(), -39);
+                        let b = (neg ^ (subtract && !swapped), b.clone(), -40);
+                        for mode in MODES {
+                            let (want, flags) = rounded(sum(&a, &b, mode), &one, p, mode);
+                            let mut c = Context::new(p).unwrap().with_rounding(mode);
+                            let got = if subtract {
+                                c.sub(lhs, rhs)
+                            } else {
+                                c.add(lhs, rhs)
+                            };
+                            assert_eq!(
+                                got.total_cmp(&want),
+                                Ordering::Equal,
+                                "{lhs} {rhs} {mode:?} {p}"
+                            );
+                            assert_eq!(c.clear_status(), flags, "{lhs} {rhs} {mode:?} {p}");
+
+                            let mut out = x.clone();
+                            c.raise(Status::DIVISION_BY_ZERO);
+                            if subtract {
+                                c.sub_into(&mut out, lhs, rhs);
+                            } else {
+                                c.add_into(&mut out, lhs, rhs);
+                            }
+                            assert_eq!(
+                                out.total_cmp(&want),
+                                Ordering::Equal,
+                                "{lhs} {rhs} {mode:?} {p}"
+                            );
+                            assert_eq!(c.status(), flags | Status::DIVISION_BY_ZERO);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn long_sum_prefix_at_exponent_limits() {
+    let nines = ten(38) - 3u8;
+    let twice_rounds_differently = ten(31) * 1_234_951u32 + 7u8;
+    let right = ten(77) + 1u8;
+    for limit in [50, MAX_EXPONENT] {
+        for (p, adjusted, head) in [
+            (4, -limit - 1, &twice_rounds_differently),
+            (37, -limit - 38, &nines),
+            (37, -limit - 1, &nines),
+            (37, limit - 1, &nines),
+            (37, limit, &nines),
+        ] {
+            let left = head * ten(39) + 1u8;
+            for gap in [1, 37, 38, 39] {
+                let (e, f) = (adjusted - 76, adjusted - 77 - gap);
+                for neg in [false, true] {
+                    let x = Decimal::from_parts(neg, left.clone(), e).unwrap();
+                    let y = Decimal::from_parts(neg, right.clone(), f).unwrap();
+                    // Align the exact integers before giving the result to the finalizer.
+                    let exact = Decimal::from_parts(neg, &left * ten(e - f) + &right, f).unwrap();
+                    for mode in MODES {
+                        for clamp in [false, true] {
+                            let mut c = Context::new(p)
+                                .unwrap()
+                                .with_exponents(-limit, limit)
+                                .unwrap()
+                                .with_rounding(mode)
+                                .with_clamp(clamp);
+                            let mut reference = c;
+                            let want = reference.round(&exact);
+                            let got = c.add(&x, &y);
+                            assert_eq!(
+                                got.total_cmp(&want),
+                                Ordering::Equal,
+                                "{x} {y} {mode:?} {p}"
+                            );
+                            assert_eq!(c.status(), reference.status(), "{x} {y} {mode:?} {p}");
+                        }
+                    }
                 }
             }
         }

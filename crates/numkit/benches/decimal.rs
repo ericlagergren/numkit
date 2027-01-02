@@ -231,6 +231,12 @@ fn main() {
             .collect();
         addition(name, p, pairs);
     }
+    for p in [34, 37] {
+        let pairs = (0..256)
+            .map(|_| (operand(1024, Some(0)), operand(1024, Some(3))))
+            .collect();
+        addition(&format!("1024 digits mixed add p{p}"), p, pairs);
+    }
     let mut xs = vec![Decimal::ONE; 1000];
     xs[0] = "8".repeat(4096).parse().unwrap();
     bench("4096 digit sum + 999 ones", || {

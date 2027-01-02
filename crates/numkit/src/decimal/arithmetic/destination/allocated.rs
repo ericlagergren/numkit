@@ -117,6 +117,57 @@ fn leading_quotient(
     (r >= q && r + scale <= b).then_some(q)
 }
 
+/// Find a prefix with the same rounding inputs as the exact sum.
+/// At least one operand has more than three words, so the prefix
+/// exponent is strictly above the preferred exponent.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the aligned gap is below 38 and the positive cut is at most 38"
+)]
+fn certified_sum_prefix(
+    p: usize,
+    x: DecimalRef<'_>,
+    y: DecimalRef<'_>,
+) -> Option<(bool, u128, i64)> {
+    use crate::bounded::compact::{POW10, compact_digits};
+
+    if x.zero() || y.zero() {
+        return None;
+    }
+    const WIDTH: i64 = 38;
+    let (dx, dy) = (x.digits(), y.digits());
+    let (ex, ey) = (x.exp + dx, y.exp + dy);
+    let top = ex.max(ey);
+    let head = |z: DecimalRef<'_>, digits, gap| {
+        if gap >= WIDTH {
+            return Some(0);
+        }
+        let n = z.leading_digits(digits, true)?;
+        Some(if gap == 0 { n } else { n / POW10[gap as usize] })
+    };
+    let a = head(x, dx, top - ex)?;
+    let b = head(y, dy, top - ey)?;
+    let opposite = x.neg != y.neg;
+    // Both heads are below 10^38, so even their sum fits in u128.
+    let h = if opposite { a.abs_diff(b) } else { a + b };
+    let cut = compact_digits(h).checked_sub(p)?;
+    if cut == 0 {
+        return None;
+    }
+
+    // The unread fractions put the magnitude in [h, h+2) for addition
+    // and (h-1, h+1) for subtraction. Accept only if that entire interval
+    // lies strictly between consecutive multiples of half an ulp. This
+    // preserves the sign, decade, retained digits, inexactness and side
+    // of half. Any larger cut at Etiny uses a subset of these boundaries.
+    let half = POW10[cut] / 2;
+    let r = h % half;
+    if r == 0 || (!opposite && r == half - 1) {
+        return None;
+    }
+    Some((x.neg ^ (opposite && a < b), h, top - WIDTH))
+}
+
 impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
     /// Keep the old vector while replacing the magnitude.
     fn result_words(&mut self) -> allocated!(D, Vec, u64) {
@@ -566,7 +617,8 @@ impl Context {
         }
         let mut y = y;
         y.neg ^= subtract;
-        if x.exp == y.exp && x.limbs.len().max(y.limbs.len()) <= 3 {
+        let long = x.limbs.len().max(y.limbs.len()) > 3;
+        if x.exp == y.exp && !long {
             let opposite = x.neg != y.neg;
             let Some((q, reversed)) =
                 Coeff::sum_stack_words(x.limbs, y.limbs, opposite, || out.result_words())
@@ -583,12 +635,22 @@ impl Context {
             return self.finish_in(out, neg, x.exp, false);
         }
         if x.exp != y.exp {
-            let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
-            if self.sum_at_precision(out, a, b).is_some() {
-                return;
+            if long && self.p <= 37 && !self.exact {
+                // At this precision a long operand already rules out
+                // the fixed-width alignment kernels below.
+                if let Some((neg, n, exp)) = certified_sum_prefix(self.p, x, y) {
+                    out.coeff = Small(n);
+                    return self.finish_in(out, neg, exp, false);
+                }
+            } else {
+                let (a, b) = if x.exp > y.exp { (x, y) } else { (y, x) };
+                if self.sum_at_precision(out, a, b).is_some() {
+                    return;
+                }
             }
         }
-        if self.p <= 38
+        if !long
+            && self.p <= 38
             && x.exp != y.exp
             && x.digits().max(y.digits()) + x.exp.abs_diff(y.exp) as i64 >= 38
             && let (Some(a), Some(b)) = (x.inline(), y.inline())
