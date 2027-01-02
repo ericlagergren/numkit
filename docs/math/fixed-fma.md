@@ -95,5 +95,5 @@ wide cancellation and a distant addend.
 
 ```sh
 cargo test --locked -p numkit --no-default-features --test fixed_context_fma
-cargo test --locked -p numkit --features alloc --test workspace fixed_fma_allocates_nothing
+cargo test --locked -p numkit --all-features --test workspace fixed_fma_allocates_nothing
 ```

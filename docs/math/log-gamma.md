@@ -1,6 +1,6 @@
 # Signed log-gamma
 
-With `alloc`, [`Context::log_gamma`](../../crates/numkit/src/math/gamma/log_gamma.rs)
+With `apd`, [`Context::log_gamma`](../../crates/numkit/src/math/gamma/log_gamma.rs)
 returns `(ln|Γ(x)|, sign Γ(x))` for a decimal operand. The second component
 is an `i8`. The signs of the two components have distinct meanings.
 For example, Γ(−½) is negative and its magnitude exceeds one, so the
@@ -40,7 +40,7 @@ context traps and work exhaustion.
 
 ```sh
 python3 -B tools/log_gamma.py | diff - crates/numkit/tests/log_gamma.txt
-cargo test --locked --features alloc --test log_gamma --test gamma
+cargo test --locked --features apd --test log_gamma --test gamma
 ```
 
 ## Directed logarithms on BID and DPD words

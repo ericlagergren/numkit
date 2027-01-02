@@ -1,6 +1,6 @@
 # Exact real algebraic numbers
 
-With `alloc`, [`AlgebraicReal`](../../crates/numkit/src/polynomial/rational/sturm/algebraic.rs)
+With `poly`, [`AlgebraicReal`](../../crates/numkit/src/polynomial/rational/sturm/algebraic.rs)
 stores a rational polynomial and a closed rational interval that
 contains exactly one distinct real root. The polynomial can have
 repeated factors and roots outside that interval. A rational number
@@ -101,7 +101,7 @@ The [radical tests](../../crates/numkit/tests/algebraic_surds.rs)
 cover equivalent bases, cancellation, closely spaced roots and
 repeated factors. The [biquadratic tests](../../crates/numkit/tests/biquadratic.rs)
 check the selected roots against stored FLINT bounds. Run both with
-`cargo test --locked -p numkit --features alloc --test algebraic_surds --test biquadratic`.
+`cargo test --locked -p numkit --features poly --test algebraic_surds --test biquadratic`.
 
 ## Choosing and refining a root
 
@@ -217,7 +217,7 @@ and returns a quiet NaN. Finite contexts continue with the decimal
 grid at the requested precision. The [tests](../../crates/numkit/tests/algebraic_decimal.rs)
 cover all rounding modes, hidden rationals, exact ties, irrational
 neighbors, subnormal rounding and directed cuts through 1,250 digits. Run them with
-`cargo test --locked -p numkit --features alloc --test algebraic_decimal`.
+`cargo test --locked -p numkit --features poly --test algebraic_decimal`.
 
 ## Equality and bounded ordering
 
@@ -287,7 +287,7 @@ least binary64 subnormal fits in 1,076 bits.
 [Tests](../../crates/numkit/tests/algebraic_binary.rs) include irrational
 roots on opposite sides of a midpoint, rational roots hidden inside
 cubics, and both signs at the limits of each format. Run them with
-`cargo test --locked -p numkit --features alloc --test algebraic_binary`.
+`cargo test --locked -p numkit --features poly --test algebraic_binary`.
 The library tests in `binary::search` also check every nonnegative
 finite 16-bit encoding and its upper midpoint in both layouts.
 
@@ -429,7 +429,7 @@ so degree growth can cause `Range` even for a simple result.
 The representation requires two real algebraic inputs. It does
 not isolate complex roots from a polynomial and a region.
 Run the [tests](../../crates/numkit/tests/algebraic_complex.rs)
-with `cargo test --locked -p numkit --features alloc --test algebraic_complex`.
+with `cargo test --locked -p numkit --features poly --test algebraic_complex`.
 
 ### Independent complex projections
 
@@ -457,7 +457,7 @@ exact equality. An integer k gives the strict bounds k/10⁸⁰ and
 the committed file without external libraries.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test algebraic_complex_cuts
+cargo test --locked -p numkit --features poly --test algebraic_complex_cuts
 ```
 
 To regenerate with python-flint 0.9.0 and FLINT 3.6.0, run from
@@ -590,7 +590,7 @@ Exact Horner products and sums can have much larger rational
 components than the final value. There is
 one Horner stage per degree per enclosure and
 at most `steps` bisections. Run the [tests](../../crates/numkit/tests/algebraic_evaluate.rs)
-with `cargo test --locked -p numkit --features alloc --test algebraic_evaluate`.
+with `cargo test --locked -p numkit --features poly --test algebraic_evaluate`.
 
 ## Limits and checks
 
@@ -621,8 +621,8 @@ cover nested radicals, signed rational inputs, conjugates that
 coincide after powering and exact budget boundaries.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
-cargo test --locked -p numkit --features alloc --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
+cargo test --locked -p numkit --features poly --test algebraic_real --test sturm_counts --test rational_isolation --test rational_polynomial
+cargo test --locked -p numkit --all-features --test algebraic_arithmetic --test algebraic_powers --test polynomial_bases
 ```
 
 ## Independent algebraic comparisons
@@ -665,7 +665,7 @@ root returned by `checked_nth_root`.
 The Rust tests read the checked-in file with no external libraries.
 
 ```sh
-cargo test --locked -p numkit --features alloc --test algebraic_cuts
+cargo test --locked -p numkit --features poly --test algebraic_cuts
 ```
 
 To regenerate and independently verify the intervals, install CGAL

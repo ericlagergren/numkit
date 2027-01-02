@@ -1,6 +1,6 @@
 # Measuring and bisecting decimal intervals
 
-With `alloc`, [finite decimal interval queries](../crates/numkit/src/interval/queries.rs)
+With `apd`, [finite decimal interval queries](../crates/numkit/src/interval/queries.rs)
 use the precision and exponent range in the supplied `Context`.
 The rounding rule of each query is independent of the caller's
 rounding mode. Status flags accumulate and the trap mask is preserved.
@@ -55,5 +55,5 @@ subnormals, signed zeros, clamping, discarded endpoints and scale
 differences up to twice the global exponent limit.
 
 ```sh
-cargo test --locked --features alloc --test interval_decimal_queries --test interval_subdivision --test interval_round
+cargo test --locked --features apd --test interval_decimal_queries --test interval_subdivision --test interval_round
 ```

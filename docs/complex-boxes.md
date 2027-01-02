@@ -1,8 +1,9 @@
 # Cartesian complex enclosures
 
-With `alloc`, build a [`Complex<Ball<T>>`](../crates/numkit/src/ball/complex.rs)
-from independent real and imaginary balls. Choose `Decimal` with
-`numkit::Context` or `binary::Float` with `numkit::binary::Context`.
+Build a [`Complex<Ball<T>>`](../crates/numkit/src/ball/complex.rs)
+from independent real and imaginary balls. Enable `apd` for `Decimal`
+with `numkit::Context`, `apb` for `binary::Float` with
+`numkit::binary::Context`, or `real` for the enclosure functions.
 The precision for arithmetic and the `numkit::real` box functions counts
 significant digits in the selected radix, so 53 means 53 bits for binary.
 Each component contains every
@@ -83,7 +84,7 @@ large for the decimal exponent range. Regenerate with the
 
 ```sh
 python3 -B tools/real/argument.py > crates/numkit/tests/real/argument.txt
-cargo test --locked --features alloc --test real argument::
+cargo test --locked --features real,solve --test real argument::
 ```
 
 ## Natural logarithm
@@ -145,7 +146,7 @@ a real part near 5 × 10⁻⁵⁰¹, contact from both sides and inputs scaled b
 
 ```sh
 python3 -B tools/real/complex_log.py > crates/numkit/tests/real/complex_log.txt
-cargo test --locked --features alloc --test real complex_log::
+cargo test --locked --features real,solve --test real complex_log::
 ```
 
 ## Complex powers
@@ -205,7 +206,7 @@ and python-flint 0.9.0.
 
 ```sh
 python3 -B tools/real/complex_power.py > crates/numkit/tests/real/complex_power.txt
-cargo test --locked --features alloc --test real complex_power::
+cargo test --locked --features real,solve --test real complex_power::
 ```
 
 ## Geometry
@@ -281,7 +282,7 @@ Other cases include one-sided contact, signed zeros, an uncertain
 box covering both branch points and precision retries near ±1.
 
 ```sh
-cargo test --locked --features alloc --test real complex_inverse_sines::
+cargo test --locked --features real,solve --test real complex_inverse_sines::
 ```
 
 ## Square roots and the branch cut
@@ -346,7 +347,7 @@ of ±9 × 10¹⁷. Regenerate with the
 
 ```sh
 python3 -B tools/complex_box_sqrt.py > crates/numkit/tests/complex_box_sqrt.txt
-cargo test --locked --features alloc --test complex_box_sqrt
+cargo test --locked --features apd --test complex_box_sqrt
 ```
 
 ## Inverse tangents
@@ -396,7 +397,7 @@ of both z and its image. This supplies 59 exact inputs for both
 functions, checked at one, 16 and 60 digits.
 
 ```sh
-cargo test --locked --features alloc --test real complex_inverse_tangents::
+cargo test --locked --features real,solve --test real complex_inverse_tangents::
 ```
 
 ## Arithmetic and limits
@@ -466,7 +467,7 @@ Other checks include conjugation, parity, signed zeros, large real
 arguments and a full turn of imaginary arguments.
 
 ```sh
-cargo test --locked --features alloc --test real complex_hyperbolic::
+cargo test --locked --features real,solve --test real complex_hyperbolic::
 ```
 
 ## Entire functions
@@ -551,7 +552,7 @@ python-flint 0.9.0.
 
 ```sh
 python3 -B tools/complex_boxes.py > crates/numkit/tests/complex_boxes.txt
-cargo test --locked --features alloc --test complex_boxes
+cargo test --locked --features apd,apr --test complex_boxes
 ```
 
 The [entire function tests](../crates/numkit/tests/real/complex_functions.rs)
@@ -563,7 +564,7 @@ using the same python-flint version.
 
 ```sh
 python3 -B tools/real/complex_functions.py > crates/numkit/tests/real/complex_functions.txt
-cargo test --locked --features alloc --test real complex_functions::
+cargo test --locked --features real,solve --test real complex_functions::
 ```
 
 The [tangent tests](../crates/numkit/tests/real/complex_tangents.rs) compare
@@ -575,5 +576,5 @@ use 96 digits only. Regenerate the bounds with the
 
 ```sh
 python3 -B tools/real/complex_tangents.py > crates/numkit/tests/real/complex_tangents.txt
-cargo test --locked --features alloc --test real complex_tangents::
+cargo test --locked --features real,solve --test real complex_tangents::
 ```

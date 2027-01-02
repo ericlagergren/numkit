@@ -1,6 +1,6 @@
 # Real roots of decimal enclosures
 
-With `alloc`, [finite and extended intervals](../crates/numkit/src/interval/roots.rs)
+With `apd`, [finite and extended intervals](../crates/numkit/src/interval/roots.rs)
 and [balls](../crates/numkit/src/ball/roots.rs) with `Decimal` endpoints
 provide three methods.
 
@@ -66,5 +66,5 @@ signed limits, guard precision, ball recentering and status flags.
 
 ```sh
 python3 -B tools/decimal_roots.py | cmp - crates/numkit/tests/decimal_roots.txt
-cargo test --locked --features alloc --test interval_decimal_roots --test decimal_roots
+cargo test --locked --features apd --test interval_decimal_roots --test decimal_roots
 ```

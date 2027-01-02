@@ -200,7 +200,9 @@ impl Context {
         y: &impl Operand,
         scratch: &mut allocated!(A, Scratch),
     ) -> &'a allocated!(D, Decimal) {
-        if let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
+        // A wide product can write directly into a promoted destination.
+        if (self.p <= 38 || !matches!(out.coeff, Large(_)))
+            && let (Some(a), Some(b)) = (x.inline_decimal(), y.inline_decimal())
             && let Some(result) = self.short_product(&a, &b, None)
         {
             out.set_inline(result);

@@ -1,6 +1,6 @@
 # Real Riemann zeta
 
-With `alloc`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
+With `special`, [`Context::zeta(s)`](../../crates/numkit/src/math/zeta.rs)
 accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 ζ(0.5) is about −1.460355.
 
@@ -18,24 +18,27 @@ accepts real decimal operands. For example, ζ(2) is about 1.644934 and
 The [Bernoulli numbers](discrete.md) use B₁ = −1/2. For an exact Bernoulli
 ratio the ordinary rules for rational division apply, including
 `INVALID_OPERATION` on a repeating quotient under `Context::UNLIMITED`.
-NaNs propagate under the context rules. Unsupported precision, an exact context
-for reflection and unresolved rounding give quiet NaN with `INSUFFICIENT_STORAGE`.
+The general positive series reserves 64 digits below `Context::MAX_PRECISION`.
+NaNs propagate under the context rules. Unsupported precision, an exact
+context for reflection and unresolved rounding give a quiet NaN with
+`INSUFFICIENT_STORAGE`.
 
 ## Negative arguments
 
-For negative fractions and odd integers below −1023, put t = 1 − s and use
+For negative nonintegers and odd integers whose Bernoulli calculation
+cannot be completed, put t = 1 − s and use
 
 ```text
 ζ(s) = 2 sin(πs/2) Γ(t) ζ(t) / (2π)^t.
 ```
 
-Computing ζ(−400000001) this way avoids constructing the exact Bernoulli
-number B₄₀₀₀₀₀₀₀₂. The result is about −2.71324 × 10²⁹⁴⁷⁸³⁴²⁶⁸, finite in
-the default decimal context. The sign comes from the sine, whose argument
-is reduced before rounding so that tiny offsets from a negative even
-integer survive. For |s| ≥ 10¹⁸, the magnitude already exceeds the Decimal
-range for all nonzero results. The parity of floor(|s|/2) determines which
-way to overflow.
+For example, ζ(−1025) uses the exact ratio −B₁₀₂₆/1026. For
+ζ(−99,999,999,999,999,999) the Bernoulli index exceeds `u32` and the
+reflected value overflows positively in the default decimal context.
+The sign comes from the sine, whose argument is reduced before rounding
+so that tiny offsets from a negative even integer survive. For |s| ≥ 10¹⁸,
+the magnitude already exceeds the decimal range for all nonzero results.
+The parity of floor(|s|/2) determines the overflow sign.
 
 The computation combines log-gamma and the other factors in logarithms
 before exponentiating. It starts with 32 guard digits, retries with 64

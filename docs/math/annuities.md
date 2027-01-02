@@ -1,9 +1,9 @@
 # Ordinary annuities and annuities due
 
-
-
-The [Context methods](../../crates/finance/src/annuity.rs)
-take a rate per period, a `u32` count n and an amount. An ordinary
+Enable `numkit-finance` with the `apd` feature. Import `ContextFinance`
+for the methods on `numkit::Context`, or call the [free functions](../../crates/finance/src/annuity.rs)
+with a mutable context as their first argument. Each takes a rate per
+period, a `u32` count n and an amount. An ordinary
 annuity pays in arrears at times 1 through n. An annuity due pays in
 advance at times 0 through n−1. Both use equal payments and value them
 at the same dates. For an annuity due the last payment earns interest
@@ -27,6 +27,18 @@ requires end-of-month payments of 169.60 or start-of-month payments
 of 168.75 at five significant digits. Dividing the already rounded
 169.60 by 1.005 gives 168.76, a cent too high.
 
+```rust
+use numkit::{Context, Decimal};
+use numkit_finance::ContextFinance;
+
+let mut cx = Context::new(5)?;
+let rate = Decimal::new(5, 3);
+let principal = Decimal::from(1_000);
+assert_eq!(cx.payment(&rate, 6, &principal), Decimal::new(16960, 2));
+assert_eq!(cx.payment_due(&rate, 6, &principal), Decimal::new(16875, 2));
+# Ok::<(), numkit::InvalidContext>(())
+```
+
 The [loan example](../../crates/numkit/examples/loan.rs)
 uses a different schedule with payments of up to 175 and interest
 posted to cents each month. The annuity functions round only the
@@ -41,8 +53,9 @@ to find the payment. Moving payments one period earlier multiplies both
 F and P by B.
 For either sign of zero rate all four multipliers equal n.
 
-For nonzero r compute V = B^n using the [exact compound path](compound.md)
-when it is short enough. Then F = (V−1)/r and P = (V−1)/(rV). For an annuity
+For nonzero r compute V = B^n exactly when aligning 1 + r and raising
+it to the nth power fit the working budget. Then F = (V−1)/r and
+P = (V−1)/(rV). For an annuity
 due, replace V−1 in both formulas with B(V−1). Form products before the one
 final division. None of the intermediate powers or differences have to
 fit the destination exponent range. For one period the ordinary future

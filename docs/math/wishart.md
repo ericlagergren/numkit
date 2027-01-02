@@ -1,6 +1,6 @@
 # Wishart density and moments
 
-With `alloc`, use `Context::wishart_pdf(x, scale, df)` and
+With `special`, use `Context::wishart_pdf(x, scale, df)` and
 `Context::wishart_log_pdf(x, scale, df)`. Supply both the observation X
 and the **scale matrix** S as full symmetric positive definite matrices
 in row-major order. The dimension d follows from the number of entries.

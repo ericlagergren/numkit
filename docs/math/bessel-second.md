@@ -1,6 +1,6 @@
 # Integer-order Bessel functions of the second kind
 
-With `alloc`, [`Context::bessel_y(n,x)` and `Context::bessel_k(n,x)`](../../crates/numkit/src/math/neumann.rs)
+With `special`, [`Context::bessel_y(n,x)` and `Context::bessel_k(n,x)`](../../crates/numkit/src/math/neumann.rs)
 take an `i32` order and a decimal operand. Both return `Decimal`. At
 order zero and x = 1, Y₀ is about 0.088257 and K₀ is about 0.421024.
 
@@ -109,5 +109,5 @@ series limits. See the [generation commands](bessel.md#guard-digits-and-tail-siz
 
 ```sh
 python3 -B tools/bessel_second.py
-cargo test --locked -p numkit --features alloc --test bessel_second
+cargo test --locked -p numkit --features special --test bessel_second
 ```

@@ -114,7 +114,7 @@ encloses y(0.2) in [1.24,1.335]. The exact endpoint is 1.25.
 Subsequent passes narrow the overestimate.
 
 ```sh
-cargo test --locked --features alloc --test real picard::
+cargo test --locked --features real,solve --test real picard::
 ```
 
 ## Cover a longer interval
@@ -169,7 +169,7 @@ rejection during refinement, parameter dependence, a singular horizon
 and a stall following an accepted step.
 
 ```sh
-cargo test --locked --features alloc --test real -- adaptive_picard:: picard::
+cargo test --locked --features real,solve --test real -- adaptive_picard:: picard::
 ```
 
 ## Control the local remainder and evaluate the trajectory
@@ -241,4 +241,4 @@ number of coordinates per accepted step. Any arithmetic failure
 propagates.
 
 Run the [controlled integration tests](../../crates/numkit/tests/real/controlled_picard.rs) with
-`cargo test --locked -p numkit --features alloc --test real -- controlled_picard::`.
+`cargo test --locked -p numkit --features real,solve --test real -- controlled_picard::`.

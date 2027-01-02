@@ -48,7 +48,7 @@ and π/4 = atan(1/2) + atan(1/3) to check both tails around the formula
 boundaries and for large inputs. They cover symmetry, measurements
 across zero and exponent limits, including reciprocal underflow.
 
-Run `cargo test --locked --features alloc --test real cauchy::`.
+Run `cargo test --locked --features real,solve --test real cauchy::`.
 
 ## Inverse probabilities
 
@@ -86,4 +86,4 @@ propagate. Finite endpoints need not be adjacent.
 The [inverse tests](../../crates/numkit/tests/real/cauchy_inverse.rs) cover algebraic eighths,
 the [scalar reference table](../../crates/numkit/tests/cauchy_distribution.txt),
 tiny positive gaps from 0, 1/2 and 1, and open endpoint contacts.
-Run `cargo test --locked --features alloc --test real cauchy_inverse::`.
+Run `cargo test --locked --features real,solve --test real cauchy_inverse::`.

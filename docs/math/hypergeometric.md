@@ -1,7 +1,7 @@
 # Real hypergeometric series
 
 The [Decimal context methods](../../crates/numkit/src/math/hypergeometric.rs)
-with `alloc` take the upper parameters first, then the lower parameter c
+with `special` take the upper parameters first, then the lower parameter c
 and finally the argument x.
 
 | Method | Function | Nonterminating range |

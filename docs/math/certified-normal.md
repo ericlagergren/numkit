@@ -1,7 +1,7 @@
 # Certified Decimal standard normal probabilities
 
 These [Context methods](../../crates/numkit/src/math/certified_exp/gaussian/normal.rs)
-use `alloc`. Each successful call certifies the representation and flags
+use `apd`. Each successful call certifies the representation and flags
 for the caller's precision, rounding mode, exponent range and clamp setting.
 
 | Operation | Formula | −∞ | ±0 | +∞ |
@@ -81,5 +81,5 @@ across the subnormal threshold.
 
 ```sh
 python3 -B tools/certified_normal.py | cmp - crates/numkit/tests/certified_normal.txt
-cargo test --locked -p numkit --features alloc --test certified_normal --test certified_erf
+cargo test --locked -p numkit --features apd --test certified_normal --test certified_erf
 ```

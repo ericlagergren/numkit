@@ -1,6 +1,6 @@
 # Correct rounding of exp(x) − 1
 
-With `alloc`, [`Context::exp_m1_certified`](../../crates/numkit/src/math/certified_exp/minus_one.rs)
+With `apd`, [`Context::exp_m1_certified`](../../crates/numkit/src/math/certified_exp/minus_one.rs)
 rounds exp(x) − 1 in the caller's mode. For example, rounding 10⁻³⁰
 upward after evaluating this function at four digits gives 1.001 × 10⁻³⁰.
 Rounding exp(x) to four digits before subtracting one would lose the
@@ -88,5 +88,5 @@ large exponent gaps, repeated traps and exact contexts.
 
 ```sh
 python3 tools/certified_expm1.py > crates/numkit/tests/certified_expm1.txt
-cargo test --locked --features alloc --test certified_exp
+cargo test --locked --features apd --test certified_exp
 ```
