@@ -37,6 +37,33 @@ fn fingerprint(x: &Decimal) -> u64 {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let mut seed = args[2].parse().unwrap();
+    // Inline inputs use digit counts instead of word counts. Include
+    // both sides of the one-word quotient cutoff for each divisor size.
+    let mut inline_seed = seed;
+    for digits in [18, 19, 20, 34, 38] {
+        for p in [16, 18, 19, 20] {
+            let mut value = || {
+                text(2, &mut inline_seed)[..digits]
+                    .parse::<Decimal>()
+                    .unwrap()
+            };
+            let pairs: Vec<_> = (0..128).map(|_| (value(), value())).collect();
+            let mut ctx = Context::new(p).unwrap();
+            let (_, t) = timed(32, || {
+                for (x, y) in &pairs {
+                    black_box(ctx.div(black_box(x), black_box(y)));
+                }
+            });
+            let hash = pairs.iter().fold(0u64, |sum, (x, y)| {
+                sum.rotate_left(7) ^ fingerprint(&ctx.div(x, y))
+            });
+            println!(
+                "inline_div,{digits},{p},{:.3},{hash:x}-{:?}",
+                t / pairs.len() as f64,
+                ctx.status()
+            );
+        }
+    }
     let mut cases = Vec::new();
     for n in [
         16usize, 23, 24, 31, 32, 33, 40, 47, 48, 49, 64, 80, 95, 96, 127, 128, 160, 192, 224, 256,
