@@ -142,6 +142,36 @@ prove("decimal CRT carry accounting",
 prove("CRT splits below B squared",[digit(l,B),digit(h,B),digit(a,P),digit(c0,B),digit(c1,B),digit(k,B)],
       z.And(P*l+a+c0<B*B,P*h+c1+k<B*B))
 
+# Packed balanced transform. CRT is applied only to unwrapped coefficients.
+# m=ceil(19*limbs/16) includes any zero high digit. The final carry is
+# bounded by induction from zero, also at the last admissible width.
+D = 10**16
+limit = (P*Q-1)//(D-1)**2
+m,carry,raw=z.Ints("packed_width packed_carry packed_raw")
+prove("packed coefficient and carry headroom",
+      [1<=m,m<=limit,0<=carry,carry<=m*(D-1),0<=raw,raw<=m*(D-1)**2],
+      z.And(raw<P*Q,raw+carry<2**128,(raw+carry)/D<=m*(D-1)),"QF_LIA")
+prove("packed CRT lifts to both primes",[P*t==b-a+i*Q,digit(a,P),digit(t,Q)],
+      z.And(a+P*t-b==i*Q,0<=a+P*t,a+P*t<P*Q))
+multiple=z.Int("packed_multiple")
+prove("packed CRT unique representative",
+      [digit(x,P*Q),digit(y,P*Q),x-y==multiple*P*Q],x==y,"QF_LIA")
+# Before each append there are at most 15 pending decimal places on
+# input and 18 on output. Repacking can emit one extra zero word.
+prove("packed decimal shifts and final output length",
+      [limbs>=1,m==(19*limbs+15)/16],
+      z.And((B-1)*10**15+10**15-1<2**128,(D-1)*10**18+10**18-1<B*B,
+            2*limbs<=(32*m)/19,(32*m)/19<=2*limbs+1),"QF_LIA")
+# A cyclic length n folds only the tail h=2m-n. Its wrapped terms
+# come from the last h digits of each operand, at child degree >= h.
+u0,v0=z.Ints("packed_i packed_j")
+wrap=[m>0,n>m,h==2*m-n,h>0,0<=u0,u0<m,0<=v0,v0<m]
+prove("packed suffix contains every wrapped pair",
+      wrap+[u0+v0>=n],
+      z.And(u0>=m-h,v0>=m-h,u0+v0-n<h,u0+v0-2*(m-h)==h+u0+v0-n),"QF_LIA")
+prove("packed high window is free of cyclic aliases",
+      wrap+[u0+v0>=m,u0+v0<n],u0+v0+n>2*m-2,"QF_LIA")
+
 # Newton. H=B^h, K=B^(n-h), C=H*K, D=V*K+t. s=floor(H^2/V).
 H,K,V,t,s,c,E,D,C=z.Reals("H K V t s c E D C")
 p=[H>=B,K>=1,V>=H/B,V<H,digit(t,K),digit(c,V),s>=0,V*s+c==H*H]

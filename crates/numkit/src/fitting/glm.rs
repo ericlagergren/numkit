@@ -138,7 +138,7 @@ pub(super) fn score<const N: usize>(
     x: &[Decimal; N],
     point: &[Decimal; N],
 ) -> Result<Decimal, ConversionError> {
-    dot(cx, x.iter().zip(point))
+    dot(cx, x, point)
 }
 
 /// Use a separate exact dot product per column. Round the combined loss

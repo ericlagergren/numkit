@@ -382,6 +382,102 @@ fn products_near_exponent_limits() {
     }
 }
 
+#[test]
+fn decimal128_fused_rounding_matches_exact_integer_sum() {
+    use numkit::Scratch;
+
+    let n = ten(33);
+    let below = &n - 1u8;
+    let above = &n + 1u8;
+    let largest = ten(34) - 1u8;
+    let midpoint_factor = &n * 15u8 / 10u8;
+    let one = BigUint::from(1u8);
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    let term = |coefficient: &BigUint, exp| (false, coefficient.clone(), exp);
+    let decimal = |(neg, n, exp): &Exact| Decimal::from_parts(*neg, n.clone(), *exp).unwrap();
+
+    for (a, b, c, d) in [
+        // Severe cancellation and exact results that discard only zeros.
+        (term(&above, 0), term(&below, 0), term(&n, 33), None),
+        (
+            term(&above, 0),
+            term(&below, 0),
+            term(&n, 0),
+            Some(term(&n, 0)),
+        ),
+        (term(&n, 0), term(&n, 0), term(&n, 0), Some(term(&n, 0))),
+        // A 70-digit sum needs the largest available cut.
+        (
+            term(&largest, 1),
+            term(&largest, 0),
+            term(&largest, 0),
+            Some(term(&largest, 0)),
+        ),
+        // Perturb an exact midpoint with a tail below the accumulator.
+        (
+            term(&above, 0),
+            term(&midpoint_factor, 0),
+            term(&one, -100),
+            None,
+        ),
+        (
+            term(&above, 0),
+            term(&midpoint_factor, 0),
+            term(&n, -100),
+            Some(term(&n, 0)),
+        ),
+        (term(&largest, -100), term(&largest, 0), term(&n, 0), None),
+    ] {
+        let (x, y, z) = (decimal(&a), decimal(&b), decimal(&c));
+        let w = d.as_ref().map(decimal);
+        for mode in MODES {
+            let mut cx = Context::new(34).unwrap().with_rounding(mode);
+            for subtract in [false, true] {
+                let mut other = d.as_ref().map_or_else(|| c.clone(), |d| product(&c, d));
+                other.0 = subtract;
+                let exact = sum(&product(&a, &b), &other, mode);
+                let (want, flags) = rounded(exact, &one, 34, mode);
+                let got = if let Some(w) = &w {
+                    if subtract {
+                        cx.mul_sub_mul(&x, &y, &z, w)
+                    } else {
+                        cx.mul_add_mul(&x, &y, &z, w)
+                    }
+                } else {
+                    let z = z.clone().with_sign(subtract);
+                    let got = cx.fma(&x, &y, &z);
+                    assert_eq!(cx.clear_status(), flags);
+                    cx.fma_into_with_scratch(&mut out, &x, &y, &z, &mut scratch);
+                    assert_eq!(out.total_cmp(&got), Ordering::Equal);
+                    got
+                };
+                assert_eq!(
+                    got.total_cmp(&want),
+                    Ordering::Equal,
+                    "{got} vs {want}, {mode:?}"
+                );
+                assert_eq!(cx.clear_status(), flags);
+            }
+        }
+    }
+}
+
+#[test]
+fn decimal128_fused_handles_huge_exponent_gaps() {
+    let n = ten(33);
+    let x = Decimal::from(n.clone());
+    let tiny = Decimal::from_parts(false, n, -numkit::MAX_EXPONENT).unwrap();
+    let predecessor = Decimal::from_parts(false, ten(34) - 1u8, 32).unwrap();
+    let mut cx = Context::new(34).unwrap().with_rounding(Rounding::Floor);
+    let fma = cx.fma(&x, &x, &tiny.clone().with_sign(true));
+    assert_eq!(fma.total_cmp(&predecessor), Ordering::Equal);
+    assert_eq!(cx.clear_status(), Status::ROUNDED | Status::INEXACT);
+    let difference = cx.mul_sub_mul(&x, &x, &x, &tiny);
+    assert_eq!(difference.total_cmp(&predecessor), Ordering::Equal);
+    assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+}
+
 /// Square root with at least p + 2 digits. A final digit of one stands for
 /// the rest of an irrational root, and an exact root has the preferred exponent.
 fn root(x: &Exact, p: usize) -> Exact {
@@ -1309,45 +1405,91 @@ fn leading_products_round_like_exact_integers() {
 }
 
 #[test]
+fn leading_squares_round_like_exact_integers() {
+    let one = BigUint::from(1u8);
+    let midpoint = ten(280) * 25u8;
+    let wide = ten(1300) + ten(677) * 1205u32 + 593u32;
+    #[cfg(not(has_allocator_api))]
+    let (mut out, mut scratch) = (Decimal::ZERO, numkit::Scratch::new());
+    #[cfg(has_allocator_api)]
+    let allocator = std::alloc::System;
+    #[cfg(has_allocator_api)]
+    let (mut out, mut scratch) = (
+        Decimal::zero_in(&allocator),
+        numkit::Scratch::new_in(&allocator),
+    );
+    let cases = [
+        (&midpoint - 1u8, 2),
+        (midpoint.clone(), 2),
+        (&midpoint + 1u8, 2),
+        (midpoint, 3),
+        (ten(10_000) - 1u8, 16),
+        (wide.clone(), 37),
+        (wide.clone(), 38),
+        (wide.clone(), 209),
+        (wide.clone(), 210),
+        (wide, 1216),
+    ];
+    for (a, p) in cases {
+        let x = Decimal::from_parts(true, a.clone(), -4).unwrap();
+        let exact = (false, &a * &a, -8);
+        for mode in MODES {
+            let (want, flags) = rounded(exact.clone(), &one, p, mode);
+            let mut cx = Context::new(p).unwrap().with_rounding(mode);
+            let result = cx.mul(&x, &x);
+            assert_eq!(result.total_cmp(&want), Ordering::Equal, "p={p} {mode:?}");
+            assert_eq!(cx.clear_status(), flags);
+
+            cx.mul_into_with_scratch(&mut out, &x, &x, &mut scratch);
+            assert_eq!(out.total_cmp(&want), Ordering::Equal, "p={p} {mode:?}");
+            assert_eq!(cx.status(), flags);
+        }
+    }
+}
+
+#[test]
 fn leading_products_at_exponent_limits() {
     let mut scratch = numkit::Scratch::new();
     let mut out = Decimal::ZERO;
     let scale = ten(300);
     let b = ten(290);
     let y = Decimal::from(b.clone());
-    // The first three magnitudes straddle or hit the midpoint between
-    // the largest subnormal and the smallest normal at precision two.
-    let midpoint = &scale * 95u8;
-    let cases = [
-        (&midpoint - 1u8, -612),
-        (midpoint.clone(), -612),
-        (&midpoint + 1u8, -612),
-        (midpoint.clone(), -617),
-        (&scale * 995u32, -572),
-        (midpoint, -570),
-    ];
-    for (a, exp) in cases {
-        for neg in [false, true] {
-            let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
-            let exact = Decimal::from_parts(neg, &a * &b, exp).unwrap();
-            for mode in MODES {
-                let mut reference = Context::new(2)
-                    .unwrap()
-                    .with_exponents(-20, 20)
-                    .unwrap()
-                    .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
-                    .with_clamp(true)
-                    .with_rounding(mode);
-                let mut cx = reference;
-                let want = reference.round(&exact);
-                cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
-                assert_eq!(
-                    out.total_cmp(&want),
-                    Ordering::Equal,
-                    "{exp} {neg} {mode:?}"
-                );
-                assert_eq!(cx.status(), reference.status());
-                assert_eq!(cx.check(), reference.check());
+    for p in [2, 34] {
+        // Straddle the midpoint between the largest subnormal and the
+        // smallest normal, then check deeper underflow and overflow.
+        let exp = -610 - p as i64;
+        let midpoint = &scale * (ten(p as i64) - 5u8);
+        let cases = [
+            (&midpoint - 1u8, exp),
+            (midpoint.clone(), exp),
+            (&midpoint + 1u8, exp),
+            (midpoint.clone(), exp - 5),
+            (&scale * (ten(p as i64 + 1) - 5u8), exp + 40),
+            (midpoint, exp + 42),
+        ];
+        for (a, exp) in cases {
+            for neg in [false, true] {
+                let x = Decimal::from_parts(neg, a.clone(), exp).unwrap();
+                let exact = Decimal::from_parts(neg, &a * &b, exp).unwrap();
+                for mode in MODES {
+                    let mut reference = Context::new(p)
+                        .unwrap()
+                        .with_exponents(-20, 20)
+                        .unwrap()
+                        .with_traps(Status::INEXACT | Status::OVERFLOW | Status::UNDERFLOW)
+                        .with_clamp(true)
+                        .with_rounding(mode);
+                    let mut cx = reference;
+                    let want = reference.round(&exact);
+                    cx.mul_into_with_scratch(&mut out, &x, &y, &mut scratch);
+                    assert_eq!(
+                        out.total_cmp(&want),
+                        Ordering::Equal,
+                        "{p} {exp} {neg} {mode:?}"
+                    );
+                    assert_eq!(cx.status(), reference.status());
+                    assert_eq!(cx.check(), reference.check());
+                }
             }
         }
     }

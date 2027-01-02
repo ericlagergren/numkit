@@ -1,4 +1,6 @@
-//! Three-prime radix-2 convolution. Each input word is one decimal limb.
+//! Native decimal convolution and retained transform tables.
+
+pub(super) mod packed;
 
 include!("../convolution.rs");
 
