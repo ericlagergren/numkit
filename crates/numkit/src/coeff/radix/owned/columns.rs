@@ -701,24 +701,41 @@ impl<#[cfg(has_allocator_api)] A: Allocator + Clone> allocated!(A, Scratch) {
                 .column_exact(out, a, b, skip, places as i64)
                 .map(Candidate::Exact);
         }
-        let low_q = &q[..q.len().min(m)];
-        let product = if m > 384 && low_q.len() >= radix::KAR {
-            let size = m + low_q.len();
-            self.temp.clear();
-            self.temp.resize(size, 0);
-            let planned = self.plan(m, low_q.len());
-            radix::write_planned(
-                &mut self.temp,
-                b,
-                low_q,
-                &mut self.scratch,
-                if planned { &self.roots } else { &[] },
-            );
-            Some(&self.temp[..m])
+        let (sign, steps, side) = if places == 0
+            && (1024..=16384).contains(&m)
+            && m.is_power_of_two()
+            && (m / 3..=m).contains(&q.len())
+            && a.len() <= 2 * m
+        {
+            let z = radix::ntt::cyclic_difference(a, b, q, self.scratch.words(6 * m));
+            // The candidate bound gives |b*q-a| < (B^m-1)/2. The upper
+            // half of the cycle (including all nines) needs one more
+            // to represent the same signed difference modulo B^m.
+            if z[m - 1] >= radix::BASE / 2 {
+                update_in::<false>(z, &[], true);
+            }
+            // Subtract b*q-a from zero to decode the signed residual.
+            signed_tail(&[], b, q, 0, skip, Some(z))?
         } else {
-            None
+            let low_q = &q[..q.len().min(m)];
+            let product = if m > 384 && low_q.len() >= radix::KAR {
+                let size = m + low_q.len();
+                self.temp.clear();
+                self.temp.resize(size, 0);
+                let planned = self.plan(m, low_q.len());
+                radix::write_planned(
+                    &mut self.temp,
+                    b,
+                    low_q,
+                    &mut self.scratch,
+                    if planned { &self.roots } else { &[] },
+                );
+                Some(&self.temp[..m])
+            } else {
+                None
+            };
+            signed_tail(a, b, q, places, skip, product)?
         };
-        let (sign, steps, side) = signed_tail(a, b, q, places, skip, product)?;
         if sign == Ordering::Equal {
             let zeros = radix::trailing(q, places);
             super::truncate(out, 19 * skip + zeros);

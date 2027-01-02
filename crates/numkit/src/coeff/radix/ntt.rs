@@ -411,3 +411,74 @@ fn middle_transform_boundaries() {
         assert!(middle_len(k.div_ceil(2)) <= middle_len(k) / 2);
     }
 }
+
+/// Compute q*b-a modulo B^n-1, with no high-product repair. Accept both
+/// zero representations.
+pub(super) fn cyclic_difference<'a>(
+    a: &[u64],
+    b: &[u64],
+    q: &[u64],
+    s: &'a mut [u64],
+) -> &'a mut [u64] {
+    let n = b.len();
+    debug_assert!(
+        n.is_power_of_two() && (2..=LIMIT).contains(&n) && q.len() <= n && a.len() <= 2 * n
+    );
+    debug_assert_eq!(s.len(), 6 * n);
+    let (z, s) = s.split_at_mut(n);
+    let (second, s) = s.split_at_mut(n);
+    let (third, s) = s.split_at_mut(n);
+    let (x, s) = s.split_at_mut(n);
+    let (y, w) = s.split_at_mut(n);
+    fn run<const M: u64, const G: u64>(
+        out: &mut [u64],
+        b: &[u64],
+        q: &[u64],
+        x: &mut [u64],
+        y: &mut [u64],
+        w: &mut [u64],
+    ) {
+        table::<M, G>(w);
+        spectrum::<M>(b, x, w);
+        spectrum::<M>(q, y, w);
+        finish_window::<M, false>(out, 0, x, y, w);
+    }
+    run::<P, 3>(z, b, q, x, y, w);
+    run::<Q, 19>(second, b, q, x, y, w);
+    run::<R, 3>(third, b, q, x, y, w);
+    let (hi, lo) = reconstruct_window(z, second, third);
+    // B^n = 1 mod B^n-1. The final carry fits two words.
+    if super::update::<false>(z, &[lo, hi]) {
+        let overflow = super::update_in::<false>(z, &[], true);
+        debug_assert!(!overflow);
+    }
+    for block in a.chunks(n) {
+        if super::update::<true>(z, block) {
+            let under = super::update_in::<true>(z, &[], true);
+            debug_assert!(!under);
+        }
+    }
+    z
+}
+
+#[test]
+fn cyclic_difference_wraps_both_blocks() {
+    const N: usize = 32;
+    const NINES: u64 = super::BASE - 1;
+    let mut work = [0; 6 * N];
+    let b = [NINES; N];
+    // b = B^N - 1. Subtract 2*b and its neighbors as two blocks.
+    let mut a = [NINES; N + 1];
+    a[N] = 1;
+    a[0] = NINES - 1;
+    let exact = cyclic_difference(&a, &b, &[2], &mut work);
+    assert!(exact == [0; N] || exact == [NINES; N]);
+    a[0] -= 1;
+    let mut plus = [0; N];
+    plus[0] = 1;
+    assert_eq!(cyclic_difference(&a, &b, &[2], &mut work), plus);
+    a[0] += 2;
+    let mut minus = [NINES; N];
+    minus[0] -= 1;
+    assert_eq!(cyclic_difference(&a, &b, &[2], &mut work), minus);
+}
