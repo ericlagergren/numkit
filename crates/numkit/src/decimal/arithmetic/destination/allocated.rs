@@ -642,12 +642,20 @@ impl Context {
             return None;
         }
         let subtract = neg != z.neg;
-        // When wide output needs much of both inputs, retrying a leading
-        // product is costly. Leading digits can predict deep cancellation.
-        // This check only selects the exact fallback.
-        if subtract && p >= 200 && dx.max(dy) <= 2 * p as i64 {
+        // When a wide result needs much of both factors, avoid paying for
+        // a prefix twice under deep cancellation. For longer inputs, also
+        // screen possible exact opposites at the product's quantum. Their
+        // low words must agree modulo the radix. A match only selects the
+        // leading-digit test, which in turn can only select exact FMA.
+        if subtract && p >= 200 {
             let scale = dx + dy - dz - gap;
-            if (-1..=2).contains(&scale) {
+            if (-1..=2).contains(&scale)
+                && (dx.max(dy) <= 2 * p as i64
+                    || (gap == 0
+                        && u128::from(*x.limbs.first()?) * u128::from(*y.limbs.first()?)
+                            % 10u128.pow(19)
+                            == u128::from(*z.limbs.first()?)))
+            {
                 let a = x.leading_digits(dx, false)? / 100;
                 let b = y.leading_digits(dy, false)? / 100;
                 let c = z.leading_digits(dz, false)? / 100;
@@ -732,6 +740,7 @@ impl Context {
             return out.set_inline(result);
         } else if !self.exact
             && let Some(v) = z
+            && (x.small.is_none() || y.small.is_none())
             && self.try_high_fma(out, x, y, v, scratch).is_some()
         {
             return;
