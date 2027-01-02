@@ -8,6 +8,30 @@ use super::{Allocator, DecimalAllocator};
 use super::{Context, Decimal, Large, Rounding, Scratch, Small};
 use crate::{Coeff, Kind, Operand, Status, traits::number::DecimalRef};
 
+/// The least scale that supplies the divisor's uncancelled twos and fives.
+/// The low word gives each valuation exactly below 19 because all higher
+/// words are multiples of 10^19. The numerator only needs that many factors.
+fn minimum_termination_scale(mut dividend_low: u64, mut divisor_low: u64) -> Option<i64> {
+    let twos = divisor_low.trailing_zeros();
+    if twos >= 19 {
+        return None;
+    }
+    let twos = twos.saturating_sub(dividend_low.trailing_zeros());
+    let mut fives = 0;
+    while divisor_low.is_multiple_of(5) {
+        fives += 1;
+        if fives == 19 {
+            return None;
+        }
+        divisor_low /= 5;
+    }
+    while fives > 0 && dividend_low.is_multiple_of(5) {
+        fives -= 1;
+        dividend_low /= 5;
+    }
+    Some(i64::from(twos.max(fives)))
+}
+
 impl DecimalRef<'_> {
     /// Count significant digits of a canonical magnitude.
     const fn digits(self) -> i64 {
@@ -671,8 +695,22 @@ impl Context {
             out.coeff = q;
             return self.finish_in(out, neg, exp - shift, true);
         }
+        let probe_termination = self.exact || shift > bound;
+        let minimum_places =
+            if probe_termination && let (Some(&low_a), Some(&low_b)) = (a.first(), b.first()) {
+                minimum_termination_scale(low_a, low_b)
+            } else {
+                None
+            };
         // An integer quotient in a wide context needs no scale expansion.
-        if self.p >= 128 && y.small.is_none() && a.len() >= b.len() {
+        // A negative shift already discards digits in a rounded context.
+        // A certified scale covers the integer probe or rules out an integer.
+        if self.p >= 128
+            && (shift >= 0 || self.exact)
+            && y.small.is_none()
+            && a.len() >= b.len()
+            && minimum_places.is_none()
+        {
             let (q, sticky, _) = scratch.write_quotient(&mut words, a, b, 0);
             if !sticky {
                 out.coeff = q;
@@ -682,20 +720,25 @@ impl Context {
                 words = w;
             }
         }
-        if self.exact || shift > bound {
-            let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, bound);
-            if !sticky {
-                // As in exact_ratio, the divisor already supplies every
-                // factor behind these places, so no budget applies.
-                let places = bound - removed as i64;
-                out.coeff = q;
-                return self.finish_in(out, neg, exp - places, false);
+        if probe_termination {
+            let scale = minimum_places.unwrap_or(bound);
+            // A positive scaled dividend smaller than the divisor has a
+            // nonzero remainder. The kernel requires at least its width.
+            if x.digits() + scale >= y.digits() {
+                let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, scale);
+                if !sticky {
+                    // As in exact_ratio, the divisor already supplies every
+                    // factor behind these places, so no budget applies.
+                    let places = scale - removed as i64;
+                    out.coeff = q;
+                    return self.finish_in(out, neg, exp - places, false);
+                }
+                if let Large(w) = q {
+                    words = w;
+                }
             }
             if self.exact {
                 return self.invalid_in(out);
-            }
-            if let Large(w) = q {
-                words = w;
             }
         }
         let (q, sticky, removed) = scratch.write_quotient(&mut words, a, b, shift);
@@ -764,5 +807,26 @@ impl Context {
         }
         self.flags |= Status::DIVISION_IMPOSSIBLE;
         self.invalid_in(out);
+    }
+}
+
+#[test]
+fn low_words_certify_termination_scale() {
+    for (a, b, want) in [
+        (11, 7, Some(0)),
+        (2, 40, Some(2)),
+        (10, 40, Some(2)),
+        (12, 125, Some(3)),
+        (25, 125, Some(1)),
+        (0, 40, Some(0)),
+        (1, 1 << 18, Some(18)),
+        (1, 1 << 19, None),
+        (1, 1 << 20, None),
+        (1, 5u64.pow(18), Some(18)),
+        (1, 5u64.pow(19), None),
+        (1, 5u64.pow(20), None),
+        (1, 0, None),
+    ] {
+        assert_eq!(minimum_termination_scale(a, b), want, "{a} / {b}");
     }
 }
