@@ -79,6 +79,13 @@ canonical unit twiddle 4611685941117976577
 Lucas certificate and 27 transform orders 4611685941117976577
 Montgomery cancellation 4611685941117976577
 Montgomery headroom and one reduction
+lazy Montgomery range for pointwise
+lazy Montgomery range for twiddle and final scale
+forward butterfly and inverse unit stage headroom
+forward unit sum range and congruence
+forward unit difference range and congruence
+inverse butterfly bounds after one reduction
+one correction returns a canonical residue
 DIF even and odd decomposition
 DIT conjugate-index butterfly
 geometric sum doubling
@@ -110,6 +117,13 @@ erf tail fits one working unit
 erf term monotonicity in square
 erf split staged floor
 erf split floor and upper tail allowance
+[gaussian_refinement.py]
+Gaussian initial working width fits the context
+Gaussian doubling advances to capacity
+Gaussian inverse seed capacity is exactly the forward grid capacity
+Gaussian grid offsets and coefficient width fit the target word
+Gaussian half-ratio recurrence decreases the upper integer term
+Gaussian central stop encloses the remaining geometric tail
 [log_burst.py]
 log burst nested prefix monotonicity
 log burst quotient identity
@@ -216,6 +230,10 @@ fused column fits the same accumulator
 complemented subtraction recurrence
 final column permits a full radix borrow
 full borrow skips one limb
+[radix_high.py]
+flat omitted diagonal induction
+flat carry budget fits two guard words
+flat guard equality excludes a carry
 [radix_large.py]
 Toom evaluations fit h+1 limbs
 Toom sign handling and 2h+2 capacity
@@ -246,6 +264,12 @@ CRT range
 CRT uniqueness after coprime lifts
 decimal CRT carry accounting
 CRT splits below B squared
+packed coefficient and carry headroom
+packed CRT lifts to both primes
+packed CRT unique representative
+packed decimal shifts and final output length
+packed suffix contains every wrapped pair
+packed high window is free of cyclic aliases
 prefix reciprocal size
 signed Newton residual identity
 signed Newton residual capacity

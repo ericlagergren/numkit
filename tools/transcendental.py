@@ -26,14 +26,14 @@ def set_decimal(x, value, direction):
         raise ValueError(f"invalid MPFR input {value!r}")
 
 
-def endpoint(op, x, direction):
+def endpoint(op, x, direction, *, bits=1024, places=160):
     """Round outwards at both the binary and decimal conversions."""
     y = Real()
-    lib.mpfr_init2(c.byref(y), 1024)
+    lib.mpfr_init2(c.byref(y), bits)
     try:
         if op.startswith("atan2/"):
             other = Real()
-            lib.mpfr_init2(c.byref(other), 1024)
+            lib.mpfr_init2(c.byref(other), bits)
             try:
                 set_decimal(other, op.split("/")[1], DOWN)
                 lib.mpfr_atan2(c.byref(y), c.byref(x), c.byref(other), direction)
@@ -43,11 +43,11 @@ def endpoint(op, x, direction):
             getattr(lib, "mpfr_" + op)(c.byref(y), c.byref(x), direction)
         if not lib.mpfr_number_p(c.byref(y)):
             raise ArithmeticError(f"nonfinite MPFR result for {op}")
-        digits = c.create_string_buffer(170)
+        digits = c.create_string_buffer(places + 2)
         exponent = c.c_long()
-        lib.mpfr_get_str(digits, c.byref(exponent), 10, 160, c.byref(y), direction)
+        lib.mpfr_get_str(digits, c.byref(exponent), 10, places, c.byref(y), direction)
         raw = digits.value.decode()
-        return d.Decimal(f"{raw}E{exponent.value - 160}")
+        return d.Decimal(f"{raw}E{exponent.value - places}")
     finally:
         lib.mpfr_clear(c.byref(y))
 

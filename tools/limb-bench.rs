@@ -106,7 +106,7 @@ fn main() {
     }
     for n in [
         3, 6, 11, 27, 53, 106, 264, 512, 1023, 1024, 1025, 1040, 1041, 2048, 2049, 2064, 2065,
-        4096, 5264,
+        4095, 4096, 4097, 5264, 8192, 16384,
     ] {
         rounded(n, n, &mut seed);
     }
@@ -140,9 +140,11 @@ fn rounded(n: usize, m: usize, seed: &mut u64) {
     );
 
     if n == m {
+        let mut exact = Context::UNLIMITED;
         for (name, a) in [
-            ("div_exact", Context::UNLIMITED.mul(&y, &Decimal::from(13))),
-            ("div_near", Context::UNLIMITED.sub(&y, &Decimal::ONE)),
+            ("div_exact", exact.mul(&y, &Decimal::from(13))),
+            ("div_above", exact.add(&y, &Decimal::ONE)),
+            ("div_near", exact.sub(&y, &Decimal::ONE)),
         ] {
             let (q, t) = timed(count, || c.div(black_box(&a), black_box(&y)));
             println!(
