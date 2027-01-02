@@ -85,6 +85,12 @@ const fn convolution<const M: u64, const G: u64, const SQUARE: bool>(
 /// Mixed-radix reconstruction folded into the local carry pass.
 /// The coefficient is a + P*(t + Q*u), never materialized as a 192-bit integer.
 const fn reconstruct(z: &mut [u64], b: &[u64], c: &[u64]) {
+    let (hi, lo) = reconstruct_window(z, b, c);
+    debug_assert!(hi == 0 && lo == 0);
+}
+
+/// Normalize a possibly open product window from an initial carry of zero.
+const fn reconstruct_window(z: &mut [u64], b: &[u64], c: &[u64]) -> (u64, u64) {
     /// Scaled inverse of P modulo Q.
     const IP: u64 = scaled(pow(P, Q - 2, Q), Q);
     /// Scaled inverse of PQ modulo R.
@@ -104,7 +110,7 @@ const fn reconstruct(z: &mut [u64], b: &[u64], c: &[u64]) {
         (hi, lo) = split(P as u128 * h as u128 + hi as u128 + carry as u128);
         i += 1;
     }
-    debug_assert!(hi == 0 && lo == 0);
+    (hi, lo)
 }
 
 /// Compute the three residues and reconstruct a double-width product.

@@ -123,7 +123,7 @@ fn columns_wider_than_the_divisor() {
 
     let mut scratch = Scratch::new();
     let mut out = Decimal::ZERO;
-    for (width, p) in [(39, 113), (57, 114), (4096, 8192)] {
+    for (width, p) in [(39, 113), (57, 114), (4096, 8192), (9723, 19456)] {
         let d = ten(width) * 3u8 + ten(width / 2) * 7u8 + 31u8;
         let y = Decimal::from(d.clone());
         for n in [&d / 3u8, &d * 13u8, &d + 1u8, &d * 2u8] {
@@ -156,6 +156,40 @@ fn columns_wider_than_the_divisor() {
     c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
     assert_eq!(out.total_cmp(&"0.008".parse().unwrap()), Ordering::Equal);
     assert_eq!(c.status(), Status::EMPTY);
+}
+
+#[test]
+fn column_windows_at_transform_edges() {
+    use numkit::Scratch;
+    let mut scratch = Scratch::new();
+    let mut out = Decimal::ZERO;
+    for k in [1023usize, 1024, 1025, 1040, 1041, 2048, 2049, 1024] {
+        let p = 19 * k;
+        let mut state = 0x13496f0b81u64;
+        let mut number = || {
+            let words: Vec<_> = (0..k + 1)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    1_000_000_000_000_000_000 + state % 9_000_000_000_000_000_000
+                })
+                .collect();
+            Decimal::from_decimal_limbs(false, &words, 0).unwrap()
+        };
+        let x = number();
+        let y = number();
+        let n = x.coefficient();
+        let d = y.coefficient();
+        let shift = p - usize::from(n >= d);
+        let scaled = n * ten(shift as i64);
+        assert_ne!(&scaled % &d, BigUint::ZERO);
+        let want = Decimal::from_parts(false, scaled / &d, -(shift as i64)).unwrap();
+        let mut c = Context::new(p).unwrap().with_rounding(Rounding::Down);
+        c.div_into_with_scratch(&mut out, &x, &y, &mut scratch);
+        assert_eq!(out.total_cmp(&want), Ordering::Equal, "{k}");
+        assert_eq!(c.status(), Status::ROUNDED | Status::INEXACT);
+    }
 }
 
 /// Exact sum with the preferred exponent.

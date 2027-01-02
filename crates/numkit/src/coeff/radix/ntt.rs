@@ -167,3 +167,128 @@ pub(super) fn balanced(z: &mut [u64], a: &[u64], b: &[u64], roots: &[u64], s: &m
         debug_assert!(!carry);
     }
 }
+
+/// Removing at most 17 words keeps the edge repair small at each split.
+pub(super) const fn middle_len(k: usize) -> usize {
+    let n = k.next_power_of_two();
+    if n >= 2048 && k <= n / 2 + 16 {
+        n / 2
+    } else {
+        n
+    }
+}
+
+/// Carry a triangular correction into one limb beyond its last coefficient.
+/// The coefficient lengths descend from s to 1. An incoming carry at a
+/// column of length c is at most (c+1)*(B-1), so the final carry is below B.
+fn middle_edge(out: &mut [u64], a: &[u64], edge: &[u64]) {
+    let mut carry = 0u128;
+    for (digit, count) in out.iter_mut().zip((1..=edge.len()).rev()) {
+        let mut sum = carry;
+        let mut wraps = 0;
+        for (&x, &y) in a[a.len() - count..].iter().zip(&edge[..count]) {
+            let (next, over) = sum.overflowing_add(u128::from(x) * u128::from(y));
+            sum = next;
+            wraps += u64::from(over);
+        }
+        (carry, *digit) = super::column_split(wraps, sum);
+    }
+    out[edge.len()] = carry as u64;
+}
+
+/// Write the middle band, ignoring the carry into the first coefficient.
+/// The divisor words are most significant first. All three transforms
+/// consume the same scratch, one prime at a time.
+pub(super) fn middle(out: &mut [u64], a: &[u64], d: &[u64], roots: &[u64], work: &mut [u64]) {
+    let k = d.len() - 1;
+    let n = middle_len(k);
+    let (second, work) = work.split_at_mut(out.len());
+    let (third, work) = work.split_at_mut(out.len());
+    let (x, work) = work.split_at_mut(n);
+    let (y, tmp) = work.split_at_mut(n);
+    let omitted = d.len().saturating_sub(n);
+    let lo = a.len() - 1 - omitted;
+    let b = &d[..d.len() - omitted];
+    fn one<const M: u64>(
+        out: &mut [u64],
+        lo: usize,
+        a: &[u64],
+        b: &[u64],
+        x: &mut [u64],
+        y: &mut [u64],
+        t: &[u64],
+    ) {
+        spectrum::<M>(a, x, t);
+        for (dst, &v) in y.iter_mut().zip(b.iter().rev()) {
+            *dst = reduce_word::<M>(v);
+        }
+        y[b.len()..].fill(0);
+        transform::<M, false>(y, t);
+        finish_window::<M, false>(out, lo, x, y, t);
+    }
+    if roots.is_empty() {
+        // Share one table between primes. No new long-lived plan is
+        // needed for division, even with a retained Scratch.
+        let t = &mut tmp[..n];
+        table::<P, 3>(t);
+        one::<P>(out, lo, a, b, x, y, t);
+        table::<Q, 19>(t);
+        one::<Q>(second, lo, a, b, x, y, t);
+        table::<R, 3>(t);
+        one::<R>(third, lo, a, b, x, y, t);
+    } else {
+        let stride = roots.len() / 3;
+        one::<P>(out, lo, a, b, x, y, roots);
+        one::<Q>(second, lo, a, b, x, y, &roots[stride..]);
+        one::<R>(third, lo, a, b, x, y, &roots[stride * 2..]);
+    }
+    let _ = reconstruct_window(out, second, third);
+    if omitted != 0 {
+        // Dropping s low words shifts [h-1,k] to [h-1-s,n-1].
+        // At offset j < s, the cyclic alias pairs the top s-j words of
+        // a with d[..s-j]. The missing terms pair the same words with
+        // d[n..d.len()-j]. Neither correction reaches later coefficients.
+        // CRT gives the exact unsigned cyclic sums. Carry out may be
+        // dropped because we only need the band modulo B^out.len().
+        let edge = &mut second[..omitted + 1];
+        middle_edge(edge, a, &d[..omitted]);
+        super::update::<true>(out, edge);
+        middle_edge(edge, a, &d[n..]);
+        super::update::<false>(out, edge);
+    }
+}
+
+/// Compare the repaired and full-size transforms with open schoolbook columns.
+#[test]
+fn middle_repairs_small_overhangs() {
+    use num_bigint::BigUint;
+
+    let mut roots = vec![0; 3 * 2048];
+    prepare(&mut roots);
+    let base = super::B as u64;
+    for extra in [0, 1, 2, 4, 8, 16, 17] {
+        let k = 1024usize + extra;
+        let h = k.div_ceil(2);
+        let a: Vec<_> = (0..h).map(|i| base - 1 - i as u64).collect();
+        let d: Vec<_> = (0..=k).map(|i| base - 1 - (i as u64) * 59).collect();
+        let width = k - h + 2;
+        let n = middle_len(k);
+        assert_eq!(n, if extra <= 16 { 1024 } else { 2048 });
+        let mut work = vec![u64::MAX; 2 * (width + n)];
+        let mut got = vec![0; width];
+        middle(&mut got, &a, &d, &roots, &mut work);
+        work.resize(work.len() + n, 0);
+        let mut streamed = vec![0; width];
+        middle(&mut streamed, &a, &d, &[], &mut work);
+        assert_eq!(got, streamed);
+
+        let mut sum = BigUint::ZERO;
+        for (j, digit) in ((h - 1)..=k).zip(got) {
+            for (&x, &y) in a.iter().zip(&d[k - j..]) {
+                sum += u128::from(x) * u128::from(y);
+            }
+            assert_eq!(&sum % base, BigUint::from(digit), "k={k}, j={j}");
+            sum /= base;
+        }
+    }
+}
