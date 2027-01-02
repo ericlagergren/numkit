@@ -296,6 +296,69 @@ fn exact_division_needs_no_padding() {
 }
 
 #[test]
+fn same_exponent_sums_carry_into_third_and_fourth_words() {
+    const NINES: u64 = 9_999_999_999_999_999_999;
+    let mut ctx = Context::new(60).unwrap();
+    let mut out = Decimal::ZERO;
+    let unit = Decimal::new(1, 2);
+    for (top, words) in [(4, &[0, 0, 5][..]), (NINES, &[0, 0, 0, 1][..])] {
+        let x = Decimal::from_decimal_limbs(false, &[NINES, NINES, top], -2).unwrap();
+        let expected = Decimal::from_decimal_limbs(false, words, -2).unwrap();
+        for (a, b) in [(&x, &unit), (&unit, &x)] {
+            assert!(ctx.add_into(&mut out, a, b).total_cmp(&expected).is_eq());
+        }
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_differences_follow_magnitude_and_preserve_zero_sign() {
+    let lower = Decimal::from_decimal_limbs(false, &[1, 0, 4], -2).unwrap();
+    let higher = Decimal::from_decimal_limbs(false, &[0, 0, 5], -2).unwrap();
+    let magnitude = Decimal::new(10_i128.pow(38) - 1, 2);
+    let mut out = Decimal::ZERO;
+    for mode in [Rounding::HalfEven, Rounding::Floor] {
+        let mut ctx = Context::new(60).unwrap().with_rounding(mode);
+        assert!(
+            ctx.sub_into(&mut out, &lower, &higher)
+                .total_cmp(&-&magnitude)
+                .is_eq()
+        );
+        assert!(
+            ctx.add_into(&mut out, &-&lower, &higher)
+                .total_cmp(&magnitude)
+                .is_eq()
+        );
+        let zero = Decimal::new(0, 2).with_sign(mode == Rounding::Floor);
+        assert!(
+            ctx.sub_into(&mut out, &higher, &higher)
+                .total_cmp(&zero)
+                .is_eq()
+        );
+        assert!(ctx.status().is_empty());
+    }
+}
+
+#[test]
+fn same_exponent_sum_rounds_a_four_word_carry() {
+    let x = Decimal::from_decimal_limbs(false, &[9_999_999_999_999_999_999; 3], -2).unwrap();
+    let mut out = Decimal::ZERO;
+    let rounded = Status::ROUNDED;
+    let inexact = rounded | Status::INEXACT;
+    for (addend, mode, low, flags) in [
+        (1, Rounding::HalfEven, 0, rounded),
+        (6, Rounding::HalfEven, 0, inexact),
+        (6, Rounding::HalfUp, 1, inexact),
+    ] {
+        let mut ctx = Context::new(57).unwrap().with_rounding(mode);
+        let expected = Decimal::from_decimal_limbs(false, &[low, 0, 10u64.pow(18)], -1).unwrap();
+        ctx.add_into(&mut out, &x, &Decimal::new(addend, 2));
+        assert!(out.total_cmp(&expected).is_eq());
+        assert_eq!(ctx.status(), flags);
+    }
+}
+
+#[test]
 fn wide_product_and_exact_quotient_cross_inline_boundary() {
     let two = Decimal::from(2);
     let mut product = Decimal::ZERO;

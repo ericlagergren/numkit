@@ -63,6 +63,84 @@ fn decimal_contract_grid() -> Test {
 }
 
 #[test]
+fn inline_exact_arithmetic_preserves_quantum_and_status() -> Test {
+    let mut cx = Context::new(2)?
+        .with_exponents(-2, 2)?
+        .with_clamp(true)
+        .with_rounding(Rounding::Floor);
+    cx.raise(Status::DIVISION_BY_ZERO);
+    let a = Decimal::new(24, 2);
+    let b = Decimal::new(12, 2);
+    for (result, expected) in [
+        (cx.add(&a, &b), Decimal::new(36, 2)),
+        (cx.sub(&a, &a), Decimal::new(0, 2).with_sign(true)),
+        (cx.mul(&a, &Decimal::from(-2)), Decimal::new(-48, 2)),
+        (
+            cx.div(&Decimal::new(120, 2), &Decimal::new(-4, 1)),
+            Decimal::new(-30, 1),
+        ),
+    ] {
+        assert!(
+            result.total_cmp(&expected).is_eq(),
+            "{result} != {expected}"
+        );
+    }
+    assert_eq!(cx.status(), Status::DIVISION_BY_ZERO);
+    Ok(())
+}
+
+#[test]
+fn inline_arithmetic_obeys_rounding_and_exponent_limits() -> Test {
+    let mut cx = Context::new(2)?.with_exponents(-2, 2)?.with_clamp(true);
+    let sum = cx.add(&Decimal::from(50), &Decimal::from(50));
+    assert!(sum.total_cmp(&Decimal::new(10, -1)).is_eq());
+    assert_eq!(cx.clear_status(), Status::ROUNDED);
+
+    let product = cx.mul(&Decimal::new(1, 3), &Decimal::from(2));
+    assert!(product.total_cmp(&Decimal::new(2, 3)).is_eq());
+    assert_eq!(cx.clear_status(), Status::SUBNORMAL);
+
+    let quotient = cx.div(&Decimal::new(60, -2), &Decimal::from(10));
+    assert!(quotient.total_cmp(&Decimal::new(60, -1)).is_eq());
+    assert_eq!(cx.clear_status(), Status::CLAMPED);
+
+    let quotient = cx.div(&Decimal::from(-1250), &Decimal::from(10));
+    assert!(quotient.total_cmp(&Decimal::new(-12, -1)).is_eq());
+    assert_eq!(cx.status(), Status::ROUNDED | Status::INEXACT);
+    Ok(())
+}
+
+#[test]
+fn inline_carry_rounds_once_and_preserves_flags() -> Test {
+    for precision in [1, 2, 16, 34, 37] {
+        let edge = 10u128.pow(precision as u32 + 1);
+        for sign in [false, true] {
+            for n in [edge - 10, edge - 6, edge - 5, edge - 1, edge] {
+                let exact = Decimal::from(n).with_sign(sign);
+                let a = Decimal::from(n / 2).with_sign(sign);
+                let b = Decimal::from(n - n / 2).with_sign(sign);
+                for mode in [
+                    Rounding::HalfEven,
+                    Rounding::HalfDown,
+                    Rounding::Floor,
+                    Rounding::Ceiling,
+                    Rounding::ZeroFiveUp,
+                ] {
+                    let mut cx = Context::new(precision)?.with_rounding(mode);
+                    cx.raise(Status::LOST_DIGITS);
+                    let mut reference = cx;
+                    let expected = reference.round(&exact);
+                    let sum = cx.add(&a, &b);
+                    assert!(sum.total_cmp(&expected).is_eq(), "{n} {precision} {mode:?}");
+                    assert_eq!(cx.status(), reference.status());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn finish_coefficient_handles_extreme_exponents() -> Test {
     for (mode, overflow, underflow) in [
         (Rounding::HalfEven, [true, true], [false, false]),
