@@ -2,11 +2,17 @@
 
 use core::cmp::Ordering;
 
-use super::{argument, positive, project, restore, root_two, square_floor};
+use super::{argument, grid_fits, next_width, positive, project, restore, root_two, square_floor};
 use crate::{Context, Decimal, Small, Status};
 
 /// A seed of d places needs a 2(d+48) place forward verification.
-const SEED: usize = Context::MAX_PRECISION / 2 - 48;
+const MAX_SEED: usize = Context::MAX_PRECISION / 2 - 48;
+
+/// Check the verification grid before allocating a seed or running probes.
+fn forward_width(digits: usize) -> Option<usize> {
+    let w = digits.checked_add(48)?.checked_mul(2)?;
+    grid_fits(w).then_some(w)
+}
 
 /// Map a caller's argument to a positive inverse error function.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,13 +141,7 @@ impl Target {
 
     /// Verify both endpoints independently, then enclose the requested
     /// signed value before any destination rounding.
-    fn bracket(&self, digits: usize) -> Option<(Decimal, Decimal)> {
-        let w = 2 * (digits + 48);
-        // Sampling can request a bracket without a destination context.
-        // Probe the working grid before trying to allocate the seed.
-        if !crate::coeff::fits(w as u64) {
-            return None;
-        }
+    fn bracket(&self, digits: usize, w: usize) -> Option<(Decimal, Decimal)> {
         let (mut lo, mut hi) = self.candidates(digits)?;
         if !self.separated(&lo, true, w)? || !self.separated(&hi, false, w)? {
             return None;
@@ -200,21 +200,27 @@ fn special(cx: &mut Context, x: &Decimal, op: Inverse) -> Option<Decimal> {
 impl Context {
     /// Maximum seed width for a pair of directed Gaussian forward checks.
     #[cfg(feature = "stats")]
-    pub(crate) const MAX_GAUSSIAN_SEED: usize = SEED;
+    pub(crate) const MAX_GAUSSIAN_SEED: usize = MAX_SEED;
 
     /// One verified inverse bracket for a probability strictly below 1/2.
     /// An inconclusive seed or either failed forward test requires refinement.
     #[cfg(feature = "stats")]
     pub(crate) fn lower_normal_bracket(p: &Decimal, digits: usize) -> Option<(Decimal, Decimal)> {
-        if !(1..=SEED).contains(&digits) || !(p > &Decimal::ZERO && p < &Decimal::new(5, 1)) {
+        if digits == 0 || !(p > &Decimal::ZERO && p < &Decimal::new(5, 1)) {
             return None;
         }
-        reduce(p, Inverse::Normal)?.bracket(digits)
+        let w = forward_width(digits)?;
+        reduce(p, Inverse::Normal)?.bracket(digits, w)
     }
 
     /// Correctly round erf⁻¹(x) on [−1, 1]. Preserve signed zero and
     /// return signed infinity with division by zero at the endpoints.
-    /// See [`Self::erf_inv_certified_with_limit`] for work limits.
+    /// Nontrivial inputs require a finite destination precision. Each trial
+    /// uses a private seed and two forward checks at twice its width plus
+    /// guard digits. Exact complements can use the full input width plus
+    /// one digit. If the workspace runs out before the bracket decides the
+    /// answer and its flags, return a quiet NaN with
+    /// [`Status::INSUFFICIENT_STORAGE`].
     ///
     /// ```
     /// use numkit::{Context, Decimal};
@@ -226,59 +232,31 @@ impl Context {
     /// # Ok::<(), numkit::InvalidContext>(())
     /// ```
     pub fn erf_inv_certified(&mut self, x: &Decimal) -> Decimal {
-        self.erf_inv_certified_with_limit(x, SEED)
-    }
-
-    /// As [`Self::erf_inv_certified`], with up to `max_precision`
-    /// seed digits. A nontrivial input requires finite destination
-    /// precision no larger than the seed limit. At d
-    /// seed digits each trial permits floor(log₂ d) + 16 Newton steps
-    /// and two directed forward checks at 2(d+48) working places. Exact complements can
-    /// use the full input width plus one digit. If either bracket or
-    /// rounding is unresolved, return a quiet NaN and add only
-    /// [`Status::INSUFFICIENT_STORAGE`].
-    pub fn erf_inv_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_inverse(x, Inverse::Erf, max_precision)
+        self.certified_inverse(x, Inverse::Erf)
     }
 
     /// Correctly round erfc⁻¹(x) on [0, 2]. The endpoints 0 and 2
     /// signal division by zero and give +∞ and −∞ respectively.
-    /// See [`Self::erfc_inv_certified_with_limit`] for work limits.
+    /// See [`Self::erf_inv_certified`] for refinement and workspace behavior.
     pub fn erfc_inv_certified(&mut self, x: &Decimal) -> Decimal {
-        self.erfc_inv_certified_with_limit(x, SEED)
-    }
-
-    /// As [`Self::erfc_inv_certified`] with the same seed budget,
-    /// destination cap and exhaustion rules as [`Self::erf_inv_certified_with_limit`].
-    pub fn erfc_inv_certified_with_limit(&mut self, x: &Decimal, max_precision: usize) -> Decimal {
-        self.certified_inverse(x, Inverse::Erfc, max_precision)
+        self.certified_inverse(x, Inverse::Erfc)
     }
 
     /// Correctly round the standard normal quantile Φ⁻¹(p) on [0, 1].
     /// The endpoints 0 and 1 signal division by zero and give −∞ and
-    /// +∞ respectively. See [`Self::normal_inv_certified_with_limit`].
+    /// +∞ respectively. See [`Self::erf_inv_certified`] for refinement
+    /// and workspace behavior.
     pub fn normal_inv_certified(&mut self, p: &Decimal) -> Decimal {
-        self.normal_inv_certified_with_limit(p, SEED)
-    }
-
-    /// As [`Self::normal_inv_certified`] with the same seed budget,
-    /// destination cap and exhaustion rules as [`Self::erf_inv_certified_with_limit`].
-    pub fn normal_inv_certified_with_limit(
-        &mut self,
-        p: &Decimal,
-        max_precision: usize,
-    ) -> Decimal {
-        self.certified_inverse(p, Inverse::Normal, max_precision)
+        self.certified_inverse(p, Inverse::Normal)
     }
 
     /// Keep the private estimate and forward endpoint checks on matching
-    /// working grids. Retry only up to the caller's seed limit.
-    fn certified_inverse(&mut self, x: &Decimal, op: Inverse, max_precision: usize) -> Decimal {
+    /// working grids. Retry at higher precision while the grids fit.
+    fn certified_inverse(&mut self, x: &Decimal, op: Inverse) -> Decimal {
         if let Some(y) = special(self, x, op) {
             return y;
         }
-        let limit = max_precision.min(SEED);
-        if !self.refinable() || self.p > limit {
+        if !self.refinable() {
             return self.limit();
         }
         let Some(target) = reduce(x, op) else {
@@ -289,17 +267,45 @@ impl Context {
             // Thus 0 < y < 2d and even √2 y lies in the first half-step.
             return self.extreme(target.negative, false);
         }
-        let mut digits = (self.p + 16).min(limit);
-        loop {
-            if let Some((lo, hi)) = target.bracket(digits)
+        let mut digits = self.p.saturating_add(16).min(MAX_SEED);
+        while let Some(w) = forward_width(digits) {
+            if let Some((lo, hi)) = target.bracket(digits, w)
                 && let Some(answer) = project(self, lo, hi)
             {
                 return answer;
             }
-            if digits == limit {
-                return self.limit();
-            }
-            digits = (2 * digits).min(limit);
+            let Some(next) = next_width(digits, MAX_SEED) else {
+                break;
+            };
+            digits = next;
+        }
+        self.limit()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forward_width;
+
+    #[test]
+    /// Widths that cannot be represented stop before any allocation.
+    fn unrepresentable_forward_widths() {
+        assert_eq!(forward_width(16), Some(128));
+        assert_eq!(forward_width(usize::MAX), None);
+        assert_eq!(forward_width(usize::MAX - 48), None);
+    }
+
+    #[cfg(feature = "stats")]
+    #[test]
+    /// A bracket needs a seed digit and a probability inside (0, 1/2).
+    fn bracket_domain() {
+        use crate::{Context, Decimal};
+        let p = Decimal::new(3, 1);
+        assert!(Context::lower_normal_bracket(&p, 20).is_some());
+        assert!(Context::lower_normal_bracket(&p, 0).is_none());
+        assert!(Context::lower_normal_bracket(&p, usize::MAX).is_none());
+        for edge in [Decimal::ZERO, Decimal::new(5, 1)] {
+            assert!(Context::lower_normal_bracket(&edge, 20).is_none());
         }
     }
 }

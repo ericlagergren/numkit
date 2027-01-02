@@ -20,7 +20,10 @@ use crate::{
     bounded::compact::{POW10, compact_digits},
     coeff::Coeff::{self, Large, Small},
     decimal::arithmetic::assign,
-    interchange::quad::{CUT, FAR, FIRST, TEN, increments},
+    interchange::{
+        double,
+        quad::{CUT, FAR, FIRST, TEN, increments},
+    },
     limbs::{self, accumulate, digits, is_zero, less, mul_wide, split, split_far, unscale},
 };
 
@@ -37,6 +40,56 @@ const EXACT: usize = 2 * LONGEST + 2;
 const _: () = assert!(TEN.len() >= EXACT + 2);
 /// Longest coefficient of the arithmetic in two limbs.
 const PAIR: usize = 38;
+
+/// Additional powers of ten for two-limb products. Smaller cuts can reuse
+/// the decimal128 factors, even when they need two corrections.
+const PRODUCT_CUTS: [limbs::Reciprocal<2>; PAIR + 1 - double::CUT.len()] = {
+    let mut table = [double::CUT[0]; PAIR + 1 - double::CUT.len()];
+    // Three divisors, and twice the precision limit, fit two limbs.
+    assert!(POW10[PAIR] <= u128::MAX / 3);
+    let mut k = double::CUT.len();
+    while k <= PAIR {
+        let d = POW10[k];
+        let shift = d.ilog2();
+        let scale = 1u128 << shift;
+        assert!(d / 2 < scale && scale < d);
+        let divisor = limbs::unpair(d);
+        let numerator = ([0; 2], limbs::unpair(scale));
+        let factor = limbs::divide(numerator, divisor).quotient;
+        // Verify factor = floor(2^(128 + shift) / d).
+        let (rest, borrow) = limbs::sub_pair(numerator, &limbs::mul(factor, divisor));
+        assert!(!borrow && is_zero(&rest.1) && limbs::pair(rest.0) < d);
+        table[k - double::CUT.len()] = limbs::Reciprocal {
+            divisor,
+            factor,
+            shift,
+        };
+        k += 1;
+    }
+    table
+};
+
+/// Divide M by d = 10^k for 1 <= k <= 38 and a quotient below 10^38.
+///
+/// Write W = 2^128, u = 2^shift, n = floor(M/u), c = floor(Wu/d).
+/// Since d/2 < u < d and M < d * 10^38, n < 2 * 10^38 < W.
+/// The estimate before its final floor falls short by less than
+/// u/d + n/W < 2. The integer estimate is therefore at most two low.
+/// The residual is below 3d < W, so its low half is the entire residual.
+#[inline]
+fn split_product(m: limbs::Pair<2>, t: &limbs::Reciprocal<2>) -> ([u64; 2], [u64; 2]) {
+    let (lo, hi) = m;
+    let n = limbs::shift_right(lo, hi, t.shift);
+    let mut q = limbs::pair(limbs::mul(n, t.factor).1);
+    let d = limbs::pair(t.divisor);
+    let mut rem = limbs::pair(lo).wrapping_sub(q.wrapping_mul(d));
+    for _ in 0..2 {
+        let correct = rem >= d;
+        rem -= if correct { d } else { 0 };
+        q += u128::from(correct);
+    }
+    (limbs::unpair(q), limbs::unpair(rem))
+}
 
 /// Store a magnitude inline if it fits.
 #[inline]
@@ -318,7 +371,7 @@ impl Context {
             return None;
         }
         if let (Small(a), Small(b)) = (&x.coeff, &y.coeff)
-            && self.p <= 34
+            && self.p <= PAIR
             && let Some(z) = self.product_pair(x.neg ^ y.neg, *a, *b, x.exp + y.exp)
         {
             return Some(z);
@@ -498,27 +551,40 @@ impl Context {
     /// Round the product of two inline coefficients in two limbs.
     #[inline]
     fn product_pair(&mut self, neg: bool, a: u128, b: u128, exp: i64) -> Option<Decimal> {
-        use crate::interchange::double::{CUT, TEN};
+        use double::{CUT, DIGITS, TEN};
         let m = limbs::mul::<2>(limbs::unpair(a), limbs::unpair(b));
         if is_zero(&m.1) {
             return None;
         }
+        // A four-limb product with a nonzero high half has at least 39 digits.
         let len = digits(m, TEN);
         let places = len - self.p;
-        if places >= CUT.len() {
-            return None;
-        }
         let adjusted = exp + len as i64 - 1;
-        let mut exp = exp + places as i64;
-        if adjusted < self.emin || adjusted >= self.emax || exp >= self.etop() {
+        let rounded_exp = exp + places as i64;
+        if adjusted < self.emin || adjusted >= self.emax || rounded_exp >= self.etop() {
             return None;
         }
-        let t = &CUT[places];
-        let (mut q, rem) = split(m, t);
+        if places > PAIR {
+            // The wider rounding kernel can reuse the exact product.
+            let ([a, b], [c, d]) = m;
+            return self.seal(neg, ([a, b, c, d], [0; 4]), exp, false);
+        }
+        let mut exp = rounded_exp;
+        let (mut q, rem, divisor) = match CUT.get(places) {
+            Some(t) if self.p <= DIGITS => {
+                let (q, rem) = split(m, t);
+                (q, rem, &t.divisor)
+            }
+            t => {
+                let t = t.unwrap_or_else(|| &PRODUCT_CUTS[places - CUT.len()]);
+                let (q, rem) = split_product(m, t);
+                (q, rem, &t.divisor)
+            }
+        };
         self.flags |= Status::ROUNDED;
         if !is_zero(&rem) {
             self.flags |= Status::INEXACT;
-            q = limbs::nearest(neg, q, rem, &t.divisor, true, true, self.rounding);
+            q = limbs::nearest(neg, q, rem, divisor, true, true, self.rounding);
             if q == TEN[self.p].0 {
                 q = TEN[self.p - 1].0;
                 exp += 1;
