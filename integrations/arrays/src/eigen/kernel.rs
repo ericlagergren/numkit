@@ -5,6 +5,7 @@ use core::ops::Index;
 use numkit::DecimalDot;
 
 use super::{Context, Decimal, EigenError as Error, Eigenpairs, SolveError, Status};
+use crate::dot::use_paired_rotation;
 
 pub(super) fn input(x: &Decimal) -> Result<Decimal, Error> {
     if !x.is_finite() {
@@ -63,6 +64,12 @@ impl Rotation {
         y: &Decimal,
         cx: &mut Context,
     ) -> Result<(Decimal, Decimal), Error> {
+        if use_paired_rotation(cx, &self.c, &self.s, x, y) {
+            return Ok((
+                check(cx.mul_sub_mul(&self.c, x, &self.s, y), cx)?,
+                check(cx.mul_add_mul(&self.s, x, &self.c, y), cx)?,
+            ));
+        }
         let mut left = dot();
         add(&mut left, &self.c, x)?;
         add(&mut left, &-&self.s, y)?;
@@ -296,4 +303,94 @@ pub(super) fn solve<M>(
         max_residual,
         max_orthogonality_error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use numkit::Rounding;
+
+    use super::{Context, Decimal, Error, Rotation, Status, add, check, dot};
+    use crate::dot::use_paired_rotation;
+
+    /// Reference both outputs and their checks against the streamed update.
+    fn streamed(
+        rotation: &Rotation,
+        x: &Decimal,
+        y: &Decimal,
+        cx: &mut Context,
+    ) -> Result<(Decimal, Decimal), Error> {
+        let mut left = dot();
+        add(&mut left, &rotation.c, x)?;
+        add(&mut left, &-&rotation.s, y)?;
+        let mut right = dot();
+        add(&mut right, &rotation.s, x)?;
+        add(&mut right, &rotation.c, y)?;
+        Ok((
+            check(left.finish_round(cx), cx)?,
+            check(right.finish_round(cx), cx)?,
+        ))
+    }
+
+    /// Exercise promoted pairs, cancellation, and the streaming boundaries.
+    #[test]
+    fn paired_rotation_preserves_quantum_and_conditions() -> Result<(), Box<dyn core::error::Error>>
+    {
+        let c: Decimal = "0.70710678118654752440084436210484903928483593768847".parse()?;
+        let rotation = Rotation {
+            s: c.clone(),
+            c,
+            t: Decimal::ONE,
+        };
+        let standard = Context::new(50)?;
+        let cases = [
+            (&rotation.c + &Decimal::new(1, 1), -&rotation.c, true),
+            (rotation.c.clone(), rotation.c.clone(), true),
+            (&rotation.c + &Decimal::new(1, 50), rotation.c.clone(), true),
+            (Decimal::new(0, 100).with_sign(true), Decimal::ONE, false),
+            (Decimal::new(1, 130), Decimal::ONE, false),
+            ("9".repeat(70).parse()?, Decimal::ONE, true),
+            ("9".repeat(71).parse()?, Decimal::ONE, false),
+        ];
+        for (x, y, paired) in cases {
+            assert_eq!(
+                use_paired_rotation(&standard, &rotation.c, &rotation.s, &x, &y),
+                paired,
+                "x={x}, y={y}"
+            );
+            for mut cx in [standard, standard.with_rounding(Rounding::Floor)] {
+                cx.raise(Status::DIVISION_BY_ZERO);
+                let mut reference = cx;
+                let (left, right) = streamed(&rotation, &x, &y, &mut reference)?;
+                let (actual_left, actual_right) = rotation.pair(&x, &y, &mut cx)?;
+                assert!(actual_left.total_cmp(&left).is_eq());
+                assert!(actual_right.total_cmp(&right).is_eq());
+                assert_eq!(cx.status(), reference.status());
+            }
+        }
+
+        // The left result overflows. The unneeded right result would be subnormal.
+        let mut narrow = standard.with_exponents(-7, 7)?;
+        let x = "1234567890.00000000000000000000000000000".parse()?;
+        let y = "-1234567890.00000000000000000000000000001".parse()?;
+        assert!(use_paired_rotation(
+            &narrow,
+            &rotation.c,
+            &rotation.s,
+            &x,
+            &y
+        ));
+        let mut reference = narrow;
+        assert_eq!(
+            rotation.pair(&x, &y, &mut narrow),
+            streamed(&rotation, &x, &y, &mut reference)
+        );
+        assert!(narrow.status().contains(Status::OVERFLOW));
+        assert!(
+            !narrow
+                .status()
+                .intersects(Status::SUBNORMAL | Status::UNDERFLOW)
+        );
+        assert_eq!(narrow.status(), reference.status());
+        Ok(())
+    }
 }

@@ -5,6 +5,7 @@ use core::ops::Index;
 use numkit::DecimalDot;
 
 use super::{Context, Decimal, Status, Svd, SvdError as Error};
+use crate::dot::use_paired_rotation;
 
 mod diagnostics;
 
@@ -96,6 +97,12 @@ impl Column {
         let left = self.x.iter_mut().chain(&mut self.v);
         let right = other.x.iter_mut().chain(&mut other.v);
         for (x, y) in left.zip(right) {
+            if use_paired_rotation(cx, &c, &s, x, y) {
+                let a = check(cx.mul_sub_mul(&c, x, &s, y), cx)?;
+                let b = check(cx.mul_add_mul(&s, x, &c, y), cx)?;
+                (*x, *y) = (a, b);
+                continue;
+            }
             let mut a = dot();
             let mut b = dot();
             add(&mut a, &c, x)?;
