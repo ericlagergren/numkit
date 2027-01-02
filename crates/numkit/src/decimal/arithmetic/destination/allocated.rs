@@ -76,7 +76,51 @@ impl<#[cfg(has_allocator_api)] D: DecimalAllocator> allocated!(D, Decimal) {
 /// when the exact value fits u128 or the precision suits the binary kernels.
 /// Every method returns `None`, with no flags changed, for all other cases.
 impl Context {
+    /// An exact coefficient below 10^p needs no rounding. Inside this
+    /// conservative exponent range even a p-digit result fits, no result
+    /// is subnormal and even a clamped context leaves the exponent alone.
+    #[inline]
+    fn finish_inline(&mut self, neg: bool, n: u128, exp: i64) -> Decimal {
+        use crate::bounded::compact::POW10;
+        let value = Decimal::raw(neg, Small(n), exp);
+        let upper = self.emax - self.p as i64 + 1;
+        if exp >= self.emin && exp <= upper {
+            let Some(&limit) = POW10.get(self.p) else {
+                return value;
+            };
+            if n < limit {
+                return value;
+            }
+            // An inline sum commonly needs to discard just its carry digit.
+            // Leave an extra exponent position for a rounding carry.
+            if exp <= upper - 2 && !self.exact {
+                return self.finish_inline_carry(value, n, limit);
+            }
+        }
+        self.finish(value, false)
+    }
+
+    /// Round a single excess digit, with room in the exponent for a carry.
+    /// Defer wider cuts to the general finishing path.
+    #[inline(never)]
+    fn finish_inline_carry(&mut self, value: Decimal, n: u128, limit: u128) -> Decimal {
+        let q = n / 10;
+        if q >= limit {
+            return self.finish(value, false);
+        }
+        let r = n % 10;
+        self.flags |= Status::ROUNDED;
+        if r != 0 {
+            self.flags |= Status::INEXACT;
+        }
+        // After division by ten, incrementing q cannot overflow u128.
+        let q = crate::midpoint::round_parts(q, r, 10, value.neg, self.rounding).unwrap_or(q);
+        let (q, shift) = if q == limit { (limit / 10, 2) } else { (q, 1) };
+        Decimal::raw(value.neg, Small(q), value.exp + shift)
+    }
+
     /// Add y, or -y when subtracting, with one rounding of the exact sum.
+    #[inline]
     pub(in crate::decimal::arithmetic) fn short_sum(
         &mut self,
         x: &Decimal,
@@ -137,10 +181,11 @@ impl Context {
         } else {
             (x.neg ^ (a < b), a.abs_diff(b))
         };
-        Some(self.finish(Decimal::raw(neg, Small(n), x.exp.min(y.exp)), false))
+        Some(self.finish_inline(neg, n, x.exp.min(y.exp)))
     }
 
     /// Multiply once, before adding an optional third operand.
+    #[inline]
     pub(in crate::decimal::arithmetic) fn short_product(
         &mut self,
         x: &Decimal,
@@ -156,10 +201,11 @@ impl Context {
                 Some(z) => self.fused_limbs(x, y, z),
             };
         };
-        let product = Decimal::raw(x.neg ^ y.neg, Small(n), x.exp + y.exp);
+        let neg = x.neg ^ y.neg;
+        let exp = x.exp + y.exp;
         match z {
-            None => Some(self.finish(product, false)),
-            Some(z) => self.short_sum(&product, z, false),
+            None => Some(self.finish_inline(neg, n, exp)),
+            Some(z) => self.short_sum(&Decimal::raw(neg, Small(n), exp), z, false),
         }
     }
 
